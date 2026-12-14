@@ -1,0 +1,43 @@
+# Documentation map
+
+## Specification (`spec/`)
+
+Read in order. Requirements are numbered so that tests, commits and decisions can cite them.
+
+1. [Vision and scope](spec/01-vision-and-scope.md) - problem, personas, goals, non-goals, principles, glossary.
+2. [Architecture](spec/02-architecture.md) - headless core, Web Components, application shell, storage, embedding contract.
+3. [Protocol](spec/03-protocol.md) - conformance profile, discovery, synchronisation, writes, server quirks.
+4. [Data model](spec/04-data-model.md) - iCalendar and vCard handling, round-trip rules, time zones, recurrences, import and export, subscriptions, free/busy.
+5. [Features and user experience](spec/05-features-and-ux.md) - feature inventory with priorities, conflict handling, accessibility, localisation.
+6. [Security and privacy](spec/06-security.md) - threat model and requirements.
+7. [Sign-in and discovery](spec/07-sign-in-and-discovery.md) - onboarding flow, diagnostics, configuration.
+8. [Deployment](spec/08-deployment.md) - reference deployment, CORS alternative, corporate constraints.
+9. [Quality](spec/09-quality.md) - browser policy, tooling, tests, budgets.
+10. [Milestones](spec/10-milestones.md) - vertical slices with acceptance criteria, open questions.
+
+## Decisions (`decisions/`)
+
+Architecture Decision Records: one decision per file, with context, the decision, its consequences and its status (Accepted, Proposed or Open). A decision changes only through a new or amended record.
+
+| # | Decision | Status |
+|---|---|---|
+| [0001](decisions/0001-greenfield-from-specification.md) | New code base written from a specification; InfCloud as reference only | Accepted |
+| [0002](decisions/0002-headless-core-and-web-components.md) | Headless core, Web Components, thin application shell | Accepted |
+| [0003](decisions/0003-lit.md) | Lit for the user interface components | Accepted |
+| [0004](decisions/0004-icaljs-and-jcal-jcard.md) | ical.js, with jCal and jCard as internal representation | Accepted |
+| [0005](decisions/0005-no-server-state-same-origin-proxy.md) | No server-side state; stateless same-origin reverse proxy | Accepted |
+| [0006](decisions/0006-browser-support-policy.md) | Browser support policy | Accepted |
+| [0007](decisions/0007-typescript-and-tooling.md) | TypeScript, npm workspaces, Vite, Vitest | Proposed |
+| [0008](decisions/0008-calendar-view-component.md) | Calendar view component | Open |
+| [0009](decisions/0009-time-zone-data.md) | Time-zone data source | Open |
+| [0010](decisions/0010-end-to-end-test-tooling.md) | End-to-end test tooling | Open |
+| [0011](decisions/0011-single-account-per-session.md) | One account per session | Accepted |
+| [0012](decisions/0012-licence.md) | AGPL-3.0-or-later, attribution of borrowed code | Proposed |
+
+## Research (`research/`)
+
+What we learned before writing the specification, kept so that nobody has to learn it again.
+
+- [InfCloud study](research/infcloud-study.md) - what InfCloud 0.13.1 got right, what it got wrong, and the knowledge worth keeping.
+- [Prior art](research/prior-art.md) - clients, libraries and guides surveyed, with licences and what we take from each.
+- [Radicale notes](research/radicale.md) - the reference server's capabilities, by version.

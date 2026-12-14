@@ -1,0 +1,106 @@
+# 3. Protocol
+
+This chapter follows the client guidance published by the SabreDAV authors ([CardDAV](https://sabre.io/dav/building-a-carddav-client/), [CalDAV](https://sabre.io/dav/building-a-caldav-client/)) and the RFCs below. Where the two diverge from real servers, section 3.8 records the quirk.
+
+## 3.1 Conformance profile
+
+Levels: **Must** (required for the milestone that introduces the feature), **Should** (implemented unless a decision record says otherwise), **Could** (later, if useful), **Preserve** (not interpreted, but never damaged), **Out**.
+
+| Specification | Scope used | Level |
+|---|---|---|
+| [RFC 4918](https://www.rfc-editor.org/rfc/rfc4918) WebDAV | PROPFIND, PROPPATCH, GET, PUT, DELETE, MKCOL; MOVE | Must; MOVE Should |
+| [RFC 5397](https://www.rfc-editor.org/rfc/rfc5397) current-user-principal | Discovery | Must |
+| [RFC 3744](https://www.rfc-editor.org/rfc/rfc3744) ACL | `current-user-privilege-set` to detect read-only collections and items | Must |
+| [RFC 4791](https://www.rfc-editor.org/rfc/rfc4791) CalDAV | home set, calendar-query, calendar-multiget, supported-calendar-component-set, MKCALENDAR; free-busy-query | Must; MKCALENDAR Should; free-busy-query Could |
+| [RFC 6352](https://www.rfc-editor.org/rfc/rfc6352) CardDAV | home set, addressbook-query, addressbook-multiget, supported-address-data, max-resource-size | Must |
+| [RFC 5689](https://www.rfc-editor.org/rfc/rfc5689) Extended MKCOL | Creating address books | Should |
+| [RFC 6578](https://www.rfc-editor.org/rfc/rfc6578) Collection synchronisation | sync-collection REPORT | Must (with ctag fallback) |
+| [RFC 6764](https://www.rfc-editor.org/rfc/rfc6764) Service discovery | `/.well-known/caldav` and `/.well-known/carddav`; DNS SRV/TXT impossible from a browser | Must (well-known only) |
+| [RFC 7240](https://www.rfc-editor.org/rfc/rfc7240) Prefer, [RFC 8144](https://www.rfc-editor.org/rfc/rfc8144) Prefer in WebDAV | `return=representation` on PUT; `return=minimal` on PROPFIND | Should |
+| [RFC 6638](https://www.rfc-editor.org/rfc/rfc6638) CalDAV scheduling | Detect `calendar-auto-schedule`; `Schedule-Tag`, `If-Schedule-Tag-Match`; outbox free/busy | Could (G11) |
+| [RFC 7809](https://www.rfc-editor.org/rfc/rfc7809) Time zones by reference | Accept objects without VTIMEZONE | Must (reading); we always write VTIMEZONE |
+| [RFC 4331](https://www.rfc-editor.org/rfc/rfc4331) Quota | Display quota if available | Could |
+| [RFC 5995](https://www.rfc-editor.org/rfc/rfc5995) POST to add members | Alternative to PUT for creation | Out (PUT with client-chosen name suffices) |
+| [RFC 8607](https://www.rfc-editor.org/rfc/rfc8607) Managed attachments | Attachments | Out; ATTACH properties Preserve |
+| calendarserver.org extensions | `getctag`; `calendar-proxy-*` delegation; Apple `calendar-color`, `calendar-order`; `subscribed` collections with `source` | getctag Must (fallback); colour and order Should; delegation Could; subscribed Could (G9) |
+| InfCloud namespaces `http://inf-it.com/ns/ab/`, `http://inf-it.com/ns/dav/` | Address-book colour, collection header grouping | Read Should, write Could (compatibility with data written by InfCloud) |
+
+## 3.2 General rules
+
+- **R-PROTO-1** All requests go through the core `transport`, with an injectable `fetch`, explicit timeouts and cancellation (`AbortController`).
+- **R-PROTO-2** XML request bodies are built with a serializer or with systematic escaping. No untrusted value (href, sync token, user text) is ever concatenated into XML unescaped.
+- **R-PROTO-3** XML responses are parsed namespace-aware: elements are matched by namespace URI and local name, never by prefix or by stripping the prefix. In browsers the platform `DOMParser` is used; in Node.js an injected implementation (see [ADR 0007](../decisions/0007-typescript-and-tooling.md)).
+- **R-PROTO-4** Each `propstat` is handled with its own status: a property returned with 404 means "not supported", not "resource missing".
+- **R-PROTO-5** Hrefs are resolved against the request URL (servers return absolute paths, sometimes full URLs) and compared after normalising percent-encoding. Never assume an href ends in `.ics`/`.vcf` or contains the UID.
+- **R-PROTO-6** Authentication: HTTP Basic over HTTPS, sent pre-emptively on every request to the configured DAV base. Plain HTTP is refused except for `localhost` development.
+- **R-PROTO-7** No custom request header is sent (InfCloud's `X-client` forced CORS deployments to allow it). The product identifies itself through `PRODID` in the data it writes ([data model](04-data-model.md) R-DATA-6).
+
+## 3.3 Discovery
+
+Input: a DAV base pinned by the deployment (reference case), or a URL or e-mail address typed by the user ([sign-in](07-sign-in-and-discovery.md)).
+
+1. **Candidates.** Pinned base: the base itself. Otherwise: `https://host/.well-known/caldav`, `https://host/.well-known/carddav`, the URL as typed, `https://host/`. Redirects are followed; a redirect to another origin is only usable if that origin allows CORS.
+2. **Principal.** `PROPFIND` Depth 0 asking for `current-user-principal`, with credentials. 401 means wrong credentials (stop). 207 with a principal href moves on. 404, 405 or a 207 without principal tries the next candidate.
+3. **Principal properties.** `PROPFIND` Depth 0 on the principal: `calendar-home-set`, `addressbook-home-set`, `displayname`, `calendar-user-address-set` (the user's own addresses, needed for attendees), `principal-URL`. Some servers answer a home set without `href`: treat as absent and fall back to the principal itself.
+4. **Collections.** `PROPFIND` Depth 1 on each home set: `resourcetype`, `displayname`, `calendar-description`, `calendar-color`, `calendar-order`, `supported-calendar-component-set`, `supported-address-data`, `current-user-privilege-set`, `sync-token`, `getctag`, `supported-report-set`, `max-resource-size`, `calendar-timezone`, `source` (subscriptions).
+5. **Classification.** Calendars whose `supported-calendar-component-set` lacks VEVENT are listed as "not event calendars" (typically task lists) and are never offered as event targets. An absent `supported-calendar-component-set` means all components are allowed.
+6. **Delegation** (Could): `calendar-proxy-read-for` and `calendar-proxy-write-for` on the principal, through `expand-property` where supported.
+
+- **R-PROTO-10** Discovery results (principal, home sets, collection list with properties) are cached; a re-discovery runs at sign-in and on demand, not at every refresh.
+
+## 3.4 Synchronisation
+
+Per collection:
+
+1. **sync-collection available** (`supported-report-set` contains it and a `sync-token` exists): `REPORT sync-collection`, sync-level 1, properties `getetag` (and `getcontenttype`), with the stored token (empty for the first run). Responses with status 200 list changed members; 404 lists removed members. A truncated response (507 on the request-URI, per RFC 6578) is followed by another request with the new token.
+2. **Token rejected** (403 or 409 with `DAV:valid-sync-token` precondition, or any other 4xx on a non-empty token): forget the token and perform a full synchronisation. Servers forget tokens; this is normal, not an error to show.
+3. **No sync-collection**: compare `getctag`; if unchanged, nothing to do. Otherwise list `getetag` of all members (`PROPFIND` Depth 1, or `calendar-query`/`addressbook-query` returning only `getetag`), and diff against the store.
+4. **Fetching content**: `calendar-multiget` / `addressbook-multiget` in batches (initially 100 hrefs, adaptive on timeouts), storing for each object its href, ETag and original text.
+5. **Scope**: whole collections are synchronised (recurrence expansion and search need every object). A time-range `calendar-query` is used only as a fallback for very large calendars on servers without sync-collection.
+
+- **R-PROTO-20** Refresh triggers: sign-in; a configurable interval (default 2 minutes) while the page is visible; regaining visibility or focus; network coming back online; explicit "refresh".
+- **R-PROTO-21** Synchronisation never issues a write. Read-only milestones (M1, M3) are verifiable by asserting that no PUT, DELETE, MOVE, PROPPATCH, MKCOL or MKCALENDAR request was made.
+
+## 3.5 Writes
+
+- **R-PROTO-30 Create**: `PUT` to `collection/` + new name, with `If-None-Match: *`. The name is a fresh UUID plus `.ics` or `.vcf`, independent of the object's UID. A 412 means the name exists: generate a new one.
+- **R-PROTO-31 Update**: `PUT` with `If-Match: <stored ETag>`. A 412 starts the conflict flow ([features](05-features-and-ux.md) 5.5).
+- **R-PROTO-32 After a write**: if the response carries an `ETag` and no `Preference-Applied: return=representation` body differing from what was sent, store that ETag. If it carries no ETag, or a body, the server may have modified the object: store the returned representation, or `GET` it.
+- **R-PROTO-33 Delete**: `DELETE` with `If-Match`.
+- **R-PROTO-34 Move between collections** of the same account: `MOVE` with `Destination`, `Overwrite: F` and `If-Match`. If the server refuses MOVE (405, 501, 502), fall back to `PUT` in the target (same UID) then `DELETE` from the source, and report a partial failure if the second step fails.
+- **R-PROTO-35** Respect `max-resource-size` (and `max-image-size` where advertised) before sending.
+- **R-PROTO-36 Content types**: `text/calendar; charset=utf-8`, `text/vcard; charset=utf-8`.
+- **R-PROTO-37** Never write a resource the user did not edit (no "normalising" rewrites, no bulk upgrades of vCard versions).
+
+## 3.6 Collection management
+
+- Create a calendar (`MKCALENDAR` with displayname, colour, component set VEVENT) and an address book (extended `MKCOL`), rename and recolour (`PROPPATCH`), delete (`DELETE`).
+- **R-PROTO-40** Deleting a calendar that contains VTODO or VJOURNAL objects, or whose component set includes them, requires an explicit confirmation naming the number of tasks and journal entries that will be lost.
+
+## 3.7 Preferences on the server
+
+- **R-PROTO-50** User preferences are stored as a dead property, in an XML namespace URI under a domain the project controls (to be fixed in M0, see [milestones](10-milestones.md) open questions), on the principal; if the server refuses PROPPATCH there, in a dedicated hidden collection; if both fail, locally.
+
+## 3.8 Known server and client quirks
+
+Each quirk is implemented as a named, tested piece of code, so that it can be removed when the server is fixed. Initial catalogue, from the InfCloud study and the SabreDAV guides:
+
+| Quirk | Seen with | Handling |
+|---|---|---|
+| Home set returned without `href` | SabreDAV (InfCloud comment) | Fall back to the principal URL |
+| Unsupported properties returned as 404 propstat next to 200 | Most servers | Per-propstat handling (R-PROTO-4) |
+| Absolute URLs or paths in hrefs | Various (InfCloud 0.12.1) | Resolve against request URL (R-PROTO-5) |
+| No ETag in PUT response | Servers that modify stored objects | GET after PUT (R-PROTO-32) |
+| Wrong `getcontenttype` | Various (InfCloud `checkContentType` option) | Tolerate; sniff content |
+| Forgotten sync tokens | SabreDAV and others | Full resync (3.4 step 2) |
+| Sub-path deployments | Radicale behind a proxy | `X-Script-Name` set by the proxy ([deployment](08-deployment.md)) |
+| MOVE of collections treated as delete | Radicale `permit_delete_collection` | We do not move collections |
+| No RFC 6638 scheduling | Radicale (e-mail hook only) | Attendees informational; export `.ics` |
+| Windows time-zone names in TZID | Outlook, Exchange | Map through CLDR ([data model](04-data-model.md) 4.5) |
+| Legacy TZID prefixes (`/mozilla.org/20050126_1/Europe/Paris`) | Old Lightning/Sunbird | Strip prefix, match IANA name |
+| Non-RFC TEL, EMAIL, URL values | Evolution | Tolerant parsing, preserve on write |
+| `X-EVOLUTION-*`, `X-ASSISTANT`, `X-MANAGER` | Evolution | Read, preserve, optionally edit |
+| Duplicate IMPP values | Android editors | Deduplicate in display only |
+| Apple groups with non-RFC `N` | Apple | Tolerant parsing |
+| Image type `X-EVOLUTION-UNKNOWN` | Evolution | Sniff image type |
+| Invalid XML 1.0 characters in user data | Any | Strip control characters on input (R-DATA-8) |

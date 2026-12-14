@@ -1,0 +1,80 @@
+# 2. Architecture
+
+## 2.1 Layers
+
+```
++---------------------------------------------------------------+
+| app shell (apps/web)        routing, layout, settings, wiring |
++---------------------------------------------------------------+
+| elements (packages/elements)  Lit custom elements  <nm-*>     |
++---------------------------------------------------------------+
+| core (packages/core)        headless, no DOM rendering        |
+|   transport | discovery | sync | store | model | import/export|
+|   merge | recurrence | time zones | preferences               |
++---------------------------------------------------------------+
+        |  same-origin HTTPS (fetch)
++---------------------------------------------------------------+
+| reverse proxy (deployment)   static files, /dav/ -> DAV server|
++---------------------------------------------------------------+
+```
+
+- **R-ARCH-1** The core has no dependency on rendering APIs (no `document`, no custom elements). It runs in a browser window, a Web Worker and Node.js. Platform services it needs (XML parsing, storage, `fetch`) are injected through interfaces with browser and Node implementations.
+- **R-ARCH-2** The elements depend on the core's public API only. The app shell depends on both. Nothing depends on the app shell.
+- **R-ARCH-3** No global mutable state anywhere. All state hangs off a `Session` object (one per signed-in account); several sessions may coexist in one page (for instance in tests or in a host application).
+- **R-ARCH-4** Long or large operations (parsing an import of thousands of items, recurrence expansion over long ranges, full synchronisation) can run in a Web Worker without code changes, which follows from R-ARCH-1.
+
+## 2.2 Core modules
+
+| Module | Responsibility |
+|---|---|
+| `transport` | HTTP requests through an injectable `fetch`; WebDAV methods; XML request building and namespace-aware response parsing; error classification ([sign-in](07-sign-in-and-discovery.md) 7.4). |
+| `discovery` | From a starting point to a principal, its home sets and its collections ([protocol](03-protocol.md) 3.3). |
+| `sync` | Incremental synchronisation per collection: sync-collection, ctag fallback, multiget batching ([protocol](03-protocol.md) 3.4). |
+| `store` | Local cache of collections and object resources (original text, parsed form, ETag, href); IndexedDB in browsers, memory elsewhere. |
+| `model` | Parsing and serialisation through ical.js (jCal/jCard); editing view models for events and contacts that mutate the parsed tree in place ([data model](04-data-model.md)). |
+| `recurrence` | Expansion of recurring events over a time range, with overrides and exclusions. |
+| `timezones` | Resolution of TZIDs (IANA, Windows, legacy prefixes), VTIMEZONE generation, conversions. |
+| `merge` | Three-way merge of a base, a local and a remote version of an object ([features](05-features-and-ux.md) 5.5). |
+| `io` | Import and export of `.ics` and `.vcf` files. |
+| `preferences` | User preferences stored on the DAV server, with a local fallback. |
+
+- **R-ARCH-5** The core exposes observable state (collections, objects in a range, sync status, errors) through a small subscription API; elements subscribe through Lit reactive controllers. The core does not depend on Lit.
+- **R-ARCH-6** The transport is abstract enough that a JMAP transport could later implement the same higher-level operations (list collections, fetch changes, put, delete). This is a design constraint, not a feature.
+
+## 2.3 Elements
+
+Custom elements named `nm-*`, for example `nm-sign-in`, `nm-calendar-view`, `nm-event-editor`, `nm-collection-list`, `nm-contact-list`, `nm-contact-editor`, `nm-conflict-dialog`, `nm-import-dialog`. The list is indicative; the elements are specified with the milestones.
+
+## 2.4 Embedding contract
+
+- **R-EMB-1** Each element works without the app shell, given a `Session` (a JavaScript property) and simple attributes.
+- **R-EMB-2** Styles are encapsulated in Shadow DOM. Theming goes through documented CSS custom properties (`--nm-*`) and selected `::part()` names. No element style leaks into the host page and no host style is required.
+- **R-EMB-3** Elements communicate outwards through DOM `CustomEvent`s that bubble and are composed (cross shadow boundaries), for example `nm-compose-mail` (detail: addresses), `nm-open-url`, `nm-item-saved`, `nm-auth-required`. The default action (for example opening a `mailto:` URL) runs only if the host does not call `preventDefault()`.
+- **R-EMB-4** Elements never read or write the page URL, `history` or global key bindings. Routing belongs to the app shell or to the host.
+- **R-EMB-5** The host can inject its own `fetch` (with its own authentication), its own message catalogue and locale, and its own preference storage.
+- **R-EMB-6** Accessibility across shadow roots: ARIA ID references (`aria-labelledby`, `aria-describedby`, `for`) cannot cross a shadow boundary, so a control and its label always live in the same shadow root.
+- **R-EMB-7** Event payloads never contain credentials.
+
+## 2.5 Storage
+
+| Data | Where | Why |
+|---|---|---|
+| Credentials | Memory; `sessionStorage` for the lifetime of the tab ([security](06-security.md) R-SEC-10) | Never persisted beyond the tab; never on any server of ours |
+| Cached collections and objects | IndexedDB, per server and user | Fast start, offline reading; a cache only, never the source of truth |
+| User preferences | On the DAV server (dead property on the principal or a dedicated collection), local fallback | Follow the user across browsers; survive corporate storage wiping |
+| Deployment configuration | Static `config.json` served with the application | Set by the administrator; contains no secret |
+
+- **R-ARCH-7** Losing the local cache never loses data: everything in it can be rebuilt from the server, except unsaved edits, which the user is warned about before leaving the page.
+
+## 2.6 Repository layout (target)
+
+```
+packages/core/        headless core (TypeScript, no DOM rendering)
+packages/elements/    Lit custom elements
+apps/web/             standalone application shell, index.html, config.json
+deploy/               reverse-proxy configurations (nginx first), later a container image
+test/fixtures/        iCalendar and vCard corpus, recorded server responses
+test/servers/         compose files for the server test matrix
+test/e2e/             end-to-end tests
+docs/                 specification, decisions, research
+```
