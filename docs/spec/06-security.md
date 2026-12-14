@@ -1,0 +1,70 @@
+# 6. Security and privacy
+
+## 6.1 Assets
+
+- The user's DAV credentials, which usually give read and write access to all their calendars and contacts.
+- Calendar and contact data: personal data about the user and about third parties (contacts, attendees).
+- The integrity of that data on the server.
+
+## 6.2 Adversaries
+
+- **A1 Data senders.** Anyone who can place data in the user's collections or files: owners of shared calendars, senders of invitations delivered by a scheduling server, publishers of subscribed feeds, authors of imported files and of vCards exchanged with others. This is the main threat: it needs no compromise at all.
+- **A2 A malicious or compromised DAV server or feed host.**
+- **A3 Network attackers**, mitigated by HTTPS. A corporate TLS-inspecting proxy (P1) is a sanctioned man-in-the-middle; we cannot defend against it and do not try.
+- **A4 Other web origins**: cross-site request forgery, clickjacking, framing.
+- **A5 The supply chain**: npm dependencies and build tools.
+
+## 6.3 Lessons from InfCloud
+
+The [InfCloud study](../research/infcloud-study.md) found, among others: event titles inserted into HTML unescaped (stored XSS reachable by A1); the password held in a global variable, so that any XSS was credential theft; configuration written as executable JavaScript; XML request bodies built by string concatenation; a request to the vendor's server at every start whose response was inserted into an `onclick` attribute; a PHP helper that returned the user's password to the browser; regular expressions prone to catastrophic backtracking applied to server data. Each requirement below closes one of these doors by construction rather than by vigilance.
+
+## 6.4 Requirements
+
+### Rendering
+
+- **R-SEC-1** Untrusted data is rendered only through Lit's text bindings, which escape by construction. `unsafeHTML`, `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write` and inline event handler attributes are forbidden on untrusted data, and enforced by lint rules.
+- **R-SEC-2** HTML found in the data (for example `X-ALT-DESC`) is never rendered as HTML.
+- **R-SEC-3** Links built from data use an allowlist of schemes: `https`, `http`, `mailto`, `tel`, `geo` (displayed as a map link built by us). `javascript:`, `data:` and anything else are shown as text. External links open with `rel="noopener noreferrer"`.
+
+### Content Security Policy and headers
+
+- **R-SEC-4** The reference deployment sends a strict policy, verified in M0 against Lit's use of constructable style sheets:
+  `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
+  (`frame-ancestors` lists the host origins when NymphMist is embedded in a frame).
+- **R-SEC-5** Also sent: `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, a minimal `Permissions-Policy`, `Cross-Origin-Opener-Policy: same-origin`.
+- **R-SEC-6** End-to-end tests fail on any CSP violation report.
+- **R-SEC-7** Trusted Types enforcement is added as defence in depth once Firefox supports it; it must not be the only defence.
+
+### Credentials and session
+
+- **R-SEC-10** The password is held in memory and in `sessionStorage` for the lifetime of the tab, so that a reload does not sign the user out. It is never written to `localStorage`, IndexedDB, cookies, logs or any server of ours. Sign-out clears it. (Any script running in the page could read it from memory as well as from `sessionStorage`; R-SEC-1 to R-SEC-4 are the defence, not the choice of storage.)
+- **R-SEC-11** The sign-in form uses `autocomplete="username"` and `autocomplete="current-password"` so that the browser's password manager can fill it.
+- **R-SEC-12** Credentials are sent only to the configured DAV origin (the application's own origin in the reference deployment), over HTTPS.
+- **R-SEC-13** On a 401 during a session, the user is asked to sign in again without losing unsaved edits.
+
+### Input handling
+
+- **R-SEC-20** Size limits per object, per response and per import (configurable); timeouts on every request.
+- **R-SEC-21** No automatic fetching of URLs found in data (photos by URI, attachments, images): they are shown as links, or fetched only on explicit request and only from the same origin or through the feed fetcher.
+- **R-SEC-22** No regular expression with super-linear backtracking on untrusted input, enforced by a lint rule (for instance `eslint-plugin-regexp`'s `no-super-linear-backtracking`).
+- **R-SEC-23** XML is parsed with the platform parser, which resolves no external entities; requests are built per R-PROTO-2.
+
+### Reverse proxy and feed fetcher
+
+- **R-SEC-30** The DAV proxy forwards only to configured upstreams: it is never an open proxy. It removes `WWW-Authenticate` from 401 responses to the application, so that the browser shows no native dialog. It never logs `Authorization` headers.
+- **R-SEC-31** The optional feed fetcher accepts only GET of `https` (optionally `http`) URLs; resolves the host itself and refuses loopback, private, link-local and other special-purpose addresses, re-checking after redirects (DNS rebinding); limits redirects, size, time and rate; forwards no cookie or credential; returns only `text/calendar` content.
+
+### Privacy
+
+- **R-SEC-40** No request to any origin other than the application's own (no CDN, web fonts, analytics, error reporting or update check).
+- **R-SEC-41** No telemetry. Diagnostic information is shown to the user, who decides whether to copy it into a bug report.
+- **R-SEC-42** Nothing about the user is stored server-side by NymphMist (principle 4), which keeps the deployment out of the scope of most data-protection obligations beyond those of the DAV server itself.
+
+### Supply chain
+
+- **R-SEC-50** Few runtime dependencies, each justified in a decision record or in the dependency list of the milestone that introduces it. Lockfile committed; automated update pull requests; `npm audit` or OSV scanning and CodeQL in continuous integration; licences checked for AGPL compatibility.
+- **R-SEC-51** Release builds are reproducible from the tagged source and published with a software bill of materials.
+
+### Embedding
+
+- **R-SEC-60** Events emitted to a host page never contain credentials (R-EMB-7). If `postMessage` is ever used for framed embedding, every message is checked against an explicit allowlist of origins.
