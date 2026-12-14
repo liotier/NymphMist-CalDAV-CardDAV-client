@@ -21,7 +21,7 @@
 - **R-ARCH-1** The core has no dependency on rendering APIs (no `document`, no custom elements). It runs in a browser window, a Web Worker and Node.js. Platform services it needs (XML parsing, storage, `fetch`) are injected through interfaces with browser and Node implementations.
 - **R-ARCH-2** The elements depend on the core's public API only. The app shell depends on both. Nothing depends on the app shell.
 - **R-ARCH-3** No global mutable state anywhere. All state hangs off a `Session` object (one per signed-in account); several sessions may coexist in one page (for instance in tests or in a host application).
-- **R-ARCH-4** Long or large operations (parsing an import of thousands of items, recurrence expansion over long ranges, full synchronisation) can run in a Web Worker without code changes, which follows from R-ARCH-1.
+- **R-ARCH-4** Long or large operations (parsing an import of thousands of items, recurrence expansion over long ranges, parsing the objects of a full synchronisation) can run in a Web Worker without code changes, which follows from R-ARCH-1. WebDAV XML is the exception: `DOMParser` and `XMLSerializer` are exposed to windows only ([HTML standard](https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#the-domparser-interface)), so requests are built and multistatus responses parsed on the main thread; the iCalendar and vCard text they carry can be handed to a worker.
 
 ## 2.2 Core modules
 
@@ -31,10 +31,10 @@
 | `discovery` | From a starting point to a principal, its home sets and its collections ([protocol](03-protocol.md) 3.3). |
 | `sync` | Incremental synchronisation per collection: sync-collection, ctag fallback, multiget batching ([protocol](03-protocol.md) 3.4). |
 | `store` | Local cache of collections and object resources (original text, parsed form, ETag, href); IndexedDB in browsers, memory elsewhere. |
-| `model` | Parsing and serialisation through ical.js (jCal/jCard); editing view models for events and contacts that mutate the parsed tree in place ([data model](04-data-model.md)). |
-| `recurrence` | Expansion of recurring events over a time range, with overrides and exclusions. |
-| `timezones` | Resolution of TZIDs (IANA, Windows, legacy prefixes), VTIMEZONE generation, conversions. |
-| `merge` | Three-way merge of a base, a local and a remote version of an object ([features](05-features-and-ux.md) 5.5). |
+| `model` | Lossless content-line tree of each object and its serialisation ([ADR 0013](../decisions/0013-content-line-model.md)); value decoding; editing view models for events and contacts whose edits are applied to the tree ([data model](04-data-model.md)). |
+| `recurrence` | Expansion of recurring events over a time range, with overrides and exclusions, through ical.js. |
+| `timezones` | Resolution of TZIDs (IANA, Windows, legacy prefixes) against the platform's database, VTIMEZONE generation, conversions ([ADR 0009](../decisions/0009-time-zone-data.md)). |
+| `merge` | Replay of the user's edit onto the server's current version of an object after a conflict ([features](05-features-and-ux.md) 5.5). |
 | `io` | Import and export of `.ics` and `.vcf` files. |
 | `preferences` | User preferences stored on the DAV server, with a local fallback. |
 
@@ -59,12 +59,13 @@ Custom elements named `nm-*`, for example `nm-sign-in`, `nm-calendar-view`, `nm-
 
 | Data | Where | Why |
 |---|---|---|
-| Credentials | Memory; `sessionStorage` for the lifetime of the tab ([security](06-security.md) R-SEC-10) | Never persisted beyond the tab; never on any server of ours |
-| Cached collections and objects | IndexedDB, per server and user | Fast start, offline reading; a cache only, never the source of truth |
+| Credentials | Memory and `sessionStorage`, for the lifetime of the tab ([security](06-security.md) R-SEC-10, [ADR 0014](../decisions/0014-credentials-for-the-tab-lifetime.md)) | A reload does not sign the user out; browsers may write `sessionStorage` to disk for session restore, an accepted exposure; never on any server of ours |
+| Cached collections and objects | IndexedDB, per server and user, kept by default (R-SEC-43) | Fast start, offline reading; a cache only, never the source of truth |
 | User preferences | On the DAV server (dead property on the principal or a dedicated collection), local fallback | Follow the user across browsers; survive corporate storage wiping |
 | Deployment configuration | Static `config.json` served with the application | Set by the administrator; contains no secret |
 
 - **R-ARCH-7** Losing the local cache never loses data: everything in it can be rebuilt from the server, except unsaved edits, which the user is warned about before leaving the page.
+- **R-ARCH-8** Several tabs of one deployment share the cache. Synchronisation of a collection is serialised across tabs with the Web Locks API, and a tab that changes the cache announces it on a `BroadcastChannel`, so that the other tabs refresh their views. Credentials live in each tab's `sessionStorage`, so a new tab may require signing in again.
 
 ## 2.6 Repository layout (target)
 

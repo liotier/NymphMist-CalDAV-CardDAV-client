@@ -1,6 +1,6 @@
 # 0007 - TypeScript, npm workspaces, Vite, Vitest
 
-- Status: Proposed (confirmed or amended in M0)
+- Status: Proposed (confirmed or amended in M0a)
 - Date: 2026-12-14
 
 ## Context
@@ -14,7 +14,7 @@ The code is written mostly by coding agents working from this specification, one
 - **Vite** to build the application (static output) and serve it in development.
 - **Vitest** for unit tests of the core under Node.js.
 - **ESLint** with the security and regular-expression rules of [quality](../spec/09-quality.md) 9.2.
-- **XML in Node.js**: the core uses the platform `DOMParser` in browsers; under Node.js an injected namespace-aware DOM implementation (candidate: `@xmldom/xmldom`), to be confirmed in M0.
+- **XML in Node.js**: the core uses the platform `DOMParser` in browsers; under Node.js an injected namespace-aware DOM implementation (candidate: `@xmldom/xmldom`), to be confirmed in M1 with the transport. `DOMParser` is not exposed to Web Workers (R-ARCH-4), so the browser bundle never needs this implementation.
 
 ## Alternatives considered
 

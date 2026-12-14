@@ -68,6 +68,7 @@ These principles arbitrate every decision; a decision record that departs from o
 - **ETag** - the version identifier of a resource, used for conditional writes.
 - **Sync token** - an opaque marker for incremental synchronisation ([RFC 6578](https://www.rfc-editor.org/rfc/rfc6578)). **ctag** - an older, non-standard collection version marker (calendarserver.org).
 - **Origin** - scheme, host and port of a URL ([RFC 6454](https://www.rfc-editor.org/rfc/rfc6454)). Same origin means all three are identical; two sub-domains of one domain are different origins.
+- **Content line** - one logical line of an iCalendar or vCard object (a property, or a `BEGIN`/`END` delimiter), possibly folded over several physical lines ([RFC 5545 section 3.1](https://www.rfc-editor.org/rfc/rfc5545#section-3.1)).
 - **jCal / jCard** - the JSON forms of iCalendar ([RFC 7265](https://www.rfc-editor.org/rfc/rfc7265)) and vCard ([RFC 7095](https://www.rfc-editor.org/rfc/rfc7095)), isomorphic to the text formats.
 - **iTIP / iMIP** - the scheduling protocol for invitations and replies ([RFC 5546](https://www.rfc-editor.org/rfc/rfc5546)), and its transport over e-mail ([RFC 6047](https://www.rfc-editor.org/rfc/rfc6047)).
 - **Headless core** - the part of NymphMist that has no user interface: protocol, synchronisation, storage, data model.

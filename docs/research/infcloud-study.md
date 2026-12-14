@@ -4,7 +4,7 @@ Conducted on 2026-12-14, before the specification was written ([ADR 0001](../dec
 
 ## Material
 
-- Official archive: <https://inf-it.com/open-source/download/InfCloud_0.13.1.zip>, SHA-256 `9fa95edd2dcc2b864a10b503ab9220895ea28d4c5541ab02117de1511d5464d4`. This is the reference for differential tests (9.3).
+- Official archive: <https://inf-it.com/open-source/download/InfCloud_0.13.1.zip>, SHA-256 `9fa95edd2dcc2b864a10b503ab9220895ea28d4c5541ab02117de1511d5464d4`. This is the reference for any comparison with InfCloud's behaviour.
 - A Git import of the same release, [liotier/InfcloudBeyond-CalDAV-CardDAV-web-client](https://github.com/liotier/InfcloudBeyond-CalDAV-CardDAV-web-client), used for the study and kept unchanged. It lacks 28 files of the archive (24 SVG icons, three Roboto fonts, `auth/.htaccess`), so tests should use the archive.
 - [Inf-IT's product page](https://inf-it.com/open-source/clients/infcloud/): latest release 0.13.1 of 2015-09-22, AGPL-3.0 ("or any later version").
 - File and line references below are to the archive's contents.
@@ -35,7 +35,7 @@ The features retained are marked "IC" in [features](../spec/05-features-and-ux.m
 | XML request bodies concatenated from server-supplied values (sync tokens, hrefs) | `webdav_protocol.js:2686`, `:3296`, `:4798` | R-PROTO-2 |
 | XML matched by local name after stripping prefixes, ignoring namespaces | `common.js:23` (`filterNsNode`) | R-PROTO-3 |
 | PHP auth helper: LDAP injection (`auth/plugins/ldap.inc:20`), `Access-Control-Allow-Origin: *` with credentials, the user's password returned to the browser in XML, an `.htaccess` that protects nothing on Apache 2.3 and later | `auth/` | ADR 0005 (no server component) |
-| Hand-written regular-expression parsers applied to server data; SonarCloud flags 121 expressions prone to catastrophic backtracking | `vcalendar_rfc_regex.js`, `vcard_rfc_regex.js` | ADR 0004, R-SEC-22 |
+| Hand-written regular-expression parsers applied to server data; SonarCloud flags 121 expressions prone to catastrophic backtracking | `vcalendar_rfc_regex.js`, `vcard_rfc_regex.js` | ADR 0013, R-SEC-22 |
 | About 240 global variables shared by 13 scripts; no modules, no tests | everywhere | R-ARCH-3 |
 | FullCalendar 1.5.4 (2011) forked in place to add multi-week and task views | `lib/fullcalendar.js` | ADR 0008 |
 | jQuery 2.1.4 and jQuery UI 1.11.4, both with public CVEs (for example [CVE-2020-11022](https://nvd.nist.gov/vuln/detail/CVE-2020-11022), [CVE-2021-41184](https://nvd.nist.gov/vuln/detail/CVE-2021-41184)) | `lib/` | R-SEC-50 |

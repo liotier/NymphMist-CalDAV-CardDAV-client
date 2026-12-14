@@ -28,9 +28,18 @@ Two sub-domains of one domain are different origins (scheme, host and port must 
 
 DAV responses contain absolute paths, so the DAV server must know it is mounted under `/dav/` on this host. Radicale learns it from the `X-Script-Name` header, per request, which lets one Radicale instance serve `/` on one host and `/dav/` on the other. SabreDAV-based servers use a base URI setting, Nextcloud `overwritewebroot`. The proxy must not rewrite XML bodies.
 
-Illustrative nginx configuration (validated against Radicale in M0; TLS directives omitted):
+Illustrative nginx configuration (TLS directives omitted); the validated version lives in `deploy/nginx/` from M0b:
 
 ```nginx
+# http context. Hashed build assets are immutable; index.html and config.json are
+# revalidated at each load; DAV responses keep the DAV server's own caching headers
+# (an empty value adds no header).
+map $uri $nm_cache_control {
+    ~^/assets/  "public, max-age=31536000, immutable";
+    ~^/dav/     "";
+    default     "no-cache";
+}
+
 server {
     listen 443 ssl;
     server_name nymphmist.example.org;
@@ -38,7 +47,9 @@ server {
     root /srv/nymphmist;
     index index.html;
 
-    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
+    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types lit-html" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;
+    add_header Cache-Control $nm_cache_control always;
     add_header Strict-Transport-Security "max-age=63072000" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header Referrer-Policy "no-referrer" always;
@@ -74,9 +85,9 @@ When the application cannot share an origin with the DAV server, the DAV server 
 
 Radicale can send static headers through its `[headers]` configuration section; nginx can add them on the DAV host. Costs compared with same origin: `connect-src` must name the DAV origin; most requests need a preflight; whether wrong credentials raise a browser dialog depends on the DAV server.
 
-## 8.4 Feed fetcher (optional, M7)
+## 8.4 Feed fetcher (optional, M9)
 
-Needed only for read-only subscriptions to third-party feeds (R-DATA-61). nginx alone cannot fetch arbitrary URLs safely (no protection against private addresses or DNS rebinding), so the fetcher is a small stateless service with the protections of R-SEC-31, mounted under a path of the application's origin (for example `/feeds/`). Its implementation language and packaging are decided in M7.
+Needed only for read-only subscriptions to third-party feeds (R-DATA-61). nginx alone cannot fetch arbitrary URLs safely (no protection against private addresses or DNS rebinding), so the fetcher is a small stateless service with the protections of R-SEC-31, mounted under a path of the application's origin (for example `/feeds/`). Its implementation language and packaging are decided in M9.
 
 ## 8.5 Corporate environments (persona P1)
 

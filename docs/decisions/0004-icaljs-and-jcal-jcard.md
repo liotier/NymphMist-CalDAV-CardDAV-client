@@ -1,6 +1,6 @@
 # 0004 - ical.js, with jCal and jCard as internal representation
 
-- Status: Accepted
+- Status: Superseded by [0013](0013-content-line-model.md) on 2026-12-14: a round-trip experiment showed that ical.js's serialiser damages untouched parameters ([research note](../research/icaljs-round-trip.md)). ical.js remains a dependency, for values and recurrence.
 - Date: 2026-12-14
 
 ## Context

@@ -17,22 +17,24 @@ Read in order. Requirements are numbered so that tests, commits and decisions ca
 
 ## Decisions (`decisions/`)
 
-Architecture Decision Records: one decision per file, with context, the decision, its consequences and its status (Accepted, Proposed or Open). A decision changes only through a new or amended record.
+Architecture Decision Records: one decision per file, with context, the decision, its consequences and its status (Accepted, Proposed, Open or Superseded). A decision changes only through a new or amended record.
 
 | # | Decision | Status |
 |---|---|---|
 | [0001](decisions/0001-greenfield-from-specification.md) | New code base written from a specification; InfCloud as reference only | Accepted |
 | [0002](decisions/0002-headless-core-and-web-components.md) | Headless core, Web Components, thin application shell | Accepted |
 | [0003](decisions/0003-lit.md) | Lit for the user interface components | Accepted |
-| [0004](decisions/0004-icaljs-and-jcal-jcard.md) | ical.js, with jCal and jCard as internal representation | Accepted |
+| [0004](decisions/0004-icaljs-and-jcal-jcard.md) | ical.js, with jCal and jCard as internal representation | Superseded by 0013 |
 | [0005](decisions/0005-no-server-state-same-origin-proxy.md) | No server-side state; stateless same-origin reverse proxy | Accepted |
 | [0006](decisions/0006-browser-support-policy.md) | Browser support policy | Accepted |
 | [0007](decisions/0007-typescript-and-tooling.md) | TypeScript, npm workspaces, Vite, Vitest | Proposed |
 | [0008](decisions/0008-calendar-view-component.md) | Calendar view component | Open |
-| [0009](decisions/0009-time-zone-data.md) | Time-zone data source | Open |
+| [0009](decisions/0009-time-zone-data.md) | Time-zone model and data source: platform database, VTIMEZONE generated at runtime | Accepted |
 | [0010](decisions/0010-end-to-end-test-tooling.md) | End-to-end test tooling | Open |
 | [0011](decisions/0011-single-account-per-session.md) | One account per session | Accepted |
 | [0012](decisions/0012-licence.md) | AGPL-3.0-or-later, attribution of borrowed code | Accepted |
+| [0013](decisions/0013-content-line-model.md) | Lossless content-line model; ical.js for values and recurrence | Accepted |
+| [0014](decisions/0014-credentials-for-the-tab-lifetime.md) | Credentials kept for the lifetime of the tab | Accepted |
 
 ## Research (`research/`)
 
@@ -41,3 +43,4 @@ What we learned before writing the specification, kept so that nobody has to lea
 - [InfCloud study](research/infcloud-study.md) - what InfCloud 0.13.1 got right, what it got wrong, and the knowledge worth keeping.
 - [Prior art](research/prior-art.md) - clients, libraries and guides surveyed, with licences and what we take from each.
 - [Radicale notes](research/radicale.md) - the reference server's capabilities, by version.
+- [ical.js round-trip experiment](research/icaljs-round-trip.md) - what ical.js changes in untouched objects, and why the core keeps its own content-line model.

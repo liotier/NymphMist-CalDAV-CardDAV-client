@@ -4,7 +4,7 @@ NymphMist is a standards-first CalDAV/CardDAV web client. Read `README.md`, then
 
 ## Where the project stands
 
-- The specification (`docs/spec/`), the decision records (`docs/decisions/`) and the research behind them (`docs/research/`) are written. Implementation proceeds milestone by milestone, starting with M0 in `docs/spec/10-milestones.md`.
+- The specification (`docs/spec/`), the decision records (`docs/decisions/`) and the research behind them (`docs/research/`) are written. Implementation proceeds milestone by milestone, starting with M0a in `docs/spec/10-milestones.md`.
 - Work on one milestone (or one clearly bounded part of one) per session. Before writing code, read the chapters and decision records that milestone cites.
 
 ## Binding rules
@@ -26,7 +26,7 @@ NymphMist is a standards-first CalDAV/CardDAV web client. Read `README.md`, then
 
 ## Reference material
 
-- InfCloud 0.13.1, for knowledge and differential tests: the official archive (URL and SHA-256 in `docs/research/infcloud-study.md`). The Git import `liotier/InfcloudBeyond-CalDAV-CardDAV-web-client` is a frozen research reference: read it, never modify it.
+- InfCloud 0.13.1, for knowledge: the official archive (URL and SHA-256 in `docs/research/infcloud-study.md`). The Git import `liotier/InfcloudBeyond-CalDAV-CardDAV-web-client` is a frozen research reference: read it, never modify it.
 
 ## Writing style for documentation
 

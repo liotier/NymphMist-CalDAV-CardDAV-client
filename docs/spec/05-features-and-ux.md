@@ -6,31 +6,31 @@ Priorities: **Must**, **Should**, **Could**, **Won't (now)**. "IC" marks feature
 
 | Feature | Priority | Milestone | Notes |
 |---|---|---|---|
-| Month, week, day and agenda (list) views | Must | M1 | IC |
-| Multi-week view (configurable number of weeks) | Should | M1 | IC |
-| Several calendars overlaid, colour per calendar, visibility toggles | Must | M1 | IC |
-| Navigation, "today", mini-month date picker | Must | M1 | IC |
-| Display in a chosen time zone | Should | M1 | IC |
-| Week start, business hours, weekend days | Should | M1 | IC; defaults from locale |
-| Event preview on hover or focus | Should | M1 | IC |
-| Keyboard navigation in views | Must | M1 | IC |
-| Create, edit, delete, duplicate events | Must | M2 | IC |
-| Drag and drop to move, resize to change duration | Must | M2 | IC |
-| Move an event to another calendar | Must | M2 | IC |
-| Recurrence editor (common patterns + "custom rule" preservation) | Must | M2 | IC |
-| Alarms editor | Must | M2 | IC |
-| Categories with suggestions from the calendar | Should | M2 | IC |
-| Privacy (CLASS), show as busy/free (TRANSP), status | Should | M2 | IC (CLASS) |
-| Colour per event, conference link (RFC 7986) | Could | M2 | |
-| Create, rename, recolour, delete calendars | Should | M2 | R-PROTO-40 on delete |
-| Read-only calendars detected from privileges | Must | M1 | IC had it as configuration |
-| Alarm notifications while a tab is open | Should | M6 | IC; Notification API, optional |
-| Search events | Should | M6 | |
-| Background calendars (displayed, de-emphasised) | Could | M6 | IC |
+| Month, week, day and agenda (list) views | Must | M5 | IC |
+| Multi-week view (configurable number of weeks) | Should | M5 | IC |
+| Several calendars overlaid, colour per calendar, visibility toggles | Must | M5 | IC |
+| Navigation, "today", mini-month date picker | Must | M5 | IC |
+| Display in a chosen time zone | Should | M5 | IC |
+| Week start, business hours, weekend days | Should | M5 | IC; defaults from locale |
+| Event preview on hover or focus | Should | M5 | IC |
+| Keyboard navigation in views | Must | M5 | IC |
+| Create, edit, delete, duplicate events | Must | M6 | IC |
+| Drag and drop to move, resize to change duration | Must | M6 | IC |
+| Move an event to another calendar | Must | M6 | IC |
+| Recurrence editor (common patterns + "custom rule" preservation) | Must | M6 | IC |
+| Alarms editor | Must | M6 | IC |
+| Categories with suggestions from the calendar | Should | M6 | IC |
+| Privacy (CLASS), show as busy/free (TRANSP), status | Should | M6 | IC (CLASS) |
+| Colour per event, conference link (RFC 7986) | Could | M6 | |
+| Create, rename, recolour, delete calendars | Should | M6 | R-PROTO-40 on delete |
+| Read-only calendars detected from privileges | Must | M5 | IC had it as configuration |
+| Alarm notifications while a tab is open | Should | M8 | IC; Notification API, optional |
+| Search events | Should | M8 | |
+| Background calendars (displayed, de-emphasised) | Could | M8 | IC |
 | Delegated calendars (calendar-proxy) | Could | later | IC; not supported by Radicale |
-| Read-only subscriptions | Should | M7 | G9 |
-| Free/busy | Could | M7 | G10 |
-| Attendees from the address book; server scheduling | Could | M8 | G11 |
+| Read-only subscriptions | Should | M9 | G9 |
+| Free/busy | Could | M9 | G10 |
+| Attendees from the address book; server scheduling | Could | M10 | G11 |
 | Print layout | Won't (now) | | A print style sheet is a Could later |
 
 ## 5.2 Contacts
@@ -42,7 +42,7 @@ Priorities: **Must**, **Should**, **Could**, **Won't (now)**. "IC" marks feature
 | Search over all fields and categories | Must | M3 | IC |
 | Configurable name display and sort order (last/first/middle) | Should | M3 | IC |
 | Company contacts, optional grouping by company | Should | M3 | IC |
-| Contact view with actions: `tel:`, `mailto:`, URLs, maps | Must | M3 | IC; scheme allowlist R-SEC-20 |
+| Contact view with actions: `tel:`, `mailto:`, URLs, maps | Must | M3 | IC; scheme allowlist R-SEC-3 |
 | Groups: display (three models, R-DATA-12) | Must | M3 | IC (Apple groups) |
 | Full editor (R-DATA-15), custom labels (R-DATA-13) | Must | M4 | IC |
 | Photo upload, crop, resize; photo from URL | Must / Could | M4 | IC |
@@ -56,14 +56,14 @@ Priorities: **Must**, **Should**, **Could**, **Won't (now)**. "IC" marks feature
 
 | Feature | Priority | Milestone |
 |---|---|---|
-| Sign-in with discovery ([chapter 7](07-sign-in-and-discovery.md)) | Must | M1 |
-| Conflict merge dialog (5.5) | Must | M2 |
-| Import and export (R-DATA-40 to 52) | Must | M5 |
-| Preferences stored on the server (R-PROTO-50) | Should | M6 |
-| Interface languages seeded from InfCloud's 15 translations | Should | M6 |
-| Offline reading from the cache, clearly signalled | Should | M6 |
-| Manual "refresh now" | Must | M1 |
-| Link to the source code of the deployed version (AGPL section 13) | Must | M1 |
+| Sign-in with discovery ([chapter 7](07-sign-in-and-discovery.md)) | Must | M2 |
+| Conflict merge dialog (5.5) | Must | M4 |
+| Import and export (R-DATA-40 to 52) | Must | M7 |
+| Preferences stored on the server (R-PROTO-50) | Should | M8 |
+| Interface languages seeded from InfCloud's 15 translations | Should | M8 |
+| Offline reading from the cache in an open tab, clearly signalled (a reload while offline would need a service worker, which persona P1's policies may block: not planned) | Should | M8 |
+| Manual "refresh now" | Must | M2 |
+| Link to the source code of the deployed version (AGPL section 13) | Must | M2 |
 | Sharing management (server-specific APIs) | Won't (now) | |
 
 ## 5.4 Interaction principles
@@ -78,10 +78,10 @@ Priorities: **Must**, **Should**, **Could**, **Won't (now)**. "IC" marks feature
 
 A conflict occurs when a PUT or DELETE with `If-Match` receives 412: someone else changed or deleted the object since we loaded it.
 
-- **R-UX-1** Every editing session keeps the **base**: the parsed object as loaded before the edit (needed for round-tripping anyway, R-DATA-1).
-- **R-UX-2** On 412, the core fetches the server's current version (**theirs**) and performs a three-way merge with the base and the user's version (**mine**) at property level:
-  - property identity: name plus, for properties that may repeat, a key (ATTENDEE: normalised address; TEL, EMAIL, IMPP, URL: normalised value; ADR: all components; VALARM: its UID where present, otherwise trigger and action); components are identified by UID and RECURRENCE-ID;
-  - changed on one side only: take that side; changed identically on both: take it; changed differently on both: conflict.
+- **R-UX-1** Every editing session keeps the **base** - the object as loaded before the edit - and records the user's edit as a list of field operations on it: set a value, add, change or remove an item of a multi-valued field. R-DATA-1 requires this record anyway.
+- **R-UX-2** On 412, the core fetches the server's current version (**theirs**) and replays the user's operations on it (**mine**). Properties the user did not touch need no comparison: theirs already carries their current value.
+  - An operation conflicts when theirs changed the same field, or the same item, since the base, to a different value; the same change on both sides is no conflict.
+  - Items of multi-valued fields (TEL, EMAIL, IMPP, URL, ADR, ATTENDEE, VALARM...) are matched between base and theirs by content, then by position among items of the same kind; an item the user changed but that theirs removed is a conflict. Components are identified by UID and RECURRENCE-ID.
 - **R-UX-3** Without conflicts, the merged object is saved automatically (`If-Match` with the new ETag) and the user is told that someone else's changes were merged.
 - **R-UX-4** With conflicts, a dialog lists only the conflicting fields, side by side, with "mine" or "theirs" per field and "keep both" for multi-valued properties; non-conflicting merged changes are summarised. Saving retries with the latest ETag; if the object changed again meanwhile, the process repeats.
 - **R-UX-5** If the object was deleted on the server (404 on fetch): offer to recreate it (`If-None-Match: *`) or to discard the edit.
@@ -96,8 +96,8 @@ A conflict occurs when a PUT or DELETE with `If-Match` receives 412: someone els
 
 ## 5.7 Localisation
 
-- **R-UX-20** All strings come from message catalogues; no string is concatenated from fragments. Plural and gender rules through `Intl.PluralRules` or a message-format library.
-- **R-UX-21** Dates, times, numbers and lists are formatted with `Intl`; the first day of the week and the weekend come from the locale (`Intl.Locale` week information where available, a table otherwise), overridable.
+- **R-UX-20** All strings come from message catalogues; no string is concatenated from fragments. Plural and gender rules through `Intl.PluralRules` or a message-format library. The catalogue mechanism is chosen before the first user-visible string is written (M2).
+- **R-UX-21** Dates, times, numbers and lists are formatted with `Intl`; the first day of the week and the weekend come from the locale (`Intl.Locale.prototype.getWeekInfo()`, shipped in Firefox 153 and Chromium 130), overridable.
 - **R-UX-22** Right-to-left scripts are supported through logical CSS properties and `dir` handling.
 - **R-UX-23** InfCloud's 15 translations (cs, da, de, en, es, fr, hu, it, ja, nl, ru, sk, tr, uk, zh_CN) seed a translation memory; strings are re-keyed, not copied blindly.
 

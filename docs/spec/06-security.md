@@ -28,16 +28,16 @@ The [InfCloud study](../research/infcloud-study.md) found, among others: event t
 
 ### Content Security Policy and headers
 
-- **R-SEC-4** The reference deployment sends a strict policy, verified in M0 against Lit's use of constructable style sheets:
-  `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
+- **R-SEC-4** The reference deployment sends a strict policy, verified in M0a against Lit's use of constructable style sheets and its Trusted Types policy (named `lit-html`):
+  `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types lit-html`
   (`frame-ancestors` lists the host origins when NymphMist is embedded in a frame).
-- **R-SEC-5** Also sent: `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, a minimal `Permissions-Policy`, `Cross-Origin-Opener-Policy: same-origin`.
+- **R-SEC-5** Also sent: `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, a `Permissions-Policy` denying the features NymphMist does not use (camera, microphone, geolocation, payment, USB), `Cross-Origin-Opener-Policy: same-origin`.
 - **R-SEC-6** End-to-end tests fail on any CSP violation report.
-- **R-SEC-7** Trusted Types enforcement is added as defence in depth once Firefox supports it; it must not be the only defence.
+- **R-SEC-7** Trusted Types are enforced (R-SEC-4) as defence in depth: they ship in Chromium 83 and Firefox 148, hence in the current Firefox ESR, 153 ([MDN browser-compat-data](https://github.com/mdn/browser-compat-data)). They must not be the only defence.
 
 ### Credentials and session
 
-- **R-SEC-10** The password is held in memory and in `sessionStorage` for the lifetime of the tab, so that a reload does not sign the user out. It is never written to `localStorage`, IndexedDB, cookies, logs or any server of ours. Sign-out clears it. (Any script running in the page could read it from memory as well as from `sessionStorage`; R-SEC-1 to R-SEC-4 are the defence, not the choice of storage.)
+- **R-SEC-10** The password is held in memory and in `sessionStorage` for the lifetime of the tab, so that a reload does not sign the user out ([ADR 0014](../decisions/0014-credentials-for-the-tab-lifetime.md)). Browsers may write `sessionStorage` to disk to restore tabs after a restart; this exposure is accepted, because an adversary who can read the browser profile can equally read the screen and the process memory. The password is never written to `localStorage`, IndexedDB, cookies, logs or any server of ours. Sign-out clears it. (Any script running in the page could read it from memory as well as from `sessionStorage`; R-SEC-1 to R-SEC-7 are the defence, not the choice of storage.)
 - **R-SEC-11** The sign-in form uses `autocomplete="username"` and `autocomplete="current-password"` so that the browser's password manager can fill it.
 - **R-SEC-12** Credentials are sent only to the configured DAV origin (the application's own origin in the reference deployment), over HTTPS.
 - **R-SEC-13** On a 401 during a session, the user is asked to sign in again without losing unsaved edits.
@@ -59,6 +59,7 @@ The [InfCloud study](../research/infcloud-study.md) found, among others: event t
 - **R-SEC-40** No request to any origin other than the application's own (no CDN, web fonts, analytics, error reporting or update check).
 - **R-SEC-41** No telemetry. Diagnostic information is shown to the user, who decides whether to copy it into a bug report.
 - **R-SEC-42** Nothing about the user is stored server-side by NymphMist (principle 4), which keeps the deployment out of the scope of most data-protection obligations beyond those of the DAV server itself.
+- **R-SEC-43** The IndexedDB cache of calendar and contact data is kept by default, for the reason given in R-SEC-10 ([ADR 0014](../decisions/0014-credentials-for-the-tab-lifetime.md)); "forget data on this browser" (R-SIGN-11) erases it.
 
 ### Supply chain
 

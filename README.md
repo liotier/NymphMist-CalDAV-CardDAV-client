@@ -6,7 +6,7 @@ NymphMist is a client and nothing else. It brings no server, no mail, no notes, 
 
 ## Status
 
-Specification phase: there is no application code yet. The specification, the architecture decisions and the research behind them are in [`docs/`](docs/README.md). Implementation starts with milestone M0 in [`docs/spec/10-milestones.md`](docs/spec/10-milestones.md).
+Specification phase: there is no application code yet. The specification, the architecture decisions and the research behind them are in [`docs/`](docs/README.md). Implementation starts with milestone M0a in [`docs/spec/10-milestones.md`](docs/spec/10-milestones.md).
 
 ## Principles
 

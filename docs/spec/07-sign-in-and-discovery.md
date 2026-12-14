@@ -15,7 +15,7 @@ In the reference deployment (same origin, pinned DAV base), signing in means typ
 
 ## 7.3 First run
 
-After the first successful discovery, the user sees the calendars and address books found, with their colours, and chooses which are shown (default: all event calendars and all address books). Task-only calendars are listed separately as "not event calendars" and cannot be selected for events. If no collection exists, the user is offered to create a first calendar and a first address book. Choices are stored as preferences (R-PROTO-50).
+After the first successful discovery, the user sees the calendars and address books found, with their colours, and chooses which are shown (default: all event calendars and all address books). Task-only calendars are listed separately as "not event calendars" and cannot be selected for events. If no collection exists, the user is told so; creating a first address book or calendar is offered from the milestones that introduce collection management (M4, M6). Choices are stored locally, then on the server once server-side preferences exist (R-PROTO-50, M8): the read-only milestones issue no write (R-PROTO-21).
 
 ## 7.4 Diagnostics
 

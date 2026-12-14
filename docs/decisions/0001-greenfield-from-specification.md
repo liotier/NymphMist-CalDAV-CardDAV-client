@@ -11,10 +11,10 @@ Migrating incrementally (the strangler-fig pattern) is worth its cost when an ex
 
 ## Decision
 
-Write NymphMist as a new code base from this specification. Use InfCloud as a source of knowledge (features, quirks, translations), as a differential test reference, and as code that may be borrowed under the AGPL with attribution - never as scaffolding.
+Write NymphMist as a new code base from this specification. Use InfCloud as a source of knowledge (features, quirks, translations) and as code that may be borrowed under the AGPL with attribution - never as scaffolding.
 
 ## Consequences
 
 - The specification and the fixture corpus must capture what InfCloud knew; the research documents record it.
 - No time is spent fixing or packaging InfCloud.
-- InfCloud's interoperability record becomes a test target: NymphMist must preserve at least what InfCloud preserved (9.3).
+- InfCloud's interoperability record is subsumed by R-DATA-1 to R-DATA-3, which require every untouched line to survive an edit - more than InfCloud preserved. The differential test against InfCloud first planned here was dropped on 2026-12-14: it added no information and required driving an interface that no longer starts in current browsers.

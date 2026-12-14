@@ -16,8 +16,8 @@ Levels: **Must** (required for the milestone that introduces the feature), **Sho
 | [RFC 5689](https://www.rfc-editor.org/rfc/rfc5689) Extended MKCOL | Creating address books | Should |
 | [RFC 6578](https://www.rfc-editor.org/rfc/rfc6578) Collection synchronisation | sync-collection REPORT | Must (with ctag fallback) |
 | [RFC 6764](https://www.rfc-editor.org/rfc/rfc6764) Service discovery | `/.well-known/caldav` and `/.well-known/carddav`; DNS SRV/TXT impossible from a browser | Must (well-known only) |
-| [RFC 7240](https://www.rfc-editor.org/rfc/rfc7240) Prefer, [RFC 8144](https://www.rfc-editor.org/rfc/rfc8144) Prefer in WebDAV | `return=representation` on PUT; `return=minimal` on PROPFIND | Should |
-| [RFC 6638](https://www.rfc-editor.org/rfc/rfc6638) CalDAV scheduling | Detect `calendar-auto-schedule`; `Schedule-Tag`, `If-Schedule-Tag-Match`; outbox free/busy | Could (G11) |
+| [RFC 7240](https://www.rfc-editor.org/rfc/rfc7240) Prefer, [RFC 8144](https://www.rfc-editor.org/rfc/rfc8144) Prefer in WebDAV | `return=minimal` on PROPFIND | Could |
+| [RFC 6638](https://www.rfc-editor.org/rfc/rfc6638) CalDAV scheduling | Detect `calendar-auto-schedule` and warn before writes that make the server notify attendees (R-PROTO-38); `SCHEDULE-AGENT` on import (R-DATA-47); `Schedule-Tag`, `If-Schedule-Tag-Match`; outbox free/busy | Detection, warning and import Must (from the milestones that write events); the rest Could (G11) |
 | [RFC 7809](https://www.rfc-editor.org/rfc/rfc7809) Time zones by reference | Accept objects without VTIMEZONE | Must (reading); we always write VTIMEZONE |
 | [RFC 4331](https://www.rfc-editor.org/rfc/rfc4331) Quota | Display quota if available | Could |
 | [RFC 5995](https://www.rfc-editor.org/rfc/rfc5995) POST to add members | Alternative to PUT for creation | Out (PUT with client-chosen name suffices) |
@@ -50,27 +50,31 @@ Input: a DAV base pinned by the deployment (reference case), or a URL or e-mail 
 
 ## 3.4 Synchronisation
 
+Per account, at each refresh: one `PROPFIND` Depth 1 on each home set returns the `sync-token` and `getctag` of every collection; only collections whose value changed since their last synchronisation, or that were never synchronised, are synchronised (R-PROTO-22). In the steady state a refresh costs one request per home set, whatever the number of collections.
+
 Per collection:
 
 1. **sync-collection available** (`supported-report-set` contains it and a `sync-token` exists): `REPORT sync-collection`, sync-level 1, properties `getetag` (and `getcontenttype`), with the stored token (empty for the first run). Responses with status 200 list changed members; 404 lists removed members. A truncated response (507 on the request-URI, per RFC 6578) is followed by another request with the new token.
 2. **Token rejected** (403 or 409 with `DAV:valid-sync-token` precondition, or any other 4xx on a non-empty token): forget the token and perform a full synchronisation. Servers forget tokens; this is normal, not an error to show.
 3. **No sync-collection**: compare `getctag`; if unchanged, nothing to do. Otherwise list `getetag` of all members (`PROPFIND` Depth 1, or `calendar-query`/`addressbook-query` returning only `getetag`), and diff against the store.
 4. **Fetching content**: `calendar-multiget` / `addressbook-multiget` in batches (initially 100 hrefs, adaptive on timeouts), storing for each object its href, ETag and original text.
-5. **Scope**: whole collections are synchronised (recurrence expansion and search need every object). A time-range `calendar-query` is used only as a fallback for very large calendars on servers without sync-collection.
+5. **Scope**: whole collections are synchronised, whatever the component types they hold: recurrence expansion and search need every event, and the task resources of a mixed collection must be known in order to protect them (R-DATA-21, R-PROTO-40). A time-range `calendar-query` is used only as a fallback for very large calendars on servers without sync-collection.
 
 - **R-PROTO-20** Refresh triggers: sign-in; a configurable interval (default 2 minutes) while the page is visible; regaining visibility or focus; network coming back online; explicit "refresh".
-- **R-PROTO-21** Synchronisation never issues a write. Read-only milestones (M1, M3) are verifiable by asserting that no PUT, DELETE, MOVE, PROPPATCH, MKCOL or MKCALENDAR request was made.
+- **R-PROTO-21** Synchronisation never issues a write. Read-only milestones (M1, M2, M3, M5) are verifiable by asserting that no PUT, DELETE, MOVE, PROPPATCH, MKCOL or MKCALENDAR request was made.
+- **R-PROTO-22** A refresh starts with the home-set `PROPFIND` described above and synchronises only the collections it shows as changed or new.
 
 ## 3.5 Writes
 
 - **R-PROTO-30 Create**: `PUT` to `collection/` + new name, with `If-None-Match: *`. The name is a fresh UUID plus `.ics` or `.vcf`, independent of the object's UID. A 412 means the name exists: generate a new one.
 - **R-PROTO-31 Update**: `PUT` with `If-Match: <stored ETag>`. A 412 starts the conflict flow ([features](05-features-and-ux.md) 5.5).
-- **R-PROTO-32 After a write**: if the response carries an `ETag` and no `Preference-Applied: return=representation` body differing from what was sent, store that ETag. If it carries no ETag, or a body, the server may have modified the object: store the returned representation, or `GET` it.
+- **R-PROTO-32 After a write**: a strong `ETag` in the response means that the server stored exactly the bytes sent, since a server that stores anything else must not return one ([RFC 4791 section 5.3.4](https://www.rfc-editor.org/rfc/rfc4791#section-5.3.4), [RFC 6352 section 6.3.2.3](https://www.rfc-editor.org/rfc/rfc6352#section-6.3.2.3)); the sent text and that ETag are stored. A weak ETag, or none, means that the server may have modified the object: it is fetched again with `GET` before any further edit.
 - **R-PROTO-33 Delete**: `DELETE` with `If-Match`.
-- **R-PROTO-34 Move between collections** of the same account: `MOVE` with `Destination`, `Overwrite: F` and `If-Match`. If the server refuses MOVE (405, 501, 502), fall back to `PUT` in the target (same UID) then `DELETE` from the source, and report a partial failure if the second step fails.
+- **R-PROTO-34 Move between collections** of the same account: `MOVE` with `Destination`, `Overwrite: F` and `If-Match`. If the server refuses MOVE (405, 501, 502), fall back to `PUT` in the target (same UID) then `DELETE` from the source, and report a partial failure if the second step fails. The source is never deleted before the copy has succeeded; a server that refuses the copy (for instance because it enforces UID uniqueness across collections) leaves both collections unchanged.
 - **R-PROTO-35** Respect `max-resource-size` (and `max-image-size` where advertised) before sending.
 - **R-PROTO-36 Content types**: `text/calendar; charset=utf-8`, `text/vcard; charset=utf-8`.
 - **R-PROTO-37** Never write a resource the user did not edit (no "normalising" rewrites, no bulk upgrades of vCard versions).
+- **R-PROTO-38 Implicit scheduling.** A server that advertises `calendar-auto-schedule` in the `DAV` header of an `OPTIONS` response ([RFC 6638 section 2](https://www.rfc-editor.org/rfc/rfc6638#section-2)) sends invitations, updates and cancellations itself when an event with attendees is written or deleted. Before such a write, the interface says who will be notified. When the user is an attendee, deleting the event makes the server send a refusal unless `Schedule-Reply: F` is sent ([RFC 6638 section 8.1](https://www.rfc-editor.org/rfc/rfc6638#section-8.1)); the interface offers both. This applies from the first milestone that writes events, independently of the attendee features of G11.
 
 ## 3.6 Collection management
 
@@ -79,7 +83,7 @@ Per collection:
 
 ## 3.7 Preferences on the server
 
-- **R-PROTO-50** User preferences are stored as a dead property in the XML namespace `https://liotier.github.io/NymphMist-CalDAV-CardDAV-client/ns/` (an identifier, never fetched by servers; a page at that address documents the properties, from M6), on the principal; if the server refuses PROPPATCH there, in a dedicated hidden collection; if both fail, locally.
+- **R-PROTO-50** User preferences are stored as a dead property in the XML namespace `https://liotier.github.io/NymphMist-CalDAV-CardDAV-client/ns/` (an identifier, never fetched by servers; a page at that address documents the properties, from M8), on the principal; if the server refuses PROPPATCH there, in a dedicated hidden collection; if both fail, locally.
 
 ## 3.8 Known server and client quirks
 

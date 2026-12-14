@@ -1,6 +1,6 @@
 # 0010 - End-to-end test tooling
 
-- Status: Open (spike in M0)
+- Status: Open (decided in M0a)
 - Date: 2026-12-14
 
 ## Context
@@ -16,4 +16,4 @@ A combination is possible: BiDi for the blocking engines, Playwright for informa
 
 ## Decision
 
-To be taken at the end of the M0 spike, recorded here. The preference, all else being equal, goes to stock browsers through the standard protocol.
+To be taken in M0a, recorded here. The preference, all else being equal, goes to stock browsers through the standard protocol.

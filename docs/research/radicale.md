@@ -1,6 +1,6 @@
 # Radicale notes
 
-Radicale is the reference server for development and for the reference deployment. Sources: [documentation](https://radicale.org/v3.html) and [changelog](https://github.com/Kozea/Radicale/blob/master/CHANGELOG.md), read on 2026-12-14; the highest released version seen was 3.9.3. Some items were read through a summary of long pages and are marked "to verify"; M0 checks them against a running server.
+Radicale is the reference server for development and for the reference deployment. Sources: [documentation](https://radicale.org/v3.html) and [changelog](https://github.com/Kozea/Radicale/blob/master/CHANGELOG.md), read on 2026-12-14; the highest released version seen was 3.9.3. Some items were read through a summary of long pages and are marked "to verify"; M0b checks them against a running server.
 
 | Capability | Status | Since |
 |---|---|---|
@@ -20,4 +20,4 @@ Radicale is the reference server for development and for the reference deploymen
 | Authentication | none, denyall (default), htpasswd, remote_user, http_x_remote_user, http_remote_user, ldap, imap, oauth2, pam, dovecot | various |
 | Content-Security-Policy on its own web interface | strict on new configurations | 3.7.0 |
 
-Consequences for NymphMist: attendees are informational on Radicale (R-DATA-29); delegated calendars cannot be tested on it; preferences on the principal must be verified in M0, with the hidden-collection fallback ready (R-PROTO-50).
+Consequences for NymphMist: attendees are informational on Radicale (R-DATA-29); delegated calendars cannot be tested on it; preferences on the principal must be verified in M0b, with the hidden-collection fallback ready (R-PROTO-50).

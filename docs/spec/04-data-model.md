@@ -3,19 +3,20 @@
 ## 4.1 Formats
 
 - On the wire, objects are **iCalendar** ([RFC 5545](https://www.rfc-editor.org/rfc/rfc5545)) and **vCard** ([RFC 6350](https://www.rfc-editor.org/rfc/rfc6350) version 4.0, [RFC 2426](https://www.rfc-editor.org/rfc/rfc2426) version 3.0) text. They are not XML: only the WebDAV envelope (PROPFIND, REPORT, multistatus) is XML. XML forms of the data exist (xCal [RFC 6321](https://www.rfc-editor.org/rfc/rfc6321), xCard [RFC 6351](https://www.rfc-editor.org/rfc/rfc6351)) but servers rarely offer them; we do not use them.
-- Inside the core, objects are held in their **JSON forms, jCal and jCard**, as produced by [ical.js](https://github.com/kewisch/ical.js) ([ADR 0004](../decisions/0004-icaljs-and-jcal-jcard.md)). These are structural, lossless mirrors of the text formats.
+- Inside the core, each object is held as a **lossless tree of content lines** ([ADR 0013](../decisions/0013-content-line-model.md)): components, and for each property its group, name, parameters and value as received, with the original lines. [ical.js](https://github.com/kewisch/ical.js) interprets values where interpretation is hard: recurrence rules and their expansion, time arithmetic, time zones known only from a VTIMEZONE. The JSON forms jCal ([RFC 7265](https://www.rfc-editor.org/rfc/rfc7265)) and jCard ([RFC 7095](https://www.rfc-editor.org/rfc/rfc7095)) are not the internal representation; they may be produced for a host application or a future JMAP transport.
 - Editing screens work on **view models** derived from the parsed tree (an `EventDraft`, a `ContactDraft`). [JSCalendar](https://www.rfc-editor.org/rfc/rfc8984) and [JSContact](https://www.rfc-editor.org/rfc/rfc9553) inform the shape of these view models, but they are never the stored format: conversion to and from them is not lossless enough.
 
 ## 4.2 Round-trip rules
 
-- **R-DATA-1** The parsed tree of the object as last received from the server is the source of truth. An edit mutates only the properties and parameters the user changed; everything else is serialised back as it was.
+- **R-DATA-1** The object as last received from the server is the source of truth. An edit changes only the properties and parameters the user changed, and those of R-DATA-9; everything else is written back exactly as received.
 - **R-DATA-2** Unknown properties, parameters, components and `X-` extensions are preserved, including Apple's `itemN.` property groups.
-- **R-DATA-3** Byte-identical output is not required; semantic identity is. The test corpus checks that parsing then serialising an untouched object yields an equivalent object (same components, properties, parameters and values after normalising folding and parameter order).
+- **R-DATA-3** Untouched content lines are written back byte for byte, with line endings normalised to CRLF: parameters and values are never reordered, re-quoted, re-escaped or re-cased. The test corpus checks that serialising an untouched object reproduces its bytes, and that after an edit every content line outside the edited properties is unchanged.
 - **R-DATA-4** Parameter values follow [RFC 6868](https://www.rfc-editor.org/rfc/rfc6868) encoding (`^n`, `^'`, `^^`) in both directions.
 - **R-DATA-5** The UID of an existing object is never changed. New objects get a UUID from `crypto.randomUUID()`. The resource name is chosen independently of the UID (R-PROTO-30).
-- **R-DATA-6** Objects written by NymphMist carry `PRODID:-//NymphMist//NymphMist <version>//EN` (the PRODID identifies the product that produced this serialisation).
+- **R-DATA-6** Objects written by NymphMist carry `PRODID:-//NymphMist//NymphMist <version>//EN`. PRODID identifies the product that produced the serialisation, so it is replaced at every write; in vCards it is set on new contacts and replaced where present.
 - **R-DATA-7** Text values are stored as plain text. HTML variants found in the data (`X-ALT-DESC;FMTTYPE=text/html` from Outlook) are preserved but never rendered as HTML ([security](06-security.md) R-SEC-2).
 - **R-DATA-8** Control characters not allowed by RFC 5545/6350 (and by XML 1.0, since objects travel inside XML reports) are removed from user input before writing.
+- **R-DATA-9 Properties maintained on every write** - with R-DATA-6, the only changes besides the user's own (R-DATA-1). In events: `DTSTAMP` and `LAST-MODIFIED` are set to the time of the write (in a stored object, DTSTAMP is equivalent to LAST-MODIFIED, [RFC 5545 section 3.8.7.2](https://www.rfc-editor.org/rfc/rfc5545#section-3.8.7.2)); `SEQUENCE` is incremented when the user is the organiser, or the event has none, and DTSTART, DTEND, DURATION, RRULE, RDATE, EXDATE or STATUS changed ([RFC 5546 section 2.1.4](https://www.rfc-editor.org/rfc/rfc5546#section-2.1.4)). In vCards: `REV` is set. A VTIMEZONE is added where R-DATA-31 requires it.
 
 ## 4.3 Contacts (vCard)
 
@@ -29,14 +30,14 @@
 
 ## 4.4 Events (iCalendar)
 
-- **R-DATA-20 Component scope.** NymphMist edits VEVENT only. A calendar object resource (one UID, per [RFC 4791](https://www.rfc-editor.org/rfc/rfc4791) section 4.1) may also contain VTODO, VJOURNAL, VAVAILABILITY ([RFC 7953](https://www.rfc-editor.org/rfc/rfc7953)) or unknown components: they are preserved untouched.
-- **R-DATA-21** Calendar queries filter on VEVENT (`comp-filter`), so task-only objects are not even downloaded into event views.
+- **R-DATA-20 Component scope.** NymphMist edits VEVENT only. A calendar object resource holds one type of component besides VTIMEZONE ([RFC 4791 section 4.1](https://www.rfc-editor.org/rfc/rfc4791#section-4.1)), but a calendar collection may hold event resources next to task (VTODO), journal (VJOURNAL) and other resources, which are preserved untouched. Resources that break the rule by mixing component types are non-conformant and treated as foreign (R-DATA-23).
+- **R-DATA-21** Synchronisation stores every resource of a collection, since `sync-collection` ([RFC 6578](https://www.rfc-editor.org/rfc/rfc6578)) cannot filter by component; views display VEVENT only. Other resources are kept to be counted (R-PROTO-40) and protected (R-DATA-22). The time-range `calendar-query` fallback (3.4) filters on VEVENT.
 - **R-DATA-22** No resource containing a VTODO or VJOURNAL is ever written or deleted by NymphMist, except as part of deleting a whole collection after the confirmation required by R-PROTO-40.
-- **R-DATA-23** Moving an event to another calendar is refused if the resource also contains non-VEVENT components.
+- **R-DATA-23** An event whose resource also contains non-VEVENT components (non-conformant, R-DATA-20) is displayed read-only: by R-DATA-22 it can be neither edited, moved nor deleted.
 - **R-DATA-24 Time values.** DATE (all-day), floating DATE-TIME, UTC DATE-TIME and DATE-TIME with TZID are all supported. Floating times are displayed in the viewer's zone and stay floating when edited. An edited event keeps its TZID unless the user changes it.
 - **R-DATA-25 Recurrence.** RRULE, RDATE, EXDATE and overrides (`RECURRENCE-ID`) are expanded with ical.js. Editing scopes:
   - *this occurrence*: create or update an override; deleting adds an EXDATE (and removes the override);
-  - *this and following*: split the series - end the original with `UNTIL` (in UTC when DTSTART has a TZID, as RFC 5545 requires) and create a new series with a new UID, moving later overrides to it; `RANGE=THISANDFUTURE` is not used, server support being poor;
+  - *this and following*: split the series - end the original with `UNTIL` (in UTC when DTSTART has a TZID, as RFC 5545 requires) and create a new series with a new UID, moving later overrides to it; a COUNT is divided between the two series, and RDATE and EXDATE values are distributed on either side of the split; `RANGE=THISANDFUTURE` is not used, server support being poor;
   - *all occurrences*: edit the master; when the start time moves, shift override `RECURRENCE-ID`s consistently.
 - **R-DATA-26 Rules beyond the editor.** Recurrence rules the editor cannot represent (complex BYSETPOS combinations, [RFC 7529](https://www.rfc-editor.org/rfc/rfc7529) RSCALE...) are displayed correctly, shown as "custom rule" and preserved verbatim unless the user replaces them.
 - **R-DATA-27 Alarms.** VALARM with DISPLAY, AUDIO and EMAIL actions; [RFC 9074](https://www.rfc-editor.org/rfc/rfc9074) properties (UID, ACKNOWLEDGED, RELATED-TO for snoozes, PROXIMITY) preserved. A DISPLAY alarm we create has a DESCRIPTION, which RFC 5545 requires.
@@ -45,19 +46,20 @@
 
 ## 4.5 Time zones
 
-- **R-DATA-30 TZID resolution order:** VTIMEZONE in the object; IANA name; Windows name mapped through CLDR's [windowsZones](https://github.com/unicode-org/cldr/blob/main/common/supplemental/windowsZones.xml); legacy prefixed names (`/mozilla.org/.../Europe/Paris`, `/citadel.org/...`) reduced to their IANA suffix; otherwise floating, with a visible warning.
-- **R-DATA-31** Objects we write include a VTIMEZONE for each TZID they reference, generated from current IANA data ([ADR 0009](../decisions/0009-time-zone-data.md)), so that clients without time-zone-by-reference support interpret them correctly.
-- **R-DATA-32** Display conversions use the platform's time-zone database (Temporal where available, `Intl` otherwise). The default display zone is the browser's (`Intl.DateTimeFormat().resolvedOptions().timeZone`), overridable in preferences.
+- **R-DATA-30 TZID resolution order** ([ADR 0009](../decisions/0009-time-zone-data.md)): an IANA name known to the platform; a Windows name mapped through CLDR's [windowsZones](https://github.com/unicode-org/cldr/blob/main/common/supplemental/windowsZones.xml); a legacy prefixed name (`/mozilla.org/.../Europe/Paris`, `/citadel.org/...`) reduced to its IANA suffix - these three are interpreted with the platform's time-zone database; otherwise the VTIMEZONE in the object, interpreted through ical.js; otherwise floating, with a visible warning.
+- **R-DATA-31** Objects we write include a VTIMEZONE for each TZID they reference ([RFC 5545 section 3.6.5](https://www.rfc-editor.org/rfc/rfc5545#section-3.6.5)), so that clients without time-zone-by-reference support interpret them correctly. Existing VTIMEZONE components are kept as received; when an edit introduces a TZID, its VTIMEZONE is generated at runtime from the platform's time-zone database ([ADR 0009](../decisions/0009-time-zone-data.md)).
+- **R-DATA-32** Display conversions use the platform's time-zone database through Temporal (R-QA-1). The default display zone is the browser's (`Intl.DateTimeFormat().resolvedOptions().timeZone`), overridable in preferences.
 
 ## 4.6 Import
 
 - **R-DATA-40** `.ics` files containing one or many events; components sharing a UID (a master and its overrides) are grouped into one resource. `METHOD` (present in invitations and published feeds) is removed before storing, as RFC 4791 forbids it in stored objects.
 - **R-DATA-41** `.vcf` files containing one or many vCards, versions 2.1, 3.0 and 4.0.
 - **R-DATA-42** Character encoding: UTF-8 expected; a byte-order mark is accepted; a file that is not valid UTF-8 is decoded as Windows-1252 after asking the user. Malformed line folding is tolerated.
-- **R-DATA-43** Before anything is written the user sees a preview: number of items, target collection, duplicates found (same UID already present), items that will be skipped (VTODO in an event import, invalid items with the reason).
+- **R-DATA-43** Before anything is written the user sees a preview: number of items, target collection, duplicates found (same UID already present), items that will be skipped (VTODO in an event import, invalid items with the reason), and events whose import would make the server notify attendees (R-DATA-47).
 - **R-DATA-44** Duplicate policy, chosen in the preview: update the existing item, skip, or import as a copy with a new UID.
 - **R-DATA-45** Imported items are written one by one with `If-None-Match: *` (or `If-Match` for updates), with progress, cancellation, and a final report listing failures with their reasons. A partial import leaves the collection consistent.
 - **R-DATA-46** Import runs in a Web Worker for large files; the limits (size, number of items) are configurable with generous defaults (for instance 50 MB, 20,000 items).
+- **R-DATA-47 Imports and scheduling.** On a server with implicit scheduling (R-PROTO-38), importing an event whose organiser is the user and which has attendees - typically one's own meetings during a migration between servers - would make the server invite every attendee again. The preview counts such events and offers to import them without notification, by marking their attendees `SCHEDULE-AGENT=NONE` ([RFC 6638 section 7.1](https://www.rfc-editor.org/rfc/rfc6638#section-7.1)). The parameter stays in the stored objects; its support is verified per server in the test matrix.
 
 ## 4.7 Export
 

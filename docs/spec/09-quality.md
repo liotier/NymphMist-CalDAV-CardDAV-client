@@ -20,7 +20,7 @@
 
 ## 9.3 Tests
 
-- **Unit (core, Node.js)**: parsing and serialisation round-trips over the fixture corpus (R-DATA-3); recurrence editing scopes; time-zone resolution including Windows and legacy names; three-way merge cases; discovery and synchronisation against recorded server responses; XML building with hostile values.
+- **Unit (core, Node.js)**: byte-level round-trips over the fixture corpus (R-DATA-3), including the inputs of the [ical.js experiment](../research/icaljs-round-trip.md); recurrence editing scopes; time-zone resolution including Windows and legacy names; three-way merge cases; discovery and synchronisation against recorded server responses; XML building with hostile values.
 - **Fixture corpus** (`test/fixtures/`): real-world `.ics` and `.vcf` produced by Apple, Google, Outlook/Exchange, Thunderbird, Evolution, KOrganizer, DAVx5 and Android contacts, InfCloud; invitations (`METHOD:REQUEST`); feeds; deliberately hostile files (script in SUMMARY, `javascript:` URLs, huge lines, deep nesting, invalid UTF-8, pathological recurrence rules).
 - **Integration (core against real servers)**: a compose file starts the server matrix with seeded data.
 
@@ -32,12 +32,12 @@
   | DAViCal, Stalwart | Could |
   | iCloud, Fastmail (manual, with test accounts) | Could |
 
-- **End-to-end**: the application in real browsers against the server matrix, through the reference nginx configuration, with the CSP enforced (R-SEC-6). Tooling per [ADR 0010](../decisions/0010-end-to-end-test-tooling.md).
-- **Differential reference**: InfCloud 0.13.1 from the official archive (`InfCloud_0.13.1.zip`, SHA-256 `9fa95edd2dcc2b864a10b503ab9220895ea28d4c5541ab02117de1511d5464d4`) run against the same servers. For each fixture, an edit made by NymphMist must preserve at least what an equivalent edit by InfCloud preserves.
+- **End-to-end**: the application in real browsers against the server matrix, through the reference nginx configuration, with the CSP enforced (R-SEC-6). Always against the built application, never against the development server, whose injected scripts the CSP forbids. Tooling per [ADR 0010](../decisions/0010-end-to-end-test-tooling.md).
+- **Differential reference for recurrence**: for every recurring fixture, the occurrences NymphMist computes over a fixed window (start and end instants) are compared with those of an independent implementation, [recurring-ical-events](https://github.com/niccokunzmann/python-recurring-ical-events) (Python), run at test time only. A differential test against InfCloud was planned and dropped: R-DATA-1 to R-DATA-3 already demand more preservation than InfCloud offered.
 - **Accessibility**: automated checks (axe-core) in end-to-end tests; manual screen-reader passes (NVDA with Firefox, Orca with Firefox) before each release.
 - **Security**: CodeQL and dependency audit in CI; hostile fixtures in unit and end-to-end tests.
 
-## 9.4 Budgets (initial, revisited at M1)
+## 9.4 Budgets (initial, revisited at M3)
 
 - JavaScript transferred for the first screen: under 200 KB compressed, excluding time-zone data loaded on demand.
 - Sign-in to calendar displayed: under 3 s for 1,000 events; under 10 s for 10,000 contacts, with the list usable while it fills.
