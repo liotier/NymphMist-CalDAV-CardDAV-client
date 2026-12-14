@@ -167,9 +167,22 @@ describe.each(servers)('$name behind the reference configuration', (server) => {
     expect(proxied.headers.get('Cache-Control')).toBe(direct.headers.get('Cache-Control'));
   });
 
-  it("refuses one account access to another's collections", async () => {
-    const response = await dav(url(`${bob.addressbookHome}contacts/`), { method: 'PROPFIND', headers: { Depth: '1' }, credentials: alice, body: PROPFIND_LISTING });
-    expect([403, 404]).toContain(response.status);
+  it("does not let one account read another's data", async () => {
+    // Radicale refuses the request (403); SabreDAV answers 207 with every
+    // property under a 403 propstat. Either way, nothing of the data leaks.
+    const listing = await dav(url(`${bob.addressbookHome}contacts/`), { method: 'PROPFIND', headers: { Depth: '1' }, credentials: alice, body: PROPFIND_LISTING });
+    expect([207, 403, 404]).toContain(listing.status);
+    expect(await listing.text()).not.toContain('Bob contacts');
+    const card = await dav(url(`${bob.addressbookHome}contacts/contact-bob.vcf`), { method: 'GET', credentials: alice });
+    expect([403, 404]).toContain(card.status);
+    expect(await card.text()).not.toContain('Grace Hopper');
+
+    // Control: the owner reads both.
+    const own = await dav(url(`${bob.addressbookHome}contacts/`), { method: 'PROPFIND', headers: { Depth: '1' }, credentials: bob, body: PROPFIND_LISTING });
+    expect(own.status).toBe(207);
+    expect(await own.text()).toContain('Bob contacts');
+    const ownCard = await dav(url(`${bob.addressbookHome}contacts/contact-bob.vcf`), { method: 'GET', credentials: bob });
+    expect(await ownCard.text()).toContain('Grace Hopper');
   });
 });
 

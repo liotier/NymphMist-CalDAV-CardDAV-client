@@ -43,4 +43,5 @@ What we learned before writing the specification, kept so that nobody has to lea
 - [InfCloud study](research/infcloud-study.md) - what InfCloud 0.13.1 got right, what it got wrong, and the knowledge worth keeping.
 - [Prior art](research/prior-art.md) - clients, libraries and guides surveyed, with licences and what we take from each.
 - [Radicale notes](research/radicale.md) - the reference server's capabilities, by version.
+- [Baïkal notes](research/baikal.md) - the second server of the test matrix: installation without its installer, mount point, behaviour verified in M0b.
 - [ical.js round-trip experiment](research/icaljs-round-trip.md) - what ical.js changes in untouched objects, and why the core keeps its own content-line model.
