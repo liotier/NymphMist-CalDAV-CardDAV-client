@@ -1,0 +1,21 @@
+BEGIN:VCARD
+VERSION:4.0
+FN:Simone Exemple
+N:Exemple;Simone;;;ing. jr,M.Sc.
+BDAY:--0203
+ANNIVERSARY:20090808T1430-0500
+GENDER:F
+LANG;PREF=1:fr
+LANG;PREF=2:en
+ORG;TYPE=work:Exemple Inc.
+ADR;TYPE=work:;Suite D2-630;2875 Laurier;Quebec;QC;G1V 2M2;Canada
+TEL;VALUE=uri;TYPE="work,voice";PREF=1:tel:+1-418-555-0102;ext=102
+TEL;VALUE=uri;TYPE="work,cell,voice,video,text":tel:+1-418-555-0101
+TEL;VALUE=uri:tel:+33612345678
+EMAIL;TYPE=work:simone@example.org
+GEO;TYPE=work:geo:46.772673,-71.282945
+KEY;TYPE=work;VALUE=uri:https://example.org/simone.asc
+TZ:-0500
+URL;TYPE=home:https://example.org/~simone
+BIRTHPLACE;VALUE=text:Québec
+END:VCARD

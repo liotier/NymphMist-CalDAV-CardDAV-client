@@ -1,0 +1,11 @@
+BEGIN:VCARD
+VERSION:4.0
+UID:urn:uuid:99999999-8888-4777-a666-555555555555
+FN:<script>alert(1)</script>
+URL:javascript:alert(1)
+URL:  JaVaScRiPt:alert(2)
+URL:java\nscript:alert(3)
+EMAIL:"><img src=x onerror=alert(1)>@example.org
+PHOTO:https://tracker.example/pixel.gif
+IMPP:vbscript:msgbox(1)
+END:VCARD

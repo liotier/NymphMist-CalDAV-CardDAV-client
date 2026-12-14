@@ -1,0 +1,17 @@
+BEGIN:VCARD
+VERSION:3.0
+UID:pas-id-5F3A2B1C00000001
+FN:Émilie du Châtelet
+N:du Châtelet;Émilie;;;
+X-EVOLUTION-FILE-AS:du Châtelet\, Émilie
+EMAIL;X-EVOLUTION-UI-SLOT=1;TYPE=HOME:emilie@example.org
+TEL;X-EVOLUTION-UI-SLOT=1;TYPE=WORK,VOICE:+33 1 00 00 00 06
+X-EVOLUTION-SPOUSE:Florent-Claude du Châtelet
+X-EVOLUTION-MANAGER:Voltaire
+X-EVOLUTION-BLOG-URL:https://example.org/blog
+ADR;TYPE=HOME:;;Château de Cirey;Cirey-sur-Blaise;;52110;France
+LABEL;TYPE=HOME:Château de Cirey\n52110 Cirey-sur-Blaise\nFrance
+NOTE:Traductrice des Principia.
+X-MOZILLA-HTML:FALSE
+REV:2026-12-01T10:15:00Z
+END:VCARD

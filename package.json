@@ -15,7 +15,7 @@
   },
   "scripts": {
     "build": "npm run build --workspace apps/web",
-    "typecheck": "tsc -p packages/core && tsc -p packages/elements && tsc -p apps/web && tsc -p test && tsc -p .",
+    "typecheck": "tsc -p packages/core && tsc -p packages/core/test && tsc -p packages/elements && tsc -p apps/web && tsc -p test && tsc -p .",
     "lint": "eslint . && node scripts/check-spdx.mjs",
     "test": "vitest run --project unit",
     "test:integration": "npm run build && vitest run --project integration",

@@ -1,0 +1,35 @@
+# Fixtures
+
+| Folder | Content | Used by |
+|---|---|---|
+| `corpus/` | iCalendar and vCard objects covering the dialects NymphMist must preserve | byte-level round-trip tests (R-DATA-3), `packages/core/test/model/` |
+| `hostile/` | Objects built to attack a client: markup and scripts in values, `javascript:` and other dangerous URLs, invalid UTF-8 | model tests now; rendering tests from M3 (R-SEC-1, R-SEC-3) |
+| `seed/` | Data written to the test servers at the start of each integration and end-to-end run ([its README](seed/README.md)) | `test/servers/` |
+
+Every `.ics` and `.vcf` file has CRLF line endings and is kept byte for byte (`.gitattributes`). Names, addresses, telephone numbers and identifiers are invented, and no test contacts any of them. An invented number may still belong to someone, so none of them should ever be dialled.
+
+## The corpus is synthetic, for now
+
+The objects in `corpus/` were written for this project. Each is modelled on what a producer is known to emit - its PRODID, its extension properties, its folding and quoting habits - but none is an export captured from that producer. They exercise the parser on the features that matter; they do not prove compatibility with real files. Anonymised real exports are welcome and will be added beside them, named after their producer and version.
+
+| File | Modelled on | What it exercises |
+|---|---|---|
+| `apple-event.ics` | Apple Calendar | `X-APPLE-STRUCTURED-LOCATION` with quoted parameters holding commas and an apostrophe, VALARM with `ACKNOWLEDGED` (RFC 9074), escaped text, long folded lines |
+| `google-event.ics` | Google Calendar | attendees with `X-NUM-GUESTS`, a quoted `CN` with a comma, an empty `LOCATION` |
+| `outlook-event.ics` | Outlook | Windows TZID, quoted `TZID` parameter, `X-ALT-DESC;FMTTYPE=text/html`, `X-MICROSOFT-*`; folded at 74 octets with tab continuations |
+| `thunderbird-legacy-event.ics` | Lightning before 2011 | `/mozilla.org/20050126_1/` TZID prefix, `X-MOZ-*` |
+| `evolution-event.ics` | Evolution | `/freeassociation.sourceforge.net/` TZID prefix, `X-EVOLUTION-ALARM-UID` |
+| `kde-event.ics` | KDE PIM | all-day yearly event, `X-KDE-*` |
+| `tasks-org-task.ics` | tasks.org through DAVx5 | a VTODO with `RELATED-TO` and a TZID given by reference (RFC 7809), which must survive untouched (R-DATA-22) |
+| `journal.ics` | - | a VJOURNAL |
+| `recurrence-edge-cases.ics` | - | `RSCALE` and `SKIP` (RFC 7529), `RDATE;VALUE=PERIOD`, multi-valued `EXDATE`, an override |
+| `rfc7986-properties.ics` | - | `NAME`, `COLOR`, `REFRESH-INTERVAL`, `CONFERENCE` with multi-valued `FEATURE`, `IMAGE` |
+| `parameter-edge-cases.ics` | the [ical.js experiment](../../docs/research/icaljs-round-trip.md) | multi-valued and quoted parameters, RFC 6868 encodings, lower-case names, empty and repeated parameters, an unquoted double quote |
+| `short-folds.ics` | producers that fold early | folds every 30 octets, through accented characters and a euro sign |
+| `apple-contact.vcf`, `apple-group.vcf` | Apple Contacts | `itemN.` groups with `X-ABLabel`, `X-ABRELATEDNAMES`, `X-ABDATE`, lower-case `type=` parameters, inline photo, Apple groups (R-DATA-12, R-DATA-13) |
+| `google-contact.vcf` | Google Contacts | vCard 3.0, `\:` escapes in URLs, categories |
+| `davx5-contact.vcf` | DAVx5 on Android | phonetic names, `IMPP`, `X-SIP` |
+| `evolution-contact.vcf` | Evolution | `X-EVOLUTION-*` properties and parameters |
+| `vcard4-contact.vcf` | RFC 6350 section 8 | vCard 4.0: `VALUE=uri` telephone numbers, quoted `TYPE` lists, `PREF`, partial dates, `BIRTHPLACE` (RFC 6474) |
+| `vcard4-group.vcf` | RFC 6350 | `KIND:group` with `MEMBER` |
+| `two-vcards.vcf` | - | two objects in one file, one of them with lower-case names |

@@ -1,0 +1,10 @@
+BEGIN:VCARD
+VERSION:4.0
+UID:urn:uuid:11111111-2222-4333-8444-555555555555
+FN:Premier Contact
+END:VCARD
+BEGIN:vcard
+version:3.0
+uid:66666666-7777-4888-9999-000000000000
+fn:Second Contact (lower-case names)
+end:vcard

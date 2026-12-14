@@ -1,0 +1,15 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NymphMist//Hostile fixtures//EN
+BEGIN:VEVENT
+UID:hostile-1@nymphmist.test
+DTSTAMP:20261201T101500Z
+DTSTART:20261230T090000Z
+SUMMARY:<script>alert(document.cookie)</script><img src=x onerror=alert(1)>
+LOCATION:"><svg onload=alert(1)>
+DESCRIPTION:<b>bold</b> &amp; </d:href></d:response><!-- -->
+URL:javascript:alert(1)
+ATTACH:data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==
+X-ALT-DESC;FMTTYPE=text/html:<iframe src="https://evil.example/"></iframe>
+END:VEVENT
+END:VCALENDAR

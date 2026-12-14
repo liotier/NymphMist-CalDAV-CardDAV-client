@@ -1,0 +1,9 @@
+BEGIN:VCARD
+VERSION:4.0
+KIND:group
+FN:Comité de rédaction
+UID:urn:uuid:d1c2b3a4-9e8f-4d7c-b6a5-4f3e2d1c0b9a
+MEMBER:urn:uuid:3e7b1c9a-2d4f-4a6e-8b0c-1f5d7a9e3b05
+MEMBER:urn:uuid:c4e6a8b0-2d1f-4f3a-a5c7-9e0b2d4f6a07
+REV:20261201T101500Z
+END:VCARD
