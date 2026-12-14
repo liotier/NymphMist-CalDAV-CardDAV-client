@@ -59,7 +59,7 @@ describe('content lines', () => {
 
   it('accepts LF and CR line breaks and a byte-order mark, and drops blank lines', () => {
     const expected = 'BEGIN:X\r\nA:1\r\nB:2\r\nEND:X\r\n';
-    expect(serialise(parseComponents('﻿BEGIN:X\nA:1\r\n\r\nB:2\rEND:X'))).toBe(expected);
+    expect(serialise(parseComponents('\uFEFFBEGIN:X\nA:1\r\n\r\nB:2\rEND:X'))).toBe(expected);
   });
 
   it('keeps the case of names, including BEGIN and END lines', () => {
@@ -137,7 +137,7 @@ describe('text values', () => {
   });
 
   it('removes from input the characters that iCalendar, vCard and XML 1.0 refuse (R-DATA-8)', () => {
-    const input = `a\u0000b\u0007c\td\ne\r\u000bf\u001fg\u007fh￾i￿j\ud800k\udc00l😀m`;
+    const input = `a\u0000b\u0007c\td\ne\r\u000bf\u001fg\u007fh\uFFFEi\uFFFFj\ud800k\udc00l😀m`;
     expect(sanitiseInput(input)).toBe('abc\td\ne\rfghijkl😀m');
   });
 });
@@ -212,7 +212,7 @@ describe('hostile input (R-SEC-20, R-SEC-22)', () => {
     expect(() => new TextDecoder('utf-8', { fatal: true }).decode(bytes)).toThrow(TypeError);
     const text = new TextDecoder().decode(bytes);
     const summary = parseComponent(text).children.flatMap((c) => (c.kind === 'component' ? props(c) : [])).find((p) => p.name === 'SUMMARY');
-    expect(summary?.value).toBe('caf�( cr�me');
+    expect(summary?.value).toBe('caf\uFFFD( cr\uFFFDme');
     expect(serialise(parseComponents(text))).toBe(text);
   });
 

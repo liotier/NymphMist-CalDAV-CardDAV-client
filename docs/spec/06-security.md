@@ -44,10 +44,10 @@ The [InfCloud study](../research/infcloud-study.md) found, among others: event t
 
 ### Input handling
 
-- **R-SEC-20** Size limits per object, per response and per import (configurable); timeouts on every request.
+- **R-SEC-20** Size limits per object, per response and per import (configurable); timeouts on every request. Transport defaults: 30 seconds per request, body included, and 50 MB per response; a body is read as a stream and abandoned as soon as it exceeds the limit.
 - **R-SEC-21** No automatic fetching of URLs found in data (photos by URI, attachments, images): they are shown as links, or fetched only on explicit request and only from the same origin or through the feed fetcher.
 - **R-SEC-22** No regular expression with super-linear backtracking on untrusted input, enforced by a lint rule (for instance `eslint-plugin-regexp`'s `no-super-linear-backtracking`).
-- **R-SEC-23** XML is parsed with the platform parser, which resolves no external entities; requests are built per R-PROTO-2.
+- **R-SEC-23** XML is parsed with the platform parser, which resolves no external entities; requests are built per R-PROTO-2. A response whose prolog carries a document type declaration is refused before it reaches the parser: WebDAV responses never carry one, and refusing it rules out entity expansion whatever the parser's own defences.
 
 ### Reverse proxy and feed fetcher
 

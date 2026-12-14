@@ -43,3 +43,52 @@ export {
   type NewParameter,
 } from './model/edit.js';
 export { decodeText, encodeText, sanitiseInput, splitValue } from './model/text.js';
+
+// WebDAV transport, XML and multistatus (R-PROTO-1 to R-PROTO-7).
+export { DavError, kindForStatus, type DavErrorDetail, type DavErrorKind } from './dav/errors.js';
+export { hrefKey, isWithin, resolveHref, sameResource } from './dav/href.js';
+export {
+  hrefsIn,
+  isSuccess,
+  MultiStatusResponse,
+  parseStatusLine,
+  readMultiStatus,
+  type MultiStatus,
+  type PropStat,
+} from './dav/multistatus.js';
+export { multigetBody, propfindBody, syncCollectionBody } from './dav/requests.js';
+export {
+  basicAuthorization,
+  DavTransport,
+  DEFAULT_MAX_RESPONSE_BYTES,
+  DEFAULT_TIMEOUT_MS,
+  isSecureOrigin,
+  type Credentials,
+  type DavRequest,
+  type DavResponse,
+  type RequestHeaders,
+  type TransportOptions,
+} from './dav/transport.js';
+export {
+  childElements,
+  childNamed,
+  childrenNamed,
+  clark,
+  escapeAttribute,
+  escapeText,
+  hasDoctype,
+  isElement,
+  nameOf,
+  NS,
+  parseXml,
+  serialiseXml,
+  textOf,
+  xml,
+  XmlError,
+  type XmlDocumentLike,
+  type XmlElementSpec,
+  type XmlName,
+  type XmlNodeLike,
+  type XmlNodeListLike,
+  type XmlParser,
+} from './dav/xml.js';

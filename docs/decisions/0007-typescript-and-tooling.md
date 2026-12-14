@@ -1,6 +1,6 @@
 # 0007 - TypeScript, npm workspaces, Vite, Vitest
 
-- Status: Accepted with amendments (M0a, 2026-12-14)
+- Status: Accepted with amendments (M0a and M1, 2026-12-14)
 - Date: 2026-12-14
 
 ## Context
@@ -24,6 +24,13 @@ The code is written mostly by coding agents working from this specification, one
 - **Type environment per package**: the core compiles against the ES2024 and Web Worker libraries only, so that `document`, `window` or `DOMParser` in the core are compile errors (R-ARCH-1, R-ARCH-4); lint rules also forbid the global `fetch` and `indexedDB` there (R-PROTO-1) and module-level `let` or `var` (R-ARCH-3). Elements and the application shell compile against the DOM library.
 - **No decorators** ([ADR 0003](0003-lit.md)).
 - **XML in Node.js** is settled in M1, with the transport.
+
+## Amendment in M1: XML in Node.js
+
+- **`@xmldom/xmldom` 0.9.12** (MIT, no dependency) parses XML under Node.js, as a development dependency pinned to an exact version. It serves the unit and integration tests only; the browser uses `DOMParser`, so the application bundle never contains it.
+- The core does not name either parser. It declares the few DOM members it reads (`nodeType`, `namespaceURI`, `localName`, `textContent`, `childNodes.item`) as structural interfaces, which a browser `Document` and an xmldom `Document` both satisfy, and receives a function `(text) => document` that throws on text that is not well-formed. The Node adapter (`packages/core/test/support/node-xml.ts`) turns xmldom's error callbacks into exceptions; the browser adapter, which must detect the `parsererror` document `DOMParser` returns, comes with the application in M2.
+- xmldom had a series of advisories in 2026, mostly on its serialiser and on unbounded recursion over deep trees ([GHSA-f6ww-3ggp-fr8h](https://osv.dev/GHSA-f6ww-3ggp-fr8h), [GHSA-wh4c-j3r5-mjhp](https://osv.dev/GHSA-wh4c-j3r5-mjhp), [CVE-2026-41673](https://scout.docker.com/v/CVE-2026-41673)). NymphMist does not use its serialiser (requests are built by the core, R-PROTO-2), refuses document type declarations before parsing (R-SEC-23), and parses only responses of the local test servers with it. The version is raised when `npm audit` reports an advisory.
+- Alternatives: jsdom (a full browser DOM, far heavier, for one parser) and a parser of our own (a second XML implementation to keep correct, when the point of injection is to use a conformant one).
 
 ## Alternatives considered
 

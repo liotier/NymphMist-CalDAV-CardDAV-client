@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+/**
+ * Bodies of the WebDAV, CalDAV and CardDAV requests the core sends, built as
+ * element specifications so that every value is escaped (R-PROTO-2).
+ */
+
+import { NS, xml, type XmlElementSpec, type XmlName } from './xml.js';
+
+const D = (name: string): XmlName => ({ ns: NS.DAV, name });
+
+function prop(properties: readonly XmlName[]): XmlElementSpec {
+  return xml(
+    D('prop'),
+    properties.map((name) => xml(name)),
+  );
+}
+
+/** `PROPFIND` for the given properties (RFC 4918 section 9.1). */
+export function propfindBody(properties: readonly XmlName[]): XmlElementSpec {
+  return xml(D('propfind'), [prop(properties)]);
+}
+
+/**
+ * `sync-collection` report (RFC 6578 section 3.2), level 1. An empty token
+ * asks for the initial synchronisation. The token is the server's own
+ * string, sent back as received.
+ */
+export function syncCollectionBody(token: string, properties: readonly XmlName[]): XmlElementSpec {
+  return xml(D('sync-collection'), [xml(D('sync-token'), token === '' ? [] : [token]), xml(D('sync-level'), ['1']), prop(properties)]);
+}
+
+/**
+ * `calendar-multiget` (RFC 4791 section 7.9) or `addressbook-multiget`
+ * (RFC 6352 section 8.7) for the given hrefs, which are sent as the server
+ * wrote them.
+ */
+export function multigetBody(kind: 'calendar' | 'addressbook', hrefs: readonly string[], properties: readonly XmlName[]): XmlElementSpec {
+  const ns = kind === 'calendar' ? NS.CALDAV : NS.CARDDAV;
+  return xml({ ns, name: `${kind}-multiget` }, [prop(properties), ...hrefs.map((href) => xml(D('href'), [href]))]);
+}

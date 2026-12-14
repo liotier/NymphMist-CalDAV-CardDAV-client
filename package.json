@@ -28,6 +28,7 @@
     "@eslint/js": "10.0.1",
     "@puppeteer/browsers": "3.3.2",
     "@types/node": "22.20.8",
+    "@xmldom/xmldom": "0.9.12",
     "eslint": "10.17.0",
     "eslint-plugin-no-unsanitized": "4.1.5",
     "eslint-plugin-regexp": "3.3.3",
