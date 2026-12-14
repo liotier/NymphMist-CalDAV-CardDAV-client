@@ -80,9 +80,8 @@ Needed only for read-only subscriptions to third-party feeds (R-DATA-61). nginx 
 
 ## 8.5 Corporate environments (persona P1)
 
+- **Network**: full web access is assumed - HTTPS to any host, every HTTP method. Environments that filter WebDAV methods or block domains are out of scope.
 - **TLS inspection**: transparent to the application.
-- **URL categorisation**: a new sub-domain may be blocked as "uncategorised" or "newly seen" by corporate filters. The remedy is a recategorisation request to the filtering vendor; documented for users.
-- **WebDAV method filtering**: some intermediaries reject PROPFIND, REPORT or PROPPATCH. Detection is described in [chapter 7](07-sign-in-and-discovery.md) 7.4. Contingency (Could, only if observed): tunnel those methods as POST with an `X-HTTP-Method-Override` header, restored by the reverse proxy; feasible only same-origin, and to be validated with nginx before being specified further.
 - **Storage wiped on exit**: preferences live on the server (R-PROTO-50); the cache is rebuilt at sign-in.
 - **Notifications or service workers blocked by policy**: features degrade without errors.
 

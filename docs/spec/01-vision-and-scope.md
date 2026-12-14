@@ -10,7 +10,7 @@ Why so few pure web DAV clients exist is itself instructive. A browser makes a D
 
 ## 1.2 Personas
 
-- **P1 - the corporate user (primary persona).** Works in a large organisation where IT imposes the browser: Firefox (often ESR), Edge or Chrome. Policies may wipe browser storage on exit, block notifications, service workers or newly registered domains. Traffic goes through a TLS-inspecting proxy that may filter HTTP methods. Accesses a personal or family DAV server from the office browser.
+- **P1 - the corporate user (primary persona).** Works in a large organisation where IT imposes the browser: Firefox (often ESR), Edge or Chrome. Policies may wipe browser storage on exit or block notifications and service workers. Network access is assumed to be complete: HTTPS to any host, with every HTTP method. Accesses a personal or family DAV server from the office browser.
 - **P2 - the self-hoster.** Runs the DAV server and deploys NymphMist next to it, for themselves or for several users of the same server (family, association, small company). Expects deployment to be a folder of static files and a few lines of reverse-proxy configuration.
 - **P3 - the integrator (future).** Develops another application, typically a web mail client, and wants to embed calendar and contact components in it.
 

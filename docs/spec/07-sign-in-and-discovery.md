@@ -28,7 +28,6 @@ A browser reports a CORS refusal, a TLS failure, a DNS failure and a refused con
 | `TypeError`, `no-cors` probe succeeds | Server reachable but refuses requests from this application | CORS headers required (8.3) |
 | `TypeError`, probe fails | Server unreachable | Network, DNS or certificate problem |
 | 404 / 405 on every candidate, or 207 without principal | No calendar or contact service found at this address | Try the advanced URL field |
-| 405, 403 or 501 on PROPFIND with an HTML body not produced by the DAV server | A network intermediary blocks calendar requests | Corporate proxy filtering WebDAV methods (8.5) |
 | Home sets empty | No calendars or address books yet | Offer to create them |
 | Response is not XML or not a multistatus | The server answered unexpectedly | Raw status and content type |
 

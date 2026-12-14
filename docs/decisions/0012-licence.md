@@ -1,6 +1,6 @@
 # 0012 - AGPL-3.0-or-later, attribution of borrowed code
 
-- Status: Proposed (owner's decision)
+- Status: Accepted
 - Date: 2026-12-14
 
 ## Context
@@ -11,10 +11,10 @@ The repository carries the AGPL version 3 text. Whether the project is "version 
 
 - Licence NymphMist as **AGPL-3.0-or-later**, the same terms as the code it may borrow, which keeps future AGPL versions available to users.
 - The alternative, **AGPL-3.0-only**, is also compatible (or-later code may be used under version 3), and withholds from the Free Software Foundation the ability to relicense through a future version.
-- Every source file carries `SPDX-License-Identifier: AGPL-3.0-or-later` (or `-only`) and a copyright line.
+- Every source file carries `SPDX-License-Identifier: AGPL-3.0-or-later` and a copyright line.
 - Borrowed code keeps its original copyright notices; the borrowing is recorded in `AUTHORS` with the source project, file and commit.
 - The running application links to the source of the deployed version (R-SIGN-21), satisfying section 13.
 
 ## Decision
 
-Pending the owner's choice between "or later" and "only".
+AGPL-3.0-or-later, decided by the owner on 2026-12-14. Source files carry `SPDX-License-Identifier: AGPL-3.0-or-later`.

@@ -32,7 +32,7 @@ Architecture Decision Records: one decision per file, with context, the decision
 | [0009](decisions/0009-time-zone-data.md) | Time-zone data source | Open |
 | [0010](decisions/0010-end-to-end-test-tooling.md) | End-to-end test tooling | Open |
 | [0011](decisions/0011-single-account-per-session.md) | One account per session | Accepted |
-| [0012](decisions/0012-licence.md) | AGPL-3.0-or-later, attribution of borrowed code | Proposed |
+| [0012](decisions/0012-licence.md) | AGPL-3.0-or-later, attribution of borrowed code | Accepted |
 
 ## Research (`research/`)
 

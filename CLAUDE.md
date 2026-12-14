@@ -21,7 +21,7 @@ NymphMist is a standards-first CalDAV/CardDAV web client. Read `README.md`, then
 
 ## Licence and borrowed code
 
-- Source files start with an SPDX identifier and a copyright line (ADR 0012 settles "or later").
+- Source files start with `SPDX-License-Identifier: AGPL-3.0-or-later` and a copyright line (ADR 0012).
 - Code may be borrowed from AGPL-compatible projects (InfCloud, Nextcloud's cdav-library and calendar-js, among others). Keep the original copyright notice in the file and record the borrowing in `AUTHORS` (project, file, commit or version).
 
 ## Reference material

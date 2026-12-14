@@ -38,4 +38,4 @@ NymphMist is a new code base. Its specification draws on a study of [InfCloud](h
 
 ## Licence
 
-[GNU Affero General Public License, version 3](LICENSE); the "or later" question is settled in [ADR 0012](docs/decisions/0012-licence.md). If you run a modified NymphMist for other people, the AGPL requires that you offer them its source code; the application displays a link to it.
+[GNU Affero General Public License](LICENSE), version 3 or (at your option) any later version ([ADR 0012](docs/decisions/0012-licence.md)). If you run a modified NymphMist for other people, the AGPL requires that you offer them its source code; the application displays a link to it.

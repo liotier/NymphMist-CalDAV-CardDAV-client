@@ -65,8 +65,5 @@ MCP server on the headless core; JMAP transport; container image and other proxi
 
 ## Open questions
 
-1. **XML namespace URI** for NymphMist's dead properties (R-PROTO-50): it must sit under a domain the project controls, durably, since the URI is stored on users' servers.
-2. **Credential persistence across reloads** (R-SEC-10): `sessionStorage` is the current choice; revisit if the threat model changes.
-3. **Corporate method filtering** (8.5): gather evidence before specifying the tunnelling contingency.
-4. **Feed fetcher implementation** (8.4): language and packaging, decided at M7.
-5. **Licence "or later"** ([ADR 0012](../decisions/0012-licence.md)).
+1. **Credential persistence across reloads** (R-SEC-10): `sessionStorage` is the current choice; revisit if the threat model changes.
+2. **Feed fetcher implementation** (8.4): language and packaging, decided at M7.

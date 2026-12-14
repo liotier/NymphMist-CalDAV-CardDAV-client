@@ -79,7 +79,7 @@ Per collection:
 
 ## 3.7 Preferences on the server
 
-- **R-PROTO-50** User preferences are stored as a dead property, in an XML namespace URI under a domain the project controls (to be fixed in M0, see [milestones](10-milestones.md) open questions), on the principal; if the server refuses PROPPATCH there, in a dedicated hidden collection; if both fail, locally.
+- **R-PROTO-50** User preferences are stored as a dead property in the XML namespace `https://liotier.github.io/NymphMist-CalDAV-CardDAV-client/ns/` (an identifier, never fetched by servers; a page at that address documents the properties, from M6), on the principal; if the server refuses PROPPATCH there, in a dedicated hidden collection; if both fail, locally.
 
 ## 3.8 Known server and client quirks
 
