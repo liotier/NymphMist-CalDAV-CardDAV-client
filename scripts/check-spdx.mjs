@@ -7,7 +7,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
-const CHECKED = /\.(?:[cm]?[jt]s|css|html|svg|ya?ml|conf)$/;
+const CHECKED = /\.(?:[cm]?[jt]s|css|html|svg|ya?ml|conf|php|py)$/;
 const HEAD_LINES = 6;
 const LICENCE = 'SPDX-License-Identifier: AGPL-3.0-or-later';
 const COPYRIGHT = 'SPDX-FileCopyrightText: ';

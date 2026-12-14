@@ -1,17 +1,20 @@
 # Radicale notes
 
-Radicale is the reference server for development and for the reference deployment. Sources: [documentation](https://radicale.org/v3.html) and [changelog](https://github.com/Kozea/Radicale/blob/master/CHANGELOG.md), read on 2026-12-14; the highest released version seen was 3.9.3. Some items were read through a summary of long pages and are marked "to verify"; M0b checks them against a running server.
+Radicale is the reference server for development and for the reference deployment. Sources: [documentation](https://radicale.org/v3.html) and [changelog](https://github.com/Kozea/Radicale/blob/master/CHANGELOG.md), read on 2026-12-14; the highest released version seen was 3.9.3. Items marked "verified" were checked in M0b against Radicale 3.9.3 behind the reference nginx configuration, by `test/integration/radicale.integration.test.ts` and `test/integration/proxy.integration.test.ts`, which keep checking them.
 
 | Capability | Status | Since |
 |---|---|---|
-| `/.well-known/caldav` and `/.well-known/carddav` | Redirect to the base prefix | 3.1.3 |
-| Sub-path behind a reverse proxy | `X-Script-Name` header; `[server] script_name` option | header long-standing; option 3.5.0 |
+| `/.well-known/caldav` and `/.well-known/carddav` | Redirect to the base prefix; the reference configuration answers them itself | 3.1.3 |
+| Sub-path behind a reverse proxy | `X-Script-Name` header; `[server] script_name` option. Verified: with `X-Script-Name: /dav`, every href starts with `/dav/`, and a value sent by the client is overwritten by nginx | header long-standing; option 3.5.0 |
 | Custom response headers (CORS) | `[headers]` configuration section | - |
-| OPTIONS answered without authentication | Not documented - to verify | - |
-| Synchronisation | sync tokens; `getctag` derived from the sync token | 2.1.0; 3.9.2 |
-| Dead properties | Stored per collection (`.Radicale.props`); on the principal collection - to verify | - |
+| OPTIONS answered without authentication | Verified: 200, with the `DAV` header (`1, 2, 3, calendar-access, addressbook, extended-mkcol, calendarserver-subscribed`) and the `Allow` header, as CORS preflights require (8.3) | - |
+| 401 responses | `WWW-Authenticate: Basic realm=...`, which the reference configuration removes (R-SEC-30) | - |
+| Synchronisation | sync tokens; `getctag` derived from the sync token. Verified: `sync-collection` in `supported-report-set`, `sync-token` and `getctag` on calendars and address books | 2.1.0; 3.9.2 |
+| Dead properties | Stored per collection (`.Radicale.props`). Verified on the principal collection: a property in the NymphMist namespace is stored by PROPPATCH and returned intact, its text containing `<`, `&` and quotes | - |
+| Collection creation | Verified: MKCALENDAR with `supported-calendar-component-set`, and extended MKCOL (RFC 5689) for address books | - |
+| Component set | Verified: kept as given at creation and returned by PROPFIND, but **not enforced**: an event PUT into a task-only calendar is accepted (201) | - |
 | MOVE | Items: yes. Collections: yes, treated as a delete for permission purposes (`permit_delete_collection`) | collections 3.9.3 |
-| COPY | Not found | - |
+| COPY | Verified absent: not in the `Allow` header | - |
 | Free/busy | `free-busy-query` REPORT; dedicated permission `f`; `?view=freebusy` | 3.2.3; 3.8.2; 3.9.1 |
 | Webcal subscriptions | Stored; created from clients (`CS:subscribed`) - server-side refresh not found | 3.2.0; 3.9.3 |
 | Sharing | By map or token, with management API and web interface; by group or realm | 3.7.0; 3.8.0 |
@@ -20,4 +23,4 @@ Radicale is the reference server for development and for the reference deploymen
 | Authentication | none, denyall (default), htpasswd, remote_user, http_x_remote_user, http_remote_user, ldap, imap, oauth2, pam, dovecot | various |
 | Content-Security-Policy on its own web interface | strict on new configurations | 3.7.0 |
 
-Consequences for NymphMist: attendees are informational on Radicale (R-DATA-29); delegated calendars cannot be tested on it; preferences on the principal must be verified in M0b, with the hidden-collection fallback ready (R-PROTO-50).
+Consequences for NymphMist: attendees are informational on Radicale (R-DATA-29); delegated calendars cannot be tested on it; preferences can be stored on the principal (R-PROTO-50), the hidden-collection fallback remaining for other servers; since the server does not enforce the component set, the client must: calendars without VEVENT are never offered as event targets (3.3, step 5 of discovery); cross-origin deployments can rely on unauthenticated preflights.

@@ -22,7 +22,7 @@
 
 - **Unit (core, Node.js)**: byte-level round-trips over the fixture corpus (R-DATA-3), including the inputs of the [ical.js experiment](../research/icaljs-round-trip.md); recurrence editing scopes; time-zone resolution including Windows and legacy names; three-way merge cases; discovery and synchronisation against recorded server responses; XML building with hostile values.
 - **Fixture corpus** (`test/fixtures/`): real-world `.ics` and `.vcf` produced by Apple, Google, Outlook/Exchange, Thunderbird, Evolution, KOrganizer, DAVx5 and Android contacts, InfCloud; invitations (`METHOD:REQUEST`); feeds; deliberately hostile files (script in SUMMARY, `javascript:` URLs, huge lines, deep nesting, invalid UTF-8, pathological recurrence rules).
-- **Integration (core against real servers)**: a compose file starts the server matrix with seeded data.
+- **Integration (core against real servers)**: `test/servers/` starts the server matrix natively, behind the reference nginx configuration, with seeded data (`test/fixtures/seed/`), once per test run; no containers ([ADR 0010](../decisions/0010-end-to-end-test-tooling.md)). Baïkal is required in CI and skipped locally when not installed.
 
   | Server | Level |
   |---|---|

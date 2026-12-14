@@ -14,7 +14,7 @@ Each milestone is a vertical slice sized for one implementation session, two at 
 
 ## M0b - Reference server and proxy
 
-- Radicale and Baïkal with seeded fixtures: containers in CI; for local runs, Radicale from PyPI and Baïkal on PHP.
+- Radicale and Baïkal with seeded fixtures, installed natively in CI as in local runs (Radicale from PyPI, Baïkal on PHP; [ADR 0010](../decisions/0010-end-to-end-test-tooling.md)) - the containers first planned were dropped.
 - The reference nginx configuration (8.2) in `deploy/nginx/`, in front of Radicale; end-to-end tests run through it.
 - **Accepted when** tests show that hrefs carry the `/dav/` prefix (`X-Script-Name`), the well-known paths redirect, 401 responses reach the browser without `WWW-Authenticate`, the empty application is served through nginx with all the headers of R-SEC-4 and R-SEC-5, and the Radicale capabilities marked "to verify" in the [Radicale notes](../research/radicale.md) are settled.
 

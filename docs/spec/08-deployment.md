@@ -28,47 +28,50 @@ Two sub-domains of one domain are different origins (scheme, host and port must 
 
 DAV responses contain absolute paths, so the DAV server must know it is mounted under `/dav/` on this host. Radicale learns it from the `X-Script-Name` header, per request, which lets one Radicale instance serve `/` on one host and `/dav/` on the other. SabreDAV-based servers use a base URI setting, Nextcloud `overwritewebroot`. The proxy must not rewrite XML bodies.
 
-Illustrative nginx configuration (TLS directives omitted); the validated version lives in `deploy/nginx/` from M0b:
+The reference configuration is in [`deploy/nginx/`](../../deploy/nginx/), tested since M0b (`test/integration/`): the test runs include these files unchanged.
+
+| File | Context | Content |
+|---|---|---|
+| `nymphmist-http.conf` | http | `map` of `Cache-Control`: hashed assets immutable, other application files revalidated, DAV responses untouched |
+| `nymphmist-headers.conf` | server | the headers of R-SEC-4 and R-SEC-5 on every response, errors and redirects included; `server_tokens off` |
+| `nymphmist-dav.conf` | server | well-known redirects (relative, `absolute_redirect off`); `/dav/` proxied to the upstream `nymphmist_dav` with `X-Script-Name`, `WWW-Authenticate` hidden |
+| `nymphmist.conf` | http | example site: TLS, both host names, upstream; `nginx -t` checks it |
+
+Its essentials, abridged:
 
 ```nginx
-# http context. Hashed build assets are immutable; index.html and config.json are
-# revalidated at each load; DAV responses keep the DAV server's own caching headers
-# (an empty value adds no header).
 map $uri $nm_cache_control {
     ~^/assets/  "public, max-age=31536000, immutable";
-    ~^/dav/     "";
+    ~^/dav/     "";                                   # an empty value adds no header
     default     "no-cache";
 }
 
 server {
-    listen 443 ssl;
+    listen 443 ssl http2;
     server_name nymphmist.example.org;
-
     root /srv/nymphmist;
-    index index.html;
 
     add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types lit-html" always;
-    add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;
     add_header Cache-Control $nm_cache_control always;
-    add_header Strict-Transport-Security "max-age=63072000" always;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header Referrer-Policy "no-referrer" always;
-    add_header Cross-Origin-Opener-Policy "same-origin" always;
+    # ... Permissions-Policy, Strict-Transport-Security, X-Content-Type-Options,
+    # Referrer-Policy, Cross-Origin-Opener-Policy (R-SEC-5)
 
+    absolute_redirect off;
     location = /.well-known/caldav  { return 301 /dav/; }
     location = /.well-known/carddav { return 301 /dav/; }
 
     location /dav/ {
-        proxy_pass         http://127.0.0.1:5232/;    # trailing slash strips /dav
-        proxy_set_header   X-Script-Name /dav;
-        proxy_set_header   Host $host;
-        proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header   X-Forwarded-Proto $scheme;
+        proxy_pass         http://nymphmist_dav/;     # trailing slash strips /dav
+        proxy_set_header   X-Script-Name /dav;        # also overwrites a client's value
         proxy_hide_header  WWW-Authenticate;          # no browser dialog (R-SEC-30)
-        client_max_body_size 20m;
+        # ... Host, X-Forwarded-For, X-Forwarded-Proto, client_max_body_size
     }
 }
 ```
+
+nginx does not merge `add_header` across levels: a `location` declaring its own `add_header` loses the server's, so the reference files declare none in locations.
+
+For a SabreDAV-based server such as Baïkal, the proxy passes the path unchanged and the server's base URI is set to the public path: with Baïkal's `base_uri: /dav/`, its DAV endpoint is `/dav/dav.php/`, which is also where the well-known paths must lead. The test matrix runs Baïkal this way (`test/servers/baikal/nginx-dav.conf`).
 
 **Where authentication happens matters.** If Radicale authenticates (htpasswd, LDAP, IMAP...), nothing more is needed. If nginx authenticates and passes the user to Radicale (`http_x_remote_user`), the `/dav/` location must authenticate identically and must overwrite any `X-Remote-User` header sent by the client.
 
@@ -81,7 +84,7 @@ When the application cannot share an origin with the DAV server, the DAV server 
 - `Access-Control-Allow-Methods: GET, PUT, DELETE, PROPFIND, PROPPATCH, REPORT, MOVE, MKCOL, MKCALENDAR, OPTIONS`;
 - `Access-Control-Allow-Headers: Authorization, Content-Type, Depth, If-Match, If-None-Match, Prefer, Destination, Overwrite`;
 - `Access-Control-Expose-Headers: ETag, Preference-Applied, Location, DAV`;
-- preflight `OPTIONS` requests answered 2xx without authentication.
+- preflight `OPTIONS` requests answered 2xx without authentication (Radicale does, verified in M0b).
 
 Radicale can send static headers through its `[headers]` configuration section; nginx can add them on the DAV host. Costs compared with same origin: `connect-src` must name the DAV origin; most requests need a preflight; whether wrong credentials raise a browser dialog depends on the DAV server.
 

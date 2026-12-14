@@ -73,11 +73,12 @@ Custom elements named `nm-*`, for example `nm-sign-in`, `nm-calendar-view`, `nm-
 packages/core/        headless core (TypeScript, no DOM rendering)
 packages/elements/    Lit custom elements
 apps/web/             standalone application shell, index.html, config.json
-deploy/               reverse-proxy configurations (nginx first), later a container image
-test/fixtures/        iCalendar and vCard corpus, recorded server responses
-test/servers/         compose files for the server test matrix
+deploy/nginx/         reference nginx configuration (8.2); later a container image, other proxies
+test/fixtures/        iCalendar and vCard corpus (seeded data in seed/), recorded server responses
+test/servers/         the server test matrix: pinned versions, test configuration, start-up, seeding
+test/integration/     tests against the server matrix through the reference proxy
 test/e2e/             end-to-end tests
-scripts/              development scripts (SPDX and licence checks, browser installation)
+scripts/              development scripts (SPDX and licence checks, browser and server installation)
 types/                type declarations for development tools that ship none
 .github/              continuous integration, CodeQL, Dependabot
 docs/                 specification, decisions, research

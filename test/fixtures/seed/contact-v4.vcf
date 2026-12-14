@@ -1,0 +1,10 @@
+BEGIN:VCARD
+VERSION:4.0
+UID:urn:uuid:3e7b1c9a-2d4f-4a6e-8b0c-1f5d7a9e3b05
+FN:Ada Lovelace
+N:Lovelace;Ada;;;
+EMAIL;TYPE=work:ada@example.org
+TEL;VALUE=uri;TYPE=cell:tel:+33-6-00-00-00-01
+ORG:Analytical Engines
+REV:20261201T090000Z
+END:VCARD

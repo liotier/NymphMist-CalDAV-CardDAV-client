@@ -97,7 +97,8 @@ Each quirk is implemented as a named, tested piece of code, so that it can be re
 | No ETag in PUT response | Servers that modify stored objects | GET after PUT (R-PROTO-32) |
 | Wrong `getcontenttype` | Various (InfCloud `checkContentType` option) | Tolerate; sniff content |
 | Forgotten sync tokens | SabreDAV and others | Full resync (3.4 step 2) |
-| Sub-path deployments | Radicale behind a proxy | `X-Script-Name` set by the proxy ([deployment](08-deployment.md)) |
+| Sub-path deployments | Radicale behind a proxy; SabreDAV (Baïkal) | Radicale: `X-Script-Name` set by the proxy; SabreDAV: its base URI configured to the public path ([deployment](08-deployment.md)) |
+| `supported-calendar-component-set` not enforced on PUT | Radicale 3.9.3 (verified in M0b) | Never offer a calendar without VEVENT as an event target (3.3 step 5) |
 | MOVE of collections treated as delete | Radicale `permit_delete_collection` | We do not move collections |
 | No RFC 6638 scheduling | Radicale (e-mail hook only) | Attendees informational; export `.ics` |
 | Windows time-zone names in TZID | Outlook, Exchange | Map through CLDR ([data model](04-data-model.md) 4.5) |

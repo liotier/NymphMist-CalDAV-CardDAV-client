@@ -2,16 +2,16 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 // End-to-end harness (ADR 0010): stock browsers driven through WebDriver
-// BiDi by puppeteer-core, against the built application.
+// BiDi by puppeteer-core, against the built application served by the
+// reference nginx configuration (test/servers/, started by Vitest).
 
 import { Browser as BrowserName, getInstalledBrowsers } from '@puppeteer/browsers';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import puppeteer, { type Browser } from 'puppeteer-core';
-import { preview } from 'vite';
+import puppeteer, { type Browser, type Page } from 'puppeteer-core';
+import { inject } from 'vitest';
+import type { DavServer } from '../servers/stack.js';
 
 export const BROWSER_CACHE = fileURLToPath(new URL('../../.cache/browsers', import.meta.url));
-const WEB_ROOT = fileURLToPath(new URL('../../apps/web/', import.meta.url));
 
 export interface BrowserTarget {
   /** For example "firefox esr_153.9.0esr". */
@@ -53,23 +53,52 @@ export async function launch(target: BrowserTarget): Promise<Browser> {
   });
 }
 
-export interface RunningServer {
-  readonly url: string;
-  close(): Promise<void>;
+/** The reference deployment in front of Radicale, always present. */
+export function referenceServer(): DavServer {
+  const server = inject('stack').servers.find((s) => s.name === 'radicale');
+  if (server === undefined) throw new Error('The server stack has no Radicale.');
+  return server;
 }
 
-/** Serves apps/web/dist with the headers of the reference deployment. */
-export async function serveBuiltApplication(): Promise<RunningServer> {
-  const server = await preview({
-    root: WEB_ROOT,
-    configFile: join(WEB_ROOT, 'vite.config.ts'),
-    logLevel: 'warn',
-    preview: { host: '127.0.0.1', port: 4173, strictPort: false, open: false },
-  });
-  const url = server.resolvedUrls?.local[0];
-  if (url === undefined) {
-    await server.close();
-    throw new Error('The preview server reported no URL.');
+export interface Violation {
+  readonly directive: string;
+  readonly blocked: string;
+  readonly sample: string;
+}
+
+declare global {
+  interface Window {
+    nmViolations?: Violation[];
   }
-  return { url, close: () => server.close() };
+}
+
+export interface OpenedApplication {
+  readonly page: Page;
+  /** Uncaught exceptions and console errors, from the first script onwards. */
+  readonly errors: readonly string[];
+}
+
+/** Opens the application, recording violations and errors from the start. */
+export async function openApplication(browser: Browser, url: string): Promise<OpenedApplication> {
+  const page = await browser.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(String(error)));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  await page.evaluateOnNewDocument(() => {
+    window.nmViolations = [];
+    document.addEventListener('securitypolicyviolation', (event) => {
+      window.nmViolations?.push({ directive: event.effectiveDirective, blocked: event.blockedURI, sample: event.sample });
+    });
+  });
+  await page.goto(url, { waitUntil: 'load' });
+  await page.waitForFunction(
+    () => document.querySelector('nm-shell')?.shadowRoot?.querySelector('h1')?.textContent === 'NymphMist',
+  );
+  return { page, errors };
+}
+
+export async function violations(page: Page): Promise<Violation[]> {
+  return page.evaluate(() => window.nmViolations ?? []);
 }

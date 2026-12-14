@@ -3,6 +3,11 @@
 
 import { defineConfig } from 'vitest/config';
 
+// The integration and end-to-end projects share one server stack per run
+// (test/servers/): Radicale, Baïkal where installed, and nginx with the
+// reference configuration in front of them.
+const SERVER_STACK = './test/servers/global-setup.ts';
+
 export default defineConfig({
   test: {
     projects: [
@@ -15,9 +20,20 @@ export default defineConfig({
       },
       {
         test: {
+          name: 'integration',
+          include: ['test/integration/**/*.integration.test.ts'],
+          environment: 'node',
+          globalSetup: [SERVER_STACK],
+          testTimeout: 30_000,
+          hookTimeout: 60_000,
+        },
+      },
+      {
+        test: {
           name: 'e2e',
           include: ['test/e2e/**/*.e2e.test.ts'],
           environment: 'node',
+          globalSetup: [SERVER_STACK],
           fileParallelism: false,
           testTimeout: 60_000,
           hookTimeout: 120_000,

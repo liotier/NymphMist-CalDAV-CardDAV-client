@@ -35,8 +35,33 @@ jobs:
       - name: Audit of runtime dependencies (R-SEC-50)
         run: npm audit --omit=dev --audit-level=low
 
+  integration:
+    # The server matrix (9.3) behind the reference nginx configuration,
+    # installed natively: Radicale from hash-pinned wheels, Baïkal from its
+    # release archive on the runner's PHP, nginx from the distribution.
+    name: Integration (Radicale and Baïkal behind nginx)
+    runs-on: ubuntu-24.04
+    env:
+      NM_REQUIRE_BAIKAL: '1'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Tools of the server matrix
+        run: |
+          command -v nginx >/dev/null || { sudo apt-get update && sudo apt-get install -y nginx; }
+          nginx -v
+          php --version
+          python3 --version
+      - run: npm run servers:install
+      - run: npm run test:integration
+
   e2e:
-    # Firefox (release and ESR) and Chromium are blocking (ADR 0006).
+    # Firefox (release and ESR) and Chromium are blocking (ADR 0006), against
+    # the built application behind the reference nginx configuration.
     name: End-to-end (${{ matrix.browser }})
     runs-on: ubuntu-24.04
     strategy:
@@ -53,5 +78,10 @@ jobs:
       - name: Allow the Chromium sandbox (Ubuntu restricts unprivileged user namespaces)
         if: startsWith(matrix.browser, 'chrome')
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Tools of the server matrix
+        run: |
+          command -v nginx >/dev/null || { sudo apt-get update && sudo apt-get install -y nginx; }
+          nginx -v
+      - run: npm run servers:install -- radicale
       - run: npm run browsers -- ${{ matrix.browser }}
       - run: npm run test:e2e

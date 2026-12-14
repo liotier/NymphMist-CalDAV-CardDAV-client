@@ -2,12 +2,12 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 /**
- * Response headers of the reference deployment (R-SEC-4, R-SEC-5), in one
- * place. The test server of the end-to-end tests sends them; the reference
- * nginx configuration (deploy/nginx/, M0b) must send the same, which a test
- * will check.
+ * Response headers of the reference deployment (R-SEC-4, R-SEC-5). The
+ * reference nginx configuration (deploy/nginx/nymphmist-headers.conf) sends
+ * them, which test/integration/proxy.integration.test.ts checks against this
+ * list; "npm run preview" sends them too.
  *
- * Strict-Transport-Security is omitted here because the test server speaks
+ * Strict-Transport-Security is omitted here because the preview server speaks
  * plain HTTP on localhost; nginx adds it.
  */
 export const CONTENT_SECURITY_POLICY = [

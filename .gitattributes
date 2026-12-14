@@ -1,0 +1,4 @@
+# iCalendar and vCard fixtures keep their bytes, CRLF line endings included:
+# round-trip tests compare them byte for byte (R-DATA-3).
+*.ics -text
+*.vcf -text
