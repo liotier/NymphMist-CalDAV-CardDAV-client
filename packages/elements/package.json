@@ -1,0 +1,19 @@
+{
+  "name": "@nymphmist/elements",
+  "version": "0.0.0",
+  "private": true,
+  "description": "NymphMist custom elements, built with Lit on the headless core",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./define.js": "./src/define.ts"
+  },
+  "sideEffects": [
+    "./src/define.ts"
+  ],
+  "dependencies": {
+    "@nymphmist/core": "0.0.0",
+    "lit": "3.3.3"
+  }
+}

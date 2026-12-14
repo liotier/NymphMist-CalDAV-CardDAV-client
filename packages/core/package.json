@@ -1,0 +1,12 @@
+{
+  "name": "@nymphmist/core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "NymphMist headless core: protocol, synchronisation, data model",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "sideEffects": false
+}

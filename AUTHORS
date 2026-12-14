@@ -1,0 +1,17 @@
+NymphMist - authors and borrowed code
+
+Contributors
+------------
+
+The contributors to NymphMist are recorded in the Git history of this
+repository. Source files carry the notice
+"SPDX-FileCopyrightText: 2026 NymphMist contributors".
+
+Borrowed code
+-------------
+
+Code taken from other projects keeps its original copyright notice in the
+file and is listed here (ADR 0012): project, file, commit or version,
+licence.
+
+(none yet)

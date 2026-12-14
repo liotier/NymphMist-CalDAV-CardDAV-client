@@ -6,7 +6,23 @@ NymphMist is a client and nothing else. It brings no server, no mail, no notes, 
 
 ## Status
 
-Specification phase: there is no application code yet. The specification, the architecture decisions and the research behind them are in [`docs/`](docs/README.md). Implementation starts with milestone M0a in [`docs/spec/10-milestones.md`](docs/spec/10-milestones.md).
+Early implementation. The specification, the architecture decisions and the research behind them are in [`docs/`](docs/README.md); work proceeds milestone by milestone ([`docs/spec/10-milestones.md`](docs/spec/10-milestones.md)). Milestone M0a - the repository's tooling, continuous integration and an empty application served under the strict Content Security Policy - is done; the application does nothing useful yet.
+
+## Development
+
+Node.js 22.13 or later. From the repository root:
+
+| Command | Effect |
+|---|---|
+| `npm ci` | Install the exact dependency tree of the lockfile |
+| `npm run lint` | ESLint, including the security rules, and the SPDX header check |
+| `npm run typecheck` | TypeScript in strict mode, per package |
+| `npm test` | Unit tests (Vitest, Node.js) |
+| `npm run browsers` | Download the stock browsers of the test matrix (Firefox, Firefox ESR, Chrome for Testing) into `.cache/browsers`; `npm run browsers -- firefox@esr` for one |
+| `npm run test:e2e` | Build the application, serve it with the deployment's security headers and test it in every installed browser; `NM_BROWSERS=firefox` narrows the set |
+| `npm run build` | Build the static application into `apps/web/dist` |
+| `npm run licences` | Check that runtime dependencies carry licences compatible with the AGPL |
+| `npm run dev --workspace apps/web` | Development server (without the security headers, whose policy its injected scripts would break) |
 
 ## Principles
 

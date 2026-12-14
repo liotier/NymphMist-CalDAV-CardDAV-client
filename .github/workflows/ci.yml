@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, types, unit tests, build, licences, audit
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Runtime licences compatible with the AGPL (R-SEC-50)
+        run: npm run licences
+      - name: Audit of runtime dependencies (R-SEC-50)
+        run: npm audit --omit=dev --audit-level=low
+
+  e2e:
+    # Firefox (release and ESR) and Chromium are blocking (ADR 0006).
+    name: End-to-end (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox@stable, firefox@esr, chrome@stable]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Allow the Chromium sandbox (Ubuntu restricts unprivileged user namespaces)
+        if: startsWith(matrix.browser, 'chrome')
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: npm run browsers -- ${{ matrix.browser }}
+      - run: npm run test:e2e

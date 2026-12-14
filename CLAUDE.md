@@ -4,7 +4,8 @@ NymphMist is a standards-first CalDAV/CardDAV web client. Read `README.md`, then
 
 ## Where the project stands
 
-- The specification (`docs/spec/`), the decision records (`docs/decisions/`) and the research behind them (`docs/research/`) are written. Implementation proceeds milestone by milestone, starting with M0a in `docs/spec/10-milestones.md`.
+- The specification (`docs/spec/`), the decision records (`docs/decisions/`) and the research behind them (`docs/research/`) are written. Implementation proceeds milestone by milestone (`docs/spec/10-milestones.md`); M0a is done, M0b is next.
+- Commands are listed in `README.md` (Development). Before committing: `npm run lint`, `npm run typecheck`, `npm test`, and `npm run test:e2e` when the application or its headers change.
 - Work on one milestone (or one clearly bounded part of one) per session. Before writing code, read the chapters and decision records that milestone cites.
 
 ## Binding rules

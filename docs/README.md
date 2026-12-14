@@ -27,10 +27,10 @@ Architecture Decision Records: one decision per file, with context, the decision
 | [0004](decisions/0004-icaljs-and-jcal-jcard.md) | ical.js, with jCal and jCard as internal representation | Superseded by 0013 |
 | [0005](decisions/0005-no-server-state-same-origin-proxy.md) | No server-side state; stateless same-origin reverse proxy | Accepted |
 | [0006](decisions/0006-browser-support-policy.md) | Browser support policy | Accepted |
-| [0007](decisions/0007-typescript-and-tooling.md) | TypeScript, npm workspaces, Vite, Vitest | Proposed |
+| [0007](decisions/0007-typescript-and-tooling.md) | TypeScript, npm workspaces, Vite, Vitest | Accepted |
 | [0008](decisions/0008-calendar-view-component.md) | Calendar view component | Open |
 | [0009](decisions/0009-time-zone-data.md) | Time-zone model and data source: platform database, VTIMEZONE generated at runtime | Accepted |
-| [0010](decisions/0010-end-to-end-test-tooling.md) | End-to-end test tooling | Open |
+| [0010](decisions/0010-end-to-end-test-tooling.md) | End-to-end tests: puppeteer-core over WebDriver BiDi on stock browsers | Accepted |
 | [0011](decisions/0011-single-account-per-session.md) | One account per session | Accepted |
 | [0012](decisions/0012-licence.md) | AGPL-3.0-or-later, attribution of borrowed code | Accepted |
 | [0013](decisions/0013-content-line-model.md) | Lossless content-line model; ical.js for values and recurrence | Accepted |

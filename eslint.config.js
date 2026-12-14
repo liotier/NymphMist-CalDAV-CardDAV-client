@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+import js from '@eslint/js';
+import { defineConfig } from 'eslint/config';
+import noUnsanitized from 'eslint-plugin-no-unsanitized';
+import regexp from 'eslint-plugin-regexp';
+import globals from 'globals';
+import tseslint from 'typescript-eslint';
+
+// R-SEC-1: no HTML parsing of strings anywhere, whatever their origin.
+const HTML_SINK_MESSAGE = 'R-SEC-1: never parse strings as HTML; render through Lit text bindings.';
+const htmlSinkProperties = ['innerHTML', 'outerHTML'].map((property) => ({ property, message: HTML_SINK_MESSAGE }));
+const htmlSinkSyntax = [
+  {
+    selector:
+      "CallExpression[callee.property.name=/^(?:insertAdjacentHTML|setHTMLUnsafe|parseHTMLUnsafe|createContextualFragment|write|writeln)$/]",
+    message: HTML_SINK_MESSAGE,
+  },
+];
+const unsafeLitDirectives = {
+  group: ['lit/directives/unsafe-*', 'lit-html/directives/unsafe-*'],
+  message: 'R-SEC-1: unsafe Lit directives are forbidden.',
+};
+
+export default defineConfig(
+  { ignores: ['**/dist/**', '.cache/**', 'coverage/**'] },
+  js.configs.recommended,
+  ...tseslint.configs.strictTypeChecked,
+  {
+    languageOptions: {
+      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+    },
+  },
+  regexp.configs['flat/recommended'],
+  noUnsanitized.configs.recommended,
+  {
+    rules: {
+      // R-SEC-22: no super-linear backtracking on untrusted input.
+      'regexp/no-super-linear-backtracking': 'error',
+      'regexp/no-super-linear-move': 'error',
+      'no-restricted-properties': ['error', ...htmlSinkProperties],
+      'no-restricted-syntax': ['error', ...htmlSinkSyntax],
+      'no-restricted-imports': ['error', { patterns: [unsafeLitDirectives] }],
+    },
+  },
+  {
+    // R-ARCH-1, R-ARCH-3: the core renders nothing, reaches the platform only
+    // through injected services, and holds no module-level mutable state.
+    files: ['packages/core/**/*.ts'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        { name: 'fetch', message: 'R-PROTO-1: use the injected fetch.' },
+        { name: 'indexedDB', message: 'R-ARCH-1: use the injected store.' },
+        { name: 'caches', message: 'R-ARCH-1: use the injected store.' },
+        { name: 'location', message: 'R-EMB-4: the core never reads the page URL.' },
+      ],
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            unsafeLitDirectives,
+            { group: ['lit', 'lit/*', 'lit-html', 'lit-html/*', 'lit-element', 'lit-element/*'], message: 'R-ARCH-1: the core has no rendering dependency.' },
+          ],
+        },
+      ],
+      'no-restricted-syntax': [
+        'error',
+        ...htmlSinkSyntax,
+        {
+          selector: ":matches(Program, Program > ExportNamedDeclaration) > VariableDeclaration[kind!='const']",
+          message: 'R-ARCH-3: no module-level mutable state in the core.',
+        },
+      ],
+    },
+  },
+  {
+    files: ['**/*.js', '**/*.mjs'],
+    languageOptions: { globals: globals.node },
+  },
+);

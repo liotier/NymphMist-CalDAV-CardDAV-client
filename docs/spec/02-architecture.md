@@ -77,5 +77,8 @@ deploy/               reverse-proxy configurations (nginx first), later a contai
 test/fixtures/        iCalendar and vCard corpus, recorded server responses
 test/servers/         compose files for the server test matrix
 test/e2e/             end-to-end tests
+scripts/              development scripts (SPDX and licence checks, browser installation)
+types/                type declarations for development tools that ship none
+.github/              continuous integration, CodeQL, Dependabot
 docs/                 specification, decisions, research
 ```
