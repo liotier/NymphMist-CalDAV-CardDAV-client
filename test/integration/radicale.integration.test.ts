@@ -5,6 +5,7 @@
 // docs/research/radicale.md, settled against the running server, plus the
 // capabilities M1 relies on. Each test states the fact it establishes.
 
+import { readFile } from 'node:fs/promises';
 import { describe, expect, inject, it } from 'vitest';
 import { dav, elementTexts } from '../servers/dav.js';
 import type { Account, DavServer } from '../servers/stack.js';
@@ -132,5 +133,30 @@ describe.runIf(server !== undefined)('Radicale capabilities', () => {
     expect(put.status).toBe(201);
     const deleted = await dav(href, { method: 'DELETE', credentials: account });
     expect([200, 204]).toContain(deleted.status);
+  });
+
+  it('rewrites a stored vCard yet returns a strong ETag on PUT, contrary to RFC 6352 section 6.3.2.3 (R-PROTO-32)', async () => {
+    const href = url(`${account.addressbookHome}contacts/probe-etag.vcf`);
+    const sent = (await readFile(new URL('../fixtures/seed/contact-v4.vcf', import.meta.url), 'utf8')).replace('3e7b1c9a', '0000aaaa');
+    const put = await dav(href, {
+      method: 'PUT',
+      credentials: account,
+      headers: { 'Content-Type': 'text/vcard; charset=utf-8', 'If-None-Match': '*' },
+      body: sent,
+    });
+    try {
+      expect(put.status).toBe(201);
+      const etag = put.headers.get('ETag') ?? '';
+      expect(etag).toMatch(/^"/u);
+      const get = await dav(href, { method: 'GET', credentials: account });
+      const stored = await get.text();
+      expect(get.headers.get('ETag')).toBe(etag);
+      // Properties sorted, parameters reordered: the bytes differ from those sent.
+      expect(stored).not.toBe(sent);
+      expect(stored).toContain('TEL;TYPE=cell;VALUE=uri:tel:+33-6-00-00-00-01');
+      expect(sent).toContain('TEL;VALUE=uri;TYPE=cell:tel:+33-6-00-00-00-01');
+    } finally {
+      await dav(href, { method: 'DELETE', credentials: account });
+    }
   });
 });

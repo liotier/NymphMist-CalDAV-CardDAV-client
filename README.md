@@ -20,7 +20,7 @@ Node.js 22.13 or later. The integration and end-to-end tests also need nginx and
 | `npm test` | Unit tests (Vitest, Node.js) |
 | `npm run browsers` | Download the stock browsers of the test matrix (Firefox, Firefox ESR, Chrome for Testing) into `.cache/browsers`; `npm run browsers -- firefox@esr` for one |
 | `npm run servers:install` | Install the DAV servers of the test matrix into `.cache/servers`: Radicale from hash-pinned wheels, Baïkal from its pinned release; `npm run servers:install -- radicale` for one |
-| `npm run test:integration` | Build the application, start Radicale (and Baïkal if installed) behind nginx with the reference configuration, seed them, and test the proxy and the servers; `NM_REQUIRE_BAIKAL=1` makes Baïkal mandatory, `NM_KEEP_STACK=1` keeps the run's configuration and logs |
+| `npm run test:integration` | Build the application, start Radicale (and Baïkal if installed) behind nginx with the reference configuration, seed them, and test the proxy and the servers; `NM_REQUIRE_BAIKAL=1` makes Baïkal mandatory, `NM_KEEP_STACK=1` keeps the run's configuration and logs; `NM_RECORD=1` re-records the Radicale responses of `test/fixtures/recorded/` |
 | `npm run test:e2e` | Build the application, serve it through the same stack and test it in every installed browser; `NM_BROWSERS=firefox` narrows the set |
 | `npm run build` | Build the static application into `apps/web/dist` |
 | `npm run licences` | Check that runtime dependencies carry licences compatible with the AGPL |

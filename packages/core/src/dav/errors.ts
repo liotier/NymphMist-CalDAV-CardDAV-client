@@ -23,6 +23,8 @@ export type DavErrorKind =
   | 'server-error'
   /** Any other status the operation did not expect. */
   | 'unexpected-status'
+  /** Discovery found no principal at any candidate (7.4). */
+  | 'no-service'
   /** The response is not XML, or not the XML the operation expects. */
   | 'unexpected-response'
   /** The response exceeds the configured size limit (R-SEC-20). */

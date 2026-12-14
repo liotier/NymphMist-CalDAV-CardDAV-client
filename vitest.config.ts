@@ -24,6 +24,9 @@ export default defineConfig({
           include: ['test/integration/**/*.integration.test.ts'],
           environment: 'node',
           globalSetup: [SERVER_STACK],
+          // Files share the seeded accounts and some write to them briefly:
+          // run them one after another so that counts stay exact.
+          fileParallelism: false,
           testTimeout: 30_000,
           hookTimeout: 60_000,
         },

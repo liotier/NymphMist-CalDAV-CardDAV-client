@@ -1,0 +1,347 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+/**
+ * Synchronisation (specification 3.4). A refresh lists the collections of
+ * each home set and synchronises only those whose sync token or ctag
+ * changed (R-PROTO-22). A collection is synchronised with `sync-collection`
+ * (RFC 6578) when the server offers it, and otherwise by comparing the ETags
+ * of a listing with the store. Content is fetched with multiget reports.
+ * Synchronisation never writes to the server (R-PROTO-21): it sends
+ * PROPFIND and REPORT requests only.
+ */
+
+import { listCollections, PROPERTY, type CollectionInfo } from '../dav/discovery.js';
+import { DavError, kindForStatus } from '../dav/errors.js';
+import { hrefKey, isWithin } from '../dav/href.js';
+import { isSuccess } from '../dav/multistatus.js';
+import { multigetBody, syncCollectionBody } from '../dav/requests.js';
+import type { DavTransport } from '../dav/transport.js';
+import { childNamed, NS } from '../dav/xml.js';
+import type { CollectionState, StoredObject, SyncStore } from './store.js';
+
+export interface SyncOptions {
+  readonly signal?: AbortSignal;
+  /** Hrefs per multiget, halved after a timeout. Default 100 (3.4 step 4). */
+  readonly batchSize?: number;
+  /**
+   * Use `sync-collection` where the server offers it. Default true; false
+   * forces the ETag comparison, for servers whose implementation is broken.
+   */
+  readonly useSyncCollection?: boolean;
+}
+
+export interface SyncResult {
+  readonly collection: string;
+  readonly method: 'unchanged' | 'sync-collection' | 'etag-listing';
+  readonly fetched: number;
+  readonly removed: number;
+  /** The server rejected the stored sync token: a full synchronisation was made (3.4 step 2). */
+  readonly tokenReset: boolean;
+  /**
+   * Some members could not be fetched. The previous state is kept, so that
+   * the next synchronisation asks for them again.
+   */
+  readonly incomplete: boolean;
+}
+
+export interface RefreshOptions extends SyncOptions {
+  /** Synchronise only the collections this accepts. */
+  readonly filter?: (collection: CollectionInfo) => boolean;
+  /**
+   * Collections just listed by discovery, so that the first refresh after
+   * sign-in does not list the home sets a second time.
+   */
+  readonly collections?: readonly CollectionInfo[];
+}
+
+export interface RefreshResult {
+  readonly collections: readonly CollectionInfo[];
+  readonly results: readonly SyncResult[];
+  /** Collections removed from the store because the server no longer lists them. */
+  readonly forgotten: readonly string[];
+}
+
+const MAX_SYNC_ROUNDS = 1000;
+
+/**
+ * A refresh (R-PROTO-22): one PROPFIND per home set, then synchronisation of
+ * the collections that changed or were never synchronised.
+ */
+export async function refresh(
+  transport: DavTransport,
+  store: SyncStore,
+  homes: readonly URL[],
+  options: RefreshOptions = {},
+): Promise<RefreshResult> {
+  const collections = options.collections ?? (await listCollections(transport, homes, options.signal));
+  const results: SyncResult[] = [];
+  for (const collection of collections) {
+    if (options.filter === undefined || options.filter(collection)) {
+      results.push(await syncCollection(transport, store, collection, options));
+    }
+  }
+  const listed = new Set(collections.map((collection) => hrefKey(collection.url)));
+  const forgotten: string[] = [];
+  for (const known of await store.collections()) {
+    if (!listed.has(known) && homes.some((home) => isWithin(known, home))) {
+      await store.forget(known);
+      forgotten.push(known);
+    }
+  }
+  return { collections, results, forgotten };
+}
+
+/** Whether a collection changed since its stored state, as far as the listing tells. */
+export function needsSync(collection: CollectionInfo, state: CollectionState | undefined): boolean {
+  if (state === undefined) {
+    return true;
+  }
+  if (collection.syncToken !== undefined && state.syncToken !== undefined) {
+    return collection.syncToken !== state.syncToken;
+  }
+  if (collection.ctag !== undefined && state.ctag !== undefined) {
+    return collection.ctag !== state.ctag;
+  }
+  return true;
+}
+
+/** Synchronises one collection into the store. */
+export async function syncCollection(
+  transport: DavTransport,
+  store: SyncStore,
+  collection: CollectionInfo,
+  options: SyncOptions = {},
+): Promise<SyncResult> {
+  const key = hrefKey(collection.url);
+  const state = await store.state(key);
+  if (!needsSync(collection, state)) {
+    return { collection: key, method: 'unchanged', fetched: 0, removed: 0, tokenReset: false, incomplete: false };
+  }
+  if (collection.syncCollection && options.useSyncCollection !== false) {
+    const result = await viaSyncCollection(transport, store, collection, state, options);
+    if (result !== undefined) {
+      return result;
+    }
+  }
+  return viaListing(transport, store, collection, options);
+}
+
+interface Member {
+  readonly url: URL;
+  readonly etag: string | undefined;
+}
+
+/**
+ * `sync-collection` (3.4 steps 1 and 2). Returns `undefined` when the server
+ * refuses the report even without a token, so that the caller falls back to
+ * the listing.
+ */
+async function viaSyncCollection(
+  transport: DavTransport,
+  store: SyncStore,
+  collection: CollectionInfo,
+  state: CollectionState | undefined,
+  options: SyncOptions,
+): Promise<SyncResult | undefined> {
+  const key = hrefKey(collection.url);
+  let token = state?.syncToken ?? '';
+  let full = token === '';
+  let tokenReset = false;
+  const changed = new Map<string, Member>();
+  const removed = new Set<string>();
+
+  for (let round = 0; ; round += 1) {
+    if (round >= MAX_SYNC_ROUNDS) {
+      throw new DavError('unexpected-response', 'sync-collection did not converge', { url: collection.url.href, method: 'REPORT' });
+    }
+    const response = await transport.report(collection.url, '1', syncCollectionBody(token, [PROPERTY.getEtag]), withSignal(options.signal));
+    if (response.status !== 207) {
+      const clientError = response.status >= 400 && response.status < 500 && response.status !== 401;
+      if (token !== '' && clientError) {
+        // The server forgot or refuses the token: start again from nothing.
+        token = '';
+        full = true;
+        tokenReset = true;
+        changed.clear();
+        removed.clear();
+        continue;
+      }
+      if (token === '' && (clientError || response.status === 501)) {
+        return undefined;
+      }
+      throw new DavError(kindForStatus(response.status), `sync-collection answered ${String(response.status)}`, {
+        url: response.url.href,
+        method: 'REPORT',
+        status: response.status,
+        contentType: response.contentType,
+      });
+    }
+    const status = transport.multiStatus(response);
+    let truncated = false;
+    for (const member of status.responses) {
+      const memberKey = hrefKey(member.url);
+      if (memberKey === key) {
+        // RFC 6578 section 3.6: 507 on the request-URI means "more to come".
+        truncated ||= member.status === 507;
+        continue;
+      }
+      if (member.status === 404 || member.status === 410) {
+        removed.add(memberKey);
+        changed.delete(memberKey);
+      } else if (member.status === undefined || isSuccess(member.status)) {
+        changed.set(memberKey, { url: member.url, etag: member.text(PROPERTY.getEtag)?.trim() });
+        removed.delete(memberKey);
+      }
+    }
+    if (status.syncToken === undefined || status.syncToken === '') {
+      throw new DavError('unexpected-response', 'sync-collection returned no sync token', { url: collection.url.href, method: 'REPORT' });
+    }
+    if (truncated && status.syncToken === token) {
+      throw new DavError('unexpected-response', 'sync-collection made no progress', { url: collection.url.href, method: 'REPORT' });
+    }
+    token = status.syncToken;
+    if (!truncated) {
+      break;
+    }
+  }
+
+  const known = await store.etags(key);
+  const removals = new Set([...removed].filter((member) => known.has(member)));
+  if (full) {
+    for (const member of known.keys()) {
+      if (!changed.has(member)) {
+        removals.add(member);
+      }
+    }
+  }
+  const wanted = [...changed.values()].filter((member) => member.etag === undefined || known.get(hrefKey(member.url)) !== member.etag);
+  const fetched = await fetchMembers(transport, store, collection, wanted, options);
+  for (const gone of fetched.gone) {
+    if (known.has(gone)) {
+      removals.add(gone);
+    }
+  }
+  await store.apply(key, {
+    removals: [...removals],
+    ...(fetched.incomplete ? {} : { state: { syncToken: token, ctag: collection.ctag } }),
+  });
+  return {
+    collection: key,
+    method: 'sync-collection',
+    fetched: fetched.count,
+    removed: removals.size,
+    tokenReset,
+    incomplete: fetched.incomplete,
+  };
+}
+
+/** ETag comparison (3.4 step 3): list the members, fetch what differs, remove what is gone. */
+async function viaListing(transport: DavTransport, store: SyncStore, collection: CollectionInfo, options: SyncOptions): Promise<SyncResult> {
+  const key = hrefKey(collection.url);
+  const status = await transport.propfind(collection.url, '1', [PROPERTY.getEtag, PROPERTY.resourceType], withSignal(options.signal));
+  const listed = new Map<string, Member>();
+  for (const member of status.responses) {
+    const memberKey = hrefKey(member.url);
+    const type = member.prop(PROPERTY.resourceType);
+    const isCollection = type !== undefined && childNamed(type, { ns: NS.DAV, name: 'collection' }) !== undefined;
+    if (memberKey === key || isCollection || (member.status !== undefined && !isSuccess(member.status))) {
+      continue;
+    }
+    listed.set(memberKey, { url: member.url, etag: member.text(PROPERTY.getEtag)?.trim() });
+  }
+  const known = await store.etags(key);
+  const removals = new Set([...known.keys()].filter((member) => !listed.has(member)));
+  const wanted = [...listed.values()].filter((member) => member.etag === undefined || known.get(hrefKey(member.url)) !== member.etag);
+  const fetched = await fetchMembers(transport, store, collection, wanted, options);
+  for (const gone of fetched.gone) {
+    if (known.has(gone)) {
+      removals.add(gone);
+    }
+  }
+  await store.apply(key, {
+    removals: [...removals],
+    ...(fetched.incomplete ? {} : { state: { syncToken: undefined, ctag: collection.ctag } }),
+  });
+  return {
+    collection: key,
+    method: 'etag-listing',
+    fetched: fetched.count,
+    removed: removals.size,
+    tokenReset: false,
+    incomplete: fetched.incomplete,
+  };
+}
+
+/**
+ * Fetches members with multiget reports (3.4 step 4), in batches that halve
+ * after a timeout, and stores each batch as it arrives.
+ */
+async function fetchMembers(
+  transport: DavTransport,
+  store: SyncStore,
+  collection: CollectionInfo,
+  members: readonly Member[],
+  options: SyncOptions,
+): Promise<{ count: number; gone: string[]; incomplete: boolean }> {
+  const key = hrefKey(collection.url);
+  const data = collection.kind === 'calendar' ? PROPERTY.calendarData : PROPERTY.addressData;
+  let size = Math.max(1, Math.floor(options.batchSize ?? 100));
+  let count = 0;
+  let incomplete = false;
+  const gone: string[] = [];
+  for (let start = 0; start < members.length; ) {
+    const batch = members.slice(start, start + size);
+    let response;
+    try {
+      response = await transport.report(
+        collection.url,
+        '1',
+        multigetBody(
+          collection.kind,
+          batch.map((member) => `${member.url.pathname}${member.url.search}`),
+          [PROPERTY.getEtag, data],
+        ),
+        withSignal(options.signal),
+      );
+    } catch (error) {
+      if (error instanceof DavError && error.kind === 'timeout' && size > 1) {
+        size = Math.max(1, Math.floor(size / 2));
+        continue;
+      }
+      throw error;
+    }
+    const status = transport.multiStatus(response);
+    const expected = new Map(batch.map((member) => [hrefKey(member.url), member]));
+    const upserts: StoredObject[] = [];
+    for (const returned of status.responses) {
+      const returnedKey = hrefKey(returned.url);
+      const member = expected.get(returnedKey);
+      if (member === undefined) {
+        continue;
+      }
+      if (returned.status === 404 || returned.status === 410 || returned.propStatus(data) === 404) {
+        gone.push(returnedKey);
+        expected.delete(returnedKey);
+        continue;
+      }
+      const text = returned.text(data);
+      if (text === undefined) {
+        continue;
+      }
+      upserts.push({ url: member.url.href, etag: returned.text(PROPERTY.getEtag)?.trim() ?? member.etag ?? '', text });
+      expected.delete(returnedKey);
+    }
+    if (expected.size > 0) {
+      incomplete = true;
+    }
+    await store.apply(key, { upserts });
+    count += upserts.length;
+    start += batch.length;
+  }
+  return { count, gone, incomplete };
+}
+
+function withSignal(signal: AbortSignal | undefined): { readonly signal?: AbortSignal } {
+  return signal === undefined ? {} : { signal };
+}

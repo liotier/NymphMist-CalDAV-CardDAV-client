@@ -34,6 +34,8 @@ export interface XmlNodeLike {
   readonly localName?: string | null;
   readonly textContent: string | null;
   readonly childNodes: XmlNodeListLike;
+  /** Present on elements. */
+  getAttribute?(name: string): string | null;
 }
 
 /** The members of a DOM `NodeList` that the core reads. */
@@ -149,6 +151,11 @@ export function childNamed(node: XmlNodeLike, name: XmlName): XmlNodeLike | unde
 /** The text of `node`, or the empty string. */
 export function textOf(node: XmlNodeLike): string {
   return node.textContent ?? '';
+}
+
+/** The value of an attribute without namespace, if the element has it. */
+export function attributeOf(node: XmlNodeLike, name: string): string | undefined {
+  return node.getAttribute?.(name) ?? undefined;
 }
 
 /** `{namespace}local-name`, the Clark notation used as a map key. */

@@ -70,6 +70,7 @@ export {
   type TransportOptions,
 } from './dav/transport.js';
 export {
+  attributeOf,
   childElements,
   childNamed,
   childrenNamed,
@@ -92,3 +93,29 @@ export {
   type XmlNodeListLike,
   type XmlParser,
 } from './dav/xml.js';
+
+// Discovery and synchronisation (3.3, 3.4).
+export {
+  COLLECTION_PROPERTIES,
+  discover,
+  findPrincipal,
+  listCollections,
+  PROPERTY,
+  readCollection,
+  readPrincipal,
+  type AddressDataType,
+  type CollectionInfo,
+  type DiscoverOptions,
+  type Discovery,
+  type Principal,
+} from './dav/discovery.js';
+export { MemoryStore, type CollectionState, type StoreChange, type StoredObject, type SyncStore } from './sync/store.js';
+export {
+  needsSync,
+  refresh,
+  syncCollection,
+  type RefreshOptions,
+  type RefreshResult,
+  type SyncOptions,
+  type SyncResult,
+} from './sync/sync.js';

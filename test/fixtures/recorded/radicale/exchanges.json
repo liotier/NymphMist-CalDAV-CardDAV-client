@@ -1,0 +1,92 @@
+[
+  {
+    "file": "01-propfind.xml",
+    "method": "PROPFIND",
+    "path": "/dav/",
+    "depth": "0",
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:propfind xmlns:d=\"DAV:\"><d:prop><d:current-user-principal/></d:prop></d:propfind>",
+    "status": 207,
+    "contentType": "text/xml; charset=utf-8"
+  },
+  {
+    "file": "02-propfind.xml",
+    "method": "PROPFIND",
+    "path": "/dav/alice/",
+    "depth": "0",
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:propfind xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\" xmlns:card=\"urn:ietf:params:xml:ns:carddav\"><d:prop><c:calendar-home-set/><card:addressbook-home-set/><d:displayname/><c:calendar-user-address-set/><d:principal-URL/></d:prop></d:propfind>",
+    "status": 207,
+    "contentType": "text/xml; charset=utf-8"
+  },
+  {
+    "file": "03-propfind.xml",
+    "method": "PROPFIND",
+    "path": "/dav/alice/",
+    "depth": "1",
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:propfind xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\" xmlns:card=\"urn:ietf:params:xml:ns:carddav\" xmlns:ical=\"http://apple.com/ns/ical/\" xmlns:inf=\"http://inf-it.com/ns/ab/\" xmlns:cs=\"http://calendarserver.org/ns/\"><d:prop><d:resourcetype/><d:displayname/><c:calendar-description/><card:addressbook-description/><ical:calendar-color/><ical:calendar-order/><inf:addressbook-color/><c:supported-calendar-component-set/><card:supported-address-data/><d:current-user-privilege-set/><d:sync-token/><cs:getctag/><d:supported-report-set/><c:max-resource-size/><card:max-resource-size/><c:calendar-timezone/><cs:source/></d:prop></d:propfind>",
+    "status": 207,
+    "contentType": "text/xml; charset=utf-8"
+  },
+  {
+    "file": "04-propfind.xml",
+    "method": "PROPFIND",
+    "path": "/dav/alice/",
+    "depth": "1",
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:propfind xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\" xmlns:card=\"urn:ietf:params:xml:ns:carddav\" xmlns:ical=\"http://apple.com/ns/ical/\" xmlns:inf=\"http://inf-it.com/ns/ab/\" xmlns:cs=\"http://calendarserver.org/ns/\"><d:prop><d:resourcetype/><d:displayname/><c:calendar-description/><card:addressbook-description/><ical:calendar-color/><ical:calendar-order/><inf:addressbook-color/><c:supported-calendar-component-set/><card:supported-address-data/><d:current-user-privilege-set/><d:sync-token/><cs:getctag/><d:supported-report-set/><c:max-resource-size/><card:max-resource-size/><c:calendar-timezone/><cs:source/></d:prop></d:propfind>",
+    "status": 207,
+    "contentType": "text/xml; charset=utf-8"
+  },
+  {
+    "file": "05-propfind.xml",
+    "method": "PROPFIND",
+    "path": "/dav/alice/tasks/",
+    "depth": "1",
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:propfind xmlns:d=\"DAV:\"><d:prop><d:getetag/><d:resourcetype/></d:prop></d:propfind>",
+    "status": 207,
+    "contentType": "text/xml; charset=utf-8"
+  },
+  {
+    "file": "06-report.xml",
+    "method": "REPORT",
+    "path": "/dav/alice/tasks/",
+    "depth": "1",
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<c:calendar-multiget xmlns:c=\"urn:ietf:params:xml:ns:caldav\" xmlns:d=\"DAV:\"><d:prop><d:getetag/><c:calendar-data/></d:prop><d:href>/dav/alice/tasks/task-only.ics</d:href></c:calendar-multiget>",
+    "status": 207,
+    "contentType": "text/xml; charset=utf-8"
+  },
+  {
+    "file": "07-propfind.xml",
+    "method": "PROPFIND",
+    "path": "/dav/alice/contacts/",
+    "depth": "1",
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:propfind xmlns:d=\"DAV:\"><d:prop><d:getetag/><d:resourcetype/></d:prop></d:propfind>",
+    "status": 207,
+    "contentType": "text/xml; charset=utf-8"
+  },
+  {
+    "file": "08-report.xml",
+    "method": "REPORT",
+    "path": "/dav/alice/contacts/",
+    "depth": "1",
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<card:addressbook-multiget xmlns:card=\"urn:ietf:params:xml:ns:carddav\" xmlns:d=\"DAV:\"><d:prop><d:getetag/><card:address-data/></d:prop><d:href>/dav/alice/contacts/contact-v3.vcf</d:href><d:href>/dav/alice/contacts/contact-v4.vcf</d:href></card:addressbook-multiget>",
+    "status": 207,
+    "contentType": "text/xml; charset=utf-8"
+  },
+  {
+    "file": "09-propfind.xml",
+    "method": "PROPFIND",
+    "path": "/dav/alice/personal/",
+    "depth": "1",
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:propfind xmlns:d=\"DAV:\"><d:prop><d:getetag/><d:resourcetype/></d:prop></d:propfind>",
+    "status": 207,
+    "contentType": "text/xml; charset=utf-8"
+  },
+  {
+    "file": "10-report.xml",
+    "method": "REPORT",
+    "path": "/dav/alice/personal/",
+    "depth": "1",
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<c:calendar-multiget xmlns:c=\"urn:ietf:params:xml:ns:caldav\" xmlns:d=\"DAV:\"><d:prop><d:getetag/><c:calendar-data/></d:prop><d:href>/dav/alice/personal/task-in-mixed-calendar.ics</d:href><d:href>/dav/alice/personal/event-recurring.ics</d:href><d:href>/dav/alice/personal/event-single.ics</d:href></c:calendar-multiget>",
+    "status": 207,
+    "contentType": "text/xml; charset=utf-8"
+  }
+]
