@@ -3,7 +3,7 @@
 
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { type ConfigProblem, DEFAULT_TITLE, loadConfig, parseConfig } from '../src/config.js';
+import { type ConfigProblem, DEFAULT_MAPS, DEFAULT_TITLE, loadConfig, parseConfig } from '../src/config.js';
 
 const LOCATION = new URL('https://calendar.example/app/config.json');
 const SOURCE = 'https://github.com/liotier/NymphMist-CalDAV-CardDAV-client';
@@ -34,7 +34,43 @@ describe('parseConfig (7.6)', () => {
         sourceUrl: new URL(SOURCE),
         branding: { title: DEFAULT_TITLE },
         defaults: { locale: null, timeZone: null },
+        maps: DEFAULT_MAPS,
       },
+    });
+  });
+
+  describe('maps (R-SEC-3)', () => {
+    it('leads to OpenStreetMap when absent, and to no map when null', () => {
+      expect(DEFAULT_MAPS.address).toBe('https://www.openstreetmap.org/search?query={query}');
+      const none = parseConfig({ ...MINIMAL, maps: null }, LOCATION);
+      expect(none.ok && none.config.maps).toEqual({ address: null, coordinates: null });
+    });
+
+    it('keeps the templates given, and no link for a kind left out', () => {
+      const maps = { address: 'https://maps.example/?q={query}' };
+      const result = parseConfig({ ...MINIMAL, maps }, LOCATION);
+      expect(result.ok && result.config.maps).toEqual({ address: 'https://maps.example/?q={query}', coordinates: null });
+      const both = parseConfig(
+        { ...MINIMAL, maps: { address: null, coordinates: 'https://maps.example/@{latitude},{longitude}' } },
+        LOCATION,
+      );
+      expect(both.ok && both.config.maps).toEqual({ address: null, coordinates: 'https://maps.example/@{latitude},{longitude}' });
+    });
+
+    it.each([
+      ['address', 'https://maps.example/search', 'map-address'],
+      ['address', '/maps?q={query}', 'map-address'],
+      ['address', 'javascript:alert({query})', 'map-address'],
+      ['address', 'https://user:secret@maps.example/?q={query}', 'map-address'],
+      ['coordinates', 'https://maps.example/@{latitude}', 'map-coordinates'],
+      ['coordinates', 'geo:{latitude},{longitude}', 'map-coordinates'],
+      ['colour', 'https://maps.example/', 'unknown'],
+    ])('refuses maps.%s = %s', (kind, template, code) => {
+      expect(problemsOf({ ...MINIMAL, maps: { [kind]: template } })).toEqual([{ path: `maps.${kind}`, code }]);
+    });
+
+    it('refuses maps that is not an object', () => {
+      expect(problemsOf({ ...MINIMAL, maps: 'osm' })).toEqual([{ path: 'maps', code: 'not-object' }]);
     });
   });
 

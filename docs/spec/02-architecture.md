@@ -45,7 +45,7 @@
 
 ## 2.3 Elements
 
-Custom elements named `nm-*`, for example `nm-sign-in`, `nm-calendar-view`, `nm-event-editor`, `nm-collection-list`, `nm-contact-list`, `nm-contact-editor`, `nm-conflict-dialog`, `nm-import-dialog`. The list is indicative; the elements are specified with the milestones.
+Custom elements named `nm-*`, for example `nm-sign-in`, `nm-calendar-view`, `nm-event-editor`, `nm-collection-list`, `nm-contacts` (search, groups, list and view), `nm-contact-list`, `nm-contact-view`, `nm-contact-editor`, `nm-conflict-dialog`, `nm-import-dialog`. The list is indicative; the elements are specified with the milestones.
 
 ## 2.4 Embedding contract
 

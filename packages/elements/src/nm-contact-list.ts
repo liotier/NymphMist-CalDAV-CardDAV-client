@@ -1,0 +1,438 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+import { hrefKey, type ContactListing, type ContactRow, type Session } from '@nymphmist/core';
+import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
+import { collectionName, safeColor } from './collection-format.js';
+import { cssProperty } from './directives/css-property.js';
+import { Messages } from './i18n/messages.js';
+import { SessionController } from './session-controller.js';
+
+/** Rows rendered beyond each edge of the visible part of the list. */
+const OVERSCAN = 8;
+
+interface ListingFacts {
+  /** The position of each row among contacts, headings aside (aria-posinset). */
+  readonly positions: Int32Array;
+  /** Whether the rows come from more than one address book, which their swatch tells apart. */
+  readonly several: boolean;
+}
+
+/** The detail of `nm-contact-select` and `nm-contact-open`. */
+export interface ContactSelectDetail {
+  readonly id: string;
+}
+
+/**
+ * The contacts of a session's shown address books (5.2), filtered by a
+ * search and a group, sorted and named by the user's preferences.
+ *
+ * The list is virtualised: only the rows in view, and a few beyond, are in
+ * the document, so that 10,000 contacts scroll as easily as ten (9.4).
+ * Rows have one height, set in CSS (`--nm-contact-row-height`) and measured
+ * in pixels. It is an ARIA listbox: the list itself holds the focus, the
+ * arrow keys, Page Up, Page Down, Home and End move the active contact,
+ * which is also the selected one, and every option carries its position
+ * and the size of the list, which assistive technologies cannot count when
+ * most options are not rendered.
+ *
+ * Enter, or a click, also opens the chosen contact, for a host that shows
+ * the list and the contact one at a time.
+ *
+ * @fires nm-contact-select - a contact was chosen; detail `{ id }`
+ * @fires nm-contact-open - the chosen contact was opened, by Enter or a click; detail `{ id }`
+ * @csspart list - the scrolling listbox
+ * @csspart swatch - the colour of the address book of a contact
+ */
+export class NmContactList extends LitElement {
+  static override shadowRootOptions: ShadowRootInit = { ...LitElement.shadowRootOptions, delegatesFocus: true };
+
+  static override properties = {
+    session: { attribute: false },
+    messages: { attribute: false },
+    search: {},
+    group: {},
+    selected: {},
+    first: { state: true },
+    visible: { state: true },
+  };
+
+  static override styles = css`
+    :host {
+      display: flex;
+      flex-direction: column;
+      min-block-size: 0;
+      --nm-contact-row-height: 3.25rem;
+    }
+    .count {
+      margin: 0 0 0.25rem;
+      font-size: 0.875rem;
+    }
+    .list {
+      position: relative;
+      flex: 1;
+      min-block-size: 6rem;
+      overflow-y: auto;
+      border: 1px solid GrayText;
+      border-radius: 0.25rem;
+    }
+    .list:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
+    .content {
+      position: relative;
+      block-size: calc(var(--nm-rows, 0) * var(--nm-contact-row-height));
+    }
+    .row,
+    .probe {
+      block-size: var(--nm-contact-row-height);
+      box-sizing: border-box;
+    }
+    .row {
+      position: absolute;
+      inset-inline: 0;
+      inset-block-start: calc(var(--nm-index, 0) * var(--nm-contact-row-height));
+      display: grid;
+      grid-template-columns: auto 1fr;
+      grid-template-rows: auto auto;
+      align-content: center;
+      column-gap: 0.5rem;
+      padding-inline: 0.5rem;
+      cursor: default;
+    }
+    .row[aria-selected='true'] {
+      background: SelectedItem;
+      color: SelectedItemText;
+    }
+    .list:focus-visible .row.active {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+    .heading {
+      font-weight: bold;
+      align-content: end;
+      border-block-end: 1px solid GrayText;
+    }
+    .name,
+    .detail {
+      grid-column: 2;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .detail {
+      font-size: 0.875rem;
+    }
+    .placeholder {
+      font-style: italic;
+    }
+    .swatch {
+      grid-row: 1 / span 2;
+      align-self: center;
+      inline-size: 0.625rem;
+      block-size: 0.625rem;
+      border-radius: 50%;
+      border: 1px solid currentColor;
+      background: var(--nm-collection-color, transparent);
+      forced-color-adjust: none;
+    }
+    .probe {
+      position: absolute;
+      visibility: hidden;
+      inline-size: 1px;
+    }
+    .empty {
+      padding: 0.5rem;
+    }
+  `;
+
+  declare session: Session | undefined;
+  declare messages: Messages | undefined;
+  /** The search typed by the user. */
+  declare search: string;
+  /** The `id` of a group of the directory, or undefined for every contact. */
+  declare group: string | undefined;
+  /** The `id` of the chosen contact. */
+  declare selected: string | undefined;
+  declare first: number;
+  declare visible: number;
+
+  readonly #state = new SessionController(this);
+  #english: Messages | undefined;
+  #rowHeight = 0;
+  #frame: number | undefined;
+  #resize: ResizeObserver | undefined;
+  /** The listbox the resize observer watches. */
+  #observed: HTMLElement | null = null;
+  #rows: readonly ContactRow[] = [];
+  readonly #facts = new WeakMap<ContactListing, ListingFacts>();
+
+  constructor() {
+    super();
+    this.search = '';
+    this.group = undefined;
+    this.selected = undefined;
+    this.first = 0;
+    this.visible = 20;
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.#resize = new ResizeObserver(() => {
+      this.#measure();
+    });
+    this.#observed = null;
+    this.requestUpdate();
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.#resize?.disconnect();
+    this.#resize = undefined;
+    this.#observed = null;
+    if (this.#frame !== undefined) cancelAnimationFrame(this.#frame);
+    this.#frame = undefined;
+  }
+
+  protected override willUpdate(changed: PropertyValues<this>): void {
+    super.willUpdate(changed);
+    // Another query: back to its first contacts.
+    if (changed.has('search') || changed.has('group')) this.first = 0;
+  }
+
+  protected override updated(changed: PropertyValues<this>): void {
+    super.updated(changed);
+    const list = this.#list();
+    if (list !== null && (changed.has('search') || changed.has('group'))) list.scrollTop = 0;
+    if (list !== this.#observed) {
+      if (this.#observed !== null) this.#resize?.unobserve(this.#observed);
+      if (list !== null) this.#resize?.observe(list);
+      this.#observed = list;
+    }
+    if (this.#rowHeight === 0) this.#measure();
+  }
+
+  /** The listing of the current query, `undefined` while the directory is not loaded. */
+  #listing(): ContactListing | undefined {
+    const state = this.#state.state;
+    const directory = this.session?.contacts;
+    if (state?.status !== 'signed-in' || directory === undefined) return undefined;
+    const t = this.messages ?? (this.#english ??= new Messages());
+    return directory.list({
+      preferences: state.contactPreferences,
+      locale: t.locale,
+      search: this.search,
+      ...(this.group === undefined ? {} : { group: this.group }),
+    });
+  }
+
+  override render() {
+    const t = this.messages ?? (this.#english ??= new Messages());
+    const state = this.#state.state;
+    if (state?.status !== 'signed-in') return nothing;
+    const listing = this.#listing();
+    if (listing === undefined || (!state.contactsLoaded && listing.total === 0)) {
+      return html`<p class="count" role="status">${t.format('contact-list.loading')}</p>`;
+    }
+    this.#rows = listing.rows;
+    const books = new Map(state.collections.filter((c) => c.kind === 'addressbook').map((c) => [hrefKey(c.url), c]));
+    const filtered = listing.count !== listing.total;
+    const count = filtered
+      ? t.format('contact-list.filtered', { count: listing.count, total: listing.total })
+      : t.format('contact-list.count', { count: listing.total });
+    const active = this.#activeIndex();
+    const last = Math.min(listing.rows.length, this.first + this.visible + 2 * OVERSCAN);
+    const indices: number[] = [];
+    for (let i = Math.max(0, this.first - OVERSCAN); i < last; i++) indices.push(i);
+    if (active !== -1 && !indices.includes(active)) indices.push(active);
+    const { positions, several } = this.#factsOf(listing);
+
+    return html`
+      <p class="count" role="status">${count}</p>
+      <div
+        class="list"
+        part="list"
+        role="listbox"
+        tabindex="0"
+        aria-label=${t.format('contact-list.label')}
+        aria-activedescendant=${active === -1 ? nothing : `row-${String(active)}`}
+        @scroll=${this.#scrolled}
+        @keydown=${this.#keydown}
+        @click=${this.#clicked}
+      >
+        <div class="probe" aria-hidden="true"></div>
+        ${listing.rows.length === 0
+          ? html`<p class="empty">${t.format(listing.total === 0 ? 'contact-list.none' : 'contact-list.no-match')}</p>`
+          : nothing}
+        <div class="content" role="presentation" ${cssProperty('--nm-rows', String(listing.rows.length))}>
+          ${indices.map((index) => {
+            const row = listing.rows[index];
+            if (row === undefined) return nothing;
+            if (row.kind === 'heading') {
+              return html`<div class="row heading" role="presentation" aria-hidden="true" ${cssProperty('--nm-index', String(index))}>
+                <span class="name">${row.organization ?? t.format('contact-list.no-company')}</span>
+              </div>`;
+            }
+            const entry = row.entry;
+            const book = books.get(entry.collection);
+            const detail = entry.kind === 'org' ? (entry.email ?? entry.phone) : (entry.organization ?? entry.email ?? entry.phone);
+            const name = row.name ?? t.format(entry.unreadable ? 'contact-list.unreadable' : 'contact-list.no-name');
+            return html`<div
+              class="row ${index === active ? 'active' : ''}"
+              id="row-${String(index)}"
+              role="option"
+              data-index=${String(index)}
+              aria-selected=${entry.id === this.selected ? 'true' : 'false'}
+              aria-setsize=${String(listing.count)}
+              aria-posinset=${String((positions[index] ?? 0) + 1)}
+              ${cssProperty('--nm-index', String(index))}
+            >
+              ${several && book !== undefined
+                ? html`<span
+                    class="swatch"
+                    part="swatch"
+                    title=${t.format('contact-list.address-book', { name: collectionName(book) })}
+                    ${cssProperty('--nm-collection-color', safeColor(book.color))}
+                  ></span>`
+                : nothing}
+              <span class="name ${row.name === undefined ? 'placeholder' : ''}">${name}</span>
+              <span class="detail">${detail ?? ''}</span>
+            </div>`;
+          })}
+        </div>
+      </div>
+    `;
+  }
+
+  /** What a listing's rows need, computed once per listing: positions among contacts, and whether several address books are listed. */
+  #factsOf(listing: ContactListing): ListingFacts {
+    const known = this.#facts.get(listing);
+    if (known !== undefined) return known;
+    const positions = new Int32Array(listing.rows.length);
+    const books = new Set<string>();
+    let position = 0;
+    listing.rows.forEach((row, index) => {
+      positions[index] = position;
+      if (row.kind === 'contact') {
+        position += 1;
+        books.add(row.entry.collection);
+      }
+    });
+    const facts = { positions, several: books.size > 1 };
+    this.#facts.set(listing, facts);
+    return facts;
+  }
+
+  #activeIndex(): number {
+    if (this.selected === undefined) return -1;
+    return this.#rows.findIndex((row) => row.kind === 'contact' && row.entry.id === this.selected);
+  }
+
+  #list(): HTMLElement | null {
+    return this.renderRoot.querySelector<HTMLElement>('.list');
+  }
+
+  #measure(): void {
+    const list = this.#list();
+    const probe = this.renderRoot.querySelector<HTMLElement>('.probe');
+    if (list === null || probe === null) return;
+    const height = probe.getBoundingClientRect().height;
+    if (height > 0) this.#rowHeight = height;
+    this.#scrolled();
+  }
+
+  #scrolled(): void {
+    if (this.#frame !== undefined) return;
+    this.#frame = requestAnimationFrame(() => {
+      this.#frame = undefined;
+      const list = this.#list();
+      if (list === null || this.#rowHeight === 0) return;
+      this.first = Math.floor(list.scrollTop / this.#rowHeight);
+      this.visible = Math.ceil(list.clientHeight / this.#rowHeight) + 1;
+    });
+  }
+
+  #keydown(event: KeyboardEvent): void {
+    const rows = this.#rows;
+    if (rows.length === 0) return;
+    const current = this.#activeIndex();
+    const page = Math.max(1, this.visible - 1);
+    let target: number;
+    switch (event.key) {
+      case 'ArrowDown':
+        target = this.#contactFrom(current === -1 ? 0 : current + 1, 1);
+        break;
+      case 'ArrowUp':
+        target = this.#contactFrom(current === -1 ? 0 : current - 1, -1);
+        break;
+      case 'PageDown':
+        target = this.#contactFrom(Math.min(rows.length - 1, Math.max(0, current) + page), -1);
+        break;
+      case 'PageUp':
+        target = this.#contactFrom(Math.max(0, current - page), 1);
+        break;
+      case 'Home':
+        target = this.#contactFrom(0, 1);
+        break;
+      case 'End':
+        target = this.#contactFrom(rows.length - 1, -1);
+        break;
+      case 'Enter':
+        event.preventDefault();
+        this.#open(current === -1 ? this.#contactFrom(0, 1) : current);
+        return;
+      default:
+        return;
+    }
+    event.preventDefault();
+    if (target !== -1) this.#choose(target);
+  }
+
+  /** The first contact row from `index`, going in `direction`; -1 if none. */
+  #contactFrom(index: number, direction: 1 | -1): number {
+    const rows = this.#rows;
+    for (let i = index; i >= 0 && i < rows.length; i += direction) {
+      if (rows[i]?.kind === 'contact') return i;
+    }
+    for (let i = index - direction; i >= 0 && i < rows.length; i -= direction) {
+      if (rows[i]?.kind === 'contact') return i;
+    }
+    return -1;
+  }
+
+  #clicked(event: MouseEvent): void {
+    const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[role="option"]') : null;
+    const index = Number(target?.dataset['index']);
+    if (target === null || !Number.isInteger(index)) return;
+    this.#list()?.focus();
+    this.#open(index);
+  }
+
+  #open(index: number): void {
+    const row = this.#rows[index];
+    if (row?.kind !== 'contact') return;
+    this.#choose(index);
+    this.dispatchEvent(new CustomEvent<ContactSelectDetail>('nm-contact-open', { detail: { id: row.entry.id }, bubbles: true, composed: true }));
+  }
+
+  #choose(index: number): void {
+    const row = this.#rows[index];
+    if (row?.kind !== 'contact') return;
+    this.#reveal(index);
+    if (row.entry.id === this.selected) return;
+    this.selected = row.entry.id;
+    this.dispatchEvent(new CustomEvent<ContactSelectDetail>('nm-contact-select', { detail: { id: row.entry.id }, bubbles: true, composed: true }));
+  }
+
+  /** Scrolls so that row `index` is in view. */
+  #reveal(index: number): void {
+    const list = this.#list();
+    if (list === null || this.#rowHeight === 0) return;
+    const top = index * this.#rowHeight;
+    const bottom = top + this.#rowHeight;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+    this.first = Math.floor(list.scrollTop / this.#rowHeight);
+  }
+}

@@ -3,5 +3,9 @@
   "feedFetcher": null,
   "sourceUrl": "https://github.com/liotier/NymphMist-CalDAV-CardDAV-client",
   "branding": { "title": "NymphMist" },
-  "defaults": { "locale": null, "timeZone": null }
+  "defaults": { "locale": null, "timeZone": null },
+  "maps": {
+    "address": "https://www.openstreetmap.org/search?query={query}",
+    "coordinates": "https://www.openstreetmap.org/?mlat={latitude}&mlon={longitude}#map=17/{latitude}/{longitude}"
+  }
 }

@@ -25,9 +25,28 @@ export interface AppConfig {
     /** A time zone name, or null to follow the browser. */
     readonly timeZone: string | null;
   };
+  /**
+   * Where the map links of a contact lead (R-SEC-3): URL templates, or null
+   * for no map link. OpenStreetMap when the setting is absent.
+   */
+  readonly maps: {
+    /** Contains `{query}`, the address on one line. */
+    readonly address: string | null;
+    /** Contains `{latitude}` and `{longitude}`, in decimal degrees. */
+    readonly coordinates: string | null;
+  };
 }
 
 export const DEFAULT_TITLE = 'NymphMist';
+
+/** The map links of a deployment that does not configure them: OpenStreetMap. */
+export const DEFAULT_MAPS: AppConfig['maps'] = Object.freeze({
+  address: 'https://www.openstreetmap.org/search?query={query}',
+  coordinates: 'https://www.openstreetmap.org/?mlat={latitude}&mlon={longitude}#map=17/{latitude}/{longitude}',
+});
+
+/** The placeholders each map template must contain. */
+const MAP_PLACEHOLDERS = { address: ['query'], coordinates: ['latitude', 'longitude'] } as const;
 
 export type ConfigProblemCode =
   | 'missing'
@@ -42,7 +61,9 @@ export type ConfigProblemCode =
   | 'mode'
   | 'not-yet-supported'
   | 'locale'
-  | 'time-zone';
+  | 'time-zone'
+  | 'map-address'
+  | 'map-coordinates';
 
 export interface ConfigProblem {
   /** The setting, as a dotted path: `dav.base`. */
@@ -66,7 +87,7 @@ export function parseConfig(value: unknown, location: URL): ConfigResult {
   if (root === undefined) {
     return { ok: false, problems: check.problems };
   }
-  check.allowOnly(root, '', ['dav', 'feedFetcher', 'sourceUrl', 'branding', 'defaults']);
+  check.allowOnly(root, '', ['dav', 'feedFetcher', 'sourceUrl', 'branding', 'defaults', 'maps']);
 
   let dav: AppConfig['dav'] | undefined;
   const davObject = check.required(root, '', 'dav') ? check.object(root['dav'], 'dav') : undefined;
@@ -131,10 +152,45 @@ export function parseConfig(value: unknown, location: URL): ConfigResult {
     }
   }
 
+  const maps = parseMaps(check, root['maps']);
+
   if (check.problems.length > 0 || dav === undefined || sourceUrl === undefined) {
     return { ok: false, problems: check.problems };
   }
-  return { ok: true, config: { dav, sourceUrl, branding: { title }, defaults: { locale, timeZone } } };
+  return { ok: true, config: { dav, sourceUrl, branding: { title }, defaults: { locale, timeZone }, maps } };
+}
+
+/**
+ * The `maps` setting: absent for OpenStreetMap, null for no map links, or
+ * one template per kind of place, each null to offer no link for it.
+ */
+function parseMaps(check: Checker, value: unknown): AppConfig['maps'] {
+  if (value === undefined) return DEFAULT_MAPS;
+  if (value === null) return { address: null, coordinates: null };
+  const maps = check.object(value, 'maps');
+  if (maps === undefined) return DEFAULT_MAPS;
+  check.allowOnly(maps, 'maps', ['address', 'coordinates']);
+  const template = (kind: keyof typeof MAP_PLACEHOLDERS): string | null => {
+    const raw = check.string(maps, 'maps', kind);
+    if (raw === undefined) return null;
+    const placeholders = MAP_PLACEHOLDERS[kind];
+    // An http or https URL once every placeholder is replaced, and containing all of them.
+    let sample = raw.trim();
+    for (const name of placeholders) sample = sample.split(`{${name}}`).join('0');
+    const url = URL.parse(sample);
+    const valid =
+      placeholders.every((name) => raw.includes(`{${name}}`)) &&
+      url !== null &&
+      (url.protocol === 'https:' || url.protocol === 'http:') &&
+      url.username === '' &&
+      url.password === '';
+    if (!valid) {
+      check.report(`maps.${kind}`, kind === 'address' ? 'map-address' : 'map-coordinates');
+      return null;
+    }
+    return raw.trim();
+  };
+  return { address: template('address'), coordinates: template('coordinates') };
 }
 
 /** Reads values out of parsed JSON, recording a problem for each mismatch. */

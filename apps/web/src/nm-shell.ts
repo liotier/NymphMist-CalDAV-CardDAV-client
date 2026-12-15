@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import { indexedDbCacheProvider, Session, webTabs } from '@nymphmist/core';
-import { domXmlParser, Messages, SessionController } from '@nymphmist/elements';
+import { domXmlParser, type MapLinks, Messages, SessionController } from '@nymphmist/elements';
 import { css, html, LitElement, nothing } from 'lit';
 import { type AppConfig, type ConfigLoad, DEFAULT_TITLE, loadConfig } from './config.js';
 import { tabCredentialStore } from './credential-store.js';
@@ -16,8 +16,9 @@ type ShellState = { readonly kind: 'starting' } | { readonly kind: 'ready'; read
 /**
  * Application shell: loads and validates `config.json` (7.6), creates the
  * session on the configured DAV base, and lays out the application: the
- * sign-in form until the session is signed in (7.2), then the collections
- * found (7.3). An invalid configuration stops the application with an
+ * sign-in form until the session is signed in (7.2), then the workspace:
+ * the synchronisation status and the collections found (7.3) beside the
+ * contacts (5.2). An invalid configuration stops the application with an
  * explicit message, the technical detail behind a disclosure (R-SIGN-1).
  *
  * The session keeps its data in IndexedDB and coordinates with the other
@@ -37,8 +38,8 @@ export class NmShell extends LitElement {
   static override styles = css`
     :host {
       display: grid;
-      grid-template-rows: auto 1fr auto;
-      min-block-size: 100dvh;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      block-size: 100dvh;
     }
     header,
     main,
@@ -65,6 +66,47 @@ export class NmShell extends LitElement {
       display: grid;
       align-content: start;
       gap: 1rem;
+      overflow-y: auto;
+    }
+    main.workspace {
+      grid-template-areas:
+        'status contacts'
+        'collections contacts';
+      grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
+      align-content: stretch;
+      overflow: visible;
+      padding-block-end: 0.5rem;
+    }
+    nm-sync-status {
+      grid-area: status;
+    }
+    nm-collection-list {
+      grid-area: collections;
+      overflow-y: auto;
+      min-block-size: 0;
+    }
+    nm-contacts {
+      grid-area: contacts;
+      min-block-size: 0;
+    }
+    /* R-UX-30: narrow, one column, the contacts before the choice of collections. */
+    @media (width < 48rem) {
+      :host {
+        block-size: auto;
+        min-block-size: 100dvh;
+      }
+      main {
+        overflow: visible;
+      }
+      main.workspace {
+        grid-template-areas: 'status' 'contacts' 'collections';
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: none;
+      }
+      nm-contacts {
+        block-size: 85dvh;
+      }
     }
     .forget {
       max-inline-size: 24rem;
@@ -86,6 +128,7 @@ export class NmShell extends LitElement {
   readonly #messages = new Messages();
   readonly #session = new SessionController(this);
   #stopTriggers: (() => void) | undefined;
+  #maps: { readonly config: AppConfig; readonly links: MapLinks } | undefined;
 
   constructor() {
     super();
@@ -171,6 +214,18 @@ export class NmShell extends LitElement {
     );
   }
 
+  #workspace(): boolean {
+    return this.state.kind === 'ready' && this.#session.state?.status === 'signed-in';
+  }
+
+  /** The map links of the configuration (7.6), as the contact view takes them; one object, so that it is not a change at every render. */
+  #mapLinks(config: AppConfig): MapLinks {
+    if (this.#maps?.config !== config) {
+      this.#maps = { config, links: { address: config.maps.address ?? undefined, coordinates: config.maps.coordinates ?? undefined } };
+    }
+    return this.#maps.links;
+  }
+
   #reauthenticating(): boolean {
     const state = this.#session.state;
     return state?.status === 'signed-in' && state.reauthentication !== undefined;
@@ -183,7 +238,7 @@ export class NmShell extends LitElement {
         <h1>${config?.branding.title ?? DEFAULT_TITLE}</h1>
         ${this.#renderAccount()}
       </header>
-      <main>${this.#renderMain()}</main>
+      <main class=${this.#workspace() ? 'workspace' : ''}>${this.#renderMain()}</main>
       <footer>
         ${config === undefined
           ? nothing
@@ -202,6 +257,7 @@ export class NmShell extends LitElement {
           ? html`
               <nm-sync-status .session=${this.session} .messages=${t}></nm-sync-status>
               <nm-collection-list .session=${this.session} .messages=${t}></nm-collection-list>
+              <nm-contacts .session=${this.session} .messages=${t} .mapLinks=${this.#mapLinks(this.state.config)}></nm-contacts>
               <dialog aria-label=${t.format('reauth.heading')} @close=${this.#dialogClosed}>
                 <nm-sign-in reauthenticate .session=${this.session} .messages=${t}></nm-sign-in>
                 <p><button type="button" @click=${this.#signOut}>${t.format('shell.sign-out')}</button></p>

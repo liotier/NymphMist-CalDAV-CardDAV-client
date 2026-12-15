@@ -24,7 +24,7 @@ The [InfCloud study](../research/infcloud-study.md) found, among others: event t
 
 - **R-SEC-1** Untrusted data is rendered only through Lit's text bindings, which escape by construction. `unsafeHTML`, `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write` and inline event handler attributes are forbidden on untrusted data, and enforced by lint rules.
 - **R-SEC-2** HTML found in the data (for example `X-ALT-DESC`) is never rendered as HTML.
-- **R-SEC-3** Links built from data use an allowlist of schemes: `https`, `http`, `mailto`, `tel`, `geo` (displayed as a map link built by us). `javascript:`, `data:` and anything else are shown as text. External links open with `rel="noopener noreferrer"`.
+- **R-SEC-3** Links built from data use an allowlist of schemes: `https`, `http`, `mailto`, `tel`, `geo` (displayed as a map link built by us). `javascript:`, `data:` and anything else are shown as text. External links open with `rel="noopener noreferrer"`. Map links, for a `geo:` position and for an address, are built from the URL templates of the deployment configuration (7.6, `maps`), OpenStreetMap by default, the values URL-encoded; the result must still be an http or https URL. Following such a link is a navigation the user chooses, not a request of the application (R-SEC-40). (Specified in M3.)
 
 ### Content Security Policy and headers
 

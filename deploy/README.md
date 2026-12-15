@@ -81,6 +81,7 @@ Edit `/srv/nymphmist/config.json`:
 
 - `dav.base` is where the web server exposes the DAV server: keep `/dav/` with the configurations of this directory.
 - `sourceUrl` is where users find the source of the version you run, which the AGPL requires you to offer if you changed it (R-SIGN-21).
+- `maps`, optional, says where the map links of contact addresses and positions lead: OpenStreetMap when absent, none with `"maps": null`, or the URL templates of another map service, for instance one hosted inside your organisation. The browser follows these links only when the user clicks one.
 - The file holds no secret, and must not: it is public.
 
 The application checks the file at each start and, if it is invalid, says which setting is wrong instead of starting. Every setting is described in the specification, [7.6](../docs/spec/07-sign-in-and-discovery.md).

@@ -7,11 +7,28 @@
  * under names of their choice (R-EMB-1).
  */
 export { collectionName, safeColor, sortCollections } from './collection-format.js';
+export {
+  addressLines,
+  addressQuery,
+  formatPartialDate,
+  labelText,
+  languageName,
+  mailLink,
+  mapLink,
+  OPENSTREETMAP,
+  propertyCaption,
+  telephoneLink,
+  telephoneText,
+  type MapLinks,
+} from './contact-format.js';
 export { diagnose, technicalDetail, type Diagnosis } from './diagnosis.js';
 export { cssProperty } from './directives/css-property.js';
 export { en, type MessageKey } from './i18n/en.js';
 export { type Catalogue, type MessageArguments, Messages, type MessagesOptions } from './i18n/messages.js';
 export { NmCollectionList } from './nm-collection-list.js';
+export { type ContactSelectDetail, NmContactList } from './nm-contact-list.js';
+export { type ComposeMailDetail, NmContactView, type OpenUrlDetail } from './nm-contact-view.js';
+export { NmContacts } from './nm-contacts.js';
 export { NmSignIn, PROGRESS_DELAY_MS } from './nm-sign-in.js';
 export { NmSourceLink } from './nm-source-link.js';
 export { NmSyncStatus } from './nm-sync-status.js';
