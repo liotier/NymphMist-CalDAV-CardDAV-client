@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
+import { NmCollectionList } from './nm-collection-list.js';
+import { NmSignIn } from './nm-sign-in.js';
 import { NmSourceLink } from './nm-source-link.js';
 
-const ELEMENTS: ReadonlyArray<readonly [string, CustomElementConstructor]> = [['nm-source-link', NmSourceLink]];
+const ELEMENTS: ReadonlyArray<readonly [string, CustomElementConstructor]> = [
+  ['nm-collection-list', NmCollectionList],
+  ['nm-sign-in', NmSignIn],
+  ['nm-source-link', NmSourceLink],
+];
 
 /** Registers every NymphMist element under its default `nm-*` name, once. */
 export function defineElements(registry: CustomElementRegistry = customElements): void {

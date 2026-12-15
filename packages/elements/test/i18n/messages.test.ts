@@ -57,27 +57,27 @@ describe('Messages', () => {
   it('falls back to English for a message the translation lacks', () => {
     const errors: unknown[] = [];
     const messages = new Messages('fr', {}, { onError: (error) => errors.push(error) });
-    expect(messages.format('shell.empty')).toBe(en['shell.empty']);
+    expect(messages.format('shell.sign-out')).toBe(en['shell.sign-out']);
     expect(errors).toEqual([]);
   });
 
   it('falls back to English, and reports, when a translated message does not compile', () => {
     const reported: [unknown, MessageKey][] = [];
-    const messages = new Messages('fr', { 'shell.empty': 'Rien {$' }, { onError: (error, key) => reported.push([error, key]) });
-    expect(messages.format('shell.empty')).toBe(en['shell.empty']);
-    expect(reported.map(([, key]) => key)).toEqual(['shell.empty']);
+    const messages = new Messages('fr', { 'shell.sign-out': 'Rien {$' }, { onError: (error, key) => reported.push([error, key]) });
+    expect(messages.format('shell.sign-out')).toBe(en['shell.sign-out']);
+    expect(reported.map(([, key]) => key)).toEqual(['shell.sign-out']);
   });
 
   it('falls back to English, and reports, when a translated message is not a string', () => {
     const reported: MessageKey[] = [];
-    const messages = new Messages('fr', { 'shell.empty': 42 }, { onError: (_error, key) => reported.push(key) });
-    expect(messages.format('shell.empty')).toBe(en['shell.empty']);
-    expect(reported).toEqual(['shell.empty']);
+    const messages = new Messages('fr', { 'shell.sign-out': 42 }, { onError: (_error, key) => reported.push(key) });
+    expect(messages.format('shell.sign-out')).toBe(en['shell.sign-out']);
+    expect(reported).toEqual(['shell.sign-out']);
   });
 
   it('ignores keys inherited from Object.prototype in a translation', () => {
     const catalogue = JSON.parse('{"__proto__": {"shell.empty": "polluted"}}') as Record<string, unknown>;
-    expect(new Messages('fr', catalogue).format('shell.empty')).toBe(en['shell.empty']);
+    expect(new Messages('fr', catalogue).format('shell.sign-out')).toBe(en['shell.sign-out']);
   });
 
   it('reports a missing argument to the listener only, never to the console', () => {
@@ -97,8 +97,8 @@ describe('Messages', () => {
     const messages = new Messages();
     const spy = vi.spyOn(MessageFormat.prototype, 'format');
     try {
-      messages.format('shell.empty');
-      messages.format('shell.empty');
+      messages.format('shell.sign-out');
+      messages.format('shell.sign-out');
       expect(spy).toHaveBeenCalledTimes(2);
       expect(new Set(spy.mock.contexts).size).toBe(1);
     } finally {

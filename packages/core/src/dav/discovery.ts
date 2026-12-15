@@ -135,23 +135,27 @@ export async function discover(transport: DavTransport, options: DiscoverOptions
 /**
  * Finds the principal (3.3 steps 1 and 2). A 401 or 403 stops at once; a
  * 404, 405, unusable answer or 207 without principal tries the next
- * candidate. When every candidate fails, the error says whether any server
- * answered at all.
+ * candidate. When every candidate fails, the error is "no service" if a
+ * server said so (404, 405, 207 without principal); otherwise the last
+ * unusable answer, such as an HTML page where a multistatus was expected (a
+ * proxy that serves the application for the DAV path) or a server error;
+ * otherwise the network failure (7.4).
  */
 export async function findPrincipal(transport: DavTransport, options: DiscoverOptions = {}): Promise<URL> {
   const candidates = options.candidates ?? [transport.base];
   let networkError: DavError | undefined;
-  let answered = false;
+  let unusable: DavError | undefined;
+  let noService = false;
   for (const candidate of candidates) {
     try {
       const status = await transport.propfind(candidate, '0', [PROPERTY.currentUserPrincipal], withSignal(options.signal));
-      answered = true;
       for (const response of status.responses) {
         const [href] = response.hrefs(PROPERTY.currentUserPrincipal);
         if (href !== undefined) {
           return transport.resolve(href);
         }
       }
+      noService = true;
     } catch (error) {
       if (!(error instanceof DavError)) {
         throw error;
@@ -167,13 +171,20 @@ export async function findPrincipal(transport: DavTransport, options: DiscoverOp
         case 'timeout':
           networkError ??= error;
           break;
+        case 'not-found':
+        case 'not-supported':
+          noService = true;
+          break;
         default:
-          answered = true;
+          unusable = error;
       }
     }
   }
-  if (!answered && networkError !== undefined) {
-    throw networkError;
+  if (!noService) {
+    const failure = unusable ?? networkError;
+    if (failure !== undefined) {
+      throw failure;
+    }
   }
   throw new DavError('no-service', 'No calendar or contact service found at this address');
 }

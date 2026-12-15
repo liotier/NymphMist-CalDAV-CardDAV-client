@@ -119,3 +119,13 @@ export {
   type SyncOptions,
   type SyncResult,
 } from './sync/sync.js';
+
+// Session (R-ARCH-3, R-ARCH-5).
+export {
+  Session,
+  type CredentialStore,
+  type SessionListener,
+  type SessionOptions,
+  type SessionState,
+  type SignInOptions,
+} from './session/session.js';

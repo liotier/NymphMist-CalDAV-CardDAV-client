@@ -22,6 +22,10 @@ const unsafeLitDirectives = {
   group: ['lit/directives/unsafe-*', 'lit-html/directives/unsafe-*'],
   message: 'R-SEC-1: unsafe Lit directives are forbidden.',
 };
+const styleAttributeDirectives = {
+  group: ['lit/directives/style-map*', 'lit-html/directives/style-map*'],
+  message: 'R-SEC-4: styleMap writes a style attribute, which the CSP blocks; use cssProperty().',
+};
 
 export default defineConfig(
   { ignores: ['**/dist/**', '.cache/**', 'coverage/**'] },
@@ -41,7 +45,7 @@ export default defineConfig(
       'regexp/no-super-linear-move': 'error',
       'no-restricted-properties': ['error', ...htmlSinkProperties],
       'no-restricted-syntax': ['error', ...htmlSinkSyntax],
-      'no-restricted-imports': ['error', { patterns: [unsafeLitDirectives] }],
+      'no-restricted-imports': ['error', { patterns: [unsafeLitDirectives, styleAttributeDirectives] }],
     },
   },
   {

@@ -65,6 +65,19 @@ describe('finding the principal (3.3 steps 1 and 2)', () => {
     expect(await kind(findPrincipal(dav, { candidates: ['/a/', '/b/'] }))).toBe('no-service');
   });
 
+  it('reports the last unusable answer when no server said "no service" (7.4)', async () => {
+    const html = () => new Response('<!doctype html><title>app</title>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+    const { dav } = transport({ 'PROPFIND /a/': offline, 'PROPFIND /b/': html });
+    const error = await findPrincipal(dav, { candidates: ['/a/', '/b/'] }).catch((e: unknown) => e);
+    expect(error).toMatchObject({ kind: 'unexpected-status', status: 200, contentType: 'text/html', method: 'PROPFIND' });
+    expect(await kind(findPrincipal(transport({ 'PROPFIND /dav/': status(502) }).dav))).toBe('server-error');
+  });
+
+  it('prefers "no service" to an unusable answer from another candidate (7.4)', async () => {
+    const { dav } = transport({ 'PROPFIND /a/': status(405), 'PROPFIND /b/': status(500) });
+    expect(await kind(findPrincipal(dav, { candidates: ['/a/', '/b/'] }))).toBe('no-service');
+  });
+
   it('reports the network failure when no candidate answered at all (7.4)', async () => {
     const { dav } = transport({ 'PROPFIND /a/': offline, 'PROPFIND /b/': offline });
     expect(await kind(findPrincipal(dav, { candidates: ['/a/', '/b/'] }))).toBe('network');

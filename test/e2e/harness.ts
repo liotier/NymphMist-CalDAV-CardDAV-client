@@ -41,15 +41,30 @@ export async function browserTargets(): Promise<BrowserTarget[]> {
   return targets;
 }
 
-export async function launch(target: BrowserTarget): Promise<Browser> {
-  // Chromium refuses to start its sandbox as root, as in some containers.
-  const runningAsRoot = process.getuid?.() === 0;
+export interface LaunchOptions {
+  /**
+   * Chromium only: lift its Local Network Access checks
+   * (https://developer.chrome.com/blog/local-network-access). A document
+   * served by request interception has no IP address, so Chromium treats it
+   * as public and refuses its requests to loopback servers; tests that must
+   * serve the document themselves need this. Firefox has no such check.
+   */
+  readonly withoutLocalNetworkChecks?: boolean;
+}
+
+export async function launch(target: BrowserTarget, options: LaunchOptions = {}): Promise<Browser> {
+  const args: string[] = [];
+  if (target.browser === 'chrome') {
+    // Chromium refuses to start its sandbox as root, as in some containers.
+    if (process.getuid?.() === 0) args.push('--no-sandbox');
+    if (options.withoutLocalNetworkChecks === true) args.push('--disable-features=LocalNetworkAccessChecks');
+  }
   return puppeteer.launch({
     browser: target.browser,
     executablePath: target.executablePath,
     protocol: 'webDriverBiDi',
     headless: true,
-    args: target.browser === 'chrome' && runningAsRoot ? ['--no-sandbox'] : [],
+    args,
   });
 }
 

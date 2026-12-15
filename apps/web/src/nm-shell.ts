@@ -1,20 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { Messages } from '@nymphmist/elements';
+import { Session } from '@nymphmist/core';
+import { domXmlParser, Messages, SessionController } from '@nymphmist/elements';
 import { css, html, LitElement, nothing } from 'lit';
 import { type AppConfig, type ConfigLoad, DEFAULT_TITLE, loadConfig } from './config.js';
+import { tabCredentialStore } from './credential-store.js';
 
 type ShellState = { readonly kind: 'starting' } | { readonly kind: 'ready'; readonly config: AppConfig } | Exclude<ConfigLoad, { kind: 'loaded' }>;
 
 /**
- * Application shell: loads and validates `config.json` (7.6), then lays out
- * the application. An invalid configuration stops the application with an
+ * Application shell: loads and validates `config.json` (7.6), creates the
+ * session on the configured DAV base, and lays out the application: the
+ * sign-in form until the session is signed in (7.2), then the collections
+ * found (7.3). An invalid configuration stops the application with an
  * explicit message, the technical detail behind a disclosure (R-SIGN-1).
  */
 export class NmShell extends LitElement {
   static override properties = {
     state: { state: true },
+    session: { state: true },
   };
 
   static override styles = css`
@@ -28,14 +33,28 @@ export class NmShell extends LitElement {
     footer {
       padding-inline: 1rem;
     }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem 1rem;
+    }
     h1 {
       font-size: 1.5rem;
       margin-block: 1rem;
     }
+    .account {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
   `;
 
   declare state: ShellState;
+  declare session: Session | undefined;
   readonly #messages = new Messages();
+  readonly #session = new SessionController(this);
 
   constructor() {
     super();
@@ -51,13 +70,27 @@ export class NmShell extends LitElement {
 
   async #start(): Promise<void> {
     const load = await loadConfig((input, init) => fetch(input, init), new URL('config.json', document.baseURI));
-    this.state = load.kind === 'loaded' ? { kind: 'ready', config: load.config } : load;
+    if (load.kind !== 'loaded') {
+      this.state = load;
+      return;
+    }
+    this.session = new Session({
+      base: load.config.dav.base,
+      fetch: (input, init) => fetch(input, init),
+      xml: domXmlParser,
+      credentialStore: tabCredentialStore(sessionStorage),
+    });
+    this.state = { kind: 'ready', config: load.config };
+    await this.session.resume();
   }
 
   override render() {
     const config = this.state.kind === 'ready' ? this.state.config : undefined;
     return html`
-      <header><h1>${config?.branding.title ?? DEFAULT_TITLE}</h1></header>
+      <header>
+        <h1>${config?.branding.title ?? DEFAULT_TITLE}</h1>
+        ${this.#renderAccount()}
+      </header>
       <main>${this.#renderMain()}</main>
       <footer>
         ${config === undefined
@@ -73,7 +106,9 @@ export class NmShell extends LitElement {
       case 'starting':
         return nothing;
       case 'ready':
-        return html`<p>${t.format('shell.empty')}</p>`;
+        return this.#session.state?.status === 'signed-in'
+          ? html`<nm-collection-list .session=${this.session} .messages=${t}></nm-collection-list>`
+          : html`<nm-sign-in .session=${this.session} .messages=${t}></nm-sign-in>`;
       default:
         return html`
           <div role="alert">
@@ -86,6 +121,24 @@ export class NmShell extends LitElement {
           </details>
         `;
     }
+  }
+
+  #renderAccount() {
+    const state = this.#session.state;
+    if (state?.status !== 'signed-in') {
+      return nothing;
+    }
+    const t = this.#messages;
+    return html`
+      <div class="account">
+        <span>${t.format('shell.signed-in-as', { user: state.username })}</span>
+        <button type="button" @click=${this.#signOut}>${t.format('shell.sign-out')}</button>
+      </div>
+    `;
+  }
+
+  #signOut(): void {
+    this.session?.signOut();
   }
 
   #renderConfigDetail(failure: Exclude<ConfigLoad, { kind: 'loaded' }>) {

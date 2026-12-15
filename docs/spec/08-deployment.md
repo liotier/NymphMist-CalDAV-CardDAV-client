@@ -51,7 +51,7 @@ server {
     server_name nymphmist.example.org;
     root /srv/nymphmist;
 
-    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types lit-html" always;
+    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types lit-html nymphmist-xml" always;
     add_header Cache-Control $nm_cache_control always;
     # ... Permissions-Policy, Strict-Transport-Security, X-Content-Type-Options,
     # Referrer-Policy, Cross-Origin-Opener-Policy (R-SEC-5)
@@ -86,7 +86,7 @@ When the application cannot share an origin with the DAV server, the DAV server 
 - `Access-Control-Expose-Headers: ETag, Preference-Applied, Location, DAV`;
 - preflight `OPTIONS` requests answered 2xx without authentication (Radicale does, verified in M0b).
 
-Radicale can send static headers through its `[headers]` configuration section; nginx can add them on the DAV host. Costs compared with same origin: `connect-src` must name the DAV origin; most requests need a preflight; whether wrong credentials raise a browser dialog depends on the DAV server.
+Radicale can send static headers through its `[headers]` configuration section; nginx can add them on the DAV host. Costs compared with same origin: `connect-src` must name the DAV origin; most requests need a preflight; whether wrong credentials raise a browser dialog depends on the DAV server. A DAV server on a private address (an intranet server reached from an application served on a public address) is also subject to Chromium's Local Network Access permission ([Chrome for Developers](https://developer.chrome.com/blog/local-network-access)): until the user grants it, requests fail as if the server were unreachable, and the diagnostics of 7.4 cannot tell the difference. Same origin avoids the question.
 
 ## 8.4 Feed fetcher (optional, M9)
 

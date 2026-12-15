@@ -28,8 +28,8 @@ The [InfCloud study](../research/infcloud-study.md) found, among others: event t
 
 ### Content Security Policy and headers
 
-- **R-SEC-4** The reference deployment sends a strict policy, verified in M0a against Lit's use of constructable style sheets and its Trusted Types policy (named `lit-html`):
-  `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types lit-html`
+- **R-SEC-4** The reference deployment sends a strict policy, verified in M0a against Lit's use of constructable style sheets and its Trusted Types policy (named `lit-html`), and in M2 against the policy of the XML parser (named `nymphmist-xml`: `DOMParser.parseFromString` is a Trusted Types sink even for XML; the policy passes the text through, which is safe because a document made by `DOMParser` never runs scripts and is never inserted into the page):
+  `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types lit-html nymphmist-xml`
   (`frame-ancestors` lists the host origins when NymphMist is embedded in a frame).
 - **R-SEC-5** Also sent: `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, a `Permissions-Policy` denying the features NymphMist does not use (camera, microphone, geolocation, payment, USB), `Cross-Origin-Opener-Policy: same-origin`.
 - **R-SEC-6** End-to-end tests fail on any CSP violation report.
@@ -38,7 +38,7 @@ The [InfCloud study](../research/infcloud-study.md) found, among others: event t
 ### Credentials and session
 
 - **R-SEC-10** The password is held in memory and in `sessionStorage` for the lifetime of the tab, so that a reload does not sign the user out ([ADR 0014](../decisions/0014-credentials-for-the-tab-lifetime.md)). Browsers may write `sessionStorage` to disk to restore tabs after a restart; this exposure is accepted, because an adversary who can read the browser profile can equally read the screen and the process memory. The password is never written to `localStorage`, IndexedDB, cookies, logs or any server of ours. Sign-out clears it. (Any script running in the page could read it from memory as well as from `sessionStorage`; R-SEC-1 to R-SEC-7 are the defence, not the choice of storage.)
-- **R-SEC-11** The sign-in form uses `autocomplete="username"` and `autocomplete="current-password"` so that the browser's password manager can fill it.
+- **R-SEC-11** The sign-in form uses `autocomplete="username"` and `autocomplete="current-password"` so that the browser's password manager can fill it. The form lives in Shadow DOM, where Firefox's support has known gaps ([bug 1629226](https://bugzilla.mozilla.org/show_bug.cgi?id=1629226)); in M2, Firefox 162 and ESR 153 were seen, through the password manager's debug log, to detect the user name and password fields of a form in one shadow root and in nested shadow roots alike. Filling and saving are checked by hand.
 - **R-SEC-12** Credentials are sent only to the configured DAV origin (the application's own origin in the reference deployment), over HTTPS.
 - **R-SEC-13** On a 401 during a session, the user is asked to sign in again without losing unsaved edits.
 

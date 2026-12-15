@@ -23,7 +23,7 @@ export const CONTENT_SECURITY_POLICY = [
   "form-action 'self'",
   "frame-ancestors 'none'",
   "require-trusted-types-for 'script'",
-  'trusted-types lit-html',
+  'trusted-types lit-html nymphmist-xml',
 ].join('; ');
 
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
