@@ -105,7 +105,7 @@ export const en = {
   'contacts.new.address-book': 'Address book of the new contact',
   'contacts.edit': 'Edit',
   'contacts.delete': 'Delete',
-  'contacts.delete.question': 'Delete {$name} from {$book} ? It is deleted on the server, for every device and program that uses this address book.',
+  'contacts.delete.question': 'Delete {$name} from {$book}\u00A0? It is deleted on the server, for every device and program that uses this address book.',
   'contacts.delete.confirm': 'Delete',
   'contacts.delete.cancel': 'Keep it',
   'contacts.delete.changed': 'Someone changed this contact meanwhile, so nothing was deleted. Check it, then delete it again if you still want to.',
@@ -179,7 +179,7 @@ export const en = {
   'editor.error.changing': 'The contact keeps changing on the server. Try again in a moment.',
   'editor.error.forbidden': 'This account may not change this address book.',
   'editor.error.unauthorized': 'Sign in again, then save: your changes are kept.',
-  'editor.discard.question': 'Discard your changes to this contact ?',
+  'editor.discard.question': 'Discard your changes to this contact\u00A0?',
   'editor.discard.confirm': 'Discard changes',
   'editor.discard.keep': 'Keep editing',
 

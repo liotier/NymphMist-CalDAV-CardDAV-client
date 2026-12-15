@@ -121,6 +121,7 @@ A conflict occurs when a PUT or DELETE with `If-Match` receives 412: someone els
 - **R-UX-21** Dates, times, numbers and lists are formatted with `Intl`; the first day of the week and the weekend come from the locale (`Intl.Locale.prototype.getWeekInfo()`, shipped in Firefox 153 and Chromium 130), overridable.
 - **R-UX-22** Right-to-left scripts are supported through logical CSS properties and `dir` handling.
 - **R-UX-23** InfCloud's 15 translations (cs, da, de, en, es, fr, hu, it, ja, nl, ru, sk, tr, uk, zh_CN) seed a translation memory; strings are re-keyed, not copied blindly.
+- **R-UX-24** The English catalogue follows the owner's typography: a no-break space (U+00A0) before "?" and "!", none before ":". A test of the catalogue enforces it. Translations follow the conventions of their language (in French, a narrow no-break space before "?", "!", ";" and a no-break space before ":").
 
 ## 5.8 Responsive layout
 

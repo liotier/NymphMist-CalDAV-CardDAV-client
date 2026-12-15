@@ -26,6 +26,15 @@ describe('the English catalogue (R-UX-20, ADR 0015)', () => {
     }
   });
 
+  it('puts a no-break space before "?" and "!", and no space before ":" (5.7)', () => {
+    for (const key of KEYS) {
+      // The text of the message, without its expressions ({$name}, {$count :number}).
+      const text = en[key].replaceAll(/\{\s*[$:|][^{}]*\}/gu, '');
+      expect(text, key).not.toMatch(/(?<!\u00A0)[?!]/u);
+      expect(text, key).not.toMatch(/[ \u00A0\u202F]:/u);
+    }
+  });
+
   it('uses only the stable functions of MessageFormat 2', () => {
     for (const key of KEYS) {
       for (const match of en[key].matchAll(/:([a-z][\w-]*)/gu)) {
