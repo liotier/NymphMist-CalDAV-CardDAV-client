@@ -1,0 +1,412 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+// M4b: editing contacts in the browser, against the reference deployment.
+// An edit is written under its entity tag and read back (R-PROTO-31,
+// R-PROTO-32), lines it did not touch reach the server unchanged (R-DATA-3);
+// an edit made meanwhile elsewhere is merged (R-UX-3), a clash is settled by
+// the user's explicit choice (R-UX-4), a contact deleted meanwhile can be
+// re-created (R-UX-5); a contact is created (R-PROTO-30) and deleted under
+// its entity tag, never when it changed meanwhile (R-PROTO-33, R-UX-7);
+// leaving with unsaved changes, signing out included, asks first (5.4). Nothing breaks the content
+// security policy (R-SEC-10).
+//
+// The account "dave" gets a fresh address book before each test, so that
+// the seeded accounts of the other tests stay as they are. Each test signs
+// in within its own browser context, so that its storage starts empty.
+
+import type { Browser, BrowserContext, ElementHandle, Page } from 'puppeteer-core';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { dav, hrefs } from '../servers/dav.js';
+import { seedAccount } from '../servers/seed.js';
+import { clean, open, refreshed, waitForCount } from './contact-helpers.js';
+import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
+import { applicationUrl, prepare, submitForm } from './sign-in-helpers.js';
+
+const targets = await browserTargets();
+const server = referenceServer();
+const dave = (() => {
+  const found = server.accounts.find((a) => a.user === 'dave');
+  if (found === undefined) throw new Error('No account dave.');
+  return found;
+})();
+const BOOK = `${server.origin}${dave.addressbookHome}scratch/`;
+const ADA = `${BOOK}contact-v4.vcf`;
+const HENRI = `${BOOK}contact-v3.vcf`;
+
+/** A fresh address book "scratch": Ada Lovelace in vCard 4.0, Henri Poincaré in 3.0. */
+async function resetBook(): Promise<void> {
+  // Radicale 3.9 answers 500, not 404, to the DELETE of a collection that does not exist: look first.
+  const found = await dav(BOOK, { method: 'PROPFIND', credentials: dave, headers: { Depth: '0' } });
+  if (found.status === 207) {
+    const removed = await dav(BOOK, { method: 'DELETE', credentials: dave });
+    if (removed.status !== 200 && removed.status !== 204) throw new Error(`DELETE ${BOOK}: HTTP ${String(removed.status)}`);
+  } else if (found.status !== 404) {
+    throw new Error(`PROPFIND ${BOOK}: HTTP ${String(found.status)}`);
+  }
+  await seedAccount({ origin: server.origin, calendarHome: dave.calendarHome, addressbookHome: dave.addressbookHome, credentials: dave }, [
+    { name: 'scratch', kind: 'addressbook', displayName: 'Scratch', items: ['contact-v4.vcf', 'contact-v3.vcf'] },
+  ]);
+}
+
+interface ServerCopy {
+  readonly status: number;
+  readonly text: string;
+  readonly etag: string | null;
+}
+
+async function onServer(url: string): Promise<ServerCopy> {
+  const response = await dav(url, { method: 'GET', credentials: dave });
+  return { status: response.status, text: await response.text(), etag: response.headers.get('etag') };
+}
+
+/** Another client's edit: the server's text with a line replaced, put under its entity tag. */
+async function otherClient(url: string, from: string, to: string): Promise<void> {
+  const current = await onServer(url);
+  if (!current.text.includes(from) || current.etag === null) throw new Error(`The stored text has no "${from}".`);
+  const response = await dav(url, {
+    method: 'PUT',
+    credentials: dave,
+    headers: { 'Content-Type': 'text/vcard; charset=utf-8', 'If-Match': current.etag },
+    body: current.text.replace(from, to),
+  });
+  if (response.status !== 204 && response.status !== 201) throw new Error(`PUT ${url}: HTTP ${String(response.status)}`);
+}
+
+/** The vCards of the address book, as the server holds them. */
+async function bookContents(): Promise<string[]> {
+  const listing = await dav(BOOK, {
+    method: 'PROPFIND',
+    credentials: dave,
+    headers: { Depth: '1' },
+    body: '<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/></d:prop></d:propfind>',
+  });
+  const members = hrefs(await listing.text()).filter((href) => href.endsWith('.vcf'));
+  return Promise.all(members.map(async (href) => (await onServer(new URL(href, server.origin).href)).text));
+}
+
+const CONTACTS = "document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot";
+
+/** A button of the contacts element or of its editor, found by its text. */
+async function button(page: Page, text: string, within: 'contacts' | 'editor' = 'editor'): Promise<ElementHandle<HTMLButtonElement>> {
+  const handle = await page.waitForFunction(
+    (wanted, scope) => {
+      const contacts = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot;
+      const root = scope === 'contacts' ? contacts : contacts?.querySelector('nm-contact-editor')?.shadowRoot;
+      const tidy = (value: string | null) =>
+        (value ?? '').replaceAll(String.fromCodePoint(0x2068), '').replaceAll(String.fromCodePoint(0x2069), '').replaceAll(/\s+/gu, ' ').trim();
+      return [...(root?.querySelectorAll('button') ?? [])].find((b) => tidy(b.textContent) === wanted && b.checkVisibility()) ?? false;
+    },
+    {},
+    text,
+    within,
+  );
+  return handle as ElementHandle<HTMLButtonElement>;
+}
+
+/** The field of the editor whose label reads `label`, the `index`-th of that name. */
+async function field(page: Page, label: string, index = 0): Promise<ElementHandle<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>> {
+  const handle = await page.waitForFunction(
+    (wanted, position) => {
+      const root = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot?.querySelector('nm-contact-editor')?.shadowRoot;
+      // The label's own text, without that of its select's options.
+      const own = (element: Element) =>
+        [...element.childNodes]
+          .filter((node) => node.nodeType === Node.TEXT_NODE)
+          .map((node) => node.textContent)
+          .join('')
+          .replaceAll(String.fromCodePoint(0x2068), '')
+          .replaceAll(String.fromCodePoint(0x2069), '')
+          .replaceAll(/\s+/gu, ' ')
+          .trim();
+      const labels = [...(root?.querySelectorAll('label') ?? [])].filter((l) => own(l) === wanted);
+      return labels[position]?.querySelector('input, textarea, select') ?? false;
+    },
+    {},
+    label,
+    index,
+  );
+  return handle as ElementHandle<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>;
+}
+
+/** Replaces the text of a field, typed as a user would. */
+async function retype(page: Page, label: string, text: string, index = 0): Promise<void> {
+  const handle = await field(page, label, index);
+  await handle.evaluate((element) => {
+    element.focus();
+    if (!(element instanceof HTMLSelectElement)) element.select();
+  });
+  await page.keyboard.press('Backspace');
+  await handle.type(text);
+}
+
+/** Waits for the notice of the contacts element to read `text`. */
+async function notice(page: Page, text: string): Promise<void> {
+  await page.waitForFunction(
+    (wanted) => {
+      const contacts = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot;
+      const shown = (contacts?.querySelector('.notice p')?.textContent ?? '')
+        .replaceAll(String.fromCodePoint(0x2068), '')
+        .replaceAll(String.fromCodePoint(0x2069), '')
+        .replaceAll(/\s+/gu, ' ')
+        .trim();
+      return shown === wanted;
+    },
+    {},
+    text,
+  );
+}
+
+/** The open dialog of the editor, as text, once it is shown. */
+async function dialogText(page: Page): Promise<string> {
+  const text = await page.waitForFunction(() => {
+    const editor = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot?.querySelector('nm-contact-editor')?.shadowRoot;
+    const dialog = editor?.querySelector('dialog[open]');
+    return dialog == null ? false : dialog.textContent;
+  });
+  return clean(String(await text.jsonValue()));
+}
+
+async function editorShown(page: Page): Promise<boolean> {
+  return page.evaluate(`${CONTACTS}?.querySelector('nm-contact-editor')?.shadowRoot?.querySelector('form') != null`) as Promise<boolean>;
+}
+
+/** Waits for the view to show the contact of that name: it is created anew when the editor closes, and renders on its next update. */
+async function viewShows(page: Page, name: string): Promise<void> {
+  await page.waitForFunction(
+    (wanted) => {
+      const view = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot?.querySelector('nm-contact-view')?.shadowRoot;
+      return (view?.querySelector('h2')?.textContent ?? '').trim() === wanted;
+    },
+    {},
+    name,
+  );
+}
+
+interface Started {
+  readonly context: BrowserContext;
+  readonly page: Page;
+  readonly errors: readonly string[];
+  readonly methods: string[];
+}
+
+describe.each(targets)('$label', (target) => {
+  let browser: Browser;
+
+  beforeAll(async () => {
+    browser = await launch(target);
+  });
+  afterAll(async () => {
+    await browser.close();
+  });
+  beforeEach(async () => {
+    await resetBook();
+  });
+
+  /** Signs dave in, with the two contacts listed and the refresh over. */
+  async function start(): Promise<Started> {
+    const context = await browser.createBrowserContext();
+    const methods: string[] = [];
+    const { page, errors } = await openApplication(context, applicationUrl, { prepare: prepare(methods) });
+    await submitForm(page, { username: dave.user, password: dave.password });
+    await waitForCount(page, '2 contacts');
+    await refreshed(page);
+    return { context, page, errors, methods };
+  }
+
+  async function finish({ context, page, errors }: Started): Promise<void> {
+    expect(await violations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+    await context.close();
+  }
+
+  async function edit(page: Page, name: string): Promise<void> {
+    await open(page, name);
+    await (await button(page, 'Edit', 'contacts')).click();
+    await page.waitForFunction(`${CONTACTS}?.querySelector('nm-contact-editor')?.shadowRoot?.querySelector('form') != null`);
+  }
+
+  it('saves an edit under its entity tag, and leaves the other lines as they were (R-PROTO-31, R-PROTO-32, R-DATA-3)', async () => {
+    // Radicale rewrites what it stores (3.8): the lines to keep are those it holds, not those of the fixture.
+    const before = (await onServer(ADA)).text.split('\r\n').filter((line) => line !== '' && !line.startsWith('REV:'));
+    const started = await start();
+    const { page, methods } = started;
+    await edit(page, 'Ada Lovelace');
+    expect(clean(String(await page.evaluate(`${CONTACTS}?.querySelector('nm-contact-editor')?.shadowRoot?.querySelector('h2')?.textContent`)))).toBe(
+      'Edit Ada Lovelace',
+    );
+    await retype(page, 'Job title', 'Mathematician');
+    await (await button(page, 'Add a telephone number')).click();
+    await retype(page, 'Number', '+33 6 00 00 00 11', 1);
+    await (await field(page, 'Label', 1)).select('c1');
+    const writesBefore = methods.filter((m) => m === 'PUT').length;
+    await (await button(page, 'Save')).click();
+    await notice(page, 'Saved.');
+
+    expect(await editorShown(page)).toBe(false);
+    await viewShows(page, 'Ada Lovelace');
+    const stored = await onServer(ADA);
+    const lines = stored.text.split('\r\n');
+    expect(lines).toContain('TITLE:Mathematician');
+    expect(lines).toContain('TEL;TYPE=home:+33 6 00 00 00 11');
+    expect(before).toContain('TEL;TYPE=cell;VALUE=uri:tel:+33-6-00-00-00-01');
+    for (const line of before) expect(lines).toContain(line);
+    expect(lines.filter((line) => line.startsWith('REV:'))).not.toEqual(['REV:20261201T090000Z']);
+    expect(methods.filter((m) => m === 'PUT').length - writesBefore).toBe(1);
+    expect(methods).not.toContain('DELETE');
+    await finish(started);
+  });
+
+  it('merges a change made elsewhere meanwhile (R-UX-3)', async () => {
+    const started = await start();
+    const { page } = started;
+    await edit(page, 'Ada Lovelace');
+    await retype(page, 'Organisation', 'Analytical Society');
+    await otherClient(ADA, 'EMAIL;TYPE=work:ada@example.org', 'EMAIL;TYPE=work:countess@example.org');
+    await (await button(page, 'Save')).click();
+    await notice(page, 'Saved. Changes made elsewhere meanwhile were merged with yours.');
+
+    const lines = (await onServer(ADA)).text.split('\r\n');
+    expect(lines).toContain('ORG:Analytical Society');
+    expect(lines).toContain('EMAIL;TYPE=work:countess@example.org');
+    await finish(started);
+  });
+
+  it('asks the user to choose where both changed the same field, and saves the choice (R-UX-4)', async () => {
+    const started = await start();
+    const { page } = started;
+    await edit(page, 'Henri Poincaré');
+    await retype(page, 'Number', '+33 6 00 00 00 12');
+    await otherClient(HENRI, 'TEL;TYPE=CELL:+33 6 00 00 00 02', 'TEL;TYPE=CELL:+33 6 00 00 00 22');
+    await (await button(page, 'Save')).click();
+
+    const text = await dialogText(page);
+    expect(text).toContain('Someone else changed this contact');
+    expect(text).toContain('Yours: +33 6 00 00 00 12 (mobile)');
+    expect(text).toContain('Elsewhere: +33 6 00 00 00 22 (mobile)');
+    const save = await button(page, 'Save with these choices');
+    expect(await save.evaluate((b) => b.disabled)).toBe(true);
+    const mine = await page.waitForFunction(() => {
+      const editor = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot?.querySelector('nm-contact-editor')?.shadowRoot;
+      return [...(editor?.querySelectorAll('dialog label') ?? [])].find((label) => label.textContent.includes('Yours:'))?.querySelector('input') ?? false;
+    });
+    await (mine as ElementHandle<HTMLInputElement>).click();
+    await page.waitForFunction((b) => !b.disabled, {}, save);
+    await save.click();
+    await notice(page, 'Saved. Changes made elsewhere meanwhile were merged with yours.');
+
+    const lines = (await onServer(HENRI)).text.split('\r\n');
+    expect(lines).toContain('TEL;TYPE=CELL:+33 6 00 00 00 12');
+    expect(lines.filter((line) => line.startsWith('TEL'))).toHaveLength(1);
+    await finish(started);
+  });
+
+  it('offers to re-create a contact deleted elsewhere meanwhile, with the edit (R-UX-5)', async () => {
+    const started = await start();
+    const { page } = started;
+    await edit(page, 'Ada Lovelace');
+    await retype(page, 'Job title', 'Programmer');
+    const removed = await dav(ADA, { method: 'DELETE', credentials: dave });
+    expect([200, 204]).toContain(removed.status);
+    await (await button(page, 'Save')).click();
+
+    expect(await dialogText(page)).toContain('This contact was deleted elsewhere');
+    await (await button(page, 'Re-create')).click();
+    await notice(page, 'Saved.');
+
+    const stored = await onServer(ADA);
+    expect(stored.status).toBe(200);
+    const lines = stored.text.split('\r\n');
+    expect(lines).toContain('TITLE:Programmer');
+    expect(lines).toContain('UID:urn:uuid:3e7b1c9a-2d4f-4a6e-8b0c-1f5d7a9e3b05');
+    await finish(started);
+  });
+
+  it('creates a contact in the version the address book takes (R-PROTO-30, R-DATA-10, R-DATA-16)', async () => {
+    const started = await start();
+    const { page } = started;
+    await (await button(page, 'New contact', 'contacts')).click();
+    await field(page, 'Given name');
+    await retype(page, 'Given name', 'Sophie');
+    await retype(page, 'Family name', 'Germain');
+    expect(await (await field(page, 'Name as shown')).evaluate((input) => input.value)).toBe('Sophie Germain');
+    await retype(page, 'E-mail address', 'sophie@example.org');
+    await (await button(page, 'Save')).click();
+    await notice(page, 'Saved.');
+    await waitForCount(page, '3 contacts');
+    await viewShows(page, 'Sophie Germain');
+
+    const created = (await bookContents()).filter((text) => text.includes('FN:Sophie Germain'));
+    expect(created).toHaveLength(1);
+    const lines = (created[0] ?? '').split('\r\n');
+    // Radicale advertises vCard 3.0 only (3.8).
+    expect(lines).toContain('VERSION:3.0');
+    expect(lines).toContain('N:Germain;Sophie;;;');
+    expect(lines.some((line) => line.startsWith('EMAIL') && line.endsWith(':sophie@example.org'))).toBe(true);
+    expect(lines.some((line) => line.startsWith('UID:'))).toBe(true);
+    // The empty telephone field the form offered is not written.
+    expect(lines.some((line) => line.startsWith('TEL'))).toBe(false);
+    await finish(started);
+  });
+
+  it('deletes a contact after confirmation, and not one changed meanwhile (R-PROTO-33, R-UX-7)', async () => {
+    const started = await start();
+    const { page, methods } = started;
+    await open(page, 'Henri Poincaré');
+    await otherClient(HENRI, 'FN:Henri Poincaré', 'FN:Henri Poincaré\r\nNOTE:Changed elsewhere');
+    await (await button(page, 'Delete', 'contacts')).click();
+    await (await button(page, 'Keep it', 'contacts')).click();
+    expect(methods).not.toContain('DELETE');
+    await (await button(page, 'Delete', 'contacts')).click();
+    await page.waitForFunction(`${CONTACTS}?.querySelector('dialog[open] .confirm-delete') != null`);
+    await (await page.waitForSelector('nm-shell >>> nm-contacts >>> dialog[open] .confirm-delete'))?.click();
+    await notice(page, 'Someone changed this contact meanwhile, so nothing was deleted. Check it, then delete it again if you still want to.');
+    expect((await onServer(HENRI)).status).toBe(200);
+
+    // The newer version is the one now shown, and deleted when confirmed again.
+    await (await button(page, 'Delete', 'contacts')).click();
+    await (await page.waitForSelector('nm-shell >>> nm-contacts >>> dialog[open] .confirm-delete'))?.click();
+    await notice(page, 'Henri Poincaré was deleted.');
+    await waitForCount(page, '1 contact');
+    expect((await onServer(HENRI)).status).toBe(404);
+    expect((await onServer(ADA)).status).toBe(200);
+    await finish(started);
+  });
+
+  it('asks before leaving unsaved changes or signing out, and writes nothing when they are discarded (5.4)', async () => {
+    const started = await start();
+    const { page, methods } = started;
+    await edit(page, 'Ada Lovelace');
+    await retype(page, 'Job title', 'Not to be kept');
+
+    // Another contact chosen in the list: the user keeps editing.
+    await page.evaluate(`(() => {
+      const list = ${CONTACTS}?.querySelector('nm-contact-list')?.shadowRoot;
+      const option = [...(list?.querySelectorAll('[role="option"]') ?? [])].find((o) => o.textContent.includes('Henri'));
+      option?.click();
+    })()`);
+    expect(await dialogText(page)).toContain('Discard your changes to this contact ?');
+    await (await button(page, 'Keep editing')).click();
+    expect(await editorShown(page)).toBe(true);
+    expect(await (await field(page, 'Job title')).evaluate((input) => input.value)).toBe('Not to be kept');
+
+    // Signing out: the user keeps editing, and stays signed in.
+    await page.evaluate(`(() => {
+      const shell = document.querySelector('nm-shell')?.shadowRoot;
+      [...(shell?.querySelectorAll('.account button') ?? [])].find((b) => b.textContent.trim() === 'Sign out')?.click();
+    })()`);
+    expect(await dialogText(page)).toContain('Discard your changes to this contact ?');
+    await (await button(page, 'Keep editing')).click();
+    expect(await editorShown(page)).toBe(true);
+    expect(await page.evaluate(`document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts') != null`)).toBe(true);
+
+    // Cancel: the changes are discarded once confirmed.
+    await (await button(page, 'Cancel')).click();
+    await (await button(page, 'Discard changes')).click();
+    await page.waitForFunction(`${CONTACTS}?.querySelector('nm-contact-editor') == null`);
+    await viewShows(page, 'Ada Lovelace');
+    expect(methods).not.toContain('PUT');
+    expect((await onServer(ADA)).text).not.toContain('Not to be kept');
+    await finish(started);
+  });
+});

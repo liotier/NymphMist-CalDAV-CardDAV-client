@@ -61,6 +61,17 @@ Contact list details (M3):
 - **Layout.** Wide, the list and the contact side by side; narrower than about 40 rem, one at a time, with a button back to the list, and the choice of collections after the contacts (R-UX-30).
 - **Filling the list.** While a refresh synchronises, its changes are published at most every 300 ms, from 300 ms after it started, so that a first synchronisation of thousands of contacts fills the list visibly without sorting it again for every batch of 100 (9.4); a short refresh publishes once, at its end.
 
+Contact editor details (M4b):
+
+- **What the form edits.** Names (given, middle and family names, the name as shown, and behind "More name fields" prefix, suffix, nicknames and phonetic names), work (organisation, department, job title, role), then lists of telephone numbers, e-mail addresses, postal addresses, web and messaging addresses, related people and dates, then notes and categories. Items the form does not show (photos, keys, positions, unknown properties) are kept as they are, and so is every item the user leaves alone (R-DATA-1, R-DATA-3).
+- **Labels.** Each item of a list offers the usual labels of its kind (for a telephone number: mobile, home, work, main, home fax, work fax, pager, other), no label, or a custom label, written as R-DATA-13 says. Types that no choice offers stay as written, shown as such, until the user picks another label. Apple's "mobile" is recognised as "cell", and "voice" beside another type is ignored when recognising a choice.
+- **Related people and dates.** A related person is written as `RELATED` with `VALUE=text` in vCard 4.0 and as Apple's `X-ABRELATEDNAMES` in 3.0; a date added is `ANNIVERSARY` in 4.0 while the contact has none, otherwise Apple's `X-ABDATE` labelled "anniversary". A full date is edited in a date field and written in the format of the contact's version (`19960415` in 4.0, `1996-04-15` in 3.0); a date without a year, or with a time, is edited as written.
+- **The name as shown** (FN) follows the structured name while the user has not typed it and it was empty or made from that name; left empty, it is filled when saving (R-DATA-16). Filling it is not a change by itself: a contact stored without FN is not written, nor counted as changed, unless the user changes something else (R-PROTO-37).
+- **New contacts** go to the address book of the chosen contact if the account may write it, else to the first shown that it may; a choice is offered when several may be written. The form starts with a telephone number and an e-mail address; empty fields are not written. The vCard version follows R-DATA-10.
+- **Saving** tells the outcome: saved; saved with changes made elsewhere merged (R-UX-3); or saved but not read back, the next refresh reading it (R-PROTO-32). The conflict dialog (R-UX-4) offers "mine", "theirs" and, for items of lists, "keep both", and saves only once a choice is made for every field. A contact deleted elsewhere meanwhile is offered for re-creation (R-UX-5). A failure keeps the form and its changes, with the reason; after a 401, the user signs in again in the dialog of R-SIGN-10, which leaves the form in place, and saves again.
+- **Leaving** with unsaved changes asks first, whether by choosing another contact, Cancel, signing out or closing the page; on the page, the browser asks in its own words.
+- **Read-only address books** (`current-user-privilege-set` without write) offer no Edit, Delete or New contact.
+
 ## 5.3 Shared
 
 | Feature | Priority | Milestone |

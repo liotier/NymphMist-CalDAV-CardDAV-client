@@ -1,14 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import type { ContactPreferences, NameOrder, Session, SortOrder } from '@nymphmist/core';
+import { DavError, displayName, hrefKey, isShown, type ContactPreferences, type NameOrder, type Session, type SortOrder } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
+import { collectionName } from './collection-format.js';
 import type { MapLinks } from './contact-format.js';
+import { diagnose, technicalDetail } from './diagnosis.js';
+import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
+import type { ContactSavedDetail, NmContactEditor } from './nm-contact-editor.js';
 import type { ContactSelectDetail } from './nm-contact-list.js';
+import { PROGRESS_DELAY_MS } from './nm-sign-in.js';
 import { SessionController } from './session-controller.js';
 
 const NAME_ORDERS: readonly NameOrder[] = ['formatted', 'given-first', 'family-first'];
+
+/** What the contact pane shows. */
+type Mode = { readonly kind: 'view' } | { readonly kind: 'edit'; readonly id: string } | { readonly kind: 'new'; readonly collection: string };
+
+/** A message about the last action, read out politely, or as an alert with the failure's details. */
+type Notice = { readonly message: MessageKey; readonly args?: Readonly<Record<string, string>>; readonly error?: DavError; readonly alert: boolean };
 const SORT_ORDERS: readonly SortOrder[] = ['family', 'given', 'display'];
 
 /**
@@ -17,9 +28,14 @@ const SORT_ORDERS: readonly SortOrder[] = ['family', 'given', 'display'];
  * and the contact side by side; narrow (a container query on its own
  * width), one at a time, with a button back to the list.
  *
- * It needs `nm-contact-list` and `nm-contact-view` registered under their
- * default names. It is given a height by its host: the list scrolls within
- * it.
+ * In address books the account may write, contacts can be created, edited
+ * in `nm-contact-editor` and deleted after a confirmation that names what is
+ * lost (5.4, M4). Choosing another contact while editing asks first; so
+ * does `requestLeave()`, for a host about to remove it (signing out).
+ *
+ * It needs `nm-contact-list`, `nm-contact-view` and `nm-contact-editor`
+ * registered under their default names. It is given a height by its host:
+ * the list scrolls within it.
  *
  * @csspart toolbar - the search, the group and the display options
  */
@@ -32,6 +48,10 @@ export class NmContacts extends LitElement {
     group: { state: true },
     selected: { state: true },
     pane: { state: true },
+    mode: { state: true },
+    notice: { state: true },
+    deleting: { state: true },
+    working: { state: true },
   };
 
   static override styles = css`
@@ -41,8 +61,7 @@ export class NmContacts extends LitElement {
     }
     .layout {
       display: grid;
-      grid-template-rows: auto minmax(0, 1fr);
-      gap: 0.5rem;
+      grid-template-rows: auto auto minmax(0, 1fr);
       block-size: 100%;
     }
     .toolbar {
@@ -50,6 +69,7 @@ export class NmContacts extends LitElement {
       flex-wrap: wrap;
       align-items: end;
       gap: 0.5rem 1rem;
+      margin-block-end: 0.5rem;
     }
     label {
       display: grid;
@@ -93,6 +113,23 @@ export class NmContacts extends LitElement {
     .back {
       display: none;
     }
+    .contact-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-block-end: 0.5rem;
+    }
+    .notice p {
+      margin-block: 0 0.5rem;
+    }
+    .notice[data-alert] {
+      border: 1px solid;
+      padding: 0.5rem 0.5rem 0;
+      margin-block-end: 0.5rem;
+    }
+    dialog {
+      max-inline-size: min(36rem, 90vw);
+    }
     @container nm-contacts (inline-size < 40rem) {
       .panes {
         grid-template-columns: minmax(0, 1fr);
@@ -117,6 +154,12 @@ export class NmContacts extends LitElement {
   declare selected: string | undefined;
   /** The pane shown when only one fits. */
   declare pane: 'list' | 'contact';
+  declare mode: Mode;
+  declare notice: Notice | undefined;
+  /** The confirmation of a deletion is open. */
+  declare deleting: boolean;
+  /** A deletion runs; shown after a while (5.4). */
+  declare working: 'no' | 'quiet' | 'shown';
 
   readonly #state = new SessionController(this);
   #english: Messages | undefined;
@@ -128,6 +171,16 @@ export class NmContacts extends LitElement {
     this.group = undefined;
     this.selected = undefined;
     this.pane = 'list';
+    this.mode = { kind: 'view' };
+    this.notice = undefined;
+    this.deleting = false;
+    this.working = 'no';
+  }
+
+  protected override updated(changed: PropertyValues<this>): void {
+    super.updated(changed);
+    const dialog = this.renderRoot.querySelector('dialog');
+    if (dialog !== null && !dialog.open) dialog.showModal();
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
@@ -170,6 +223,9 @@ export class NmContacts extends LitElement {
                 )}
               </select>
             </label>`}
+        ${this.#newCollection() === undefined || this.mode.kind !== 'view'
+          ? nothing
+          : html`<button type="button" class="new" @click=${this.#create}>${t.format('contacts.new')}</button>`}
         <details>
           <summary>${t.format('contacts.options')}</summary>
           <div>
@@ -210,6 +266,7 @@ export class NmContacts extends LitElement {
           </div>
         </details>
       </div>
+      ${this.#noticePanel(t)}
       <div class="panes" data-pane=${this.pane}>
         <nm-contact-list
           .session=${this.session}
@@ -222,10 +279,186 @@ export class NmContacts extends LitElement {
         ></nm-contact-list>
         <div class="contact">
           <button type="button" class="back" @click=${this.#back}>${t.format('contacts.back')}</button>
-          <nm-contact-view .session=${this.session} .messages=${t} .mapLinks=${this.mapLinks} .contact=${this.selected}></nm-contact-view>
+          ${this.mode.kind === 'view' ? this.#viewPane(t) : this.#editorPane(t)}
         </div>
       </div>
     </div>`;
+  }
+
+  /** The address book a new contact goes to: the chosen contact's, if it may be written, else the first shown that may be. */
+  #newCollection(): string | undefined {
+    const state = this.#state.state;
+    const session = this.session;
+    if (state?.status !== 'signed-in' || session === undefined) return undefined;
+    const entry = this.selected === undefined ? undefined : session.contacts?.get(this.selected);
+    if (entry !== undefined && session.canWrite(entry.collection)) return entry.collection;
+    const book = state.collections.find((c) => c.kind === 'addressbook' && isShown(state.shown, c) && session.canWrite(hrefKey(c.url)));
+    return book === undefined ? undefined : hrefKey(book.url);
+  }
+
+  #noticePanel(t: Messages) {
+    const notice = this.notice;
+    const working = this.working === 'shown' ? html`<p role="status">${t.format('contacts.working')}</p>` : nothing;
+    if (notice === undefined) return html`<div class="notice" role="status">${working}</div>`;
+    const error = notice.error;
+    return html`<div class="notice" role=${notice.alert ? 'alert' : 'status'} ?data-alert=${notice.alert}>
+      <p>${t.format(notice.message, notice.args ?? {})}</p>
+      ${error === undefined
+        ? nothing
+        : html`<p>${t.format(diagnose(error).advice)}</p>
+            <details>
+              <summary>${t.format('common.details')}</summary>
+              ${technicalDetail(error, t).map((line) => html`<p>${line}</p>`)}
+            </details>`}
+      ${working}
+    </div>`;
+  }
+
+  #viewPane(t: Messages) {
+    const session = this.session;
+    const entry = this.selected === undefined ? undefined : session?.contacts?.get(this.selected);
+    const writable = entry !== undefined && !entry.unreadable && session?.canWrite(entry.collection) === true;
+    return html`${writable
+        ? html`<div class="contact-actions">
+            <button type="button" class="edit" @click=${this.#edit}>${t.format('contacts.edit')}</button>
+            <button type="button" class="delete" ?disabled=${this.working !== 'no'} @click=${this.#askDelete}>${t.format('contacts.delete')}</button>
+          </div>`
+        : nothing}
+      <nm-contact-view .session=${this.session} .messages=${t} .mapLinks=${this.mapLinks} .contact=${this.selected}></nm-contact-view>
+      ${this.deleting && entry !== undefined ? this.#deleteDialog(t, entry.collection) : nothing}`;
+  }
+
+  #editorPane(t: Messages) {
+    const mode = this.mode;
+    return html`<nm-contact-editor
+      .session=${this.session}
+      .messages=${t}
+      .contact=${mode.kind === 'edit' ? mode.id : undefined}
+      .collection=${mode.kind === 'new' ? mode.collection : undefined}
+      @nm-contact-saved=${this.#saved}
+      @nm-contact-closed=${this.#closed}
+    ></nm-contact-editor>`;
+  }
+
+  #nameOf(id: string): string {
+    const state = this.#state.state;
+    const entry = this.session?.contacts?.get(id);
+    const order = state?.status === 'signed-in' ? state.contactPreferences.nameOrder : 'formatted';
+    return (entry === undefined ? undefined : displayName(entry, order)) ?? this.#messages().format('contact-list.no-name');
+  }
+
+  #deleteDialog(t: Messages, collection: string) {
+    const state = this.#state.state;
+    const book = state?.status === 'signed-in' ? state.collections.find((c) => hrefKey(c.url) === collection) : undefined;
+    const id = this.selected ?? '';
+    return html`<dialog aria-labelledby="delete-question" @cancel=${this.#keep}>
+      <p id="delete-question">
+        ${t.format('contacts.delete.question', { name: this.#nameOf(id), book: book === undefined ? '' : collectionName(book) })}
+      </p>
+      <div class="contact-actions">
+        <button type="button" class="confirm-delete" @click=${this.#delete}>${t.format('contacts.delete.confirm')}</button>
+        <button type="button" autofocus @click=${this.#keep}>${t.format('contacts.delete.cancel')}</button>
+      </div>
+    </dialog>`;
+  }
+
+  #create(): void {
+    const collection = this.#newCollection();
+    if (collection === undefined) return;
+    this.notice = undefined;
+    this.mode = { kind: 'new', collection };
+    this.pane = 'contact';
+  }
+
+  #edit(): void {
+    if (this.selected === undefined) return;
+    this.notice = undefined;
+    this.mode = { kind: 'edit', id: this.selected };
+  }
+
+  #askDelete(): void {
+    this.notice = undefined;
+    this.deleting = true;
+  }
+
+  #keep(event?: Event): void {
+    event?.preventDefault();
+    this.deleting = false;
+  }
+
+  async #delete(): Promise<void> {
+    const session = this.session;
+    const id = this.selected;
+    this.deleting = false;
+    if (session === undefined || id === undefined) return;
+    const name = this.#nameOf(id);
+    this.working = 'quiet';
+    const timer = setTimeout(() => {
+      if (this.working === 'quiet') this.working = 'shown';
+    }, PROGRESS_DELAY_MS);
+    try {
+      const start = await session.startEdit(id);
+      if (start.status === 'refused') {
+        this.notice = { message: `editor.refused.${start.reason}`, alert: true };
+        return;
+      }
+      const outcome = await session.deleteContact(start.editing.collection, start.editing.object);
+      if (outcome.status === 'deleted') {
+        this.notice = { message: 'contacts.deleted', args: { name }, alert: false };
+        this.selected = undefined;
+        this.pane = 'list';
+      } else {
+        // Nothing deleted: the view shows the newer version (R-UX-7).
+        this.notice = { message: 'contacts.delete.changed', alert: true };
+      }
+    } catch (error) {
+      const failure = error instanceof DavError ? error : new DavError('unexpected-response', String(error), { cause: error });
+      this.notice = { message: diagnose(failure).message, error: failure, alert: true };
+    } finally {
+      clearTimeout(timer);
+      this.working = 'no';
+    }
+  }
+
+  #saved(event: CustomEvent<ContactSavedDetail>): void {
+    const { id, merged, stale } = event.detail;
+    this.mode = { kind: 'view' };
+    this.selected = id;
+    this.notice = { message: stale ? 'contacts.saved.stale' : merged ? 'contacts.saved.merged' : 'contacts.saved', alert: false };
+  }
+
+  #closed(): void {
+    if (this.mode.kind === 'new') this.pane = 'list';
+    this.mode = { kind: 'view' };
+  }
+
+  /** The list moved its selection before asking; the user kept editing, so it moves back. */
+  #restoreSelection(): void {
+    const list = this.renderRoot.querySelector<HTMLElement & { selected: string | undefined }>('nm-contact-list');
+    if (list !== null) list.selected = this.selected;
+  }
+
+  /** The editor, when one is open. */
+  #editor(): NmContactEditor | null {
+    return this.renderRoot.querySelector<NmContactEditor>('nm-contact-editor');
+  }
+
+  /**
+   * Asks before unsaved changes of the editor are lost (5.4): resolves true
+   * at once without any, else true when the user discards them and false
+   * when the user keeps editing.
+   */
+  requestLeave(): Promise<boolean> {
+    return this.#mayLeave();
+  }
+
+  /** Whether the contact pane may change: always, unless the editor holds changes the user wants to keep (5.4). */
+  async #mayLeave(): Promise<boolean> {
+    if (this.mode.kind === 'view') return true;
+    const editor = this.#editor();
+    const leave = editor === null ? true : await editor.requestLeave();
+    if (leave) this.mode = { kind: 'view' };
+    return leave;
   }
 
   #searched(event: Event): void {
@@ -241,11 +474,21 @@ export class NmContacts extends LitElement {
     void this.session?.setContactPreferences(change);
   }
 
-  #chosen(event: CustomEvent<ContactSelectDetail>): void {
+  async #chosen(event: CustomEvent<ContactSelectDetail>): Promise<void> {
+    if (event.detail.id === this.selected && this.mode.kind !== 'new') return;
+    if (!(await this.#mayLeave())) {
+      this.#restoreSelection();
+      return;
+    }
+    this.notice = undefined;
     this.selected = event.detail.id;
   }
 
   async #opened(event: CustomEvent<ContactSelectDetail>): Promise<void> {
+    if (event.detail.id !== this.selected && !(await this.#mayLeave())) {
+      this.#restoreSelection();
+      return;
+    }
     this.selected = event.detail.id;
     this.pane = 'contact';
     await this.updateComplete;

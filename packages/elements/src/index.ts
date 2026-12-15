@@ -8,6 +8,22 @@
  */
 export { collectionName, safeColor, sortCollections } from './collection-format.js';
 export {
+  choiceOf,
+  dateFromInput,
+  dateInput,
+  LABEL_CHOICES,
+  linesFromText,
+  listFromText,
+  newItem,
+  NO_LABEL,
+  partText,
+  relatedProperty,
+  sectionOf,
+  withPart,
+  type LabelChoice,
+  type Section,
+} from './contact-editing.js';
+export {
   addressLines,
   addressQuery,
   formatPartialDate,
@@ -26,6 +42,7 @@ export { cssProperty } from './directives/css-property.js';
 export { en, type MessageKey } from './i18n/en.js';
 export { type Catalogue, type MessageArguments, Messages, type MessagesOptions } from './i18n/messages.js';
 export { NmCollectionList } from './nm-collection-list.js';
+export { type ContactSavedDetail, NmContactEditor } from './nm-contact-editor.js';
 export { type ContactSelectDetail, NmContactList } from './nm-contact-list.js';
 export { type ComposeMailDetail, NmContactView, type OpenUrlDetail } from './nm-contact-view.js';
 export { NmContacts } from './nm-contacts.js';

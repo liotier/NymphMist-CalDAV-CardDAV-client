@@ -55,6 +55,8 @@ export const SEED: Readonly<Record<string, readonly SeedCollection[]>> = {
     { name: 'hostile', kind: 'addressbook', displayName: 'Hostile', items: ['../hostile/javascript-urls.vcf'] },
   ],
   // "many" holds 10,000 generated contacts, on Radicale only (many-contacts.ts).
+  // "dave" (M4) starts empty: the end-to-end tests of editing give it a fresh
+  // address book before each test (contact-editing.e2e.test.ts).
 };
 
 export interface SeedTarget {

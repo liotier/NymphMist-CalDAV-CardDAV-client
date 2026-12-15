@@ -179,15 +179,18 @@ export { foldText, matchesTerms, nationalDigits, phoneDigits, searchTerms } from
 
 // Contacts, edit (M4, 5.5, R-DATA-1 to R-DATA-16, R-UX-1 to R-UX-7).
 export {
+  dateValue,
   draftItems,
   EDITABLE_PROPERTIES,
   editContact,
   editOperations,
+  nameFromParts,
   newContact,
   replay,
   sameItem,
   SINGLE_PROPERTIES,
   stamp,
+  withFormattedName,
   type Choice,
   type Conflict,
   type DraftItem,

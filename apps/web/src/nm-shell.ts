@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import { indexedDbCacheProvider, Session, webTabs } from '@nymphmist/core';
-import { domXmlParser, type MapLinks, Messages, SessionController } from '@nymphmist/elements';
+import { domXmlParser, type MapLinks, Messages, type NmContacts, SessionController } from '@nymphmist/elements';
 import { css, html, LitElement, nothing } from 'lit';
 import { type AppConfig, type ConfigLoad, DEFAULT_TITLE, loadConfig } from './config.js';
 import { tabCredentialStore } from './credential-store.js';
@@ -312,7 +312,10 @@ export class NmShell extends LitElement {
     `;
   }
 
-  #signOut(): void {
+  /** Signs out, once the user has confirmed that unsaved changes of a contact are discarded (5.4). */
+  async #signOut(): Promise<void> {
+    const contacts = this.renderRoot.querySelector<NmContacts>('nm-contacts');
+    if (contacts !== null && !(await contacts.requestLeave())) return;
     this.forgetting = undefined;
     this.session?.signOut();
   }

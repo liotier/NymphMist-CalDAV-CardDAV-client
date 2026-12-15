@@ -11,9 +11,11 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  dateValue,
   draftItems,
   editContact,
   editOperations,
+  nameFromParts,
   newContact,
   parseComponent,
   parseComponents,
@@ -21,6 +23,7 @@ import {
   readContact,
   replay,
   serialise,
+  withFormattedName,
   type Choice,
   type Component,
   type DraftItem,
@@ -325,6 +328,32 @@ describe('new contacts (R-DATA-5, R-DATA-10)', () => {
   it('keeps an FN the user typed', () => {
     const out = lines(newContact([...items, added('FN', value('Prof. Meitner'))], { ...WRITE, version: '4.0', uid }));
     expect(out.filter((line) => line.startsWith('FN'))).toEqual(['FN:Prof. Meitner']);
+  });
+});
+
+describe('the formatted name and dates the editor writes (R-DATA-16, R-DATA-10)', () => {
+  it('makes a name from N in reading order: prefixes, given, additional, family, suffixes', () => {
+    expect(nameFromParts([['Curie'], ['Marie'], ['Salomea'], ['Dr.'], ['PhD']])).toBe('Dr. Marie Salomea Curie PhD');
+    expect(nameFromParts([[' Noether '], ['Emmy'], [''], [], []])).toBe('Emmy Noether');
+    expect(nameFromParts([[''], [''], [''], [''], ['']])).toBe('');
+    expect(nameFromParts([])).toBe('');
+  });
+
+  it('fills an empty or missing FN from N, else the organisation, a nickname or an e-mail address, and keeps one typed', () => {
+    const n = added('N', { parts: [['Meitner'], ['Lise'], [], [], []], label: nameless, preferred: false });
+    const emptyFn = added('FN', value(''));
+    expect(withFormattedName([emptyFn, n])[0]?.parts).toEqual([['Lise Meitner']]);
+    const missing = withFormattedName([added('ORG', { parts: [['Institut du Radium']], label: nameless, preferred: false })]);
+    expect(missing[0]).toMatchObject({ property: 'FN', parts: [['Institut du Radium']], origin: undefined });
+    expect(withFormattedName([added('EMAIL', value('lise@example.org'))])[0]?.parts).toEqual([['lise@example.org']]);
+    const typed = [added('FN', value('Prof. Meitner')), n];
+    expect(withFormattedName(typed)).toEqual(typed);
+  });
+
+  it('writes a full date in the basic format in vCard 4.0 and in the extended one in 3.0', () => {
+    expect(dateValue('4.0', 1878, 11, 7)).toBe('18781107');
+    expect(dateValue('3.0', 1878, 11, 7)).toBe('1878-11-07');
+    expect(dateValue('4.0', 33, 1, 2)).toBe('00330102');
   });
 });
 

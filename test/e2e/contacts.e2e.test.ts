@@ -29,6 +29,7 @@ import {
 } from '../../packages/elements/src/contact-format.js';
 import { Messages } from '../../packages/elements/src/i18n/messages.js';
 import { MANY_CONTACTS, provideManyContacts } from '../servers/many-contacts.js';
+import { clean, open, refreshed, waitForCount } from './contact-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
 import { applicationUrl, prepare, submitForm, WRITE_METHODS } from './sign-in-helpers.js';
 
@@ -43,11 +44,6 @@ function account(user: string) {
   const found = server.accounts.find((a) => a.user === user);
   if (found === undefined) throw new Error(`No account ${user}.`);
   return found;
-}
-
-/** Without the invisible bidi isolates of formatted messages, and with spaces collapsed. */
-function clean(text: string): string {
-  return text.replaceAll(String.fromCodePoint(0x2068), '').replaceAll(String.fromCodePoint(0x2069), '').replaceAll(/\s+/gu, ' ').trim();
 }
 
 interface ListState {
@@ -72,26 +68,6 @@ async function listState(page: Page): Promise<ListState> {
       lastPosition: last?.getAttribute('aria-posinset') ?? null,
       setSize: last?.getAttribute('aria-setsize') ?? null,
     };
-  });
-}
-
-async function waitForCount(page: Page, count: string, timeout = 30_000): Promise<void> {
-  await page.waitForFunction(
-    (expected) => {
-      const list = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot?.querySelector('nm-contact-list')?.shadowRoot;
-      const text = (list?.querySelector('.count')?.textContent ?? '').replaceAll(String.fromCodePoint(0x2068), '').replaceAll(String.fromCodePoint(0x2069), '');
-      return text.replaceAll(/\s+/gu, ' ').trim() === expected;
-    },
-    { timeout },
-    count,
-  );
-}
-
-/** Waits until no refresh runs: the refresh button is enabled again. */
-async function refreshed(page: Page): Promise<void> {
-  await page.waitForFunction(() => {
-    const button = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-sync-status')?.shadowRoot?.querySelector('button');
-    return button != null && !button.disabled;
   });
 }
 
@@ -121,26 +97,6 @@ async function groupLabels(page: Page): Promise<string[]> {
       option.textContent.replaceAll(String.fromCodePoint(0x2068), '').replaceAll(String.fromCodePoint(0x2069), '').replaceAll(/\s+/gu, ' ').trim(),
     );
   });
-}
-
-/** Clicks the contact of that name in the list, and waits for the view to show it. */
-async function open(page: Page, name: string): Promise<void> {
-  await page.evaluate((wanted) => {
-    const list = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot?.querySelector('nm-contact-list')?.shadowRoot;
-    const option = [...(list?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])].find(
-      (candidate) => (candidate.querySelector('.name')?.textContent ?? '').trim() === wanted,
-    );
-    if (option === undefined) throw new Error(`No contact ${wanted} in the list.`);
-    option.click();
-  }, name);
-  await page.waitForFunction(
-    (wanted) => {
-      const view = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot?.querySelector('nm-contact-view')?.shadowRoot;
-      return (view?.querySelector('h2')?.textContent ?? '').trim() === wanted;
-    },
-    {},
-    name,
-  );
 }
 
 interface ViewState {

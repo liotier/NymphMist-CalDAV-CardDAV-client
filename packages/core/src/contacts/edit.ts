@@ -677,13 +677,36 @@ export interface NewContactOptions extends WriteStamp {
   readonly uid: string;
 }
 
+/**
+ * The formatted name a structured name gives (N, RFC 6350 section 6.2.2):
+ * prefixes, given names, additional names, family names and suffixes, in
+ * that order, separated by spaces. Empty when N names nobody.
+ */
+export function nameFromParts(n: ItemParts): string {
+  const [family = [], given = [], additional = [], prefixes = [], suffixes = []] = n;
+  return [...prefixes, ...given, ...additional, ...family, ...suffixes]
+    .map((part) => part.trim())
+    .filter((part) => part !== '')
+    .join(' ');
+}
+
+/**
+ * A full date as a value of a vCard of `version`: basic format in 4.0
+ * (`19960415`, RFC 6350 section 4.3.1), extended format in 3.0
+ * (`1996-04-15`, as RFC 2426 section 3.1.5 writes it and Apple reads it).
+ */
+export function dateValue(version: '3.0' | '4.0', year: number, month: number, day: number): string {
+  const pad = (value: number, size: number) => String(value).padStart(size, '0');
+  const parts = [pad(year, 4), pad(month, 2), pad(day, 2)];
+  return parts.join(version === '4.0' ? '' : '-');
+}
+
 /** The text of a name for FN, when the user left it empty: from N, else the organisation, a nickname or an e-mail address. */
 function fallbackName(items: readonly ItemValue[], names: readonly string[]): string {
   const find = (name: string) => items[names.indexOf(name)];
   const n = find('N')?.parts;
   if (n !== undefined) {
-    const [family = [], given = [], additional = [], prefixes = [], suffixes = []] = n;
-    const name = [...prefixes, ...given, ...additional, ...family, ...suffixes].map((part) => part.trim()).filter((part) => part !== '').join(' ');
+    const name = nameFromParts(n);
     if (name !== '') return name;
   }
   for (const property of ['ORG', 'NICKNAME', 'EMAIL']) {
@@ -691,6 +714,25 @@ function fallbackName(items: readonly ItemValue[], names: readonly string[]): st
     if (text !== undefined) return text;
   }
   return '';
+}
+
+/**
+ * The items with a formatted name (R-DATA-16): FN is required in both
+ * versions, so an empty or missing one is made from the name, the
+ * organisation, a nickname or an e-mail address. Items are otherwise
+ * returned as given.
+ */
+export function withFormattedName(items: readonly DraftItem[]): DraftItem[] {
+  const names = items.map((item) => upper(item.property));
+  const values = items.map(valueOf);
+  const index = names.indexOf('FN');
+  const current = index === -1 ? undefined : items[index];
+  if (current !== undefined && !isEmpty(current)) return [...items];
+  const parts = [[fallbackName(values, names)]];
+  if (current === undefined) {
+    return [{ property: 'FN', parts, label: { types: [], custom: undefined }, preferred: false, origin: undefined }, ...items];
+  }
+  return items.map((item, position) => (position === index ? { ...item, parts } : item));
 }
 
 /**

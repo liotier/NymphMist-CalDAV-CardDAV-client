@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import { NmCollectionList } from './nm-collection-list.js';
+import { NmContactEditor } from './nm-contact-editor.js';
 import { NmContactList } from './nm-contact-list.js';
 import { NmContactView } from './nm-contact-view.js';
 import { NmContacts } from './nm-contacts.js';
@@ -11,6 +12,7 @@ import { NmSyncStatus } from './nm-sync-status.js';
 
 const ELEMENTS: ReadonlyArray<readonly [string, CustomElementConstructor]> = [
   ['nm-collection-list', NmCollectionList],
+  ['nm-contact-editor', NmContactEditor],
   ['nm-contact-list', NmContactList],
   ['nm-contact-view', NmContactView],
   ['nm-contacts', NmContacts],
