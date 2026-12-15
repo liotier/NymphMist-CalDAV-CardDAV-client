@@ -32,7 +32,10 @@ const BAIKAL_ROOT = join(SERVERS, 'baikal');
 const DEPLOY = join(REPOSITORY, 'deploy', 'nginx');
 const CADDYFILE = join(REPOSITORY, 'deploy', 'caddy', 'Caddyfile');
 const BAIKAL_FILES = join(REPOSITORY, 'test', 'servers', 'baikal');
-const USERS = ['alice', 'bob', 'carol', 'many'] as const;
+// "dave" begins with the mount point's name, which the reference proxy
+// configurations must survive (specification 8.2); the tests of editing
+// write to its account.
+const USERS = ['alice', 'bob', 'carol', 'many', 'dave'] as const;
 const REALM = 'NymphMist test';
 
 export interface Account extends Credentials {

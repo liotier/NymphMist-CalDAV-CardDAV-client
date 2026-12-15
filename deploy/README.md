@@ -91,7 +91,7 @@ The application checks the file at each start and, if it is invalid, says which 
 
 ## Step 3 - Prepare the DAV server
 
-- **Radicale**: nothing to change. It learns its mount point from `X-Script-Name`. Let it listen on the loopback interface only (`hosts = 127.0.0.1:5232`), so that it is reached through the web server.
+- **Radicale**: nothing to change. It learns its mount point from `X-Script-Name`; the web server sends it no `X-Forwarded-*` header under `/dav/`, which would make Radicale 3.5.0 and later fail for user names beginning with "dav". Let it listen on the loopback interface only (`hosts = 127.0.0.1:5232`), so that it is reached through the web server.
 - **Baïkal and other SabreDAV-based servers**: set the base URI to the public path, as described in [`nginx/README.md`](nginx/README.md#other-dav-servers); the proxy then passes the path unchanged.
 - **Nextcloud**: set `overwritewebroot`; not part of the tested configurations.
 

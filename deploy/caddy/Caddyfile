@@ -46,6 +46,15 @@ nymphmist.example.org {
 		}
 		reverse_proxy 127.0.0.1:5232 {
 			header_up X-Script-Name /dav
+			# No X-Forwarded-* header, which Caddy adds by default: Radicale
+			# 3.5.0 and later take one as the sign of a proxy and remove
+			# X-Script-Name from the path again, as a string prefix, so that
+			# the path of a user named "dave" becomes "e/" (HTTP 500). Caddy's
+			# access log, once turned on (log), records the clients' addresses.
+			header_up -X-Forwarded-For
+			header_up -X-Forwarded-Host
+			header_up -X-Forwarded-Proto
+			header_up -X-Forwarded-Server
 			# No native authentication dialog in the browser (R-SEC-30, R-SIGN-2).
 			header_down -WWW-Authenticate
 		}

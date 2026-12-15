@@ -217,6 +217,26 @@ describe.each(fronts.filter((front) => front.server.name === 'radicale'))('Radic
     expect(response.status).toBe(207);
     for (const href of hrefs(await response.text())) expect(href).toMatch(/^\/dav\//);
   });
+
+  // Radicale 3.5.0 and later, when told it is behind a proxy (X-Forwarded-*),
+  // remove the mount point from the path as a string prefix: "/dave/" became
+  // "e/" behind a proxy that had already removed it, and failed with 500 (3.8).
+  it.each([
+    ['', {}],
+    [', even when the client sends X-Forwarded-For', { 'X-Forwarded-For': '192.0.2.1', 'X-Forwarded-Proto': 'https' }],
+  ])('serves an account whose name begins with the mount point%s', async (_case, sent) => {
+    const dave = account(server, 'dave');
+    const response = await dav(new URL(dave.principal, server.origin).href, {
+      method: 'PROPFIND',
+      headers: { Depth: '0', ...sent },
+      credentials: dave,
+      body: PROPFIND_HOMES,
+    });
+    expect(response.status).toBe(207);
+    const found = hrefs(await response.text());
+    expect(found).toContain(dave.principal);
+    for (const href of found) expect(href).toMatch(/^\/dav\/dave\//);
+  });
 });
 
 describe.runIf(caddy !== undefined)('the host for native clients in the reference Caddyfile', () => {

@@ -64,14 +64,17 @@ server {
         proxy_pass         http://nymphmist_dav/;     # trailing slash strips /dav
         proxy_set_header   X-Script-Name /dav;        # also overwrites a client's value
         proxy_hide_header  WWW-Authenticate;          # no browser dialog (R-SEC-30)
-        # ... Host, X-Forwarded-For, X-Forwarded-Proto, client_max_body_size
+        proxy_set_header   X-Forwarded-For "";        # no X-Forwarded-* (see below)
+        # ... Host, X-Forwarded-Host, -Proto and -Server emptied, client_max_body_size
     }
 }
 ```
 
+**No `X-Forwarded-*` header reaches Radicale under `/dav/`**, not even one a client sends. Radicale 3.5.0 and later take any of `X-Forwarded-For`, `-Host`, `-Proto` or `-Server` as the sign of a proxy, and then remove `X-Script-Name` from the path themselves ([changelog](https://github.com/Kozea/Radicale/blob/master/CHANGELOG.md), 3.5.0: "proper base_prefix stripping if running behind reverse proxy"). They test a string prefix, not a path segment: behind a proxy that has already removed `/dav/`, the path `/dave/` of a user named "dave" becomes `e/`, and every request of that user fails with 500 (verified with Radicale 3.9.3, M4b; the code of the main branch is unchanged). Forwarding the full path instead, and letting Radicale remove the prefix, would break Radicale before 3.5.0, which long-term distributions still ship: 3.1.8 in Debian 12 and Ubuntu 24.04, 3.0.6 in Ubuntu 22.04, while Debian 13 ships 3.5.3, which has the fault ([Debian](https://packages.debian.org/search?keywords=radicale&searchon=names&suite=all&section=all), [Repology](https://repology.org/project/radicale/versions), December 2026). Without these headers, every version receives the path without the prefix, and none removes anything. Radicale then logs the proxy's address instead of the client's; the web server's access log has the client's. The native clients' host is not affected: its mount point is empty.
+
 nginx does not merge `add_header` across levels: a `location` declaring its own `add_header` loses the server's, so the reference files declare none in locations.
 
-In the Caddyfile, the same rules are `header` directives at the level of the site, which Caddy applies before handling the request, so that redirects and error responses carry them; `handle_path /dav/*` strips the prefix, `header_up X-Script-Name /dav` sets the mount point and replaces a client's value, and `header_down -WWW-Authenticate` removes the challenge. The tests check these behaviours rather than assume them, with the Caddy of the test runner's distribution (2.6.2 on Ubuntu 24.04).
+In the Caddyfile, the same rules are `header` directives at the level of the site, which Caddy applies before handling the request, so that redirects and error responses carry them; `handle_path /dav/*` strips the prefix, `header_up X-Script-Name /dav` sets the mount point and replaces a client's value, `header_up -X-Forwarded-For` (and `-Host`, `-Proto`, `-Server`) removes the headers that Caddy adds by default, and `header_down -WWW-Authenticate` removes the challenge. The tests check these behaviours rather than assume them, with the Caddy of the test runner's distribution (2.6.2 on Ubuntu 24.04).
 
 For a SabreDAV-based server such as Baïkal, the proxy passes the path unchanged and the server's base URI is set to the public path: with Baïkal's `base_uri: /dav/`, its DAV endpoint is `/dav/dav.php/`, which is also where the well-known paths must lead. The test matrix runs Baïkal this way (`test/servers/baikal/nginx-dav.conf`).
 

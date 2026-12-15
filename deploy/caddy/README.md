@@ -34,6 +34,7 @@ Radicale needs nothing specific: it learns its mount point from `X-Script-Name`,
 
 - Keep `header_down -WWW-Authenticate` under `/dav/`: without it, wrong credentials make the browser show its own password dialog (R-SIGN-2).
 - Keep `header_up X-Script-Name /dav` under `/dav/` and `header_up -X-Script-Name` on the native host: Radicale must never take its mount point from the client.
+- Keep the four `header_up -X-Forwarded-...` lines under `/dav/`: with any of these headers, which Caddy adds by default, Radicale 3.5.0 and later remove `/dav` from the path a second time, and the accounts whose names begin with "dav" (david, davina...) fail with HTTP 500 ([specification 8.2](../../docs/spec/08-deployment.md)). To record the clients' addresses, turn Caddy's access log on.
 - Keep `import nymphmist-headers` at the level of the site, not inside a `handle` block: there it applies to every response of the site, redirects and errors included, because Caddy sets these headers before handling the request; inside a block it would apply to that block's responses only.
 - Keep the upstream fixed: the proxy must never forward to an address taken from the request (R-SEC-30).
 - Access logs are off unless a `log` directive turns them on. When on, Caddy writes the `Authorization` header as `REDACTED` since version 2.5; do not set the global option [`log_credentials`](https://caddyserver.com/docs/caddyfile/options#log-credentials), which would write the credentials in clear.

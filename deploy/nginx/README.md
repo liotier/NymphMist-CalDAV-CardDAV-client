@@ -33,6 +33,7 @@ Radicale needs nothing specific: it learns its mount point from `X-Script-Name`,
 ## Rules that keep it safe
 
 - Keep `proxy_hide_header WWW-Authenticate`: without it, wrong credentials make the browser show its own password dialog (R-SIGN-2).
+- Keep the `X-Forwarded-*` headers empty under `/dav/`: with any of them, Radicale 3.5.0 and later remove `/dav` from the path a second time, and the accounts whose names begin with "dav" (david, davina...) fail with HTTP 500 ([specification 8.2](../../docs/spec/08-deployment.md)). nginx's access log records the clients' addresses.
 - Declare no `add_header` inside a `location`: nginx would then drop every header of `nymphmist-headers.conf` for that location.
 - Keep the upstream fixed: the proxy must never forward to an address taken from the request (R-SEC-30).
 - Do not log the `Authorization` header. The default log formats record the user name only.

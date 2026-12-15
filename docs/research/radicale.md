@@ -5,7 +5,7 @@ Radicale is the reference server for development and for the reference deploymen
 | Capability | Status | Since |
 |---|---|---|
 | `/.well-known/caldav` and `/.well-known/carddav` | Redirect to the base prefix; the reference configuration answers them itself | 3.1.3 |
-| Sub-path behind a reverse proxy | `X-Script-Name` header; `[server] script_name` option. Verified: with `X-Script-Name: /dav`, every href starts with `/dav/`, and a value sent by the client is overwritten by nginx | header long-standing; option 3.5.0 |
+| Sub-path behind a reverse proxy | `X-Script-Name` header; `[server] script_name` option. Verified: with `X-Script-Name: /dav`, every href starts with `/dav/`, and a value sent by the client is overwritten by nginx. Since 3.5.0, any `X-Forwarded-*` header makes Radicale remove the prefix from the path itself, as a string prefix: behind a proxy that already removed it, user names beginning with "dav" fail with 500 (verified with 3.9.3 in M4b; specification 8.2) | header long-standing; option and removal 3.5.0 |
 | Custom response headers (CORS) | `[headers]` configuration section | - |
 | OPTIONS answered without authentication | Verified: 200, with the `DAV` header (`1, 2, 3, calendar-access, addressbook, extended-mkcol, calendarserver-subscribed`) and the `Allow` header, as CORS preflights require (8.3) | - |
 | 401 responses | `WWW-Authenticate: Basic realm=...`, which the reference configuration removes (R-SEC-30) | - |

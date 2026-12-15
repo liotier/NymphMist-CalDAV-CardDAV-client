@@ -98,6 +98,7 @@ Each quirk is implemented as a named, tested piece of code, so that it can be re
 | Wrong `getcontenttype` | Various (InfCloud `checkContentType` option) | Tolerate; sniff content |
 | Forgotten sync tokens | SabreDAV and others | Full resync (3.4 step 2) |
 | Sub-path deployments | Radicale behind a proxy; SabreDAV (Baïkal) | Radicale: `X-Script-Name` set by the proxy; SabreDAV: its base URI configured to the public path ([deployment](08-deployment.md)) |
+| Mount point removed from the path as a string prefix when any `X-Forwarded-*` header is present: `/dave/` becomes `e/` (HTTP 500) behind a proxy that already removed `/dav/` | Radicale 3.5.0 and later (verified with 3.9.3 in M4b) | The reference proxy configurations send no `X-Forwarded-*` header under `/dav/` ([deployment](08-deployment.md) 8.2); tested with an account named "dave" |
 | `supported-calendar-component-set` not enforced on PUT | Radicale 3.9.3 (verified in M0b) | Never offer a calendar without VEVENT as an event target (3.3 step 5) |
 | Stored object rewritten, strong ETag returned on PUT anyway | Radicale 3.9.3 (verified in M1) | The stored text differs from the text sent: `GET` after every `PUT`, on every server (R-PROTO-32) |
 | vCards converted to the version asked for, 3.0 when none is | Baïkal 0.13.0, SabreDAV (verified in M4b) | Ask for 4.0 where advertised ([ADR 0016](../decisions/0016-vcard-version-negotiation.md), R-DATA-10) |
