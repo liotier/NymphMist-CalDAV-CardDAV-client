@@ -73,6 +73,12 @@ Contact editor details (M4b):
 - **Read-only address books** (`current-user-privilege-set` without write) offer no Edit, Delete, Move or New contact.
 - **Deleting and moving** need no reading of the vCard: a contact the editor refuses (a vCard 2.1, for instance) can still be deleted or moved, from the version in the cache (M4c).
 
+Group membership (M4c, R-DATA-12):
+
+- **"Groups…"** is offered beside Edit for a contact of an address book the account may write. Its dialog lists every group of the list, the contact's own ticked, and a field for a new group; a new group named like an existing one, ignoring case and accents, is that group. Saving joins and leaves one group after the other, as R-DATA-12 says, and tells the outcome; a failure leaves the changes made before it made, with the reason.
+- **"Remove from {group}"** is offered beside them while the list is filtered by a group the contact belongs to, without confirmation: nothing is lost that "Groups…" cannot restore.
+- Groups are changed from the contact pane, not from the editor, so that a change of group writes only the resources it concerns: a group card is written without the contact, and the contact is not written unless it carries the group as a category (R-PROTO-37).
+
 Moves between address books (M4c, R-PROTO-34):
 
 - **"Move to…"** is offered beside Edit and Delete when another address book of the account may be written, shown or not. Its confirmation names the source, offers the targets, and names the groups the contact leaves: those that only group cards of its own address book give it, since categories travel with the contact (R-DATA-12). The group cards keep their member entries, which match the contact again if it comes back.

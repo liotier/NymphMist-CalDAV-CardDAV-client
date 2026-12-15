@@ -4,8 +4,9 @@
 // Saving an edited contact (3.5, 5.5): the write under the base's entity tag
 // (R-PROTO-31), the merge into a newer version (R-UX-2, R-UX-3), conflicts
 // left to the user (R-UX-4, R-UX-6), the contact deleted meanwhile (R-UX-5),
-// creation (R-PROTO-30, R-DATA-10), deletion (R-PROTO-33, R-UX-7) and moves
-// between address books (R-PROTO-34).
+// creation (R-PROTO-30, R-DATA-10), deletion (R-PROTO-33, R-UX-7), moves
+// between address books (R-PROTO-34), and changes the program decides
+// (group membership, R-DATA-12).
 
 import { describe, expect, it } from 'vitest';
 import {
@@ -19,7 +20,9 @@ import {
   productId,
   recreateContact,
   SAVE_ATTEMPTS,
+  saveChange,
   saveContact,
+  withCategory,
   type ContactEdit,
   type DraftItem,
   type SaveOutcome,
@@ -311,5 +314,34 @@ describe('moveContact (R-PROTO-34)', () => {
     const { fake, transport, base } = setup();
     await expect(moveContact(transport, base, BOOK)).rejects.toMatchObject({ kind: 'conflict' });
     expect(fake.requests).toEqual([]);
+  });
+});
+
+describe('saveChange (R-DATA-12, R-UX-6)', () => {
+  const join = (name: string) => (items: readonly DraftItem[]) => withCategory(items, name, true);
+
+  it('writes a change computed from the version it knows, and nothing when that version is already as wanted', async () => {
+    const { server, fake, transport, base } = setup();
+    const outcome = await saveChange(transport, base, join('Famille'), WRITE);
+    expect(outcome).toMatchObject({ status: 'saved', written: { status: 'stored' } });
+    expect(server.objects.get(PATH)?.text).toContain('CATEGORIES:Famille');
+    const after = await saveChange(transport, { url: URL_, etag: server.objects.get(PATH)?.etag ?? '', text: server.objects.get(PATH)?.text ?? '' }, join('famille'), WRITE);
+    expect(after.status).toBe('unchanged');
+    expect(fake.requests.filter((r) => r.method === 'PUT')).toHaveLength(1);
+  });
+
+  it('computes the change again from a version that conflicts with it, keeping both', async () => {
+    const { server, transport } = setup();
+    const etag = server.put(PATH, CARD.replace('NOTE:Analyst', 'CATEGORIES:Amis'));
+    const known = { url: URL_, etag, text: server.objects.get(PATH)?.text ?? '' };
+    server.put(PATH, CARD.replace('NOTE:Analyst', 'CATEGORIES:Amis,Club'));
+    expect(await saveChange(transport, known, join('Famille'), WRITE)).toMatchObject({ status: 'saved' });
+    expect(server.objects.get(PATH)?.text).toContain('CATEGORIES:Amis,Club,Famille');
+  });
+
+  it('reports an object deleted meanwhile', async () => {
+    const { server, transport, base } = setup();
+    server.remove(PATH);
+    expect(await saveChange(transport, base, join('Famille'), WRITE)).toEqual({ status: 'gone' });
   });
 });

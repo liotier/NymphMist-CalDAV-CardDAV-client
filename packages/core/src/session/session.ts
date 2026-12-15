@@ -3,13 +3,16 @@
 
 import { ContactDirectory, type ContactEntry } from '../contacts/directory.js';
 import { draftItems, type DraftItem } from '../contacts/edit.js';
+import { cardModels, groupKey, newGroupCard, withCategory, withMember, type GroupModel } from '../contacts/groups.js';
 import { CONTACT_PREFERENCES, readContactPreferences, type ContactPreferences } from '../contacts/names.js';
 import {
   createContact as createOnServer,
   deleteContact as deleteOnServer,
   moveContact as moveOnServer,
   recreateContact as recreateOnServer,
+  saveChange,
   saveContact as saveOnServer,
+  type ChangeOutcome,
   type ContactEdit,
   type DeleteOutcome,
   type MoveOutcome,
@@ -21,9 +24,9 @@ import { DavError } from '../dav/errors.js';
 import { hrefKey } from '../dav/href.js';
 import { DavTransport, type Credentials } from '../dav/transport.js';
 import type { XmlParser } from '../dav/xml.js';
-import { writtenUrl, type Written } from '../dav/objects.js';
+import { createObject, writtenUrl, type Written } from '../dav/objects.js';
 import { firstProperty } from '../model/edit.js';
-import { parseComponent } from '../model/content-line.js';
+import { parseComponent, serialise } from '../model/content-line.js';
 import { productId } from '../product.js';
 import { MemoryCache, memoryCacheProvider, type AccountCache, type CacheProvider } from '../sync/cache.js';
 import { databaseName } from '../sync/indexeddb-store.js';
@@ -144,6 +147,9 @@ export type EditStart = { readonly status: 'editable'; readonly editing: Contact
 export type ChangeStart =
   | { readonly status: 'ready'; readonly collection: string; readonly object: StoredObject }
   | { readonly status: 'refused'; readonly reason: Extract<EditRefusal, 'missing' | 'read-only' | 'stale'> };
+
+/** How a change of group membership ended: made, or not, the contact having been deleted meanwhile. */
+export type MembershipOutcome = { readonly status: 'saved' } | { readonly status: 'gone' };
 
 /** What a session is doing; every change is published to subscribers (R-ARCH-5). */
 export type SessionState =
@@ -438,6 +444,102 @@ export class Session {
         break;
     }
     return outcome;
+  }
+
+  /**
+   * Adds the contact `id` to the group named `name`, or removes it
+   * (R-DATA-12), within its own address book, where group cards match
+   * members by UID. Joining adds the contact to the group cards of that
+   * name there, and the category where its contacts carry it, both when
+   * both are used; a group the address book does not hold yet is written in
+   * the model it already uses (group cards, else categories), failing that
+   * as a group card: `KIND:group` in vCard 4.0, Apple's dialect in 3.0. A
+   * contact without UID can only carry a category. Leaving removes the
+   * category and the member entries. Each resource is written as
+   * `saveChange` writes it, never over a version written meanwhile; the
+   * cache follows each write.
+   *
+   * @throws DavError when the contact cannot be changed (`not-found`,
+   *   `forbidden`, `precondition-failed` while it is stale) or a write
+   *   fails; the writes made before stay made
+   */
+  async setMembership(id: string, name: string, member: boolean): Promise<MembershipOutcome> {
+    const account = this.#signedInAccount();
+    const start = await this.startChange(id);
+    if (start.status === 'refused') {
+      const kind = start.reason === 'read-only' ? 'forbidden' : start.reason === 'missing' ? 'not-found' : 'precondition-failed';
+      throw new DavError(kind, `The contact cannot be changed (${start.reason})`, { url: id, method: 'PUT' });
+    }
+    const { collection, object } = start;
+    const directory = account.directory;
+    const entry = directory.get(id);
+    if (entry === undefined || name.trim() === '') throw new DavError('not-found', 'No such contact or group', { url: id, method: 'PUT' });
+    const uid = firstProperty(parseComponent(object.text), 'UID')?.value.trim() ?? '';
+    const key = groupKey(name);
+    const held = directory.groupsIn(collection);
+    const cards = held.cards.filter((card) => directory.groups('und').some((group) => group.id === key && group.cards.includes(card.id)));
+    const options = this.#writeOptions(account, collection);
+    const write = this.#stamp();
+
+    const category = async (present: boolean): Promise<boolean> => {
+      const outcome = await this.#writing(account, () => saveChange(account.transport, object, (items) => withCategory(items, name, present), write, options));
+      return this.#changed(account, collection, outcome, object);
+    };
+    const membership = async (card: ContactEntry, present: boolean): Promise<void> => {
+      const known = await account.cache.object(collection, card.id);
+      if (known === undefined) throw new DavError('not-found', 'The group card is not in the cache', { url: card.id, method: 'PUT' });
+      const outcome = await this.#writing(account, () =>
+        saveChange(account.transport, known, (items, group) => withMember(items, uid, present, cardModels(group)), write, options),
+      );
+      if (!(await this.#changed(account, collection, outcome, known)) && present) {
+        throw new DavError('not-found', 'The group card was deleted meanwhile', { url: known.url, method: 'PUT' });
+      }
+    };
+
+    if (!member) {
+      if (entry.categories.some((text) => groupKey(text) === key) && !(await category(false))) return { status: 'gone' };
+      for (const card of cards) if (entry.uid !== undefined && card.members.includes(entry.uid)) await membership(card, false);
+      return { status: 'saved' };
+    }
+    const asCategory = uid === '' || held.categories.has(key) || (cards.length === 0 && held.cards.length === 0 && held.categories.size > 0);
+    if (asCategory && !(await category(true))) return { status: 'gone' };
+    if (uid === '') return { status: 'saved' };
+    for (const card of cards) await membership(card, true);
+    if (cards.length === 0 && !asCategory) await this.#createGroup(account, collection, name, uid, held.cards[0]);
+    return { status: 'saved' };
+  }
+
+  /** A new group card in an address book, in the model and version of one it holds, else as R-DATA-12 says. */
+  async #createGroup(account: Account, collection: string, name: string, uid: string, sample: ContactEntry | undefined): Promise<void> {
+    const book = this.#addressBook(collection);
+    if (book === undefined) throw new DavError('not-found', 'The address book is not listed', { url: collection, method: 'PUT' });
+    let version = this.newContactVersion(collection);
+    let model: GroupModel = version === '4.0' ? 'kind' : 'apple';
+    const known = sample === undefined ? undefined : await account.cache.object(collection, sample.id);
+    if (known !== undefined) {
+      const card = parseComponent(known.text);
+      const own = firstProperty(card, 'VERSION')?.value.trim();
+      if (own === '3.0' || own === '4.0') version = own;
+      model = cardModels(card).includes('apple') || version === '3.0' ? 'apple' : 'kind';
+    }
+    const text = serialise(newGroupCard(name, [uid], { ...this.#stamp(), version, model, uid: crypto.randomUUID() }));
+    const written = await this.#writing(account, () => createObject(account.transport, book.url, 'vcard', text, this.#writeOptions(account, collection)));
+    await this.#stored(account, collection, written, undefined);
+  }
+
+  /** Keeps what `saveChange` left; returns false when the object was gone. */
+  async #changed(account: Account, collection: string, outcome: ChangeOutcome, known: StoredObject): Promise<boolean> {
+    switch (outcome.status) {
+      case 'saved':
+        await this.#stored(account, collection, outcome.written, known);
+        return true;
+      case 'unchanged':
+        if (outcome.object.etag !== known.etag) await this.#applyWrite(account, collection, { upserts: [outcome.object] });
+        return true;
+      case 'gone':
+        await this.#applyWrite(account, collection, { removals: [hrefKey(known.url)] });
+        return false;
+    }
   }
 
   #signedInAccount(): Account {

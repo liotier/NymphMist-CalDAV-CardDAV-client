@@ -25,6 +25,7 @@ import { hrefKey } from '../dav/href.js';
 import { parseComponent } from '../model/content-line.js';
 import type { StoreChange, StoredObject } from '../sync/store.js';
 import { displayName, sortKeys, type ContactPreferences, type Naming } from './names.js';
+import { groupKey } from './groups.js';
 import { foldText, matchesTerms, nationalDigits, phoneDigits, searchTerms } from './search.js';
 import { memberKey, readContact, type Contact } from './vcard.js';
 
@@ -312,10 +313,24 @@ export class ContactDirectory {
     const uid = entry?.uid;
     if (entry === undefined || uid === undefined) return [];
     const book = this.#collections.get(entry.collection);
-    const categories = new Set(entry.categories.map((category) => `group:${foldText(category).trim()}`));
+    const categories = new Set(entry.categories.map(groupKey));
     return this.groups(locale).filter(
       (group) => !categories.has(group.id) && group.cards.some((card) => book?.get(card)?.members.includes(uid) === true),
     );
+  }
+
+  /**
+   * How an address book holds groups (R-DATA-12): its group cards, and the
+   * groups (by `id`) that its contacts carry as categories.
+   */
+  groupsIn(collection: string): { readonly cards: readonly ContactEntry[]; readonly categories: ReadonlySet<string> } {
+    const cards: ContactEntry[] = [];
+    const categories = new Set<string>();
+    for (const entry of this.#collections.get(collection)?.values() ?? []) {
+      if (entry.kind === 'group') cards.push(entry);
+      else for (const category of entry.categories) categories.add(groupKey(category));
+    }
+    return { cards, categories };
   }
 
   /** The `id`s of a group's contacts, `undefined` for an unknown group. */
@@ -397,7 +412,7 @@ export class ContactDirectory {
     }
     const building = new Map<string, Building>();
     const groupOf = (name: string): Building => {
-      const id = `group:${foldText(name).trim()}`;
+      const id = groupKey(name);
       let group = building.get(id);
       if (group === undefined) {
         group = { name, cards: [], category: false, members: new Set(), missing: 0 };

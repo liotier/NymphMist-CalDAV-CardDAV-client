@@ -10,6 +10,7 @@ Baïkal, built on SabreDAV, is the second server of the test matrix (9.3). Facts
 | Collection creation | MKCALENDAR with `supported-calendar-component-set`, and extended MKCOL (RFC 5689) for address books |
 | 401 responses | `WWW-Authenticate: Basic ...`, removed by the proxy (R-SEC-30) |
 | Another account's collection | PROPFIND answered 207 with every property under a 403 propstat, where Radicale answers 403; the resource itself is refused. Handled per propstat (R-PROTO-4) |
+| MOVE of a contact (M4c, `test/integration/move.integration.test.ts`) | Takes `Destination` as an absolute path; checks `If-Match` on the source (412 when it changed meanwhile); `Overwrite: F` refuses a taken name with 412; a UID the target address book already holds is accepted, so that the target then holds two contacts with that UID (Radicale refuses with 409) |
 
 Not verified yet, for M1 and later: OPTIONS without authentication, dead properties on the principal (R-PROTO-50), sync-token behaviour, component-set enforcement on PUT.
 

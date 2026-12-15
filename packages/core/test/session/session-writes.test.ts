@@ -4,9 +4,9 @@
 // Contact writes through a session (M4): what can be edited (5.4,
 // R-PROTO-32, R-DATA-10), saves and their merges (R-UX-2 to R-UX-5),
 // creation (R-PROTO-30, R-DATA-10), deletion (R-PROTO-33, R-UX-7), moves
-// (R-PROTO-34), and the cache, the contact list and the other tabs following
-// each write (R-PROTO-32, R-ARCH-8); a 401 asks for the password again
-// (R-SIGN-10).
+// (R-PROTO-34), group membership (R-DATA-12), and the cache, the contact
+// list and the other tabs following each write (R-PROTO-32, R-ARCH-8); a
+// 401 asks for the password again (R-SIGN-10).
 
 import { describe, expect, it } from 'vitest';
 import {
@@ -24,7 +24,7 @@ import {
 import type { RecordedRequest } from '../support/fake-fetch.js';
 import { fakeTabs } from '../support/fake-tabs.js';
 import { nodeXmlParser } from '../support/node-xml.js';
-import { objectServer } from '../support/object-server.js';
+import { objectServer, type ObjectServer } from '../support/object-server.js';
 import { ms, ok, requestedHrefs, routes, type Route } from '../support/routes.js';
 
 const BASE = 'https://dav.example.org/dav/';
@@ -104,8 +104,9 @@ function signedIn(state: SessionState): SignedIn {
   return state;
 }
 
-async function ready(options: { tabs?: TabCoordinator } = {}) {
+async function ready(options: { tabs?: TabCoordinator; before?: (server: ObjectServer) => void } = {}) {
   const w = world();
+  options.before?.(w.server);
   const session = new Session({
     base: BASE,
     fetch: w.fetch,
@@ -348,5 +349,87 @@ describe('Session.moveContact (R-PROTO-34, R-UX-7)', () => {
     server.before = (request) => (request.method === 'MOVE' ? new Response(null, { status: 409 }) : undefined);
     await expect(session.moveContact(CONTACTS, edit.object, WORK)).rejects.toMatchObject({ kind: 'conflict' });
     expect(session.contacts?.get(ADA)?.etag).toBe(edit.object.etag);
+  });
+});
+
+describe('Session.setMembership (R-DATA-12)', () => {
+  const vcard = (...lines: string[]) => ['BEGIN:VCARD', ...lines, 'END:VCARD', ''].join('\r\n');
+  const members = (session: Session, name: string) => [...(session.contacts?.members(`group:${name}`, 'en') ?? [])];
+  const holding = (server: ObjectServer, text: string) => [...server.objects].filter(([, o]) => o.text.includes(text));
+
+  it('creates a KIND:group card in a vCard 4.0 address book that holds no group, then removes the member from it', async () => {
+    const { session, server } = await ready();
+    expect(await session.setMembership(ADA, 'Famille', true)).toEqual({ status: 'saved' });
+    const [created] = holding(server, 'KIND:group');
+    expect(created?.[0]).toMatch(/^\/dav\/alice\/contacts\/[0-9a-f-]{36}\.vcf$/u);
+    expect(created?.[1].text.split('\r\n')).toEqual(expect.arrayContaining(['VERSION:4.0', 'FN:Famille', 'MEMBER:urn:uuid:ada']));
+    expect(members(session, 'famille')).toEqual([ADA]);
+    // The contact itself is not written.
+    expect(server.objects.get('/dav/alice/contacts/ada.vcf')?.text).toBe(card('ada', 'Ada Lovelace'));
+
+    expect(await session.setMembership(ADA, 'famille', false)).toEqual({ status: 'saved' });
+    expect(holding(server, 'MEMBER:')).toEqual([]);
+    expect(holding(server, 'FN:Famille')).toHaveLength(1);
+    expect(members(session, 'famille')).toEqual([]);
+  });
+
+  it("adds a member in Apple's dialect to the address book's Apple group card, keeping a change made there meanwhile", async () => {
+    const group = vcard('VERSION:3.0', 'UID:labo', 'FN:Laboratoire', 'N:Laboratoire;;;;', 'X-ADDRESSBOOKSERVER-KIND:group', 'X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:old');
+    const { session, server } = await ready({ before: (s) => s.put('/dav/alice/contacts/labo.vcf', group) });
+    server.put('/dav/alice/contacts/labo.vcf', group.replace('END:VCARD', 'NOTE:Changed elsewhere\r\nEND:VCARD'));
+    expect(await session.setMembership(ADA, 'LABORATOIRE', true)).toEqual({ status: 'saved' });
+    const lines = server.objects.get('/dav/alice/contacts/labo.vcf')?.text.split('\r\n') ?? [];
+    expect(lines).toEqual(expect.arrayContaining(['X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:old', 'X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:ada', 'NOTE:Changed elsewhere']));
+    expect(lines.some((line) => line.startsWith('MEMBER'))).toBe(false);
+    expect(members(session, 'laboratoire')).toContain(ADA);
+  });
+
+  it('adds a category where the address book uses categories, and removes it', async () => {
+    const { session, server } = await ready({
+      before: (s) => s.put('/dav/alice/contacts/eve.vcf', vcard('VERSION:4.0', 'UID:eve', 'FN:Eve', 'CATEGORIES:Amis')),
+    });
+    await session.setMembership(ADA, 'Voisins', true);
+    expect(server.objects.get('/dav/alice/contacts/ada.vcf')?.text).toContain('CATEGORIES:Voisins');
+    expect(holding(server, 'KIND:group')).toEqual([]);
+    expect(members(session, 'voisins')).toEqual([ADA]);
+    await session.setMembership(ADA, 'voisins', false);
+    expect(server.objects.get('/dav/alice/contacts/ada.vcf')?.text).not.toContain('CATEGORIES');
+  });
+
+  it('updates both models where the address book uses both for that group', async () => {
+    const group = vcard('VERSION:4.0', 'UID:urn:uuid:g', 'KIND:group', 'FN:Club');
+    const { session, server } = await ready({
+      before: (s) => {
+        s.put('/dav/alice/contacts/club.vcf', group);
+        s.put('/dav/alice/contacts/eve.vcf', vcard('VERSION:4.0', 'UID:eve', 'FN:Eve', 'CATEGORIES:club'));
+      },
+    });
+    await session.setMembership(ADA, 'Club', true);
+    expect(server.objects.get('/dav/alice/contacts/club.vcf')?.text).toContain('MEMBER:urn:uuid:ada');
+    expect(server.objects.get('/dav/alice/contacts/ada.vcf')?.text).toContain('CATEGORIES:Club');
+    await session.setMembership(ADA, 'Club', false);
+    expect(server.objects.get('/dav/alice/contacts/club.vcf')?.text).not.toContain('MEMBER');
+    expect(server.objects.get('/dav/alice/contacts/ada.vcf')?.text).not.toContain('CATEGORIES');
+  });
+
+  it("writes a new group of a vCard 3.0 address book in Apple's dialect", async () => {
+    const { session, server } = await ready({ before: (s) => s.put('/dav/alice/work/ann.vcf', vcard('VERSION:3.0', 'UID:ANN', 'FN:Ann', 'N:;Ann;;;')) });
+    await session.setMembership(hrefKey(`${ORIGIN}/dav/alice/work/ann.vcf`), 'Équipe', true);
+    const [created] = holding(server, 'X-ADDRESSBOOKSERVER-KIND:group');
+    expect(created?.[0].startsWith('/dav/alice/work/')).toBe(true);
+    expect(created?.[1].text.split('\r\n')).toEqual(expect.arrayContaining(['VERSION:3.0', 'FN:Équipe', 'N:Équipe;;;;', 'X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:ANN']));
+  });
+
+  it('gives a contact without UID a category, since no group card can name it', async () => {
+    const { session, server } = await ready({ before: (s) => s.put('/dav/alice/contacts/nouid.vcf', vcard('VERSION:4.0', 'FN:No UID')) });
+    await session.setMembership(hrefKey(`${ORIGIN}/dav/alice/contacts/nouid.vcf`), 'Famille', true);
+    expect(server.objects.get('/dav/alice/contacts/nouid.vcf')?.text).toContain('CATEGORIES:Famille');
+    expect(holding(server, 'KIND:group')).toEqual([]);
+  });
+
+  it('refuses a contact of a read-only address book, without a request', async () => {
+    const { session, requests } = await ready();
+    await expect(session.setMembership(hrefKey(`${ORIGIN}/dav/alice/shared/bob.vcf`), 'Famille', true)).rejects.toMatchObject({ kind: 'forbidden' });
+    expect(requests.filter((r) => WRITES.has(r.method))).toEqual([]);
   });
 });

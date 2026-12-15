@@ -4,6 +4,7 @@
 import {
   DavError,
   displayName,
+  groupKey,
   hrefKey,
   isShown,
   writtenUrl,
@@ -39,8 +40,9 @@ const SORT_ORDERS: readonly SortOrder[] = ['family', 'given', 'display'];
  * width), one at a time, with a button back to the list.
  *
  * In address books the account may write, contacts can be created, edited
- * in `nm-contact-editor`, moved to another address book and deleted, each
- * after a confirmation that names what is lost (5.4, M4, R-PROTO-34).
+ * in `nm-contact-editor`, put in groups and taken out of them (R-DATA-12),
+ * moved to another address book and deleted, these two after a
+ * confirmation that names what is lost (5.4, M4, R-PROTO-34).
  * Choosing another contact while editing asks first; so does
  * `requestLeave()`, for a host about to remove it (signing out).
  *
@@ -63,6 +65,7 @@ export class NmContacts extends LitElement {
     notice: { state: true },
     deleting: { state: true },
     moving: { state: true },
+    grouping: { state: true },
     working: { state: true },
   };
 
@@ -142,6 +145,13 @@ export class NmContacts extends LitElement {
     dialog {
       max-inline-size: min(36rem, 90vw);
     }
+    .group-choices {
+      display: grid;
+      gap: 0.25rem;
+      max-block-size: 50vh;
+      overflow-y: auto;
+      margin-block-end: 0.5rem;
+    }
     @container nm-contacts (inline-size < 40rem) {
       .panes {
         grid-template-columns: minmax(0, 1fr);
@@ -172,7 +182,9 @@ export class NmContacts extends LitElement {
   declare deleting: boolean;
   /** The confirmation of a move is open, with the address book chosen as its target. */
   declare moving: string | undefined;
-  /** A deletion or a move runs; shown after a while (5.4). */
+  /** The groups dialog is open: the groups ticked (by `id`) and the name of a new one. */
+  declare grouping: { readonly chosen: ReadonlySet<string>; readonly added: string } | undefined;
+  /** A deletion, a move or a change of groups runs; shown after a while (5.4). */
   declare working: 'no' | 'quiet' | 'shown';
 
   readonly #state = new SessionController(this);
@@ -189,6 +201,7 @@ export class NmContacts extends LitElement {
     this.notice = undefined;
     this.deleting = false;
     this.moving = undefined;
+    this.grouping = undefined;
     this.working = 'no';
   }
 
@@ -334,9 +347,17 @@ export class NmContacts extends LitElement {
     const entry = this.selected === undefined ? undefined : session?.contacts?.get(this.selected);
     const writable = entry !== undefined && !entry.unreadable && session?.canWrite(entry.collection) === true;
     const movable = writable && session.moveTargets(entry.collection).length > 0;
+    const filtered = this.group === undefined ? undefined : session?.contacts?.groups(t.locale).find((g) => g.id === this.group);
+    const removable = writable && filtered !== undefined && session.contacts?.members(filtered.id, t.locale)?.has(entry.id) === true;
     return html`${writable
         ? html`<div class="contact-actions">
             <button type="button" class="edit" @click=${this.#edit}>${t.format('contacts.edit')}</button>
+            <button type="button" class="groups" ?disabled=${this.working !== 'no'} @click=${this.#askGroups}>${t.format('contacts.groups')}</button>
+            ${removable
+              ? html`<button type="button" class="leave-group" ?disabled=${this.working !== 'no'} @click=${() => this.#leave(filtered.name)}>
+                  ${t.format('contacts.groups.remove', { group: filtered.name })}
+                </button>`
+              : nothing}
             ${movable
               ? html`<button type="button" class="move" ?disabled=${this.working !== 'no'} @click=${this.#askMove}>${t.format('contacts.move')}</button>`
               : nothing}
@@ -345,7 +366,8 @@ export class NmContacts extends LitElement {
         : nothing}
       <nm-contact-view .session=${this.session} .messages=${t} .mapLinks=${this.mapLinks} .contact=${this.selected}></nm-contact-view>
       ${this.deleting && entry !== undefined ? this.#deleteDialog(t, entry.collection) : nothing}
-      ${this.moving !== undefined && entry !== undefined ? this.#moveDialog(t, entry.collection, this.moving) : nothing}`;
+      ${this.moving !== undefined && entry !== undefined ? this.#moveDialog(t, entry.collection, this.moving) : nothing}
+      ${this.grouping !== undefined && entry !== undefined ? this.#groupsDialog(t, this.grouping) : nothing}`;
   }
 
   #editorPane(t: Messages) {
@@ -420,6 +442,50 @@ export class NmContacts extends LitElement {
     </dialog>`;
   }
 
+  /** The groups of the contact (R-DATA-12): one box for each group of the list, and a field for a new one. */
+  #groupsDialog(t: Messages, grouping: { readonly chosen: ReadonlySet<string>; readonly added: string }) {
+    const groups = this.session?.contacts?.groups(t.locale) ?? [];
+    const toggle = (id: string, on: boolean) => {
+      const chosen = new Set(grouping.chosen);
+      if (on) chosen.add(id);
+      else chosen.delete(id);
+      this.grouping = { ...grouping, chosen };
+    };
+    return html`<dialog aria-labelledby="groups-heading" @cancel=${this.#closeGroups}>
+      <p id="groups-heading">${t.format('contacts.groups.heading', { name: this.#nameOf(this.selected ?? '') })}</p>
+      ${groups.length === 0
+        ? html`<p>${t.format('contacts.groups.none')}</p>`
+        : html`<div class="group-choices">
+            ${groups.map(
+              (group) =>
+                html`<label class="check"
+                  ><input
+                    type="checkbox"
+                    .checked=${grouping.chosen.has(group.id)}
+                    @change=${(event: Event) => {
+                      toggle(group.id, (event.target as HTMLInputElement).checked);
+                    }}
+                  />${group.name}</label
+                >`,
+            )}
+          </div>`}
+      <label
+        >${t.format('contacts.groups.new')}
+        <input
+          type="text"
+          .value=${grouping.added}
+          @input=${(event: Event) => {
+            this.grouping = { ...grouping, added: (event.target as HTMLInputElement).value };
+          }}
+        />
+      </label>
+      <div class="contact-actions">
+        <button type="button" class="save-groups" @click=${this.#saveGroups}>${t.format('contacts.groups.save')}</button>
+        <button type="button" @click=${this.#closeGroups}>${t.format('contacts.groups.cancel')}</button>
+      </div>
+    </dialog>`;
+  }
+
   #create(): void {
     const collection = this.#newCollection();
     if (collection === undefined) return;
@@ -442,6 +508,69 @@ export class NmContacts extends LitElement {
   #keep(event?: Event): void {
     event?.preventDefault();
     this.deleting = false;
+  }
+
+  #askGroups(): void {
+    const id = this.selected;
+    const directory = this.session?.contacts;
+    if (id === undefined || directory === undefined) return;
+    const locale = this.#messages().locale;
+    const chosen = new Set(directory.groups(locale).filter((group) => directory.members(group.id, locale)?.has(id) === true).map((group) => group.id));
+    this.notice = undefined;
+    this.grouping = { chosen, added: '' };
+  }
+
+  #closeGroups(event?: Event): void {
+    event?.preventDefault();
+    this.grouping = undefined;
+  }
+
+  /** Joins the groups ticked and leaves those unticked (R-DATA-12), one after the other; a new group is joined last. */
+  async #saveGroups(): Promise<void> {
+    const session = this.session;
+    const id = this.selected;
+    const grouping = this.grouping;
+    this.grouping = undefined;
+    const directory = session?.contacts;
+    if (session === undefined || directory === undefined || id === undefined || grouping === undefined) return;
+    const locale = this.#messages().locale;
+    const name = this.#nameOf(id);
+    const groups = directory.groups(locale);
+    const chosen = new Set(grouping.chosen);
+    let added = grouping.added.trim();
+    // A "new" group that exists already is that group, ticked.
+    if (added !== '' && groups.some((group) => group.id === groupKey(added))) {
+      chosen.add(groupKey(added));
+      added = '';
+    }
+    const changes: { readonly group: string; readonly member: boolean }[] = [];
+    for (const group of groups) {
+      const member = directory.members(group.id, locale)?.has(id) === true;
+      if (chosen.has(group.id) !== member) changes.push({ group: group.name, member: !member });
+    }
+    if (added !== '') changes.push({ group: added, member: true });
+    await this.#run(async () => {
+      for (const change of changes) {
+        if ((await session.setMembership(id, change.group, change.member)).status === 'gone') {
+          this.notice = { message: 'contacts.gone', alert: true };
+          return;
+        }
+      }
+      this.notice = { message: 'contacts.groups.saved', args: { name }, alert: false };
+    });
+  }
+
+  /** Takes the contact out of the group the list shows (R-DATA-12). */
+  async #leave(group: string): Promise<void> {
+    const session = this.session;
+    const id = this.selected;
+    if (session === undefined || id === undefined) return;
+    const name = this.#nameOf(id);
+    this.notice = undefined;
+    await this.#run(async () => {
+      const outcome = await session.setMembership(id, group, false);
+      this.notice = outcome.status === 'gone' ? { message: 'contacts.gone', alert: true } : { message: 'contacts.groups.removed', args: { name, group }, alert: false };
+    });
   }
 
   #askMove(): void {

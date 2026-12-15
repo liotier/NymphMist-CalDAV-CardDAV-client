@@ -210,7 +210,9 @@ export {
   moveContact,
   recreateContact,
   SAVE_ATTEMPTS,
+  saveChange,
   saveContact,
+  type ChangeOutcome,
   type ContactEdit,
   type CreateContactOptions,
   type DeleteOutcome,
@@ -218,6 +220,16 @@ export {
   type SaveOptions,
   type SaveOutcome,
 } from './contacts/save.js';
+export {
+  cardModels,
+  groupKey,
+  memberUri,
+  newGroupCard,
+  withCategory,
+  withMember,
+  type GroupModel,
+  type NewGroupOptions,
+} from './contacts/groups.js';
 export {
   ContactDirectory,
   entryOf,
@@ -242,6 +254,7 @@ export {
   type EditRefusal,
   type EditStart,
   type CredentialStore,
+  type MembershipOutcome,
   type Reauthentication,
   type SessionListener,
   type SessionOptions,

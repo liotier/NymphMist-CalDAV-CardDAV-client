@@ -426,6 +426,46 @@ describe.each(targets)('$label', (target) => {
     await finish(started);
   });
 
+  it('puts a contact in a new group, written as the address book takes it, and takes it out from the filtered list (R-DATA-12)', async () => {
+    const before = await onServer(HENRI);
+    const started = await start();
+    const { page } = started;
+    await open(page, 'Henri Poincaré');
+    await (await button(page, 'Groups…', 'contacts')).click();
+    const text = await dialogText(page, 'contacts');
+    expect(text).toContain('Groups of Henri Poincaré');
+    expect(text).toContain('There are no groups yet.');
+    await page.evaluate(`(() => {
+      const input = ${CONTACTS}?.querySelector('dialog[open] input[type="text"]');
+      input.focus();
+    })()`);
+    await page.keyboard.type('Collègues');
+    await (await page.waitForSelector('nm-shell >>> nm-contacts >>> dialog[open] .save-groups'))?.click();
+    await notice(page, 'The groups of Henri Poincaré were saved.');
+
+    // Radicale advertises vCard 3.0 only, and "scratch" holds no group: an Apple group card (R-DATA-12).
+    const cards = (await bookContents()).filter((card) => card.includes('X-ADDRESSBOOKSERVER-KIND:group'));
+    expect(cards).toHaveLength(1);
+    const lines = (cards[0] ?? '').split('\r\n');
+    expect(lines).toEqual(expect.arrayContaining(['VERSION:3.0', 'FN:Collègues', 'X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:8a2d4f6b-1c3e-4b5a-9e7d-0f2a4c6e8b06']));
+    // The contact itself is not written (R-PROTO-37).
+    expect((await onServer(HENRI)).text).toBe(before.text);
+
+    // The list, filtered by the group, offers to take Henri out of it.
+    const value = await page.waitForFunction(() => {
+      const select = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot?.querySelector('.toolbar select');
+      return [...(select?.querySelectorAll('option') ?? [])].find((o) => o.textContent.includes('Collègues'))?.value ?? false;
+    });
+    await (await page.waitForSelector('nm-shell >>> nm-contacts >>> .toolbar select'))?.select(String(await value.jsonValue()));
+    await waitForCount(page, '1 of 2 contacts');
+    await (await button(page, 'Remove from Collègues', 'contacts')).click();
+    await notice(page, 'Henri Poincaré was removed from Collègues.');
+    const after = (await bookContents()).filter((card) => card.includes('X-ADDRESSBOOKSERVER-KIND:group'));
+    expect(after).toHaveLength(1);
+    expect(after[0]).not.toContain('X-ADDRESSBOOKSERVER-MEMBER');
+    await finish(started);
+  });
+
   it('asks before leaving unsaved changes or signing out, and writes nothing when they are discarded (5.4)', async () => {
     const started = await start();
     const { page, methods } = started;

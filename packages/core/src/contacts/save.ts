@@ -17,7 +17,20 @@ import { createObject, deleteObject, fetchObject, moveObject, recreateObject, up
 import type { DavTransport } from '../dav/transport.js';
 import { parseComponent, serialise } from '../model/content-line.js';
 import type { StoredObject } from '../sync/store.js';
-import { editContact, newContact, replay, stamp, type Choice, type Conflict, type DraftItem, type Operation, type WriteStamp } from './edit.js';
+import type { Component } from '../model/content-line.js';
+import {
+  draftItems,
+  editContact,
+  editOperations,
+  newContact,
+  replay,
+  stamp,
+  type Choice,
+  type Conflict,
+  type DraftItem,
+  type Operation,
+  type WriteStamp,
+} from './edit.js';
 
 /** An edit on its way to the server (R-UX-1). */
 export interface ContactEdit {
@@ -264,4 +277,48 @@ async function copyThenDelete(transport: DavTransport, object: StoredObject, tar
     if (!(error instanceof DavError) || error.kind === 'aborted') throw error;
     return { status: 'copied', written, cause: error };
   }
+}
+
+/** How a change of items ended. */
+export type ChangeOutcome =
+  | { readonly status: 'saved'; readonly written: Written }
+  /** The newest version already is as wanted: nothing was written. */
+  | { readonly status: 'unchanged'; readonly object: StoredObject }
+  /** Deleted on the server meanwhile. */
+  | { readonly status: 'gone' };
+
+/**
+ * Applies a change that the program decides, not the user field by field
+ * (group membership, R-DATA-12), to the newest version of an object: the
+ * change is computed from that version's items, saved under its entity
+ * tag, and computed again from a version that someone else wrote meanwhile,
+ * so that it never overwrites theirs and needs no choice (R-UX-6). `change`
+ * returns `undefined` when the items already are as wanted.
+ *
+ * @throws DavError when the server refuses, or the version keeps changing
+ */
+export async function saveChange(
+  transport: DavTransport,
+  object: StoredObject,
+  change: (items: readonly DraftItem[], card: Component) => readonly DraftItem[] | undefined,
+  write: WriteStamp,
+  options: SaveOptions = {},
+): Promise<ChangeOutcome> {
+  let target = object;
+  for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
+    const card = parseComponent(target.text);
+    const items = draftItems(card);
+    const next = change(items, card);
+    const operations = next === undefined ? [] : editOperations(items, next);
+    if (operations.length === 0) return { status: 'unchanged', object: target };
+    const outcome = await saveContact(transport, { base: target, operations }, write, options);
+    if (outcome.status === 'saved') return { status: 'saved', written: outcome.written };
+    if (outcome.status === 'deleted') return { status: 'gone' };
+    target = outcome.theirs;
+  }
+  throw new DavError('precondition-failed', `The object changed ${String(SAVE_ATTEMPTS)} times while it was being saved`, {
+    url: object.url,
+    method: 'PUT',
+    status: 412,
+  });
 }

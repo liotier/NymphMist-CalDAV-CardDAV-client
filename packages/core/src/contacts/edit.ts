@@ -106,6 +106,8 @@ const LISTS: ReadonlySet<string> = new Set(['NICKNAME', 'CATEGORIES']);
 const STRUCTURED: ReadonlySet<string> = new Set(['N', 'ADR', 'ORG', 'GENDER']);
 const LINKS: ReadonlySet<string> = new Set(['URL', 'IMPP', 'SOCIALPROFILE', 'X-SOCIALPROFILE']);
 const DATES: ReadonlySet<string> = new Set(['BDAY', 'ANNIVERSARY', 'X-ABDATE']);
+/** The members of a group card, in either model (R-DATA-12): URIs, kept as written. */
+const MEMBERS: ReadonlySet<string> = new Set(['MEMBER', 'X-ADDRESSBOOKSERVER-MEMBER']);
 /** Components a structured value always has, so that readers find each in its place. */
 const COMPONENTS: ReadonlyMap<string, number> = new Map([
   ['N', 5],
@@ -113,7 +115,7 @@ const COMPONENTS: ReadonlyMap<string, number> = new Map([
 ]);
 
 /** The properties an editor offers; every other one is kept as received. */
-export const EDITABLE_PROPERTIES: ReadonlySet<string> = new Set([...TEXT, ...LISTS, ...STRUCTURED, ...LINKS, ...DATES, 'TEL', 'RELATED']);
+export const EDITABLE_PROPERTIES: ReadonlySet<string> = new Set([...TEXT, ...LISTS, ...STRUCTURED, ...LINKS, ...DATES, ...MEMBERS, 'TEL', 'RELATED']);
 
 /** Properties that hold one item at most: a second one is a conflict, not an addition. */
 export const SINGLE_PROPERTIES: ReadonlySet<string> = new Set([
@@ -153,7 +155,7 @@ function shapeOf(property: Property): Shape | undefined {
   if (TEXT.has(name)) return 'text';
   if (LISTS.has(name)) return 'list';
   if (STRUCTURED.has(name)) return 'structured';
-  if (LINKS.has(name)) return 'verbatim';
+  if (LINKS.has(name) || MEMBERS.has(name)) return 'verbatim';
   if (DATES.has(name)) return valueType(property) === 'text' ? 'text' : 'verbatim';
   if (name === 'TEL') return valueType(property) === 'uri' || hasTelScheme(property.value) ? 'tel-uri' : 'text';
   if (name === 'RELATED') return valueType(property) === 'text' ? 'text' : 'verbatim';
