@@ -11,7 +11,7 @@
  * PROPFIND and REPORT requests only.
  */
 
-import { listCollections, PROPERTY, type CollectionInfo } from '../dav/discovery.js';
+import { listCollections, PROPERTY, vcardVersion, type CollectionInfo } from '../dav/discovery.js';
 import { DavError, kindForStatus } from '../dav/errors.js';
 import { hrefKey, isWithin } from '../dav/href.js';
 import { isSuccess } from '../dav/multistatus.js';
@@ -299,7 +299,11 @@ async function fetchMembers(
   members: readonly Member[],
   options: SyncOptions,
 ): Promise<{ count: number; gone: string[]; incomplete: boolean }> {
-  const data = collection.kind === 'calendar' ? PROPERTY.calendarData : PROPERTY.addressData;
+  const version = collection.kind === 'addressbook' ? vcardVersion(collection) : undefined;
+  const data =
+    collection.kind === 'calendar'
+      ? PROPERTY.calendarData
+      : { ...PROPERTY.addressData, ...(version === undefined ? {} : { attributes: { 'content-type': 'text/vcard', version } }) };
   let size = Math.max(1, Math.floor(options.batchSize ?? 100));
   let count = 0;
   let incomplete = false;

@@ -2,17 +2,30 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import { ContactDirectory, type ContactEntry } from '../contacts/directory.js';
+import { draftItems, type DraftItem } from '../contacts/edit.js';
 import { CONTACT_PREFERENCES, readContactPreferences, type ContactPreferences } from '../contacts/names.js';
+import {
+  createContact as createOnServer,
+  deleteContact as deleteOnServer,
+  recreateContact as recreateOnServer,
+  saveContact as saveOnServer,
+  type ContactEdit,
+  type DeleteOutcome,
+  type SaveOutcome,
+} from '../contacts/save.js';
 import { readContact, type Contact } from '../contacts/vcard.js';
-import { discover, readPrincipal, type CollectionInfo, type Principal } from '../dav/discovery.js';
+import { discover, readPrincipal, vcardAccept, vcardVersion, type CollectionInfo, type Principal } from '../dav/discovery.js';
 import { DavError } from '../dav/errors.js';
 import { hrefKey } from '../dav/href.js';
 import { DavTransport, type Credentials } from '../dav/transport.js';
 import type { XmlParser } from '../dav/xml.js';
+import type { Written } from '../dav/objects.js';
+import { firstProperty } from '../model/edit.js';
 import { parseComponent } from '../model/content-line.js';
+import { productId } from '../product.js';
 import { MemoryCache, memoryCacheProvider, type AccountCache, type CacheProvider } from '../sync/cache.js';
 import { databaseName } from '../sync/indexeddb-store.js';
-import type { StoreChange } from '../sync/store.js';
+import type { StoreChange, StoredObject } from '../sync/store.js';
 import { refresh, type RefreshResult } from '../sync/sync.js';
 import { singleTab, type TabCoordinator, type TabMessage } from './tabs.js';
 
@@ -39,8 +52,10 @@ export interface SessionOptions {
   readonly cache?: CacheProvider;
   /** Coordination with other tabs (R-ARCH-8); none otherwise. */
   readonly tabs?: TabCoordinator;
-  /** The clock, in milliseconds, that paces the publication of a long synchronisation; `Date.now` otherwise. */
+  /** The clock, in milliseconds, that paces the publication of a long synchronisation and dates writes; `Date.now` otherwise. */
   readonly now?: () => number;
+  /** The application's version, written in PRODID (R-DATA-6); "0.0.0" otherwise. */
+  readonly version?: string;
 }
 
 export interface SignInOptions {
@@ -96,6 +111,29 @@ export interface ContactRecord {
   /** `undefined` when the resource is not a readable vCard. */
   readonly contact: Contact | undefined;
 }
+
+/** A contact as an editor starts from (M4): the version in the cache, and its editable items. */
+export interface ContactEditing {
+  readonly id: string;
+  /** The `hrefKey` of its address book. */
+  readonly collection: string;
+  /** The version the edit starts from: its base (R-UX-1). */
+  readonly object: StoredObject;
+  /** Written back in its own version (R-DATA-10). */
+  readonly version: '3.0' | '4.0';
+  readonly items: readonly DraftItem[];
+}
+
+/**
+ * Why a contact cannot be edited: gone from the cache; in an address book
+ * the account may not write (5.4); not read back since the last write, so
+ * the cache does not hold the server's version (R-PROTO-32); not a vCard
+ * that could be read; or a vCard version other than 3.0 and 4.0 (R-DATA-10,
+ * R-DATA-11).
+ */
+export type EditRefusal = 'missing' | 'read-only' | 'stale' | 'unreadable' | 'version';
+
+export type EditStart = { readonly status: 'editable'; readonly editing: ContactEditing } | { readonly status: 'refused'; readonly reason: EditRefusal };
 
 /** What a session is doing; every change is published to subscribers (R-ARCH-5). */
 export type SessionState =
@@ -219,6 +257,170 @@ export class Session {
     const preferences = readContactPreferences({ ...state.contactPreferences, ...change });
     this.#update(account, (current) => ({ ...current, contactPreferences: preferences }));
     await account.cache.setPreference(CONTACT_PREFERENCES, preferences);
+    this.#tabs.announce({ type: 'changed', cache: account.cache.name });
+  }
+
+  /** The address book of `collection` as last listed, if the account is signed in. */
+  #addressBook(collection: string): CollectionInfo | undefined {
+    const state = this.#state;
+    if (state.status !== 'signed-in') return undefined;
+    return state.collections.find((c) => c.kind === 'addressbook' && hrefKey(c.url) === collection);
+  }
+
+  /** Whether contacts can be created and edited in an address book (5.4). */
+  canWrite(collection: string): boolean {
+    const book = this.#addressBook(collection);
+    return book !== undefined && !book.readOnly;
+  }
+
+  /**
+   * The vCard version of contacts created in an address book (R-DATA-10):
+   * 4.0 where `supported-address-data` advertises it, 3.0 otherwise.
+   */
+  newContactVersion(collection: string): '3.0' | '4.0' {
+    const book = this.#addressBook(collection);
+    return book !== undefined && vcardVersion(book) === '4.0' ? '4.0' : '3.0';
+  }
+
+  /** Reads a listed contact from the cache to edit it, or says why it cannot be edited. */
+  async startEdit(id: string): Promise<EditStart> {
+    const account = this.#account;
+    const entry = account?.directory.get(id);
+    if (account === undefined || entry === undefined) return { status: 'refused', reason: 'missing' };
+    if (!this.canWrite(entry.collection)) return { status: 'refused', reason: 'read-only' };
+    const object = await account.cache.object(entry.collection, id);
+    if (object === undefined) return { status: 'refused', reason: 'missing' };
+    if (object.etag === '') return { status: 'refused', reason: 'stale' };
+    let card;
+    try {
+      card = parseComponent(object.text);
+    } catch {
+      return { status: 'refused', reason: 'unreadable' };
+    }
+    if (card.name.toUpperCase() !== 'VCARD') return { status: 'refused', reason: 'unreadable' };
+    const version = firstProperty(card, 'VERSION')?.value.trim();
+    if (version !== '3.0' && version !== '4.0') return { status: 'refused', reason: 'version' };
+    return { status: 'editable', editing: { id, collection: entry.collection, object, version, items: draftItems(card) } };
+  }
+
+  /**
+   * Saves an edit (R-PROTO-31), merging it into a newer version when there
+   * is one (R-UX-2, R-UX-3). The cache, the contact list and the other tabs
+   * follow what the server holds after the write (R-PROTO-32).
+   *
+   * @throws DavError when the server refuses or cannot be reached; a 401
+   *   also asks for the password again (R-SIGN-10), and the edit can then
+   *   be saved again
+   */
+  async saveContact(collection: string, edit: ContactEdit): Promise<SaveOutcome> {
+    const account = this.#signedInAccount();
+    const outcome = await this.#writing(account, () => saveOnServer(account.transport, edit, this.#stamp(), this.#writeOptions(account, collection)));
+    if (outcome.status === 'saved') await this.#stored(account, collection, outcome.written, edit.theirs ?? edit.base);
+    return outcome;
+  }
+
+  /** Re-creates a contact deleted elsewhere while it was edited, with the edit (R-UX-5). */
+  async recreateContact(collection: string, edit: ContactEdit): Promise<SaveOutcome> {
+    const account = this.#signedInAccount();
+    const outcome = await this.#writing(account, () => recreateOnServer(account.transport, edit, this.#stamp(), this.#writeOptions(account, collection)));
+    if (outcome.status === 'saved') await this.#stored(account, collection, outcome.written, edit.base);
+    return outcome;
+  }
+
+  /**
+   * Creates a contact in an address book (R-PROTO-30), in the version that
+   * the address book takes (R-DATA-10). Returns its `id`.
+   */
+  async createContact(collection: string, items: readonly DraftItem[]): Promise<string> {
+    const account = this.#signedInAccount();
+    const book = this.#addressBook(collection);
+    if (book === undefined || book.readOnly) {
+      throw new DavError('forbidden', 'This address book cannot be written', { url: collection, method: 'PUT' });
+    }
+    const written = await this.#writing(account, () =>
+      createOnServer(account.transport, book.url, items, this.#stamp(), { ...this.#writeOptions(account, collection), version: this.newContactVersion(collection) }),
+    );
+    await this.#stored(account, collection, written, undefined);
+    return hrefKey(written.status === 'stored' ? written.object.url : written.url);
+  }
+
+  /**
+   * Deletes the version of a contact the user saw (R-PROTO-33). When
+   * someone changed it meanwhile, nothing is deleted: the cache takes the
+   * newer version, for the user to see and confirm again (R-UX-7).
+   */
+  async deleteContact(collection: string, object: StoredObject): Promise<DeleteOutcome> {
+    const account = this.#signedInAccount();
+    const outcome = await this.#writing(account, () => deleteOnServer(account.transport, object, this.#writeOptions(account, collection)));
+    const change: StoreChange = outcome.status === 'deleted' ? { removals: [hrefKey(object.url)] } : { upserts: [outcome.current] };
+    await this.#applyWrite(account, collection, change);
+    return outcome;
+  }
+
+  #signedInAccount(): Account {
+    const account = this.#account;
+    if (account === undefined || this.#state.status !== 'signed-in') {
+      throw new DavError('aborted', 'Signed out');
+    }
+    return account;
+  }
+
+  #stamp() {
+    return { now: new Date((this.#options.now ?? Date.now)()), product: productId(this.#options.version ?? '0.0.0') };
+  }
+
+  #writeOptions(account: Account, collection: string) {
+    const book = this.#addressBook(collection);
+    return { signal: account.ended.signal, maxResourceSize: book?.maxResourceSize, accept: book === undefined ? undefined : vcardAccept(book) };
+  }
+
+  /** Runs a write; a 401 asks for the password again, as during a refresh (R-SIGN-10). */
+  async #writing<T>(account: Account, task: () => Promise<T>): Promise<T> {
+    try {
+      return await task();
+    } catch (error) {
+      const failure = asDavError(error);
+      if (failure.kind === 'unauthorized' && !account.ended.signal.aborted) {
+        this.#options.credentialStore?.clear();
+        this.#update(account, (state) => ({ ...state, reauthentication: { status: 'needed' } }));
+      }
+      throw failure;
+    }
+  }
+
+  /**
+   * Keeps what a write left (R-PROTO-32): the object as read back; or, when
+   * the read failed, the version known before, marked stale by an empty
+   * entity tag so that no edit starts from it and the next refresh, started
+   * now, fetches it again.
+   */
+  async #stored(account: Account, collection: string, written: Written, known: StoredObject | undefined): Promise<void> {
+    if (written.status === 'stored') {
+      await this.#applyWrite(account, collection, { upserts: [written.object] });
+      return;
+    }
+    if (known !== undefined) {
+      await this.#applyWrite(account, collection, { upserts: [{ url: known.url, etag: '', text: known.text }] });
+    }
+    void this.refresh();
+  }
+
+  /**
+   * Applies a write to the cache after any refresh in progress, under the
+   * lock that refreshes take (R-ARCH-8), so that a refresh that read the
+   * former version cannot overwrite the new one; then the contact list and
+   * the other tabs follow.
+   */
+  async #applyWrite(account: Account, collection: string, change: StoreChange): Promise<void> {
+    await this.#serial(account, () =>
+      this.#tabs.exclusive(account.cache.name, async () => {
+        if (account.ended.signal.aborted) return;
+        await account.cache.apply(collection, change);
+        if (account.directory.has(collection)) account.directory.apply(collection, change);
+      }),
+    );
+    if (account.ended.signal.aborted) return;
+    this.#update(account, (state) => ({ ...state, revision: state.revision + 1 }));
     this.#tabs.announce({ type: 'changed', cache: account.cache.name });
   }
 

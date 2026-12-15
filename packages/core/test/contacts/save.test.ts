@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+// Saving an edited contact (3.5, 5.5): the write under the base's entity tag
+// (R-PROTO-31), the merge into a newer version (R-UX-2, R-UX-3), conflicts
+// left to the user (R-UX-4, R-UX-6), the contact deleted meanwhile (R-UX-5),
+// creation (R-PROTO-30, R-DATA-10) and deletion (R-PROTO-33, R-UX-7).
+
+import { describe, expect, it } from 'vitest';
+import {
+  createContact,
+  DavTransport,
+  deleteContact,
+  draftItems,
+  editOperations,
+  parseComponent,
+  productId,
+  recreateContact,
+  SAVE_ATTEMPTS,
+  saveContact,
+  type ContactEdit,
+  type DraftItem,
+  type SaveOutcome,
+  type StoredObject,
+} from '../../src/index.js';
+import { fakeFetch } from '../support/fake-fetch.js';
+import { nodeXmlParser } from '../support/node-xml.js';
+import { objectServer } from '../support/object-server.js';
+
+const BASE = 'https://dav.example.org/dav/';
+const BOOK = '/dav/alice/contacts/';
+const PATH = `${BOOK}ada.vcf`;
+const URL_ = `https://dav.example.org${PATH}`;
+const WRITE = { now: new Date('2026-12-15T10:00:00Z'), product: productId('1.0.0') };
+const CARD = [
+  'BEGIN:VCARD',
+  'VERSION:4.0',
+  'UID:urn:uuid:3f2504e0-4f89-41d3-9a0c-0305e82c3301',
+  'FN:Ada Lovelace',
+  'TEL;TYPE=home:+44 20 0000 0001',
+  'NOTE:Analyst',
+  'REV:20261201T000000Z',
+  'END:VCARD',
+  '',
+].join('\r\n');
+
+function setup() {
+  const server = objectServer();
+  const fake = fakeFetch((request) => server.handle(request) ?? new Response(null, { status: 405 }));
+  const transport = new DavTransport({ base: BASE, fetch: fake.fetch, xml: nodeXmlParser });
+  const etag = server.put(PATH, CARD);
+  const base: StoredObject = { url: URL_, etag, text: CARD };
+  return { server, fake, transport, base };
+}
+
+function edit(base: StoredObject, change: (items: DraftItem[]) => DraftItem[]): ContactEdit {
+  const items = draftItems(parseComponent(base.text));
+  return { base, operations: editOperations(items, change(items)) };
+}
+
+const note = (text: string) => (items: DraftItem[]) => items.map((item) => (item.property === 'NOTE' ? { ...item, parts: [[text]] } : item));
+const phone = (text: string) => (items: DraftItem[]) => items.map((item) => (item.property === 'TEL' ? { ...item, parts: [[text]] } : item));
+
+function saved(outcome: SaveOutcome) {
+  if (outcome.status !== 'saved' || outcome.written.status !== 'stored') throw new Error(`Not saved: ${outcome.status}`);
+  return { object: outcome.written.object, merged: outcome.merged };
+}
+
+describe('saveContact (R-PROTO-31, R-UX-2 to R-UX-6)', () => {
+  it('writes the edit under the base entity tag and keeps what the server returns', async () => {
+    const { server, fake, transport, base } = setup();
+    const { object, merged } = saved(await saveContact(transport, edit(base, note('Mathematician')), WRITE, { accept: 'text/vcard; version=4.0' }));
+    expect(merged).toBe(false);
+    expect(object.text).toContain('NOTE:Mathematician');
+    expect(object.text).toContain('REV:20261215T100000Z');
+    expect(object.etag).toBe(server.objects.get(PATH)?.etag);
+    const [put, get] = fake.requests;
+    expect(put?.headers.get('If-Match')).toBe(base.etag);
+    expect(get?.headers.get('Accept')).toBe('text/vcard; version=4.0');
+  });
+
+  it('merges into the version someone else wrote meanwhile, and says so (R-UX-3)', async () => {
+    const { server, transport, base } = setup();
+    server.put(PATH, CARD.replace('+44 20 0000 0001', '+44 20 0000 0002'));
+    const { object, merged } = saved(await saveContact(transport, edit(base, note('Mathematician')), WRITE));
+    expect(merged).toBe(true);
+    expect(object.text).toContain('NOTE:Mathematician');
+    expect(object.text).toContain('+44 20 0000 0002');
+  });
+
+  it('writes nothing when the other version already holds the edit', async () => {
+    const { server, fake, transport, base } = setup();
+    const etag = server.put(PATH, CARD.replace('NOTE:Analyst', 'NOTE:Mathematician'));
+    const outcome = saved(await saveContact(transport, edit(base, note('Mathematician')), WRITE));
+    expect(outcome).toMatchObject({ merged: true, object: { etag } });
+    expect(fake.requests.filter((r) => r.method === 'PUT')).toHaveLength(1);
+  });
+
+  it('returns the conflicts and writes nothing; the choices then write against that version (R-UX-4, R-UX-6)', async () => {
+    const { server, fake, transport, base } = setup();
+    server.put(PATH, CARD.replace('NOTE:Analyst', 'NOTE:Poet'));
+    const mine = edit(base, note('Mathematician'));
+    const outcome = await saveContact(transport, mine, WRITE);
+    if (outcome.status !== 'conflict') throw new Error(outcome.status);
+    expect(outcome.conflicts).toMatchObject([{ property: 'NOTE', mine: { parts: [['Mathematician']] }, theirs: { parts: [['Poet']] } }]);
+    expect(server.objects.get(PATH)?.text).toContain('NOTE:Poet');
+    expect(fake.requests.filter((r) => r.method === 'PUT')).toHaveLength(1);
+
+    const settled = saved(await saveContact(transport, { ...mine, theirs: outcome.theirs, choices: new Map([[0, 'mine']]) }, WRITE));
+    expect(settled.object.text).toContain('NOTE:Mathematician');
+    expect(fake.requests.at(-2)?.headers.get('If-Match')).toBe(outcome.theirs.etag);
+  });
+
+  it('follows a version that changed again while the user chose, with the same choices (R-UX-4)', async () => {
+    const { server, transport, base } = setup();
+    server.put(PATH, CARD.replace('NOTE:Analyst', 'NOTE:Poet'));
+    const mine = edit(base, note('Mathematician'));
+    const first = await saveContact(transport, mine, WRITE);
+    if (first.status !== 'conflict') throw new Error(first.status);
+    server.put(PATH, CARD.replace('NOTE:Analyst', 'NOTE:Poet').replace('+44 20 0000 0001', '+44 20 0000 0003'));
+    const { object } = saved(await saveContact(transport, { ...mine, theirs: first.theirs, choices: new Map([[0, 'mine']]) }, WRITE));
+    expect(object.text).toContain('NOTE:Mathematician');
+    expect(object.text).toContain('+44 20 0000 0003');
+  });
+
+  it('reports new conflicts when the newer version contradicts another operation', async () => {
+    const { server, transport, base } = setup();
+    server.put(PATH, CARD.replace('NOTE:Analyst', 'NOTE:Poet'));
+    const mine = edit(base, (items) => phone('+44 20 0000 0009')(note('Mathematician')(items)));
+    const first = await saveContact(transport, mine, WRITE);
+    if (first.status !== 'conflict') throw new Error(first.status);
+    expect(first.conflicts.map((c) => c.property)).toEqual(['NOTE']);
+    server.put(PATH, CARD.replace('NOTE:Analyst', 'NOTE:Poet').replace('+44 20 0000 0001', '+44 20 0000 0007'));
+    const noteChoice = new Map([[first.conflicts[0]?.operation ?? -1, 'mine' as const]]);
+    const second = await saveContact(transport, { ...mine, theirs: first.theirs, choices: noteChoice }, WRITE);
+    expect(second).toMatchObject({ status: 'conflict', conflicts: [{ property: 'TEL' }] });
+  });
+
+  it('reports a contact deleted meanwhile; re-creating it writes the edit at its address (R-UX-5)', async () => {
+    const { server, fake, transport, base } = setup();
+    server.remove(PATH);
+    const mine = edit(base, note('Mathematician'));
+    expect(await saveContact(transport, mine, WRITE)).toEqual({ status: 'deleted' });
+    const { object } = saved(await recreateContact(transport, mine, WRITE));
+    expect(object.url).toBe(URL_);
+    expect(object.text).toContain('NOTE:Mathematician');
+    expect(fake.requests.at(-2)?.headers.get('If-None-Match')).toBe('*');
+  });
+
+  it('merges into a contact someone re-created meanwhile instead of re-creating it', async () => {
+    const { server, transport, base } = setup();
+    server.remove(PATH);
+    const mine = edit(base, note('Mathematician'));
+    expect((await saveContact(transport, mine, WRITE)).status).toBe('deleted');
+    server.put(PATH, CARD.replace('+44 20 0000 0001', '+44 20 0000 0004'));
+    const { object, merged } = saved(await recreateContact(transport, mine, WRITE));
+    expect(merged).toBe(true);
+    expect(object.text).toContain('+44 20 0000 0004');
+    expect(object.text).toContain('NOTE:Mathematician');
+  });
+
+  it('gives up after a version that keeps changing', async () => {
+    const { server, transport, base } = setup();
+    let version = 0;
+    server.before = (request) => {
+      if (request.method === 'PUT') {
+        version += 1;
+        server.put(PATH, CARD.replace('+44 20 0000 0001', `+44 20 0000 01${String(version).padStart(2, '0')}`));
+      }
+      return undefined;
+    };
+    await expect(saveContact(transport, edit(base, note('Mathematician')), WRITE)).rejects.toMatchObject({ kind: 'precondition-failed' });
+    expect(version).toBe(SAVE_ATTEMPTS);
+  });
+
+  it('reports a write it could not read back as stale (R-PROTO-32)', async () => {
+    const { server, transport, base } = setup();
+    server.failGets.push(503);
+    const outcome = await saveContact(transport, edit(base, note('Mathematician')), WRITE);
+    expect(outcome).toMatchObject({ status: 'saved', merged: false, written: { status: 'stale', url: URL_ } });
+    expect(server.objects.get(PATH)?.text).toContain('NOTE:Mathematician');
+  });
+
+  it('throws what the server refuses', async () => {
+    const { server, transport, base } = setup();
+    server.before = () => new Response(null, { status: 403 });
+    await expect(saveContact(transport, edit(base, note('Mathematician')), WRITE)).rejects.toMatchObject({ kind: 'forbidden' });
+  });
+});
+
+describe('createContact (R-PROTO-30, R-DATA-5, R-DATA-10)', () => {
+  it('creates the contact in the version given, under a fresh name, and reads it back', async () => {
+    const { server, transport } = setup();
+    const items: DraftItem[] = [
+      { property: 'FN', parts: [['Grace Hopper']], label: { types: [], custom: undefined }, preferred: false, origin: undefined },
+      { property: 'EMAIL', parts: [['grace@example.org']], label: { types: [], custom: undefined }, preferred: false, origin: undefined },
+    ];
+    const written = await createContact(transport, BOOK, items, WRITE, { version: '3.0', uid: 'fixed-uid', name: () => 'grace' });
+    expect(written).toMatchObject({ status: 'stored', object: { url: `https://dav.example.org${BOOK}grace.vcf` } });
+    const text = server.objects.get(`${BOOK}grace.vcf`)?.text ?? '';
+    expect(text.split('\r\n')).toEqual(
+      expect.arrayContaining(['VERSION:3.0', 'UID:fixed-uid', 'FN:Grace Hopper', 'EMAIL;TYPE=internet:grace@example.org', 'N:;;;;']),
+    );
+  });
+});
+
+describe('deleteContact (R-PROTO-33, R-UX-7)', () => {
+  it('deletes the version the user saw', async () => {
+    const { server, transport, base } = setup();
+    expect(await deleteContact(transport, base)).toEqual({ status: 'deleted' });
+    expect(server.objects.has(PATH)).toBe(false);
+  });
+
+  it('deletes nothing when someone changed the contact meanwhile, and returns that version', async () => {
+    const { server, transport, base } = setup();
+    const etag = server.put(PATH, CARD.replace('NOTE:Analyst', 'NOTE:Poet'));
+    const outcome = await deleteContact(transport, base);
+    expect(outcome).toMatchObject({ status: 'changed', current: { etag } });
+    expect(server.objects.has(PATH)).toBe(true);
+  });
+
+  it('counts a contact already gone as deleted', async () => {
+    const { server, transport, base } = setup();
+    server.remove(PATH);
+    expect(await deleteContact(transport, base)).toEqual({ status: 'deleted' });
+  });
+});

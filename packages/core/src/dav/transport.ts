@@ -44,6 +44,8 @@ export interface TransportOptions {
 
 /** Standard request headers an operation may set. */
 export interface RequestHeaders {
+  /** The media type asked for, such as a vCard version (R-DATA-10). */
+  readonly Accept?: string;
   readonly 'If-Match'?: string;
   readonly 'If-None-Match'?: string;
   readonly Destination?: string;

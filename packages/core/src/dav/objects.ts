@@ -21,8 +21,14 @@ const CONTENT_TYPES: Readonly<Record<ObjectType, string>> = {
 const EXTENSIONS: Readonly<Record<ObjectType, string>> = { vcard: '.vcf', icalendar: '.ics' };
 const encoder = new TextEncoder();
 
-export interface WriteOptions {
+/** How an object is read. */
+export interface ReadOptions {
   readonly signal?: AbortSignal;
+  /** The `Accept` header: the vCard version asked for (R-DATA-10, `vcardAccept`). */
+  readonly accept?: string | undefined;
+}
+
+export interface WriteOptions extends ReadOptions {
   /** The collection's `max-resource-size`, checked before sending (R-PROTO-35). */
   readonly maxResourceSize?: number | undefined;
 }
@@ -59,8 +65,13 @@ function checkSize(text: string, options: WriteOptions, url: URL): void {
 }
 
 /** Reads one object: its text and entity tag (R-PROTO-32). A missing ETag reads as an empty one, which the next synchronisation replaces. */
-export async function fetchObject(transport: DavTransport, url: string | URL, options: { readonly signal?: AbortSignal } = {}): Promise<StoredObject> {
-  const response = await transport.request({ method: 'GET', url, ...(options.signal === undefined ? {} : { signal: options.signal }) });
+export async function fetchObject(transport: DavTransport, url: string | URL, options: ReadOptions = {}): Promise<StoredObject> {
+  const response = await transport.request({
+    method: 'GET',
+    url,
+    ...(options.accept === undefined ? {} : { headers: { Accept: options.accept } }),
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+  });
   if (response.status !== 200) throw failure(response);
   return { url: response.requestUrl.href, etag: response.headers.get('ETag') ?? '', text: response.text };
 }

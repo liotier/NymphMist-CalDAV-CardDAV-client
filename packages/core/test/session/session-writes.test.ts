@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+// Contact writes through a session (M4): what can be edited (5.4,
+// R-PROTO-32, R-DATA-10), saves and their merges (R-UX-2 to R-UX-5),
+// creation (R-PROTO-30, R-DATA-10), deletion (R-PROTO-33, R-UX-7), and the
+// cache, the contact list and the other tabs following each write
+// (R-PROTO-32, R-ARCH-8); a 401 asks for the password again (R-SIGN-10).
+
+import { describe, expect, it } from 'vitest';
+import {
+  basicAuthorization,
+  editOperations,
+  hrefKey,
+  memoryCacheProvider,
+  Session,
+  type ContactEditing,
+  type DraftItem,
+  type SessionState,
+  type SignedIn,
+  type TabCoordinator,
+} from '../../src/index.js';
+import type { RecordedRequest } from '../support/fake-fetch.js';
+import { fakeTabs } from '../support/fake-tabs.js';
+import { nodeXmlParser } from '../support/node-xml.js';
+import { objectServer } from '../support/object-server.js';
+import { ms, ok, requestedHrefs, routes, type Route } from '../support/routes.js';
+
+const BASE = 'https://dav.example.org/dav/';
+const ORIGIN = 'https://dav.example.org';
+const CONTACTS = hrefKey(`${ORIGIN}/dav/alice/contacts/`);
+const SHARED = hrefKey(`${ORIGIN}/dav/alice/shared/`);
+const PASSWORD = 'correct horse battery staple';
+const WRITES = new Set(['PUT', 'DELETE']);
+
+const card = (uid: string, name: string, version = '4.0') =>
+  [`BEGIN:VCARD`, `VERSION:${version}`, 'PRODID:-//Another client//EN', `UID:${uid}`, `FN:${name}`, 'NOTE:Analyst', 'END:VCARD', ''].join('\r\n');
+
+/** Alice's address books: "contacts", writable and offering vCard 4.0; "shared", read-only. */
+function world() {
+  const server = objectServer();
+  server.put('/dav/alice/contacts/ada.vcf', card('ada', 'Ada Lovelace'));
+  server.put('/dav/alice/contacts/old.vcf', card('old', 'Old Card', '2.1'));
+  server.put('/dav/alice/shared/bob.vcf', card('bob', 'Bob'));
+  const state = { password: PASSWORD, refusePut: undefined as number | undefined };
+  const inBook = (path: string) => [...server.objects].filter(([key]) => key.startsWith(path) && key !== path);
+  const ctag = (path: string) => `<cs:getctag>${inBook(path).map(([, o]) => o.etag).join('|')}</cs:getctag>`;
+  const homes = ok(
+    '/dav/alice/',
+    '<d:current-user-principal><d:href>/dav/alice/</d:href></d:current-user-principal><card:addressbook-home-set><d:href>/dav/alice/</d:href></card:addressbook-home-set>',
+  );
+  const v4 = '<card:supported-address-data><card:address-data-type content-type="text/vcard" version="3.0"/><card:address-data-type content-type="text/vcard" version="4.0"/></card:supported-address-data>';
+  const readOnly = '<d:current-user-privilege-set><d:privilege><d:read/></d:privilege></d:current-user-privilege-set>';
+  const listing = () =>
+    ok('/dav/alice/', '<d:resourcetype><d:collection/></d:resourcetype>') +
+    ok('/dav/alice/contacts/', `<d:resourcetype><d:collection/><card:addressbook/></d:resourcetype><d:displayname>Contacts</d:displayname>${v4}${ctag('/dav/alice/contacts/')}`) +
+    ok('/dav/alice/shared/', `<d:resourcetype><d:collection/><card:addressbook/></d:resourcetype><d:displayname>Shared</d:displayname>${readOnly}${ctag('/dav/alice/shared/')}`);
+  const members = (path: string) => () =>
+    ms(ok(path, '<d:resourcetype><d:collection/></d:resourcetype>') + inBook(path).map(([key, o]) => ok(key, `<d:getetag>${o.etag}</d:getetag>`)).join(''));
+  const multiget: Route = (request) =>
+    ms(
+      requestedHrefs(request)
+        .map((href) => {
+          const object = server.objects.get(href);
+          return object === undefined ? '' : ok(href, `<d:getetag>${object.etag}</d:getetag><card:address-data>${object.text}</card:address-data>`);
+        })
+        .join(''),
+    );
+  const scripted = routes({
+    'PROPFIND /dav/': () => ms(ok('/dav/', '<d:current-user-principal><d:href>/dav/alice/</d:href></d:current-user-principal>')),
+    'PROPFIND /dav/alice/': (request) => ms(request.headers.get('Depth') === '0' ? homes : listing()),
+    'PROPFIND /dav/alice/contacts/': members('/dav/alice/contacts/'),
+    'PROPFIND /dav/alice/shared/': members('/dav/alice/shared/'),
+    'REPORT /dav/alice/contacts/': multiget,
+    'REPORT /dav/alice/shared/': multiget,
+  });
+  const requests: RecordedRequest[] = [];
+  const fetch: typeof globalThis.fetch = async (input, init = {}) => {
+    const request: RecordedRequest = {
+      url: input instanceof Request ? input.url : String(input),
+      method: init.method ?? 'GET',
+      headers: new Headers(init.headers),
+      body: typeof init.body === 'string' ? init.body : undefined,
+      init,
+    };
+    requests.push(request);
+    if (request.headers.get('Authorization') !== basicAuthorization({ username: 'alice', password: state.password })) {
+      return new Response('', { status: 401 });
+    }
+    if (request.method === 'PUT' && state.refusePut !== undefined) return new Response(null, { status: state.refusePut });
+    if (request.method === 'GET' || WRITES.has(request.method)) return server.handle(request) ?? new Response(null, { status: 405 });
+    return scripted.fetch(input, init);
+  };
+  return { server, state, fetch, requests };
+}
+
+function signedIn(state: SessionState): SignedIn {
+  if (state.status !== 'signed-in') throw new Error(`expected signed-in, got ${state.status}`);
+  return state;
+}
+
+async function ready(options: { tabs?: TabCoordinator } = {}) {
+  const w = world();
+  const session = new Session({
+    base: BASE,
+    fetch: w.fetch,
+    xml: nodeXmlParser,
+    cache: memoryCacheProvider(),
+    now: () => Date.parse('2026-12-15T10:00:00Z'),
+    version: '1.2.0',
+    ...(options.tabs === undefined ? {} : { tabs: options.tabs }),
+  });
+  signedIn(await session.signIn({ username: 'alice', password: PASSWORD }));
+  await session.refresh();
+  return { ...w, session };
+}
+
+const ADA = hrefKey(`${ORIGIN}/dav/alice/contacts/ada.vcf`);
+
+async function editing(session: Session, id = ADA): Promise<ContactEditing> {
+  const start = await session.startEdit(id);
+  if (start.status !== 'editable') throw new Error(`refused: ${start.reason}`);
+  return start.editing;
+}
+
+function withNote(items: readonly DraftItem[], text: string): DraftItem[] {
+  return items.map((item) => (item.property === 'NOTE' ? { ...item, parts: [[text]] } : item));
+}
+
+describe('Session.startEdit (5.4, R-DATA-10, R-PROTO-32)', () => {
+  it('gives the cached version and its items', async () => {
+    const { session, server } = await ready();
+    const edit = await editing(session);
+    expect(edit).toMatchObject({ id: ADA, collection: CONTACTS, version: '4.0', object: { etag: server.objects.get('/dav/alice/contacts/ada.vcf')?.etag } });
+    expect(edit.items.map((item) => item.property)).toEqual(['FN', 'NOTE']);
+  });
+
+  it.each([
+    ['read-only', hrefKey(`${ORIGIN}/dav/alice/shared/bob.vcf`)],
+    ['version', hrefKey(`${ORIGIN}/dav/alice/contacts/old.vcf`)],
+    ['missing', hrefKey(`${ORIGIN}/dav/alice/contacts/nobody.vcf`)],
+  ] as const)('refuses a contact: %s', async (reason, id) => {
+    const { session } = await ready();
+    expect(await session.startEdit(id)).toEqual({ status: 'refused', reason });
+  });
+
+  it('knows which address books take writes, and in which version new contacts are written (R-DATA-10)', async () => {
+    const { session } = await ready();
+    expect([session.canWrite(CONTACTS), session.canWrite(SHARED)]).toEqual([true, false]);
+    expect(session.newContactVersion(CONTACTS)).toBe('4.0');
+    expect(session.newContactVersion(SHARED)).toBe('3.0');
+  });
+});
+
+describe('Session.saveContact (R-PROTO-31, R-PROTO-32, R-UX-2 to R-UX-5)', () => {
+  it('writes, keeps what the server returns, and tells the list and the other tabs', async () => {
+    const tabs = fakeTabs();
+    const { session, requests } = await ready({ tabs: tabs.tab() });
+    tabs.announced.length = 0;
+    const edit = await editing(session);
+    const before = signedIn(session.state).revision;
+    const outcome = await session.saveContact(edit.collection, { base: edit.object, operations: editOperations(edit.items, withNote(edit.items, 'Mathematician')) });
+    expect(outcome).toMatchObject({ status: 'saved', merged: false, written: { status: 'stored' } });
+    const record = await session.contact(ADA);
+    expect(record?.contact?.fields.find((f) => f.property === 'NOTE')?.text).toBe('Mathematician');
+    expect(session.contacts?.get(ADA)?.etag).not.toBe(edit.object.etag);
+    expect(signedIn(session.state).revision).toBeGreaterThan(before);
+    expect(tabs.announced).toContainEqual({ type: 'changed', cache: expect.any(String) as string });
+    const put = requests.find((r) => r.method === 'PUT');
+    expect(put?.body).toContain('PRODID:-//NymphMist//NymphMist 1.2.0//EN');
+    expect(put?.body).toContain('REV:20261215T100000Z');
+    expect(requests.filter((r) => r.method === 'GET').map((r) => r.headers.get('Accept'))).toEqual(['text/vcard; version=4.0']);
+  });
+
+  it('marks the contact stale when the write cannot be read back, and refreshes (R-PROTO-32)', async () => {
+    const { session, server } = await ready();
+    const edit = await editing(session);
+    server.failGets.push(503);
+    const outcome = await session.saveContact(edit.collection, { base: edit.object, operations: editOperations(edit.items, withNote(edit.items, 'Mathematician')) });
+    expect(outcome).toMatchObject({ status: 'saved', written: { status: 'stale' } });
+    expect(await session.startEdit(ADA)).toEqual({ status: 'refused', reason: 'stale' });
+    await session.refresh();
+    expect((await editing(session)).items.find((item) => item.property === 'NOTE')?.parts).toEqual([['Mathematician']]);
+  });
+
+  it('returns conflicts without writing, then saves the choices (R-UX-4)', async () => {
+    const { session, server } = await ready();
+    const edit = await editing(session);
+    server.put('/dav/alice/contacts/ada.vcf', card('ada', 'Ada Lovelace').replace('NOTE:Analyst', 'NOTE:Poet'));
+    const mine = { base: edit.object, operations: editOperations(edit.items, withNote(edit.items, 'Mathematician')) };
+    const outcome = await session.saveContact(edit.collection, mine);
+    if (outcome.status !== 'conflict') throw new Error(outcome.status);
+    expect(server.objects.get('/dav/alice/contacts/ada.vcf')?.text).toContain('NOTE:Poet');
+    const settled = await session.saveContact(edit.collection, { ...mine, theirs: outcome.theirs, choices: new Map([[0, 'theirs']]) });
+    expect(settled).toMatchObject({ status: 'saved', merged: true });
+    expect((await editing(session)).items.find((item) => item.property === 'NOTE')?.parts).toEqual([['Poet']]);
+  });
+
+  it('re-creates a contact deleted meanwhile (R-UX-5)', async () => {
+    const { session, server } = await ready();
+    const edit = await editing(session);
+    server.remove('/dav/alice/contacts/ada.vcf');
+    const mine = { base: edit.object, operations: editOperations(edit.items, withNote(edit.items, 'Mathematician')) };
+    expect(await session.saveContact(edit.collection, mine)).toEqual({ status: 'deleted' });
+    expect(await session.recreateContact(edit.collection, mine)).toMatchObject({ status: 'saved' });
+    expect(server.objects.get('/dav/alice/contacts/ada.vcf')?.text).toContain('NOTE:Mathematician');
+    expect((await session.contact(ADA))?.contact?.fields.find((f) => f.property === 'NOTE')?.text).toBe('Mathematician');
+  });
+
+  it('asks for the password again on a 401, and keeps the edit to save again (R-SIGN-10)', async () => {
+    const { session, state } = await ready();
+    const edit = await editing(session);
+    state.password = 'changed';
+    const mine = { base: edit.object, operations: editOperations(edit.items, withNote(edit.items, 'Mathematician')) };
+    await expect(session.saveContact(edit.collection, mine)).rejects.toMatchObject({ kind: 'unauthorized' });
+    expect(signedIn(session.state).reauthentication).toEqual({ status: 'needed' });
+    await session.reauthenticate('changed');
+    expect(await session.saveContact(edit.collection, mine)).toMatchObject({ status: 'saved' });
+  });
+
+  it('passes on what the server refuses, and changes nothing locally', async () => {
+    const { session, state } = await ready();
+    const edit = await editing(session);
+    state.refusePut = 507;
+    const mine = { base: edit.object, operations: editOperations(edit.items, withNote(edit.items, 'Mathematician')) };
+    await expect(session.saveContact(edit.collection, mine)).rejects.toMatchObject({ kind: 'server-error' });
+    expect((await editing(session)).object).toEqual(edit.object);
+  });
+});
+
+describe('Session.createContact and deleteContact (R-PROTO-30, R-PROTO-33, R-UX-7)', () => {
+  const items: DraftItem[] = [{ property: 'FN', parts: [['Grace Hopper']], label: { types: [], custom: undefined }, preferred: false, origin: undefined }];
+
+  it('creates a contact in the version the address book takes, and lists it', async () => {
+    const { session, server } = await ready();
+    const id = await session.createContact(CONTACTS, items);
+    expect(session.contacts?.get(id)?.formattedName).toBe('Grace Hopper');
+    const stored = server.objects.get(new URL(id).pathname)?.text ?? '';
+    expect(stored).toContain('VERSION:4.0');
+    expect(stored).toMatch(/^UID:urn:uuid:[0-9a-f-]{36}\r$/mu);
+  });
+
+  it('refuses to create in a read-only address book', async () => {
+    const { session, requests } = await ready();
+    await expect(session.createContact(SHARED, items)).rejects.toMatchObject({ kind: 'forbidden' });
+    expect(requests.some((r) => r.method === 'PUT')).toBe(false);
+  });
+
+  it('deletes the version seen, and the list follows', async () => {
+    const { session, server } = await ready();
+    const edit = await editing(session);
+    expect(await session.deleteContact(edit.collection, edit.object)).toEqual({ status: 'deleted' });
+    expect(server.objects.has('/dav/alice/contacts/ada.vcf')).toBe(false);
+    expect(session.contacts?.get(ADA)).toBeUndefined();
+  });
+
+  it('deletes nothing when the contact changed meanwhile, and shows the newer version (R-UX-7)', async () => {
+    const { session, server } = await ready();
+    const edit = await editing(session);
+    server.put('/dav/alice/contacts/ada.vcf', card('ada', 'Ada King'));
+    const outcome = await session.deleteContact(edit.collection, edit.object);
+    expect(outcome).toMatchObject({ status: 'changed' });
+    expect(server.objects.has('/dav/alice/contacts/ada.vcf')).toBe(true);
+    expect(session.contacts?.get(ADA)?.formattedName).toBe('Ada King');
+  });
+
+  it('writes nothing until asked', async () => {
+    const { session, requests } = await ready();
+    await editing(session);
+    expect(requests.filter((r) => WRITES.has(r.method))).toEqual([]);
+  });
+});

@@ -36,6 +36,7 @@ Architecture Decision Records: one decision per file, with context, the decision
 | [0013](decisions/0013-content-line-model.md) | Lossless content-line model; ical.js for values and recurrence | Accepted |
 | [0014](decisions/0014-credentials-for-the-tab-lifetime.md) | Credentials kept for the lifetime of the tab | Accepted |
 | [0015](decisions/0015-messageformat-2-catalogues.md) | Message catalogues in Unicode MessageFormat 2 | Accepted |
+| [0016](decisions/0016-vcard-version-negotiation.md) | vCard version asked of the server: 4.0 where advertised | Accepted |
 
 ## Research (`research/`)
 

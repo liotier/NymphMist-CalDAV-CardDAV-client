@@ -109,6 +109,22 @@ export interface CollectionInfo {
   readonly timezone: string | undefined;
 }
 
+/**
+ * The vCard version to ask an address book for (R-DATA-10): 4.0 where its
+ * `supported-address-data` advertises it, nothing otherwise. A server may
+ * convert every vCard to the version asked for, or to 3.0 when none is
+ * (SabreDAV, 3.8): asked for 4.0, it returns the contacts it stores in 4.0
+ * as stored, and those are the contacts that 4.0 clients wrote.
+ */
+export function vcardVersion(collection: Pick<CollectionInfo, 'addressData'>): '4.0' | undefined {
+  return collection.addressData.some((type) => type.contentType.toLowerCase() === 'text/vcard' && type.version === '4.0') ? '4.0' : undefined;
+}
+
+/** The `Accept` header that asks for the version of {@link vcardVersion}, if any. */
+export function vcardAccept(collection: Pick<CollectionInfo, 'addressData'>): string | undefined {
+  return vcardVersion(collection) === undefined ? undefined : 'text/vcard; version=4.0';
+}
+
 export interface Discovery {
   readonly principal: Principal;
   readonly collections: readonly CollectionInfo[];

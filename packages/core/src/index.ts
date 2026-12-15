@@ -56,7 +56,7 @@ export {
   type MultiStatus,
   type PropStat,
 } from './dav/multistatus.js';
-export { multigetBody, propfindBody, syncCollectionBody } from './dav/requests.js';
+export { multigetBody, propfindBody, syncCollectionBody, type RequestedProperty } from './dav/requests.js';
 export {
   createObject,
   deleteObject,
@@ -65,6 +65,7 @@ export {
   updateObject,
   type CreateOptions,
   type ObjectType,
+  type ReadOptions,
   type WriteOptions,
   type Written,
 } from './dav/objects.js';
@@ -114,6 +115,8 @@ export {
   PROPERTY,
   readCollection,
   readPrincipal,
+  vcardAccept,
+  vcardVersion,
   type AddressDataType,
   type CollectionInfo,
   type DiscoverOptions,
@@ -174,7 +177,7 @@ export {
 } from './contacts/names.js';
 export { foldText, matchesTerms, nationalDigits, phoneDigits, searchTerms } from './contacts/search.js';
 
-// Contacts, edit (M4, 5.5, R-DATA-1 to R-DATA-16, R-UX-1 to R-UX-6).
+// Contacts, edit (M4, 5.5, R-DATA-1 to R-DATA-16, R-UX-1 to R-UX-7).
 export {
   draftItems,
   EDITABLE_PROPERTIES,
@@ -196,6 +199,18 @@ export {
   type WriteStamp,
 } from './contacts/edit.js';
 export {
+  createContact,
+  deleteContact,
+  recreateContact,
+  SAVE_ATTEMPTS,
+  saveContact,
+  type ContactEdit,
+  type CreateContactOptions,
+  type DeleteOutcome,
+  type SaveOptions,
+  type SaveOutcome,
+} from './contacts/save.js';
+export {
   ContactDirectory,
   entryOf,
   searchText,
@@ -213,7 +228,10 @@ export {
   PROGRESS_INTERVAL_MS,
   Session,
   SHOWN_COLLECTIONS,
+  type ContactEditing,
   type ContactRecord,
+  type EditRefusal,
+  type EditStart,
   type CredentialStore,
   type Reauthentication,
   type SessionListener,

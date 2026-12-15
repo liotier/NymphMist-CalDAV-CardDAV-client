@@ -223,6 +223,22 @@ describe('fetching content (3.4 step 4)', () => {
     expect(Object.keys(await contents(store)).sort()).toEqual(names);
   });
 
+  it.each([
+    ['advertises 4.0', [{ contentType: 'text/vcard', version: '3.0' }, { contentType: 'text/vcard', version: '4.0' }], 'version="4.0"'],
+    ['advertises 3.0 only', [{ contentType: 'text/vcard', version: '3.0' }], undefined],
+    ['advertises nothing', [], undefined],
+  ] as const)('asks for vCard 4.0 when the address book %s (R-DATA-10, ADR 0016)', async (_label, addressData, expected) => {
+    const { dav, requests } = transport({
+      [`REPORT ${BOOK}`]: (request) => (isSync(request) ? listing(['a'])(request, undefined) : multiget({ a: '1' })(request, undefined)),
+    });
+    await syncCollection(dav, new MemoryStore(), book({ addressData }));
+    const body = requests.find((r) => !isSync(r))?.body ?? '';
+    const data = /<card:address-data[^>]*\/>/u.exec(body)?.[0] ?? '';
+    expect(data).not.toBe('');
+    if (expected === undefined) expect(data).toBe('<card:address-data/>');
+    else expect(data).toContain(expected);
+  });
+
   it('sends the next report while the previous answer is stored, and stores the answers in order (3.4 step 4)', async () => {
     const names = ['a', 'b', 'c', 'd', 'e'];
     const { dav, requests } = transport({

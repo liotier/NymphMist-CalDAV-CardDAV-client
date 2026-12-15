@@ -10,10 +10,13 @@ import { NS, xml, type XmlElementSpec, type XmlName } from './xml.js';
 
 const D = (name: string): XmlName => ({ ns: NS.DAV, name });
 
-function prop(properties: readonly XmlName[]): XmlElementSpec {
+/** A property to ask for: its name, with attributes where the report takes them (`address-data` with a version). */
+export type RequestedProperty = XmlName & { readonly attributes?: Readonly<Record<string, string>> };
+
+function prop(properties: readonly RequestedProperty[]): XmlElementSpec {
   return xml(
     D('prop'),
-    properties.map((name) => xml(name)),
+    properties.map((property) => xml({ ns: property.ns, name: property.name }, [], property.attributes)),
   );
 }
 
@@ -36,7 +39,7 @@ export function syncCollectionBody(token: string, properties: readonly XmlName[]
  * (RFC 6352 section 8.7) for the given hrefs, which are sent as the server
  * wrote them.
  */
-export function multigetBody(kind: 'calendar' | 'addressbook', hrefs: readonly string[], properties: readonly XmlName[]): XmlElementSpec {
+export function multigetBody(kind: 'calendar' | 'addressbook', hrefs: readonly string[], properties: readonly RequestedProperty[]): XmlElementSpec {
   const ns = kind === 'calendar' ? NS.CALDAV : NS.CARDDAV;
   return xml({ ns, name: `${kind}-multiget` }, [prop(properties), ...hrefs.map((href) => xml(D('href'), [href]))]);
 }
