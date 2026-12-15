@@ -93,3 +93,41 @@ jobs:
       - run: npm run servers:install -- radicale
       - run: npm run browsers -- ${{ matrix.browser }}
       - run: npm run test:e2e
+
+  compose:
+    # The Compose stack (8.6), built from this commit and started as its
+    # guide says, then checked from outside; then taken down and started
+    # again, to check that the data survive.
+    name: Compose stack
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: deploy/compose
+    env:
+      NM_USER: smoke
+    steps:
+      - uses: actions/checkout@v5
+      - name: Versions
+        run: |
+          docker version --format 'Docker Engine {{.Server.Version}}'
+          docker compose version
+      - name: An account, as in step 2 of the guide
+        run: |
+          password=$(openssl rand -hex 16)
+          echo "::add-mask::$password"
+          echo "NM_PASSWORD=$password" >> "$GITHUB_ENV"
+          touch radicale/users
+          docker compose run --rm --no-deps -T --entrypoint htpasswd radicale -nbB "$NM_USER" "$password" >> radicale/users
+      - name: Build and start, as in step 3
+        run: docker compose up --build --detach --wait
+      - name: Check from outside
+        run: sh ../../test/compose/smoke.sh
+      - name: Take down and start again
+        run: |
+          docker compose down
+          docker compose up --detach --wait
+      - name: Check that the data survived
+        run: sh ../../test/compose/smoke.sh persisted
+      - name: Logs
+        if: failure()
+        run: docker compose logs

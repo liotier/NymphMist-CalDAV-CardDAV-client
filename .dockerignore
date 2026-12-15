@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 NymphMist contributors
+#
+# The build context of deploy/compose/Dockerfile: only what the build needs,
+# so that no local file (deploy/compose/users, .env, caches) ever reaches it.
+*
+!package.json
+!package-lock.json
+!tsconfig.base.json
+!packages/
+!apps/
+!deploy/caddy/Caddyfile
+!deploy/compose/caddyfile.sh
+**/node_modules
+**/dist
+**/*.tsbuildinfo

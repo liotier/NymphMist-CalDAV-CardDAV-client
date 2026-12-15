@@ -84,7 +84,7 @@ Each milestone is a vertical slice sized for one implementation session, two at 
 
 ## Later
 
-MCP server on the headless core; JMAP transport; container image and other proxies; contact deduplication; delegated calendars.
+MCP server on the headless core; JMAP transport; a published container image and other proxies (Traefik); contact deduplication; delegated calendars.
 
 ## Open questions
 

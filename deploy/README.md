@@ -6,8 +6,11 @@ NymphMist is a folder of static files. Deploying it means putting that folder on
 |---|---|---|
 | [`caddy/`](caddy/README.md) | [Caddy](https://caddyserver.com/) 2: one file; Caddy obtains and renews the certificates | Caddy 2.6.2 (Ubuntu 24.04) in front of Radicale |
 | [`nginx/`](nginx/README.md) | [nginx](https://nginx.org/): three snippets and an example site | nginx 1.24 (Ubuntu 24.04) in front of Radicale and Baïkal |
+| [`compose/`](compose/README.md) | [Docker Compose](https://docs.docker.com/compose/): Caddy and Radicale in two containers, from nothing | Caddy 2.11.9 and Radicale 3.9.3 images, Docker Engine 29 |
 
-Both configurations pass the same tests (`test/integration/proxy.integration.test.ts`) at every change of the repository, and the tests use their files unchanged, so what you copy is what was tested. The reasoning behind them is in the specification, [chapter 8](../docs/spec/08-deployment.md).
+The Caddy and nginx configurations pass the same tests (`test/integration/proxy.integration.test.ts`) at every change of the repository, and the tests use their files unchanged, so what you copy is what was tested. The Compose stack derives its Caddyfile from the Caddy one; CI builds it, starts it and checks it from outside. The reasoning behind them is in the specification, [chapter 8](../docs/spec/08-deployment.md).
+
+With Docker, [`compose/`](compose/README.md) starts NymphMist and Radicale from nothing and replaces the steps below; its guide follows them in its own terms.
 
 ## Principles
 
@@ -140,5 +143,5 @@ Browsers revalidate `index.html` and `config.json` at each load, and the other f
 ## Other setups
 
 - **Application and DAV server on different origins**: possible, with CORS on the DAV server and the DAV origin added to the Content Security Policy; the costs are listed in the specification, [8.3](../docs/spec/08-deployment.md#83-alternative-cross-origin-with-cors).
-- **Containers**: no image is published yet; see [8.6](../docs/spec/08-deployment.md#86-later).
+- **Containers**: [`compose/`](compose/README.md) builds the application into a Caddy image and runs it beside Radicale's own image; no NymphMist image is published ([8.6](../docs/spec/08-deployment.md#86-compose-stack)).
 - **Other web servers**: any server that can do what the principles above say will do. The tests in `test/integration/proxy.integration.test.ts` describe what the result must be.

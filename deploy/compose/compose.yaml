@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 NymphMist contributors
+#
+# NymphMist and Radicale with Docker Compose: see README.md in this folder.
+# Without settings, a trial on this machine only: the application at
+# http://localhost:8080/, Radicale for native clients at
+# http://localhost:8081/. For a public host, set the variables of the README
+# in a .env file next to this one.
+
+name: nymphmist
+
+services:
+  web:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/Dockerfile
+    environment:
+      NYMPHMIST_ADDRESS: ${NYMPHMIST_ADDRESS:-http://localhost}
+      DAV_ADDRESS: ${DAV_ADDRESS:-http://localhost:8081}
+    ports:
+      - '${PUBLISH_HTTP:-127.0.0.1:8080}:80'
+      - '${PUBLISH_HTTPS:-127.0.0.1:8443}:443'
+      - '${PUBLISH_HTTPS:-127.0.0.1:8443}:443/udp'
+      - '${PUBLISH_DAV:-127.0.0.1:8081}:8081'
+    volumes:
+      # Certificates and Caddy's state.
+      - caddy-data:/data
+      - caddy-config:/config
+      # Your own application settings (README, step 5):
+      # - ./config.json:/srv/nymphmist/config.json:ro
+    tmpfs:
+      - /tmp
+    depends_on:
+      radicale:
+        condition: service_healthy
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  radicale:
+    # The image published by the Radicale project, at the version the tests
+    # of this repository use (test/servers/).
+    image: ghcr.io/kozea/radicale:3.9.3
+    # IPv4 only: the Compose network has no IPv6 unless you enable it.
+    command: [--hosts, '0.0.0.0:5232']
+    volumes:
+      # The address books and calendars: back this volume up.
+      - radicale-data:/var/lib/radicale
+      # The configuration, and the accounts you create (README, step 2).
+      - ./radicale:/etc/radicale:ro
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: [CMD, curl, -fsS, -o, /dev/null, -X, OPTIONS, 'http://127.0.0.1:5232/']
+      interval: 30s
+      start_period: 30s
+      start_interval: 1s
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  caddy-data:
+  caddy-config:
+  radicale-data:

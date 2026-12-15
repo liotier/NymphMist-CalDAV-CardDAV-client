@@ -46,7 +46,7 @@ Why so few pure web DAV clients exist is itself instructive. A browser makes a D
 - **MCP server** built on the headless core, as a user-facing agent interface to the same DAV data.
 - **JMAP transport** ([RFC 9610](https://www.rfc-editor.org/rfc/rfc9610) for contacts; JMAP Calendars is in the RFC Editor queue), relevant for embedding in JMAP-based mail clients.
 - **Invitation processing in a host mail client** (iMIP, [RFC 6047](https://www.rfc-editor.org/rfc/rfc6047)) through the embedding contract.
-- **Container image and other reverse proxies** (Traefik, Caddy) for deployment.
+- **A published container image and other reverse proxies** (Traefik) for deployment; the Caddy configuration and a Compose stack built from the source exist since M3 (8.2, 8.6).
 
 ## 1.6 Principles
 

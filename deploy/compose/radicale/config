@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 NymphMist contributors
+#
+# Radicale in the Compose stack, mounted as /etc/radicale/config
+# (deploy/compose/README.md). The image listens on port 5232 of the Compose
+# network only: Caddy is the only way in. Every option is described in
+# Radicale's documentation: https://radicale.org/v3.html#configuration
+
+[auth]
+# One "name:hash" line per person, made with htpasswd (README, step 2).
+type = htpasswd
+htpasswd_filename = /etc/radicale/users
+htpasswd_encryption = autodetect
+
+[rights]
+# Each person reaches their own address books and calendars only.
+type = owner_only
+
+[storage]
+filesystem_folder = /var/lib/radicale/collections
+
+[web]
+# Radicale's own web interface, at /.web/ on the native clients' host,
+# creates address books and calendars and imports files, which NymphMist
+# cannot do yet. "type = none" turns it off.
+type = internal

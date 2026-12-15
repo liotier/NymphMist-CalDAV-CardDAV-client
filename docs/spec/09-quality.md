@@ -33,6 +33,7 @@
   | DAViCal, Stalwart | Could |
   | iCloud, Fastmail (manual, with test accounts) | Could |
 
+- **Compose stack** (8.6): a deployment artefact rather than a test server, so containers are no exception to ADR 0010. CI builds it, starts it and checks it from outside with `test/compose/smoke.sh`, which also runs against a stack started by hand.
 - **End-to-end**: the application in real browsers against the server matrix, through the reference nginx configuration, with the CSP enforced (R-SEC-6). Always against the built application, never against the development server, whose injected scripts the CSP forbids. Tooling per [ADR 0010](../decisions/0010-end-to-end-test-tooling.md).
 - **Differential reference for recurrence**: for every recurring fixture, the occurrences NymphMist computes over a fixed window (start and end instants) are compared with those of an independent implementation, [recurring-ical-events](https://github.com/niccokunzmann/python-recurring-ical-events) (Python), run at test time only. A differential test against InfCloud was planned and dropped: R-DATA-1 to R-DATA-3 already demand more preservation than InfCloud offered.
 - **Accessibility**: automated checks (axe-core) in end-to-end tests; manual screen-reader passes (NVDA with Firefox, Orca with Firefox) before each release.

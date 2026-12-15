@@ -101,6 +101,18 @@ Needed only for read-only subscriptions to third-party feeds (R-DATA-61). nginx 
 - **Storage wiped on exit**: preferences live on the server (R-PROTO-50); the cache is rebuilt at sign-in.
 - **Notifications or service workers blocked by policy**: features degrade without errors.
 
-## 8.6 Later
+## 8.6 Compose stack
 
-Container image (static files plus a templated proxy configuration, upstream given by an environment variable), a configuration for Traefik, and packaging of the feed fetcher. (Changed in M3: the Caddy configuration was moved forward, at the owner's request.)
+`deploy/compose/` runs the reference deployment with Docker Compose, for those who start from nothing (moved forward after M3, at the owner's request):
+
+- **Two containers.** `web` is built from the repository: the application, served by Caddy with a Caddyfile derived at build time from the reference one (8.2) - only the two host names, which become environment variables, and Radicale's address change, and the build fails if the reference no longer contains what it replaces. `radicale` is the image the Radicale project publishes, at the version of the test stack. No NymphMist image is published: an image built from the source in hand is one less artefact to trust and to keep current.
+- **A trial without settings.** By default the application is served at `http://localhost:8080/` (a secure context) and Radicale's host for native clients at `http://localhost:8081/`, both on the loopback interface only; four variables give the public host names and ports, and Caddy obtains the certificates.
+- **No default account.** The operator creates the htpasswd file (bcrypt) with the `htpasswd` of the Radicale image; Radicale publishes no port (R-SEC-30).
+- **Least privilege.** Both containers run as unprivileged users, with a read-only file system, no capability and `no-new-privileges`.
+- **Tested.** CI builds the stack, starts it as its guide says, and checks it from outside (`test/compose/smoke.sh`): the headers of R-SEC-4 and R-SEC-5, discovery, `/dav/` without `WWW-Authenticate`, a contact written through `/dav/` and read back on the native host, then again after a restart.
+
+Radicale 3.9 logs that its built-in server is meant for testing; its 3.9.3 image contains no other. Behind Caddy, which alone faces the network, this is accepted until an image ships the `cheroot` server.
+
+## 8.7 Later
+
+A published container image, a configuration for Traefik, and packaging of the feed fetcher. (Changed in M3: the Caddy configuration and the Compose stack were moved forward, at the owner's request.)

@@ -3,3 +3,8 @@ dist/
 coverage/
 .cache/
 *.tsbuildinfo
+
+# The Compose stack: accounts and local settings (deploy/compose/README.md).
+deploy/compose/radicale/users
+deploy/compose/.env
+deploy/compose/config.json
