@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-// M4c: group membership against the server matrix, through the reference
-// proxy (R-DATA-12). New group cards in both models are stored and read
-// back as groups; members are added to and removed from an Apple group
-// card and a KIND:group card, other lines staying as they were (R-DATA-3);
-// a category is added and removed; a change made meanwhile to the group
-// card is kept (R-UX-6). Everything happens in an address book created for
-// the run.
+// M4c: group membership against the server matrix, through both reference
+// proxies, nginx and Caddy (R-DATA-12). New group cards in both models are
+// stored and read back as groups; members are added to and removed from an
+// Apple group card and a KIND:group card, other lines staying as they were
+// (R-DATA-3); a category is added and removed; a change made meanwhile to
+// the group card is kept (R-UX-6). Everything happens in an address book
+// created for the run.
 
 import { readFile } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
@@ -39,7 +39,8 @@ import { seedAccount } from '../servers/seed.js';
 import type { Account, DavServer } from '../servers/stack.js';
 
 const WRITE = { now: new Date('2026-12-15T10:00:00Z'), product: productId('0.1.0') };
-const servers = inject('stack').servers;
+const stack = inject('stack');
+const fronts = [...stack.servers, ...(stack.caddy === undefined ? [] : [{ ...stack.caddy, label: 'radicale behind Caddy' }])];
 
 function account(server: DavServer, user: string): Account {
   const found = server.accounts.find((a) => a.user === user);
@@ -57,7 +58,7 @@ function saved(outcome: ChangeOutcome): StoredObject {
   return stored(outcome.written);
 }
 
-describe.each(servers.map((server) => [server.name, server] as const))('group membership on %s (M4c, R-DATA-12)', (_name, server) => {
+describe.each(fronts.map((server) => ['label' in server ? server.label : server.name, server] as const))('group membership on %s (M4c, R-DATA-12)', (_label, server) => {
   const alice = account(server, 'alice');
   const scratch = `groups-${Math.random().toString(36).slice(2, 10)}`;
   const book = new URL(`${alice.addressbookHome}${scratch}/`, server.origin);
