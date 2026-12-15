@@ -14,6 +14,7 @@
   ],
   "dependencies": {
     "@nymphmist/core": "0.0.0",
-    "lit": "3.3.3"
+    "lit": "3.3.3",
+    "messageformat": "4.1.0"
   }
 }

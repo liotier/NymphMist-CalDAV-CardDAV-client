@@ -68,7 +68,7 @@ Per collection:
 
 - **R-PROTO-30 Create**: `PUT` to `collection/` + new name, with `If-None-Match: *`. The name is a fresh UUID plus `.ics` or `.vcf`, independent of the object's UID. A 412 means the name exists: generate a new one.
 - **R-PROTO-31 Update**: `PUT` with `If-Match: <stored ETag>`. A 412 starts the conflict flow ([features](05-features-and-ux.md) 5.5).
-- **R-PROTO-32 After a write**: a strong `ETag` in the response means that the server stored exactly the bytes sent, since a server that stores anything else must not return one ([RFC 4791 section 5.3.4](https://www.rfc-editor.org/rfc/rfc4791#section-5.3.4), [RFC 6352 section 6.3.2.3](https://www.rfc-editor.org/rfc/rfc6352#section-6.3.2.3)); the sent text and that ETag are stored. A weak ETag, or none, means that the server may have modified the object: it is fetched again with `GET` before any further edit.
+- **R-PROTO-32 After a write**: every successful `PUT` is followed by a `GET` of the object, on every server, at the cost of one request per write; the fetched text and its `ETag` are stored, never the text sent. The `ETag` of the `PUT` response is not relied upon. A strong one should mean that the server stored exactly the bytes sent, since a server that stores anything else must not return one ([RFC 4791 section 5.3.4](https://www.rfc-editor.org/rfc/rfc4791#section-5.3.4), [RFC 6352 section 6.3.2.3](https://www.rfc-editor.org/rfc/rfc6352#section-6.3.2.3)), but Radicale 3.9.3 rewrites the object and returns a strong `ETag` all the same (3.8), and trusting the header elsewhere would need a list of the servers that honour it. If the `GET` fails, the object is marked stale and fetched again at the next synchronisation; no edit starts from it until then. (Decided on 2026-12-15, after the M1 finding.)
 - **R-PROTO-33 Delete**: `DELETE` with `If-Match`.
 - **R-PROTO-34 Move between collections** of the same account: `MOVE` with `Destination`, `Overwrite: F` and `If-Match`. If the server refuses MOVE (405, 501, 502), fall back to `PUT` in the target (same UID) then `DELETE` from the source, and report a partial failure if the second step fails. The source is never deleted before the copy has succeeded; a server that refuses the copy (for instance because it enforces UID uniqueness across collections) leaves both collections unchanged.
 - **R-PROTO-35** Respect `max-resource-size` (and `max-image-size` where advertised) before sending.
@@ -94,12 +94,12 @@ Each quirk is implemented as a named, tested piece of code, so that it can be re
 | Home set returned without `href` | SabreDAV (InfCloud comment) | Fall back to the principal URL |
 | Unsupported properties returned as 404 propstat next to 200 | Most servers | Per-propstat handling (R-PROTO-4) |
 | Absolute URLs or paths in hrefs | Various (InfCloud 0.12.1) | Resolve against request URL (R-PROTO-5) |
-| No ETag in PUT response | Servers that modify stored objects | GET after PUT (R-PROTO-32) |
+| No ETag in PUT response | Servers that modify stored objects | Covered by the `GET` after every `PUT` (R-PROTO-32) |
 | Wrong `getcontenttype` | Various (InfCloud `checkContentType` option) | Tolerate; sniff content |
 | Forgotten sync tokens | SabreDAV and others | Full resync (3.4 step 2) |
 | Sub-path deployments | Radicale behind a proxy; SabreDAV (Baïkal) | Radicale: `X-Script-Name` set by the proxy; SabreDAV: its base URI configured to the public path ([deployment](08-deployment.md)) |
 | `supported-calendar-component-set` not enforced on PUT | Radicale 3.9.3 (verified in M0b) | Never offer a calendar without VEVENT as an event target (3.3 step 5) |
-| Stored object rewritten, strong ETag returned on PUT anyway | Radicale 3.9.3 (verified in M1) | To settle in M4: the stored text then differs from the text sent, so R-PROTO-32 must fetch the object again after PUT on such a server (or always) |
+| Stored object rewritten, strong ETag returned on PUT anyway | Radicale 3.9.3 (verified in M1) | The stored text differs from the text sent: `GET` after every `PUT`, on every server (R-PROTO-32) |
 | MOVE of collections treated as delete | Radicale `permit_delete_collection` | We do not move collections |
 | No RFC 6638 scheduling | Radicale (e-mail hook only) | Attendees informational; export `.ics` |
 | Windows time-zone names in TZID | Outlook, Exchange | Map through CLDR ([data model](04-data-model.md) 4.5) |

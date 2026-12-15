@@ -96,7 +96,7 @@ A conflict occurs when a PUT or DELETE with `If-Match` receives 412: someone els
 
 ## 5.7 Localisation
 
-- **R-UX-20** All strings come from message catalogues; no string is concatenated from fragments. Plural and gender rules through `Intl.PluralRules` or a message-format library. The catalogue mechanism is chosen before the first user-visible string is written (M2).
+- **R-UX-20** All strings come from message catalogues; no string is concatenated from fragments. Plural and gender rules through `Intl.PluralRules` or a message-format library. The catalogue mechanism is chosen before the first user-visible string is written (M2): Unicode MessageFormat 2, formatted by the `messageformat` library ([ADR 0015](../decisions/0015-messageformat-2-catalogues.md)); English is the source catalogue and the fallback of every translation.
 - **R-UX-21** Dates, times, numbers and lists are formatted with `Intl`; the first day of the week and the weekend come from the locale (`Intl.Locale.prototype.getWeekInfo()`, shipped in Firefox 153 and Chromium 130), overridable.
 - **R-UX-22** Right-to-left scripts are supported through logical CSS properties and `dir` handling.
 - **R-UX-23** InfCloud's 15 translations (cs, da, de, en, es, fr, hu, it, ja, nl, ru, sk, tr, uk, zh_CN) seed a translation memory; strings are re-keyed, not copied blindly.

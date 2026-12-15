@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+// M2: the shell starts from config.json (7.6) and stops with an explicit,
+// localised message when the configuration cannot be used (R-SIGN-1,
+// R-UX-20).
+
+import type { Browser, Page } from 'puppeteer-core';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
+
+const targets = await browserTargets();
+const applicationUrl = `${referenceServer().origin}/`;
+
+/** Answers the application's request for config.json with `body`. */
+function serveConfig(body: string, status = 200): (page: Page) => Promise<void> {
+  return async (page) => {
+    await page.setRequestInterception(true);
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/config.json') {
+        void request.respond({ status, contentType: 'application/json', body });
+      } else {
+        void request.continue();
+      }
+    });
+  };
+}
+
+interface Screen {
+  readonly alert: string[];
+  readonly details: string[];
+  readonly sourceLink: string | null;
+}
+
+/** The visible texts of the shell, without the invisible bidi isolates. */
+async function screen(page: Page): Promise<Screen> {
+  return page.evaluate(() => {
+    const root = document.querySelector('nm-shell')?.shadowRoot;
+    const clean = (text: string | null | undefined) =>
+      (text ?? '').replaceAll(String.fromCodePoint(0x2068), '').replaceAll(String.fromCodePoint(0x2069), '').trim();
+    const texts = (selector: string) => [...(root?.querySelectorAll(selector) ?? [])].map((node) => clean(node.textContent));
+    const anchor = root?.querySelector('nm-source-link')?.shadowRoot?.querySelector('a');
+    return { alert: texts('[role="alert"] p'), details: texts('details p, details li'), sourceLink: anchor?.href ?? null };
+  });
+}
+
+const FAILED = [
+  'This site is not set up correctly, so the application cannot start.',
+  'Please tell the administrator of this site; the details below will help them.',
+];
+
+describe.each(targets)('$label', (target) => {
+  let browser: Browser;
+
+  beforeAll(async () => {
+    browser = await launch(target);
+  });
+  afterAll(async () => {
+    await browser.close();
+  });
+
+  it('takes the title and the source link from the configuration (7.6, R-SIGN-21)', async () => {
+    const config = {
+      dav: { mode: 'pinned', base: '/dav/' },
+      sourceUrl: 'https://source.example/nymphmist-modified.tar.gz',
+      branding: { title: 'Agenda' },
+    };
+    const { page, errors } = await openApplication(browser, applicationUrl, { prepare: serveConfig(JSON.stringify(config)), title: 'Agenda' });
+    await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-source-link') !== null);
+    expect(await screen(page)).toEqual({ alert: [], details: [], sourceLink: 'https://source.example/nymphmist-modified.tar.gz' });
+    expect(await violations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  it.each([
+    [
+      'lists every problem of an invalid configuration',
+      serveConfig(JSON.stringify({ dav: { mode: 'open', base: '/dav/' }, sourceURL: 'https://source.example/' })),
+      [
+        `The configuration file ${applicationUrl}config.json has errors:`,
+        'sourceURL: unknown setting; check its spelling.',
+        'dav.mode: not supported by this version of the application.',
+        'sourceUrl: this setting is required.',
+      ],
+    ],
+    [
+      'reports a configuration that is not JSON',
+      serveConfig('{"dav": '),
+      [`The configuration file ${applicationUrl}config.json is not valid JSON.`],
+    ],
+    [
+      'reports a configuration that cannot be loaded',
+      serveConfig('', 404),
+      [`The configuration file ${applicationUrl}config.json could not be loaded: the server answered with HTTP status 404.`],
+    ],
+  ])('%s, and stops (R-SIGN-1)', async (_name, prepare, details) => {
+    const { page, errors } = await openApplication(browser, applicationUrl, { prepare });
+    await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('[role="alert"]') !== null);
+    expect(await screen(page)).toEqual({ alert: FAILED, details, sourceLink: null });
+    expect(await violations(page)).toEqual([]);
+    // The 404 is a resource error the browser logs; nothing else may be.
+    expect(errors.filter((error) => !error.includes('404'))).toEqual([]);
+    await page.close();
+  });
+});

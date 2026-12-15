@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+import { isSecureOrigin } from '@nymphmist/core';
+
+/**
+ * The deployment configuration, `config.json`, served next to `index.html`
+ * ([sign-in](../../../docs/spec/07-sign-in-and-discovery.md) 7.6). It is
+ * validated at start; every problem is reported with the path of the
+ * setting, and an unknown setting is a problem, so that a misspelt name is
+ * never silently ignored.
+ */
+export interface AppConfig {
+  readonly dav: {
+    readonly mode: 'pinned';
+    /** The DAV base, absolute, with a trailing slash. */
+    readonly base: URL;
+  };
+  /** The source of the deployed version (R-SIGN-21). */
+  readonly sourceUrl: URL;
+  readonly branding: { readonly title: string };
+  readonly defaults: {
+    /** A canonical BCP 47 tag, or null to follow the browser. */
+    readonly locale: string | null;
+    /** A time zone name, or null to follow the browser. */
+    readonly timeZone: string | null;
+  };
+}
+
+export const DEFAULT_TITLE = 'NymphMist';
+
+export type ConfigProblemCode =
+  | 'missing'
+  | 'unknown'
+  | 'not-object'
+  | 'not-string'
+  | 'empty'
+  | 'not-url'
+  | 'not-http-url'
+  | 'insecure'
+  | 'credentials'
+  | 'mode'
+  | 'not-yet-supported'
+  | 'locale'
+  | 'time-zone';
+
+export interface ConfigProblem {
+  /** The setting, as a dotted path: `dav.base`. */
+  readonly path: string;
+  readonly code: ConfigProblemCode;
+}
+
+export type ConfigResult =
+  | { readonly ok: true; readonly config: AppConfig }
+  | { readonly ok: false; readonly problems: readonly ConfigProblem[] };
+
+type JsonObject = Readonly<Record<string, unknown>>;
+
+/**
+ * Validates the parsed content of `config.json`. Relative URLs are resolved
+ * against `location`, the URL the file was loaded from.
+ */
+export function parseConfig(value: unknown, location: URL): ConfigResult {
+  const check = new Checker(location);
+  const root = check.object(value, '');
+  if (root === undefined) {
+    return { ok: false, problems: check.problems };
+  }
+  check.allowOnly(root, '', ['dav', 'feedFetcher', 'sourceUrl', 'branding', 'defaults']);
+
+  let dav: AppConfig['dav'] | undefined;
+  const davObject = check.required(root, '', 'dav') ? check.object(root['dav'], 'dav') : undefined;
+  if (davObject !== undefined) {
+    check.allowOnly(davObject, 'dav', ['mode', 'base']);
+    const mode = check.required(davObject, 'dav', 'mode') ? check.string(davObject, 'dav', 'mode') : undefined;
+    const base = check.url(davObject, 'dav', 'base');
+    if (mode === 'open') {
+      // Open mode arrives with CORS support (7.2, 8.3, M8).
+      check.report('dav.mode', 'not-yet-supported');
+    } else if (mode !== undefined && mode !== 'pinned') {
+      check.report('dav.mode', 'mode');
+    }
+    if (base !== undefined && !isSecureOrigin(base)) {
+      check.report('dav.base', 'insecure');
+    } else if (base !== undefined && mode === 'pinned') {
+      if (!base.pathname.endsWith('/')) {
+        base.pathname += '/';
+      }
+      base.search = '';
+      base.hash = '';
+      dav = { mode, base };
+    }
+  }
+
+  // The feed fetcher arrives with M9 (8.4); until then only null is accepted.
+  if (root['feedFetcher'] !== undefined && root['feedFetcher'] !== null) {
+    check.report('feedFetcher', 'not-yet-supported');
+  }
+
+  const sourceUrl = check.url(root, '', 'sourceUrl');
+  if (sourceUrl !== undefined && sourceUrl.protocol !== 'https:' && sourceUrl.protocol !== 'http:') {
+    check.report('sourceUrl', 'not-http-url');
+  }
+
+  let title = DEFAULT_TITLE;
+  const branding = root['branding'] === undefined ? undefined : check.object(root['branding'], 'branding');
+  if (branding !== undefined) {
+    check.allowOnly(branding, 'branding', ['title']);
+    title = check.string(branding, 'branding', 'title') ?? title;
+  }
+
+  let locale: string | null = null;
+  let timeZone: string | null = null;
+  const defaults = root['defaults'] === undefined ? undefined : check.object(root['defaults'], 'defaults');
+  if (defaults !== undefined) {
+    check.allowOnly(defaults, 'defaults', ['locale', 'timeZone']);
+    const rawLocale = check.string(defaults, 'defaults', 'locale');
+    if (rawLocale !== undefined) {
+      locale = canonicalLocale(rawLocale) ?? null;
+      if (locale === null) {
+        check.report('defaults.locale', 'locale');
+      }
+    }
+    const rawTimeZone = check.string(defaults, 'defaults', 'timeZone');
+    if (rawTimeZone !== undefined) {
+      if (knownTimeZone(rawTimeZone)) {
+        timeZone = rawTimeZone;
+      } else {
+        check.report('defaults.timeZone', 'time-zone');
+      }
+    }
+  }
+
+  if (check.problems.length > 0 || dav === undefined || sourceUrl === undefined) {
+    return { ok: false, problems: check.problems };
+  }
+  return { ok: true, config: { dav, sourceUrl, branding: { title }, defaults: { locale, timeZone } } };
+}
+
+/** Reads values out of parsed JSON, recording a problem for each mismatch. */
+class Checker {
+  readonly problems: ConfigProblem[] = [];
+  readonly #location: URL;
+
+  constructor(location: URL) {
+    this.#location = location;
+  }
+
+  report(path: string, code: ConfigProblemCode): void {
+    this.problems.push({ path, code });
+  }
+
+  object(value: unknown, path: string): JsonObject | undefined {
+    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+      return value as JsonObject;
+    }
+    this.report(path === '' ? '(root)' : path, 'not-object');
+    return undefined;
+  }
+
+  allowOnly(object: JsonObject, path: string, allowed: readonly string[]): void {
+    for (const key of Object.keys(object)) {
+      if (!allowed.includes(key)) {
+        this.report(join(path, key), 'unknown');
+      }
+    }
+  }
+
+  /** Whether the setting is present and not null; reports it missing otherwise. */
+  required(object: JsonObject, path: string, key: string): boolean {
+    if (object[key] !== undefined && object[key] !== null) {
+      return true;
+    }
+    this.report(join(path, key), 'missing');
+    return false;
+  }
+
+  /** A non-empty string; `undefined` when absent or null, or after a report. */
+  string(object: JsonObject, path: string, key: string): string | undefined {
+    const value = object[key];
+    if (value === undefined || value === null) {
+      return undefined;
+    }
+    if (typeof value !== 'string') {
+      this.report(join(path, key), 'not-string');
+      return undefined;
+    }
+    if (value.trim() === '') {
+      this.report(join(path, key), 'empty');
+      return undefined;
+    }
+    return value;
+  }
+
+  /** A required URL, resolved against the file's location. */
+  url(object: JsonObject, path: string, key: string): URL | undefined {
+    const raw = this.required(object, path, key) ? this.string(object, path, key) : undefined;
+    if (raw === undefined) {
+      return undefined;
+    }
+    const url = URL.parse(raw.trim(), this.#location);
+    if (url === null) {
+      this.report(join(path, key), 'not-url');
+      return undefined;
+    }
+    // R-SIGN-20: the configuration never carries credentials.
+    if (url.username !== '' || url.password !== '') {
+      this.report(join(path, key), 'credentials');
+      return undefined;
+    }
+    return url;
+  }
+}
+
+function join(parent: string, key: string): string {
+  return parent === '' ? key : `${parent}.${key}`;
+}
+
+function canonicalLocale(tag: string): string | undefined {
+  try {
+    return Intl.getCanonicalLocales(tag)[0];
+  } catch {
+    return undefined;
+  }
+}
+
+function knownTimeZone(name: string): boolean {
+  try {
+    return new Intl.DateTimeFormat('en', { timeZone: name }).resolvedOptions().timeZone !== '';
+  } catch {
+    return false;
+  }
+}
+
+export type ConfigLoad =
+  | { readonly kind: 'loaded'; readonly config: AppConfig }
+  | { readonly kind: 'unreachable'; readonly url: URL }
+  | { readonly kind: 'status'; readonly url: URL; readonly status: number }
+  | { readonly kind: 'not-json'; readonly url: URL }
+  | { readonly kind: 'invalid'; readonly url: URL; readonly problems: readonly ConfigProblem[] };
+
+/**
+ * Loads and validates `config.json`. The browser revalidates it at every
+ * start, so that an administrator's change applies at the next load.
+ */
+export async function loadConfig(fetcher: typeof fetch, url: URL): Promise<ConfigLoad> {
+  let response: Response;
+  try {
+    response = await fetcher(url, { cache: 'no-cache', credentials: 'same-origin' });
+  } catch {
+    return { kind: 'unreachable', url };
+  }
+  if (!response.ok) {
+    return { kind: 'status', url, status: response.status };
+  }
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch {
+    return { kind: 'not-json', url };
+  }
+  const result = parseConfig(value, url);
+  return result.ok ? { kind: 'loaded', config: result.config } : { kind: 'invalid', url, problems: result.problems };
+}

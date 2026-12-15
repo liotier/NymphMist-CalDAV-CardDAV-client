@@ -1,0 +1,7 @@
+{
+  "dav": { "mode": "pinned", "base": "/dav/" },
+  "feedFetcher": null,
+  "sourceUrl": "https://github.com/liotier/NymphMist-CalDAV-CardDAV-client",
+  "branding": { "title": "NymphMist" },
+  "defaults": { "locale": null, "timeZone": null }
+}

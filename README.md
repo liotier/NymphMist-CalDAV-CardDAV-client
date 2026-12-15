@@ -48,7 +48,7 @@ Tasks are deliberately out of scope - but never damaged.
 
 ## Deployment in one paragraph
 
-Static files on any web server, ideally on the same origin as the DAV server: a reverse proxy serves the application and exposes the DAV server under a path of the same host. Same origin removes the need for any CORS configuration and lets a strict Content Security Policy forbid every other origin. The tested nginx configuration for Radicale is in [`deploy/nginx/`](deploy/nginx/README.md); the reasoning is in [`docs/spec/08-deployment.md`](docs/spec/08-deployment.md).
+Static files on any web server, ideally on the same origin as the DAV server: a reverse proxy serves the application and exposes the DAV server under a path of the same host. Same origin removes the need for any CORS configuration and lets a strict Content Security Policy forbid every other origin. The tested nginx configuration for Radicale is in [`deploy/nginx/`](deploy/nginx/README.md); the reasoning is in [`docs/spec/08-deployment.md`](docs/spec/08-deployment.md). The deployment is configured in `config.json`, next to `index.html`; its settings are listed in [`docs/spec/07-sign-in-and-discovery.md`](docs/spec/07-sign-in-and-discovery.md) (7.6), and the application refuses to start, explaining why, when the file is invalid.
 
 ## Heritage
 

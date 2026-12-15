@@ -3,13 +3,15 @@
 
 import { css, html, LitElement, nothing } from 'lit';
 import { safeLinkUrl } from '@nymphmist/core';
+import { Messages } from './i18n/messages.js';
 
 const SOURCE_SCHEMES: ReadonlySet<string> = new Set(['https:', 'http:']);
 
 /**
  * Link to the source code of the deployed version, as section 13 of the
  * AGPL requires (R-SIGN-21). Renders nothing unless `source-url` is an
- * http or https URL (R-SEC-3).
+ * http or https URL (R-SEC-3). Its text comes from `messages`, English when
+ * the host gives none (R-UX-20, R-EMB-5).
  *
  * Reactive properties are declared statically rather than with decorators,
  * so that the emitted code is exactly the code written (ADR 0003).
@@ -20,6 +22,7 @@ const SOURCE_SCHEMES: ReadonlySet<string> = new Set(['https:', 'http:']);
 export class NmSourceLink extends LitElement {
   static override properties = {
     sourceUrl: { attribute: 'source-url' },
+    messages: { attribute: false },
   };
 
   static override styles = css`
@@ -29,13 +32,15 @@ export class NmSourceLink extends LitElement {
   `;
 
   declare sourceUrl: string | undefined;
+  declare messages: Messages | undefined;
+  #english: Messages | undefined;
 
   override render() {
     const href = safeLinkUrl(this.sourceUrl ?? '', SOURCE_SCHEMES);
     if (href === undefined) {
       return nothing;
     }
-    // Placeholder text until the message catalogue mechanism exists (R-UX-20, M2).
-    return html`<a part="link" href=${href} rel="noopener noreferrer">Source code</a>`;
+    const messages = this.messages ?? (this.#english ??= new Messages());
+    return html`<a part="link" href=${href} rel="noopener noreferrer">${messages.format('source-link.label')}</a>`;
   }
 }

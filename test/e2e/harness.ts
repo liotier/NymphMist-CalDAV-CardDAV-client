@@ -78,8 +78,15 @@ export interface OpenedApplication {
   readonly errors: readonly string[];
 }
 
+export interface OpenOptions {
+  /** Runs before navigation, for instance to intercept requests. */
+  readonly prepare?: (page: Page) => Promise<void>;
+  /** The heading the shell shows once started; "NymphMist" by default. */
+  readonly title?: string;
+}
+
 /** Opens the application, recording violations and errors from the start. */
-export async function openApplication(browser: Browser, url: string): Promise<OpenedApplication> {
+export async function openApplication(browser: Browser, url: string, options: OpenOptions = {}): Promise<OpenedApplication> {
   const page = await browser.newPage();
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(String(error)));
@@ -92,9 +99,12 @@ export async function openApplication(browser: Browser, url: string): Promise<Op
       window.nmViolations?.push({ directive: event.effectiveDirective, blocked: event.blockedURI, sample: event.sample });
     });
   });
+  await options.prepare?.(page);
   await page.goto(url, { waitUntil: 'load' });
   await page.waitForFunction(
-    () => document.querySelector('nm-shell')?.shadowRoot?.querySelector('h1')?.textContent === 'NymphMist',
+    (title) => document.querySelector('nm-shell')?.shadowRoot?.querySelector('h1')?.textContent === title,
+    {},
+    options.title ?? 'NymphMist',
   );
   return { page, errors };
 }

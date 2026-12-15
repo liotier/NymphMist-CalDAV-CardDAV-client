@@ -41,7 +41,7 @@ A browser reports a CORS refusal, a TLS failure, a DNS failure and a refused con
 
 ## 7.6 Deployment configuration
 
-`config.json`, served next to `index.html`, validated against a JSON Schema at start; an invalid configuration stops the application with an explicit message. Indicative content:
+`config.json`, served next to `index.html` and revalidated by the browser at each start, is validated by the application; an invalid configuration stops the application with an explicit message, which lists every problem with the path of its setting behind a "details" disclosure (R-SIGN-1). An unknown setting is a problem, so that a misspelt name is never silently ignored. Content:
 
 ```json
 {
@@ -53,5 +53,17 @@ A browser reports a CORS refusal, a TLS failure, a DNS failure and a refused con
 }
 ```
 
-- **R-SIGN-20** The configuration never contains credentials or any other secret. `null` defaults mean "derive from the browser".
+| Setting | Required | Meaning |
+|---|---|---|
+| `dav.mode` | yes | `pinned`; `open` is refused until open mode exists (M8) |
+| `dav.base` | yes | The DAV base: a path of the application's origin, or an absolute URL (8.3). Resolved against the location of `config.json`; a missing final slash is added. HTTPS, or plain HTTP to a loopback host only (R-SEC-23) |
+| `feedFetcher` | no | `null` until the feed fetcher exists (M9, 8.4) |
+| `sourceUrl` | yes | An http or https URL, resolved like `dav.base` (R-SIGN-21) |
+| `branding.title` | no | The heading of the application; "NymphMist" by default |
+| `defaults.locale` | no | A BCP 47 language tag, or `null` |
+| `defaults.timeZone` | no | A time zone name known to the browser, or `null` |
+
+The validator is written by hand rather than generated from a JSON Schema. A schema validator either compiles the schema at run time with `new Function`, which R-SEC-4 forbids ([Ajv security considerations](https://ajv.js.org/security.html)), or needs a build step and still ships a runtime part ([Ajv standalone code](https://github.com/ajv-validator/ajv/blob/master/docs/standalone.md)); for seven settings, hand-written checks cost less, add no dependency (R-SEC-50), and report each problem through the message catalogue (R-UX-20). (Changed in M2: the first version of this section called for a JSON Schema.)
+
+- **R-SIGN-20** The configuration never contains credentials or any other secret; a URL carrying a user name or a password is refused. `null` defaults mean "derive from the browser".
 - **R-SIGN-21** `sourceUrl` points to the source of the version actually deployed (AGPL section 13); deployments of modified versions must change it.
