@@ -95,6 +95,7 @@ A conflict occurs when a PUT or DELETE with `If-Match` receives 412: someone els
 - **R-UX-4** With conflicts, a dialog lists only the conflicting fields, side by side, with "mine" or "theirs" per field and "keep both" for multi-valued properties; non-conflicting merged changes are summarised. Saving retries with the latest ETag; if the object changed again meanwhile, the process repeats.
 - **R-UX-5** If the object was deleted on the server (404 on fetch): offer to recreate it (`If-None-Match: *`) or to discard the edit.
 - **R-UX-6** Nothing is ever overwritten without either a clean merge or an explicit choice.
+- **R-UX-7** A deletion refused with 412 is not retried: the user sees the current version and confirms the deletion again, which is then sent with its ETag. A deletion whose object is already gone counts as done.
 
 ## 5.6 Accessibility
 

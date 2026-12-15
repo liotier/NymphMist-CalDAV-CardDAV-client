@@ -23,7 +23,7 @@ The stack is tested at every change of the repository: CI builds it, starts it a
 
 ## Before you start
 
-- Docker Engine 25 or later with the Compose plugin (`docker compose version` answers); the stack was tested with Docker Engine 29 on Linux.
+- Docker Engine 25 or later with the Compose plugin (`docker compose version` answers); the stack is tested with Docker Engine 28 (CI) and 29 on Linux.
 - This repository: the `web` image is built from it, and no image is published.
 - For a public host: a machine reachable from the Internet on ports 80 and 443 (TCP, and UDP for HTTP/3), and two host names pointing at it, one for the application, one for native clients (`nymphmist.example.org` and `dav.example.org` below).
 
@@ -63,7 +63,7 @@ The file must be readable by Radicale's user in the container, whose user ID is 
 docker compose up --build --detach
 ```
 
-The first start builds the application, which takes a minute or two. Then:
+The first start builds the application, which takes about a minute. Then:
 
 - the application is at `http://localhost:8080/`: sign in with an account of step 2;
 - Radicale, for native clients on this machine (Thunderbird, for instance), is at `http://localhost:8081/`;

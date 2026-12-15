@@ -237,7 +237,8 @@ function typesOf(property: Property): string[] {
     .filter((value) => value !== '');
 }
 
-function isPreferred(property: Property): boolean {
+/** Whether an item is the preferred one of its kind: `TYPE=pref` (3.0) or `PREF=1` (4.0). */
+export function isPreferred(property: Property): boolean {
   return typesOf(property).includes('pref') || parameterValues(property, 'PREF').some((value) => value.trim() === '1');
 }
 
@@ -249,11 +250,15 @@ function isBinary(property: Property): boolean {
 }
 
 /** Apple's standard labels are written `_$!<Mobile>!$_`. */
-function appleStandardLabel(label: string): string | undefined {
+export function appleStandardLabel(label: string): string | undefined {
   return label.startsWith('_$!<') && label.endsWith('>!$_') && label.length > 8 ? label.slice(4, -4) : undefined;
 }
 
-function labelOf(property: Property, labels: ReadonlyMap<string, string>, implied: string | undefined): Label {
+/**
+ * An item's label (R-DATA-13): Apple's label of its property group, else its
+ * TYPE values, with `implied` first when the property implies one.
+ */
+export function labelOf(property: Property, labels: ReadonlyMap<string, string>, implied: string | undefined): Label {
   const apple = property.group === undefined ? undefined : labels.get(property.group.toLowerCase());
   if (apple !== undefined) {
     const standard = appleStandardLabel(apple);
@@ -326,17 +331,23 @@ function kindOf(card: Component): ContactKind {
   return 'individual';
 }
 
-/** Reads a VCARD component. Throws a TypeError if the component is not a VCARD. */
-export function readContact(card: Component): Contact {
-  if (!sameName(card.name, 'VCARD')) {
-    throw new TypeError(`Expected a VCARD, found ${card.name}`);
-  }
+/** Apple's labels (`itemN.X-ABLabel`), by lower-cased property group (R-DATA-13). */
+export function appleLabels(card: Component): Map<string, string> {
   const labels = new Map<string, string>();
   for (const child of card.children) {
     if (child.kind === 'property' && child.group !== undefined && sameName(child.name, 'X-ABLABEL')) {
       labels.set(child.group.toLowerCase(), text(child.value));
     }
   }
+  return labels;
+}
+
+/** Reads a VCARD component. Throws a TypeError if the component is not a VCARD. */
+export function readContact(card: Component): Contact {
+  if (!sameName(card.name, 'VCARD')) {
+    throw new TypeError(`Expected a VCARD, found ${card.name}`);
+  }
+  const labels = appleLabels(card);
 
   let version: string | undefined;
   let uid: string | undefined;

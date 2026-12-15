@@ -58,6 +58,17 @@ export {
 } from './dav/multistatus.js';
 export { multigetBody, propfindBody, syncCollectionBody } from './dav/requests.js';
 export {
+  createObject,
+  deleteObject,
+  fetchObject,
+  recreateObject,
+  updateObject,
+  type CreateOptions,
+  type ObjectType,
+  type WriteOptions,
+  type Written,
+} from './dav/objects.js';
+export {
   basicAuthorization,
   DavTransport,
   DEFAULT_MAX_RESPONSE_BYTES,
@@ -133,6 +144,9 @@ export {
   type PartialDate,
 } from './contacts/values.js';
 export {
+  appleLabels,
+  isPreferred,
+  labelOf,
   memberKey,
   readContact,
   TECHNICAL_PROPERTIES,
@@ -159,6 +173,28 @@ export {
   type SortOrder,
 } from './contacts/names.js';
 export { foldText, matchesTerms, nationalDigits, phoneDigits, searchTerms } from './contacts/search.js';
+
+// Contacts, edit (M4, 5.5, R-DATA-1 to R-DATA-16, R-UX-1 to R-UX-6).
+export {
+  draftItems,
+  EDITABLE_PROPERTIES,
+  editContact,
+  editOperations,
+  newContact,
+  replay,
+  sameItem,
+  SINGLE_PROPERTIES,
+  stamp,
+  type Choice,
+  type Conflict,
+  type DraftItem,
+  type ItemParts,
+  type ItemValue,
+  type NewContactOptions,
+  type Operation,
+  type Replayed,
+  type WriteStamp,
+} from './contacts/edit.js';
 export {
   ContactDirectory,
   entryOf,

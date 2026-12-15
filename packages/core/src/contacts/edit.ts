@@ -1,0 +1,722 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+/**
+ * Editing a contact (M4, 5.5). An editor works on the items of a vCard
+ * (R-DATA-13 to R-DATA-15); what it changes is recorded as operations on
+ * the items of the base, the version it started from (R-UX-1). Replayed on
+ * the base, the operations give the edited card, in which only the lines of
+ * the changed items differ (R-DATA-1, R-DATA-3). Replayed on a newer
+ * version from the server, they merge the edit into it, or report the
+ * conflicts where both changed the same item (R-UX-2). The maintained
+ * properties are set apart, at the write (R-DATA-6, R-DATA-9).
+ *
+ * Properties outside {@link EDITABLE_PROPERTIES}, and items an operation
+ * does not name, are never touched.
+ */
+
+import { sameName, type Component, type Property } from '../model/content-line.js';
+import { component, firstProperty, parameterValues, property as newProperty, withParameter, withValue } from '../model/edit.js';
+import { decodeText, encodeText, sanitiseInput, splitValue } from '../model/text.js';
+import { decodeUriValue } from './values.js';
+import { appleLabels, isPreferred, labelOf, type Label } from './vcard.js';
+
+/**
+ * An item's value as an editor shows it: the components of a structured
+ * value (N, ADR, ORG, GENDER), each a list of texts. A list (NICKNAME,
+ * CATEGORIES) is one component; any other value is one component of one
+ * text. Texts are unescaped; a telephone URI is shown without `tel:`.
+ */
+export type ItemParts = readonly (readonly string[])[];
+
+export interface ItemValue {
+  readonly parts: ItemParts;
+  readonly label: Label;
+  readonly preferred: boolean;
+}
+
+/** An editable item of a contact: one property. */
+export interface DraftItem extends ItemValue {
+  /** The property, upper-cased: `TEL`, `X-ABDATE`. */
+  readonly property: string;
+  /** Its position among the base's items of the same property; `undefined` for an item the edit adds. */
+  readonly origin: number | undefined;
+}
+
+/** What an edit did to one item (R-UX-1). */
+export type Operation =
+  | { readonly kind: 'add'; readonly property: string; readonly after: ItemValue }
+  | {
+      readonly kind: 'change';
+      readonly property: string;
+      readonly ordinal: number;
+      readonly before: ItemValue;
+      readonly after: ItemValue;
+    }
+  | { readonly kind: 'remove'; readonly property: string; readonly ordinal: number; readonly before: ItemValue };
+
+/** An operation that the other version contradicts (R-UX-2). */
+export interface Conflict {
+  /** The operation's index in the list replayed. */
+  readonly operation: number;
+  readonly property: string;
+  /** The item before the edit; `undefined` when the edit added it. */
+  readonly base: ItemValue | undefined;
+  /** The edit's value; `undefined` when the edit removed the item. */
+  readonly mine: ItemValue | undefined;
+  /** The other version's value; `undefined` when it removed the item. */
+  readonly theirs: ItemValue | undefined;
+  /** Whether "keep both" applies: a property that may hold several items. */
+  readonly several: boolean;
+}
+
+/** How the user settles a conflict (R-UX-4). "both" keeps the other version's item and adds the edit's. */
+export type Choice = 'mine' | 'theirs' | 'both';
+
+export interface Replayed {
+  readonly card: Component;
+  /** Conflicts without a choice; their operations were not applied. */
+  readonly conflicts: readonly Conflict[];
+  /** Whether the card differs from the version replayed on. */
+  readonly changed: boolean;
+}
+
+/** What a write stamps on a card (R-DATA-6, R-DATA-9). */
+export interface WriteStamp {
+  readonly now: Date;
+  /** The PRODID value, from `productId()`. */
+  readonly product: string;
+}
+
+type Shape = 'text' | 'list' | 'structured' | 'verbatim' | 'tel-uri';
+
+const TEXT: ReadonlySet<string> = new Set([
+  'FN',
+  'TITLE',
+  'ROLE',
+  'NOTE',
+  'EMAIL',
+  'X-ABRELATEDNAMES',
+  'X-PHONETIC-FIRST-NAME',
+  'X-PHONETIC-MIDDLE-NAME',
+  'X-PHONETIC-LAST-NAME',
+  'X-PHONETIC-ORG',
+]);
+const LISTS: ReadonlySet<string> = new Set(['NICKNAME', 'CATEGORIES']);
+const STRUCTURED: ReadonlySet<string> = new Set(['N', 'ADR', 'ORG', 'GENDER']);
+const LINKS: ReadonlySet<string> = new Set(['URL', 'IMPP', 'SOCIALPROFILE', 'X-SOCIALPROFILE']);
+const DATES: ReadonlySet<string> = new Set(['BDAY', 'ANNIVERSARY', 'X-ABDATE']);
+/** Components a structured value always has, so that readers find each in its place. */
+const COMPONENTS: ReadonlyMap<string, number> = new Map([
+  ['N', 5],
+  ['ADR', 7],
+]);
+
+/** The properties an editor offers; every other one is kept as received. */
+export const EDITABLE_PROPERTIES: ReadonlySet<string> = new Set([...TEXT, ...LISTS, ...STRUCTURED, ...LINKS, ...DATES, 'TEL', 'RELATED']);
+
+/** Properties that hold one item at most: a second one is a conflict, not an addition. */
+export const SINGLE_PROPERTIES: ReadonlySet<string> = new Set([
+  'FN',
+  'N',
+  'BDAY',
+  'ANNIVERSARY',
+  'GENDER',
+  'X-PHONETIC-FIRST-NAME',
+  'X-PHONETIC-MIDDLE-NAME',
+  'X-PHONETIC-LAST-NAME',
+  'X-PHONETIC-ORG',
+]);
+
+/** Apple's properties that only qualify the other properties of their group. */
+const QUALIFIERS: ReadonlySet<string> = new Set(['X-ABLABEL', 'X-ABADR']);
+
+function upper(name: string): string {
+  return name.toUpperCase();
+}
+
+function valueType(property: Property): string | undefined {
+  return parameterValues(property, 'VALUE')[0]?.trim().toLowerCase();
+}
+
+function isEncoded(property: Property): boolean {
+  return parameterValues(property, 'ENCODING').length > 0;
+}
+
+function hasTelScheme(value: string): boolean {
+  return value.trimStart().slice(0, 4).toLowerCase() === 'tel:';
+}
+
+function shapeOf(property: Property): Shape | undefined {
+  if (isEncoded(property)) return undefined;
+  const name = upper(property.name);
+  if (TEXT.has(name)) return 'text';
+  if (LISTS.has(name)) return 'list';
+  if (STRUCTURED.has(name)) return 'structured';
+  if (LINKS.has(name)) return 'verbatim';
+  if (DATES.has(name)) return valueType(property) === 'text' ? 'text' : 'verbatim';
+  if (name === 'TEL') return valueType(property) === 'uri' || hasTelScheme(property.value) ? 'tel-uri' : 'text';
+  if (name === 'RELATED') return valueType(property) === 'text' ? 'text' : 'verbatim';
+  return undefined;
+}
+
+/** The shape of an item the edit adds: telephone numbers and related people as text. */
+function newShape(name: string): Shape {
+  if (name === 'TEL' || name === 'RELATED') return 'text';
+  return TEXT.has(name) ? 'text' : LISTS.has(name) ? 'list' : STRUCTURED.has(name) ? 'structured' : 'verbatim';
+}
+
+function decode(shape: Shape, value: string): ItemParts {
+  switch (shape) {
+    case 'text':
+      return [[decodeText(value)]];
+    case 'list':
+      return [splitValue(value, ',').map(decodeText)];
+    case 'structured':
+      return splitValue(value, ';').map((part) => splitValue(part, ',').map(decodeText));
+    case 'verbatim':
+      return [[decodeUriValue(value)]];
+    case 'tel-uri': {
+      const uri = decodeUriValue(value).trim();
+      return [[hasTelScheme(uri) ? uri.slice(4) : uri]];
+    }
+  }
+}
+
+/** One line of user input: no control characters (R-DATA-8), no line breaks. */
+function oneLine(text: string): string {
+  return sanitiseInput(text).replaceAll('\r', ' ').replaceAll('\n', ' ').trim();
+}
+
+function only(parts: ItemParts): string {
+  return parts[0]?.[0] ?? '';
+}
+
+function encode(shape: Shape, name: string, parts: ItemParts): string {
+  const text = (value: string) => encodeText(sanitiseInput(value));
+  switch (shape) {
+    case 'text':
+      return text(only(parts));
+    case 'list':
+      return (parts[0] ?? []).map(text).join(',');
+    case 'structured': {
+      const minimum = COMPONENTS.get(name) ?? 1;
+      const components = parts.map((part) => part.map(text).join(','));
+      while (components.length < minimum) components.push('');
+      // GENDER and ORG drop their empty trailing components.
+      while (components.length > minimum && components.at(-1) === '') components.pop();
+      return components.join(';');
+    }
+    case 'verbatim':
+      return oneLine(only(parts));
+    case 'tel-uri': {
+      const typed = oneLine(only(parts));
+      const bare = hasTelScheme(typed) ? typed.slice(4) : typed;
+      return `tel:${bare.split(/\s+/u).filter((part) => part !== '').join('-')}`;
+    }
+  }
+}
+
+function sameParts(a: ItemParts, b: ItemParts): boolean {
+  return a.length === b.length && a.every((part, i) => {
+    const other = b[i];
+    return other !== undefined && part.length === other.length && part.every((value, j) => value === other[j]);
+  });
+}
+
+function sameLabel(a: Label, b: Label): boolean {
+  const types = (label: Label) => [...new Set(label.types.map((type) => type.toLowerCase()))].sort().join(',');
+  return a.custom === b.custom && types(a) === types(b);
+}
+
+/** Whether two values are the same item: same parts, label and preference. */
+export function sameItem(a: ItemValue, b: ItemValue): boolean {
+  return a.preferred === b.preferred && sameParts(a.parts, b.parts) && sameLabel(a.label, b.label);
+}
+
+function isEmpty(value: ItemValue): boolean {
+  return value.parts.every((part) => part.every((text) => text.trim() === ''));
+}
+
+interface Located {
+  readonly index: number;
+  readonly property: Property;
+  readonly shape: Shape;
+  readonly value: ItemValue;
+}
+
+/** The editable items of a card, by property, in order. */
+function locate(card: Component): Map<string, Located[]> {
+  const labels = appleLabels(card);
+  const items = new Map<string, Located[]>();
+  card.children.forEach((child, index) => {
+    if (child.kind !== 'property') return;
+    const shape = shapeOf(child);
+    if (shape === undefined) return;
+    const name = upper(child.name);
+    const value: ItemValue = {
+      parts: decode(shape, child.value),
+      label: labelOf(child, labels, undefined),
+      preferred: isPreferred(child),
+    };
+    let list = items.get(name);
+    if (list === undefined) {
+      list = [];
+      items.set(name, list);
+    }
+    list.push({ index, property: child, shape, value });
+  });
+  return items;
+}
+
+/** The editable items of a card, in the card's order, each with its origin. */
+export function draftItems(card: Component): DraftItem[] {
+  const items: { readonly index: number; readonly item: DraftItem }[] = [];
+  for (const [property, list] of locate(card)) {
+    list.forEach((located, origin) => items.push({ index: located.index, item: { ...located.value, property, origin } }));
+  }
+  return items.sort((a, b) => a.index - b.index).map(({ item }) => item);
+}
+
+function valueOf(item: ItemValue): ItemValue {
+  return { parts: item.parts, label: item.label, preferred: item.preferred };
+}
+
+/**
+ * The operations that turn the base's items into the edited ones (R-UX-1):
+ * an edited item with an origin changes the base's item at that origin, an
+ * item without one is added, and a base item that no edited item names is
+ * removed. Items left as they were give no operation.
+ *
+ * @throws RangeError if an origin names no base item, or names one twice
+ */
+export function editOperations(base: readonly DraftItem[], edited: readonly DraftItem[]): Operation[] {
+  const key = (property: string, origin: number) => `${upper(property)}\n${String(origin)}`;
+  const originals = new Map<string, DraftItem>();
+  for (const item of base) {
+    if (item.origin !== undefined) originals.set(key(item.property, item.origin), item);
+  }
+  const named = new Set<string>();
+  const operations: Operation[] = [];
+  for (const item of edited) {
+    const property = upper(item.property);
+    if (item.origin === undefined) {
+      if (!isEmpty(item)) operations.push({ kind: 'add', property, after: valueOf(item) });
+      continue;
+    }
+    const k = key(property, item.origin);
+    const before = originals.get(k);
+    if (before === undefined || named.has(k)) {
+      throw new RangeError(`The edit names ${property} ${String(item.origin)}, which the base has not, or twice`);
+    }
+    named.add(k);
+    if (!sameItem(before, item)) {
+      operations.push({ kind: 'change', property, ordinal: item.origin, before: valueOf(before), after: valueOf(item) });
+    }
+  }
+  for (const item of base) {
+    if (item.origin !== undefined && !named.has(key(item.property, item.origin))) {
+      operations.push({ kind: 'remove', property: upper(item.property), ordinal: item.origin, before: valueOf(item) });
+    }
+  }
+  return operations;
+}
+
+/**
+ * Pairs the base's items of one property with the other version's (R-UX-2):
+ * by content first, then by position, among the other version's items that
+ * match no base item - those it changed. A base item left without a pair
+ * was removed by the other version.
+ */
+function match(base: readonly Located[], other: readonly Located[]): (number | undefined)[] {
+  const pairs: (number | undefined)[] = base.map(() => undefined);
+  const used = new Set<number>();
+  base.forEach((item, i) => {
+    const same = other[i];
+    if (same !== undefined && sameItem(same.value, item.value)) {
+      pairs[i] = i;
+      used.add(i);
+    }
+  });
+  base.forEach((item, i) => {
+    if (pairs[i] !== undefined) return;
+    const j = other.findIndex((candidate, k) => !used.has(k) && sameItem(candidate.value, item.value));
+    if (j >= 0) {
+      pairs[i] = j;
+      used.add(j);
+    }
+  });
+  base.forEach((_item, i) => {
+    const candidate = other[i];
+    if (pairs[i] !== undefined || candidate === undefined || used.has(i)) return;
+    if (!base.some((b) => sameItem(b.value, candidate.value))) {
+      pairs[i] = i;
+      used.add(i);
+    }
+  });
+  return pairs;
+}
+
+function versionOf(card: Component): 3 | 4 {
+  return firstProperty(card, 'VERSION')?.value.trim() === '4.0' ? 4 : 3;
+}
+
+/** Apple's form of a standard label: `_$!<Spouse>!$_`. */
+function appleStandard(type: string): string {
+  return `_$!<${type.charAt(0).toUpperCase()}${type.slice(1)}>!$_`;
+}
+
+function typeValues(property: Property): string[] {
+  return parameterValues(property, 'TYPE')
+    .flatMap((value) => value.split(','))
+    .map((value) => value.trim())
+    .filter((value) => value !== '');
+}
+
+/** The changes of one replay, applied together to the card's children. */
+class Plan {
+  readonly #card: Component;
+  readonly #version: 3 | 4;
+  readonly #replacements = new Map<number, Property[]>();
+  readonly #removals = new Set<number>();
+  /** New items, inserted after the child of that index (-1: at the end). */
+  readonly #additions = new Map<number, Property[]>();
+  /** New value of a group's Apple label, or `null` to remove it. */
+  readonly #labels = new Map<string, string | null>();
+  readonly #labelled: ReadonlySet<string>;
+  #nextGroup: number;
+  #changes = 0;
+
+  constructor(card: Component) {
+    this.#card = card;
+    this.#version = versionOf(card);
+    const labelled = new Set<string>();
+    let highest = 0;
+    for (const child of card.children) {
+      if (child.kind !== 'property' || child.group === undefined) continue;
+      if (sameName(child.name, 'X-ABLABEL')) labelled.add(child.group.toLowerCase());
+      const number = /^item(\d{1,9})$/iu.exec(child.group)?.[1];
+      if (number !== undefined) highest = Math.max(highest, Number(number));
+    }
+    this.#labelled = labelled;
+    this.#nextGroup = highest + 1;
+  }
+
+  get changed(): boolean {
+    return this.#changes > 0;
+  }
+
+  change(item: Located, after: ItemValue): void {
+    let property = item.property;
+    if (!sameParts(item.value.parts, after.parts)) {
+      property = withValue(property, encode(item.shape, upper(property.name), after.parts));
+    }
+    let lines: Property[] = [];
+    if (!sameLabel(item.value.label, after.label)) {
+      ({ property, lines } = this.#label(property, after));
+    } else if (item.value.preferred !== after.preferred) {
+      property = this.#prefer(property, after.preferred);
+    }
+    this.#replacements.set(item.index, [property, ...lines]);
+    this.#changes++;
+  }
+
+  remove(item: Located): void {
+    this.#removals.add(item.index);
+    this.#changes++;
+  }
+
+  add(name: string, after: ItemValue): void {
+    const shape = newShape(name);
+    let property = newProperty(name, encode(shape, name, after.parts));
+    if (name === 'RELATED' && this.#version === 4) property = withParameter(property, 'VALUE', ['text']);
+    const labelled = this.#label(property, after);
+    let anchor = -1;
+    this.#card.children.forEach((child, index) => {
+      if (child.kind === 'property' && sameName(child.name, name)) anchor = index;
+    });
+    // After the last item of the same property, and the lines of its group.
+    const last = this.#card.children[anchor];
+    if (last?.kind === 'property' && last.group !== undefined) {
+      const group = last.group.toLowerCase();
+      for (let i = anchor + 1; i < this.#card.children.length; i++) {
+        const next = this.#card.children[i];
+        if (next?.kind !== 'property' || next.group?.toLowerCase() !== group) break;
+        anchor = i;
+      }
+    }
+    const list = this.#additions.get(anchor) ?? [];
+    list.push(labelled.property, ...labelled.lines);
+    this.#additions.set(anchor, list);
+    this.#changes++;
+  }
+
+  /** Writes a label: Apple's label line for a custom label or an Apple property, TYPE otherwise (R-DATA-13). */
+  #label(target: Property, after: ItemValue): { property: Property; lines: Property[] } {
+    const name = upper(target.name);
+    const apple = name.startsWith('X-AB');
+    const first = after.label.types[0];
+    const text = after.label.custom ?? (apple && first !== undefined ? appleStandard(first) : undefined);
+    let property = target;
+    const lines: Property[] = [];
+    let types: string[] = [];
+    const group = property.group?.toLowerCase();
+    if (text !== undefined) {
+      const encoded = encodeText(oneLine(text));
+      if (group !== undefined && this.#labelled.has(group)) {
+        this.#labels.set(group, encoded);
+      } else {
+        const named = property.group ?? `item${String(this.#nextGroup++)}`;
+        property = { ...property, group: named, raw: undefined };
+        lines.push(newProperty('X-ABLabel', encoded, { group: named }));
+      }
+    } else {
+      types = after.label.types.map((type) => oneLine(type).toLowerCase()).filter((type) => type !== '');
+      if (group !== undefined && this.#labelled.has(group)) this.#labels.set(group, null);
+    }
+    // R-DATA-16: e-mail addresses keep their INTERNET type in vCard 3.0.
+    if (name === 'EMAIL' && (this.#version === 3 || typeValues(target).some((t) => t.toLowerCase() === 'internet'))) types.push('internet');
+    if (this.#version === 3 && after.preferred) types.push('pref');
+    types = [...new Set(types)];
+    const current = typeValues(target).map((t) => t.toLowerCase());
+    if (current.length !== types.length || current.some((t) => !types.includes(t))) {
+      property = withParameter(property, 'TYPE', types.length > 0 ? types : undefined);
+    }
+    if (this.#version === 4) property = this.#prefer(property, after.preferred);
+    return { property, lines };
+  }
+
+  /** Marks the item preferred or not: `TYPE=pref` in 3.0, `PREF=1` in 4.0. */
+  #prefer(target: Property, preferred: boolean): Property {
+    let property = target;
+    const types = typeValues(property);
+    const others = types.filter((type) => type.toLowerCase() !== 'pref');
+    if (this.#version === 3 && preferred && others.length === types.length) {
+      property = withParameter(property, 'TYPE', [...types, 'pref']);
+    } else if (!preferred && others.length !== types.length) {
+      property = withParameter(property, 'TYPE', others.length > 0 ? others : undefined);
+    }
+    if (this.#version === 4) {
+      const pref = parameterValues(property, 'PREF').some((value) => value.trim() === '1');
+      if (preferred && !pref) property = withParameter(property, 'PREF', ['1']);
+      if (!preferred && parameterValues(property, 'PREF').length > 0) property = withParameter(property, 'PREF', undefined);
+    }
+    return property;
+  }
+
+  build(): Component {
+    // Groups whose last item goes: their label and address format go too.
+    const kept = new Map<string, number>();
+    const count = (child: Property | Component, index: number) => {
+      if (child.kind !== 'property' || child.group === undefined || QUALIFIERS.has(upper(child.name)) || this.#removals.has(index)) return;
+      const group = child.group.toLowerCase();
+      kept.set(group, (kept.get(group) ?? 0) + 1);
+    };
+    this.#card.children.forEach(count);
+
+    const children: (Property | Component)[] = [];
+    this.#card.children.forEach((child, index) => {
+      const replacement = this.#replacements.get(index);
+      if (this.#removals.has(index)) {
+        // Removed.
+      } else if (replacement !== undefined) {
+        children.push(...replacement);
+      } else if (child.kind === 'property' && child.group !== undefined && QUALIFIERS.has(upper(child.name))) {
+        const group = child.group.toLowerCase();
+        const label = this.#labels.get(group);
+        if ((kept.get(group) ?? 0) === 0 && this.#removalTouches(group)) {
+          // An orphaned qualifier.
+        } else if (sameName(child.name, 'X-ABLABEL') && label !== undefined) {
+          if (label !== null) children.push(withValue(child, label));
+        } else {
+          children.push(child);
+        }
+      } else {
+        children.push(child);
+      }
+      children.push(...(this.#additions.get(index) ?? []));
+    });
+    children.push(...(this.#additions.get(-1) ?? []));
+    return { ...this.#card, children };
+  }
+
+  #removalTouches(group: string): boolean {
+    for (const index of this.#removals) {
+      const child = this.#card.children[index];
+      if (child?.kind === 'property' && child.group?.toLowerCase() === group) return true;
+    }
+    return false;
+  }
+}
+
+/**
+ * Replays an edit's operations on `target` (R-UX-2): the base itself for a
+ * plain edit, or the server's newer version after a failed precondition.
+ * An operation applies when the other version left its item as the base had
+ * it; it is a no-op when the other version made the same change; otherwise
+ * it is a conflict, settled by `choices` (by operation index) or reported.
+ */
+export function replay(
+  base: Component,
+  target: Component,
+  operations: readonly Operation[],
+  choices: ReadonlyMap<number, Choice> = new Map(),
+): Replayed {
+  const before = locate(base);
+  const items = locate(target);
+  const pairs = new Map<string, (number | undefined)[]>();
+  const paired = (property: string, ordinal: number): Located | undefined => {
+    let list = pairs.get(property);
+    if (list === undefined) {
+      list = match(before.get(property) ?? [], items.get(property) ?? []);
+      pairs.set(property, list);
+    }
+    const j = list[ordinal];
+    return j === undefined ? undefined : items.get(property)?.[j];
+  };
+  const plan = new Plan(target);
+  const conflicts: Conflict[] = [];
+
+  operations.forEach((operation, n) => {
+    const property = upper(operation.property);
+    const several = !SINGLE_PROPERTIES.has(property);
+    const choice = choices.get(n);
+    const conflict = (theirs: ItemValue | undefined): void => {
+      conflicts.push({
+        operation: n,
+        property,
+        base: operation.kind === 'add' ? undefined : operation.before,
+        mine: operation.kind === 'remove' ? undefined : operation.after,
+        theirs,
+        several,
+      });
+    };
+    switch (operation.kind) {
+      case 'add': {
+        if (isEmpty(operation.after)) return;
+        const existing = items.get(property) ?? [];
+        const present = existing[0];
+        if (!several && present !== undefined) {
+          if (sameItem(present.value, operation.after)) return;
+          if (choice === undefined) conflict(present.value);
+          else if (choice === 'mine') plan.change(present, operation.after);
+          return;
+        }
+        // The same item added on both sides is added once.
+        const had = before.get(property) ?? [];
+        const added = existing.some((item) => sameItem(item.value, operation.after) && !had.some((b) => sameItem(b.value, operation.after)));
+        if (!added) plan.add(property, operation.after);
+        return;
+      }
+      case 'change': {
+        const found = paired(property, operation.ordinal);
+        if (found !== undefined && sameItem(found.value, operation.before)) {
+          plan.change(found, operation.after);
+        } else if (found !== undefined && sameItem(found.value, operation.after)) {
+          // The same change on both sides.
+        } else if (choice === undefined) {
+          conflict(found?.value);
+        } else if (choice === 'mine') {
+          if (found === undefined) plan.add(property, operation.after);
+          else plan.change(found, operation.after);
+        } else if (choice === 'both' && several) {
+          plan.add(property, operation.after);
+        }
+        return;
+      }
+      case 'remove': {
+        const found = paired(property, operation.ordinal);
+        if (found === undefined) return; // Removed on both sides.
+        if (sameItem(found.value, operation.before)) plan.remove(found);
+        else if (choice === undefined) conflict(found.value);
+        else if (choice === 'mine') plan.remove(found);
+        return;
+      }
+    }
+  });
+
+  return { card: plan.changed ? plan.build() : target, conflicts, changed: plan.changed };
+}
+
+function revision(now: Date, version: 3 | 4): string {
+  const iso = `${now.toISOString().slice(0, 19)}Z`;
+  return version === 4 ? iso.replaceAll('-', '').replaceAll(':', '') : iso;
+}
+
+/**
+ * The card with the properties every write maintains: REV set to the time
+ * of the write (R-DATA-9), PRODID replaced where present (R-DATA-6).
+ */
+export function stamp(card: Component, { now, product }: WriteStamp): Component {
+  const rev = revision(now, versionOf(card));
+  let revised = false;
+  const children: (Property | Component)[] = [];
+  for (const child of card.children) {
+    if (child.kind === 'property' && sameName(child.name, 'PRODID')) {
+      children.push(withValue(child, encodeText(product)));
+    } else if (child.kind === 'property' && sameName(child.name, 'REV') && !revised) {
+      revised = true;
+      children.push(withValue(child, rev));
+    } else {
+      children.push(child);
+    }
+  }
+  if (!revised) children.push(newProperty('REV', rev));
+  return { ...card, children };
+}
+
+/** Edits a card: the operations replayed on it, then stamped, or the card itself when nothing changed. */
+export function editContact(card: Component, operations: readonly Operation[], write: WriteStamp): Component {
+  const { card: edited, changed } = replay(card, card, operations);
+  return changed ? stamp(edited, write) : card;
+}
+
+export interface NewContactOptions extends WriteStamp {
+  readonly version: '3.0' | '4.0';
+  /** A UUID from `crypto.randomUUID()` (R-DATA-5); written as a URN in vCard 4.0. */
+  readonly uid: string;
+}
+
+/** The text of a name for FN, when the user left it empty: from N, else the organisation, a nickname or an e-mail address. */
+function fallbackName(items: readonly ItemValue[], names: readonly string[]): string {
+  const find = (name: string) => items[names.indexOf(name)];
+  const n = find('N')?.parts;
+  if (n !== undefined) {
+    const [family = [], given = [], additional = [], prefixes = [], suffixes = []] = n;
+    const name = [...prefixes, ...given, ...additional, ...family, ...suffixes].map((part) => part.trim()).filter((part) => part !== '').join(' ');
+    if (name !== '') return name;
+  }
+  for (const property of ['ORG', 'NICKNAME', 'EMAIL']) {
+    const text = find(property)?.parts.flat().map((part) => part.trim()).find((part) => part !== '');
+    if (text !== undefined) return text;
+  }
+  return '';
+}
+
+/**
+ * A new contact (R-DATA-5, R-DATA-10): VERSION, PRODID and UID, the items,
+ * FN (required in both versions) and, in vCard 3.0, N (required there),
+ * then REV.
+ */
+export function newContact(items: readonly DraftItem[], options: NewContactOptions): Component {
+  const v4 = options.version === '4.0';
+  let card = component('VCARD', [
+    newProperty('VERSION', options.version),
+    newProperty('PRODID', encodeText(options.product)),
+    newProperty('UID', v4 ? `urn:uuid:${options.uid}` : options.uid),
+  ]);
+  const names = items.map((item) => upper(item.property));
+  const values = items.map(valueOf);
+  const operations: Operation[] = items.map((item) => ({ kind: 'add', property: upper(item.property), after: valueOf(item) }));
+  const fn = values[names.indexOf('FN')];
+  if (fn === undefined || isEmpty(fn)) {
+    operations.unshift({ kind: 'add', property: 'FN', after: { parts: [[fallbackName(values, names)]], label: { types: [], custom: undefined }, preferred: false } });
+  }
+  card = replay(card, card, operations).card;
+  if (!v4 && firstProperty(card, 'N') === undefined) {
+    card = { ...card, children: [...card.children, newProperty('N', ';;;;')] };
+  }
+  // FN may be empty only when nothing names the contact; it must be present.
+  if (firstProperty(card, 'FN') === undefined) card = { ...card, children: [...card.children, newProperty('FN', '')] };
+  return stamp(card, options);
+}
