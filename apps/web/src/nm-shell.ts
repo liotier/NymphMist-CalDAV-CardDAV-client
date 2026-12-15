@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { Session } from '@nymphmist/core';
+import { indexedDbCacheProvider, Session, webTabs } from '@nymphmist/core';
 import { domXmlParser, Messages, SessionController } from '@nymphmist/elements';
 import { css, html, LitElement, nothing } from 'lit';
 import { type AppConfig, type ConfigLoad, DEFAULT_TITLE, loadConfig } from './config.js';
 import { tabCredentialStore } from './credential-store.js';
+import { startRefreshTriggers } from './refresh-triggers.js';
+
+/** The channel on which the tabs of this origin speak (R-ARCH-8). */
+const TABS_CHANNEL = 'nymphmist';
 
 type ShellState = { readonly kind: 'starting' } | { readonly kind: 'ready'; readonly config: AppConfig } | Exclude<ConfigLoad, { kind: 'loaded' }>;
 
@@ -15,11 +19,19 @@ type ShellState = { readonly kind: 'starting' } | { readonly kind: 'ready'; read
  * sign-in form until the session is signed in (7.2), then the collections
  * found (7.3). An invalid configuration stops the application with an
  * explicit message, the technical detail behind a disclosure (R-SIGN-1).
+ *
+ * The session keeps its data in IndexedDB and coordinates with the other
+ * tabs (2.5, R-ARCH-8); the shell refreshes it on the triggers of
+ * R-PROTO-20, asks for the password again over the current screen after a
+ * 401 (R-SIGN-10), and offers to forget the data kept on this browser
+ * (R-SIGN-11).
  */
 export class NmShell extends LitElement {
   static override properties = {
     state: { state: true },
     session: { state: true },
+    forgetting: { state: true },
+    dismissed: { state: true },
   };
 
   static override styles = css`
@@ -49,22 +61,75 @@ export class NmShell extends LitElement {
       align-items: center;
       gap: 0.75rem;
     }
+    main {
+      display: grid;
+      align-content: start;
+      gap: 1rem;
+    }
+    .forget {
+      max-inline-size: 24rem;
+    }
+    .forget p {
+      font-size: 0.875rem;
+    }
+    dialog {
+      max-inline-size: min(28rem, calc(100vw - 2rem));
+    }
   `;
 
   declare state: ShellState;
   declare session: Session | undefined;
+  /** The outcome of "forget data on this browser", once asked. */
+  declare forgetting: 'running' | 'done' | 'failed' | undefined;
+  /** The user closed the re-authentication dialog; a button opens it again. */
+  declare dismissed: boolean;
   readonly #messages = new Messages();
   readonly #session = new SessionController(this);
+  #stopTriggers: (() => void) | undefined;
 
   constructor() {
     super();
     this.state = { kind: 'starting' };
+    this.forgetting = undefined;
+    this.dismissed = false;
   }
 
   override connectedCallback(): void {
     super.connectedCallback();
     if (this.state.kind === 'starting') {
       void this.#start();
+    } else {
+      this.#startTriggers();
+    }
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.#stopTriggers?.();
+    this.#stopTriggers = undefined;
+  }
+
+  protected override willUpdate(): void {
+    if (!this.#reauthenticating()) {
+      this.dismissed = false;
+    }
+    if (this.#session.state?.status === 'signed-in') {
+      this.forgetting = undefined;
+    }
+  }
+
+  protected override updated(): void {
+    // The dialog follows the session: open while the password is asked for
+    // again, unless the user closed it; closed otherwise.
+    const dialog = this.renderRoot.querySelector('dialog');
+    if (dialog === null) {
+      return;
+    }
+    const asked = this.#reauthenticating();
+    if (asked && !this.dismissed && !dialog.open) {
+      dialog.showModal();
+    } else if (!asked && dialog.open) {
+      dialog.close();
     }
   }
 
@@ -79,9 +144,36 @@ export class NmShell extends LitElement {
       fetch: (input, init) => fetch(input, init),
       xml: domXmlParser,
       credentialStore: tabCredentialStore(sessionStorage),
+      cache: indexedDbCacheProvider(indexedDB),
+      tabs: webTabs(navigator.locks, new BroadcastChannel(TABS_CHANNEL)),
     });
     this.state = { kind: 'ready', config: load.config };
+    this.#startTriggers();
     await this.session.resume();
+  }
+
+  #startTriggers(): void {
+    const session = this.session;
+    if (session === undefined || this.#stopTriggers !== undefined) {
+      return;
+    }
+    this.#stopTriggers = startRefreshTriggers(
+      {
+        document,
+        window,
+        setInterval: (handler, ms) => setInterval(handler, ms),
+        clearInterval: (id) => {
+          clearInterval(id as ReturnType<typeof setInterval>);
+        },
+        now: () => Date.now(),
+      },
+      () => void session.refresh(),
+    );
+  }
+
+  #reauthenticating(): boolean {
+    const state = this.#session.state;
+    return state?.status === 'signed-in' && state.reauthentication !== undefined;
   }
 
   override render() {
@@ -107,8 +199,18 @@ export class NmShell extends LitElement {
         return nothing;
       case 'ready':
         return this.#session.state?.status === 'signed-in'
-          ? html`<nm-collection-list .session=${this.session} .messages=${t}></nm-collection-list>`
-          : html`<nm-sign-in .session=${this.session} .messages=${t}></nm-sign-in>`;
+          ? html`
+              <nm-sync-status .session=${this.session} .messages=${t}></nm-sync-status>
+              <nm-collection-list .session=${this.session} .messages=${t}></nm-collection-list>
+              <dialog aria-label=${t.format('reauth.heading')} @close=${this.#dialogClosed}>
+                <nm-sign-in reauthenticate .session=${this.session} .messages=${t}></nm-sign-in>
+                <p><button type="button" @click=${this.#signOut}>${t.format('shell.sign-out')}</button></p>
+              </dialog>
+            `
+          : html`
+              <nm-sign-in .session=${this.session} .messages=${t}></nm-sign-in>
+              ${this.#renderForget()}
+            `;
       default:
         return html`
           <div role="alert">
@@ -132,13 +234,56 @@ export class NmShell extends LitElement {
     return html`
       <div class="account">
         <span>${t.format('shell.signed-in-as', { user: state.username })}</span>
+        ${state.reauthentication !== undefined && this.dismissed
+          ? html`<button type="button" @click=${this.#reopen}>${t.format('reauth.heading')}</button>`
+          : nothing}
         <button type="button" @click=${this.#signOut}>${t.format('shell.sign-out')}</button>
       </div>
     `;
   }
 
+  #renderForget() {
+    const t = this.#messages;
+    return html`
+      <section class="forget">
+        <button type="button" ?disabled=${this.forgetting === 'running'} @click=${this.#forget} aria-describedby="forget-hint">
+          ${t.format('shell.forget')}
+        </button>
+        <p id="forget-hint">${t.format('shell.forget.hint')}</p>
+        <p role="status">${this.forgetting === 'done' ? t.format('shell.forget.done') : nothing}</p>
+        ${this.forgetting === 'failed' ? html`<p role="alert">${t.format('shell.forget.failed')}</p>` : nothing}
+      </section>
+    `;
+  }
+
   #signOut(): void {
+    this.forgetting = undefined;
     this.session?.signOut();
+  }
+
+  async #forget(): Promise<void> {
+    const session = this.session;
+    if (session === undefined) {
+      return;
+    }
+    this.forgetting = 'running';
+    try {
+      await session.forgetLocalData();
+      this.forgetting = 'done';
+    } catch {
+      this.forgetting = 'failed';
+    }
+  }
+
+  #dialogClosed(): void {
+    // Closed by the user (Escape) while the password is still asked for.
+    if (this.#reauthenticating()) {
+      this.dismissed = true;
+    }
+  }
+
+  #reopen(): void {
+    this.dismissed = false;
   }
 
   #renderConfigDetail(failure: Exclude<ConfigLoad, { kind: 'loaded' }>) {

@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { discover, type CollectionInfo, type Principal } from '../dav/discovery.js';
+import { discover, readPrincipal, type CollectionInfo, type Principal } from '../dav/discovery.js';
 import { DavError } from '../dav/errors.js';
+import { hrefKey } from '../dav/href.js';
 import { DavTransport, type Credentials } from '../dav/transport.js';
 import type { XmlParser } from '../dav/xml.js';
+import { MemoryCache, memoryCacheProvider, type AccountCache, type CacheProvider } from '../sync/cache.js';
+import { databaseName } from '../sync/indexeddb-store.js';
+import { refresh, type RefreshResult } from '../sync/sync.js';
+import { singleTab, type TabCoordinator, type TabMessage } from './tabs.js';
 
 /**
  * Where the credentials of a session are kept between page loads: memory
@@ -25,6 +30,10 @@ export interface SessionOptions {
   readonly credentialStore?: CredentialStore;
   /** Timeout of each request, in milliseconds; the transport's default otherwise. */
   readonly timeoutMs?: number;
+  /** Where synchronised data is kept (2.5); in memory, for this session only, otherwise. */
+  readonly cache?: CacheProvider;
+  /** Coordination with other tabs (R-ARCH-8); none otherwise. */
+  readonly tabs?: TabCoordinator;
 }
 
 export interface SignInOptions {
@@ -35,19 +44,83 @@ export interface SignInOptions {
   readonly start?: string | URL;
 }
 
+/** The last refresh of a signed-in session (R-ARCH-5). */
+export interface SyncStatus {
+  readonly running: boolean;
+  /** When the last refresh that succeeded ended. */
+  readonly lastSuccess: Date | undefined;
+  /** Why the last refresh failed; `undefined` after a success. */
+  readonly error: DavError | undefined;
+}
+
+/**
+ * The server refused the credentials during the session (R-SIGN-10): the
+ * password must be typed again, over the current screen.
+ */
+export type Reauthentication =
+  | { readonly status: 'needed' }
+  | { readonly status: 'checking' }
+  | { readonly status: 'failed'; readonly error: DavError };
+
+export interface SignedIn {
+  readonly status: 'signed-in';
+  readonly username: string;
+  readonly principal: Principal;
+  /** The collections of the last listing, by discovery or by a refresh. */
+  readonly collections: readonly CollectionInfo[];
+  /**
+   * Keys (`hrefKey`) of the collections the user chose to show (7.3), or
+   * `undefined` until the first choice: then every selectable collection is
+   * shown. Only shown collections are synchronised.
+   */
+  readonly shown: ReadonlySet<string> | undefined;
+  readonly sync: SyncStatus;
+  /** Grows whenever the cache changes, here or in another tab: views read it again. */
+  readonly revision: number;
+  readonly reauthentication: Reauthentication | undefined;
+}
+
 /** What a session is doing; every change is published to subscribers (R-ARCH-5). */
 export type SessionState =
   | { readonly status: 'signed-out' }
   | { readonly status: 'signing-in'; readonly username: string }
   | { readonly status: 'failed'; readonly username: string; readonly error: DavError }
-  | {
-      readonly status: 'signed-in';
-      readonly username: string;
-      readonly principal: Principal;
-      readonly collections: readonly CollectionInfo[];
-    };
+  | SignedIn;
+
+/** The local preference that holds the shown collections (7.3). */
+export const SHOWN_COLLECTIONS = 'shown-collections';
+
+/**
+ * Whether a collection can be shown: address books and event calendars.
+ * Task-only calendars are listed apart and never shown (7.3, R-DATA-21).
+ */
+export function isSelectable(collection: CollectionInfo): boolean {
+  return collection.kind === 'addressbook' || collection.eventCalendar;
+}
+
+/** Whether a collection is shown, given the user's choice (7.3). */
+export function isShown(shown: ReadonlySet<string> | undefined, collection: CollectionInfo): boolean {
+  return isSelectable(collection) && (shown === undefined || shown.has(hrefKey(collection.url)));
+}
 
 export type SessionListener = (state: SessionState) => void;
+
+/** What hangs off a signed-in account, for as long as it is signed in. */
+interface Account {
+  transport: DavTransport;
+  readonly cache: AccountCache;
+  /** Aborted at sign-out: requests in flight stop, late results are ignored. */
+  readonly ended: AbortController;
+  readonly stopListening: () => void;
+  /** Discovery's listing, which the first refresh reuses (R-PROTO-22). */
+  listing: readonly CollectionInfo[] | undefined;
+  refreshing: Promise<void> | undefined;
+  /**
+   * Counts the changes that a refresh must take into account (the choice of
+   * collections): a refresh that started before the last one runs again.
+   */
+  generation: number;
+}
 
 /**
  * One signed-in account and everything that hangs off it (R-ARCH-3,
@@ -60,14 +133,19 @@ export type SessionListener = (state: SessionState) => void;
 export class Session {
   readonly base: URL;
   readonly #options: SessionOptions;
+  readonly #cache: CacheProvider;
+  readonly #tabs: TabCoordinator;
   readonly #listeners = new Set<SessionListener>();
   #state: SessionState = { status: 'signed-out' };
   #attempt: AbortController | undefined;
+  #account: Account | undefined;
 
   constructor(options: SessionOptions) {
     // Validates the base once (HTTPS or loopback, no credentials in the URL).
     this.base = new DavTransport({ base: options.base, fetch: options.fetch, xml: options.xml }).base;
     this.#options = options;
+    this.#cache = options.cache ?? memoryCacheProvider();
+    this.#tabs = options.tabs ?? singleTab();
   }
 
   get state(): SessionState {
@@ -84,37 +162,53 @@ export class Session {
 
   /**
    * Signs in with `credentials`: discovery from the base (3.3), or from the
-   * advanced URL. A new sign-in cancels one in progress. On success the
-   * credentials are saved in the credential store; on failure the state
-   * carries the classified error (7.4) and the store is cleared of credentials
-   * that the server refused.
+   * advanced URL. A new sign-in cancels one in progress and ends the current
+   * account. On success the credentials are saved in the credential store,
+   * the account's cache is opened and a first refresh starts (R-PROTO-20);
+   * on failure the state carries the classified error (7.4) and the store
+   * is cleared of credentials that the server refused.
    */
   async signIn(credentials: Credentials, options: SignInOptions = {}): Promise<SessionState> {
     this.#attempt?.abort();
+    this.#endAccount();
     const attempt = new AbortController();
     this.#attempt = attempt;
     this.#set({ status: 'signing-in', username: credentials.username });
 
     try {
-      const transport = new DavTransport({
-        base: this.base,
-        credentials,
-        fetch: this.#options.fetch,
-        xml: this.#options.xml,
-        ...(this.#options.timeoutMs === undefined ? {} : { timeoutMs: this.#options.timeoutMs }),
-      });
+      const transport = this.#transport(credentials);
       const start = options.start === undefined ? undefined : [transport.resolve(options.start)];
       const discovery = await discover(transport, { signal: attempt.signal, ...(start === undefined ? {} : { candidates: start }) });
+      const cache = await this.#openCache(credentials.username);
+      const shown = readShown(await cache.preference(SHOWN_COLLECTIONS).catch(() => undefined));
       if (attempt.signal.aborted) {
+        cache.close();
         return this.#state;
       }
       this.#options.credentialStore?.save(credentials);
+      const account: Account = {
+        transport,
+        cache,
+        ended: new AbortController(),
+        stopListening: this.#tabs.listen((message) => {
+          void this.#heard(account, message);
+        }),
+        listing: discovery.collections,
+        refreshing: undefined,
+        generation: 0,
+      };
+      this.#account = account;
       this.#set({
         status: 'signed-in',
         username: credentials.username,
         principal: discovery.principal,
         collections: discovery.collections,
+        shown,
+        sync: { running: false, lastSuccess: undefined, error: undefined },
+        revision: 0,
+        reauthentication: undefined,
       });
+      void this.refresh();
     } catch (error) {
       if (attempt.signal.aborted) {
         return this.#state;
@@ -142,12 +236,214 @@ export class Session {
     return credentials === undefined ? undefined : this.signIn(credentials);
   }
 
-  /** Forgets the credentials, in memory and in the store (R-SIGN-11, R-SEC-10). */
+  /** Forgets the credentials, in memory and in the store (R-SIGN-11, R-SEC-10); the cache stays. */
   signOut(): void {
     this.#attempt?.abort();
     this.#attempt = undefined;
+    this.#endAccount();
     this.#options.credentialStore?.clear();
     this.#set({ status: 'signed-out' });
+  }
+
+  /**
+   * "Forget data on this browser" (R-SIGN-11): signs out, erases the cache
+   * of every account, and tells the other tabs, which sign out too, since a
+   * tab still signed in would fill the cache again.
+   */
+  async forgetLocalData(): Promise<void> {
+    this.signOut();
+    await this.#cache.forgetAll();
+    this.#tabs.announce({ type: 'forgotten' });
+  }
+
+  /**
+   * Refreshes the shown collections (R-PROTO-22), under a lock that the
+   * same account's refresh in another tab waits for (R-ARCH-8). A call while
+   * a refresh runs joins it. Failures are published in the state, never
+   * thrown; a 401 asks for the password again (R-SIGN-10).
+   */
+  refresh(): Promise<void> {
+    const account = this.#account;
+    if (account === undefined) {
+      return Promise.resolve();
+    }
+    account.refreshing ??= this.#refreshUntilDone(account);
+    return account.refreshing;
+  }
+
+  /** Records the user's choice of collections (7.3), locally, and synchronises those newly shown. */
+  async setShown(keys: Iterable<string>): Promise<void> {
+    const account = this.#account;
+    if (account === undefined) {
+      return;
+    }
+    const shown = new Set(keys);
+    await account.cache.setPreference(SHOWN_COLLECTIONS, [...shown]);
+    if (!this.#update(account, (state) => ({ ...state, shown }))) {
+      return;
+    }
+    this.#tabs.announce({ type: 'changed', cache: account.cache.name });
+    // A refresh in progress used the former choice: it runs again.
+    account.generation += 1;
+    await this.refresh();
+  }
+
+  /**
+   * Checks a password typed again after a 401 (R-SIGN-10), without leaving
+   * the signed-in state, so that nothing on screen is lost. On success the
+   * credentials are saved and a refresh starts.
+   */
+  async reauthenticate(password: string): Promise<SessionState> {
+    const account = this.#account;
+    const state = this.#state;
+    if (account === undefined || state.status !== 'signed-in') {
+      return this.#state;
+    }
+    const credentials = { username: state.username, password };
+    const transport = this.#transport(credentials);
+    this.#update(account, (current) => ({ ...current, reauthentication: { status: 'checking' } }));
+    try {
+      await readPrincipal(transport, state.principal.url, account.ended.signal);
+      if (account.ended.signal.aborted) {
+        return this.#state;
+      }
+      account.transport = transport;
+      this.#options.credentialStore?.save(credentials);
+      this.#update(account, (current) => ({ ...current, reauthentication: undefined, sync: { ...current.sync, error: undefined } }));
+      void this.refresh();
+    } catch (error) {
+      if (!account.ended.signal.aborted) {
+        const failure = asDavError(error);
+        this.#update(account, (current) => ({ ...current, reauthentication: { status: 'failed', error: failure } }));
+      }
+    }
+    return this.#state;
+  }
+
+  async #refreshUntilDone(account: Account): Promise<void> {
+    try {
+      let served: number;
+      do {
+        served = account.generation;
+        await this.#refreshOnce(account);
+      } while (account.generation !== served && !account.ended.signal.aborted);
+    } finally {
+      account.refreshing = undefined;
+    }
+  }
+
+  async #refreshOnce(account: Account): Promise<void> {
+    const signal = account.ended.signal;
+    const started = this.#update(account, (state) =>
+      state.reauthentication === undefined ? { ...state, sync: { ...state.sync, running: true } } : state,
+    );
+    if (started === undefined || started.reauthentication !== undefined) {
+      return;
+    }
+    let result: RefreshResult;
+    try {
+      result = await this.#tabs.exclusive(account.cache.name, () => {
+        // The lock may have been granted after a sign-out.
+        signal.throwIfAborted();
+        const listing = account.listing;
+        account.listing = undefined;
+        const homes = [...started.principal.calendarHomes, ...started.principal.addressbookHomes];
+        // The choice as it is now, after waiting for the lock.
+        const current = this.#state;
+        const shown = current.status === 'signed-in' ? current.shown : undefined;
+        return refresh(account.transport, account.cache, homes, {
+          signal,
+          filter: (collection) => isShown(shown, collection),
+          ...(listing === undefined ? {} : { collections: listing }),
+        });
+      });
+    } catch (error) {
+      if (signal.aborted) {
+        return;
+      }
+      const failure = asDavError(error);
+      if (failure.kind === 'unauthorized') {
+        this.#options.credentialStore?.clear();
+      }
+      this.#update(account, (state) => ({
+        ...state,
+        sync: { ...state.sync, running: false, error: failure },
+        ...(failure.kind === 'unauthorized' ? { reauthentication: { status: 'needed' } as const } : {}),
+      }));
+      return;
+    }
+    if (signal.aborted) {
+      return;
+    }
+    const changed =
+      result.forgotten.length > 0 || result.results.some((sync) => sync.fetched > 0 || sync.removed > 0 || sync.tokenReset);
+    this.#update(account, (state) => ({
+      ...state,
+      collections: result.collections,
+      sync: { running: false, lastSuccess: new Date(), error: undefined },
+      revision: changed ? state.revision + 1 : state.revision,
+    }));
+    if (changed) {
+      this.#tabs.announce({ type: 'changed', cache: account.cache.name });
+    }
+  }
+
+  /** Another tab spoke (R-ARCH-8). */
+  async #heard(account: Account, message: TabMessage): Promise<void> {
+    if (message.type === 'forgotten') {
+      if (this.#account === account) {
+        this.signOut();
+      }
+      return;
+    }
+    if (message.cache !== account.cache.name) {
+      return;
+    }
+    const shown = readShown(await account.cache.preference(SHOWN_COLLECTIONS).catch(() => undefined));
+    this.#update(account, (state) => ({ ...state, shown: shown ?? state.shown, revision: state.revision + 1 }));
+  }
+
+  async #openCache(username: string): Promise<AccountCache> {
+    try {
+      return await this.#cache.open(this.base, username);
+    } catch {
+      // IndexedDB may be unavailable or hold a newer schema than this
+      // version knows: the session works without keeping anything (R-ARCH-7).
+      return new MemoryCache(databaseName(this.base, username));
+    }
+  }
+
+  #transport(credentials: Credentials): DavTransport {
+    return new DavTransport({
+      base: this.base,
+      credentials,
+      fetch: this.#options.fetch,
+      xml: this.#options.xml,
+      ...(this.#options.timeoutMs === undefined ? {} : { timeoutMs: this.#options.timeoutMs }),
+    });
+  }
+
+  #endAccount(): void {
+    const account = this.#account;
+    this.#account = undefined;
+    if (account !== undefined) {
+      account.ended.abort();
+      account.stopListening();
+      account.cache.close();
+    }
+  }
+
+  /** Changes the signed-in state of `account`, if it is still the current one; returns the new state. */
+  #update(account: Account, change: (state: SignedIn) => SignedIn): SignedIn | undefined {
+    const state = this.#state;
+    if (this.#account !== account || state.status !== 'signed-in') {
+      return undefined;
+    }
+    const next = change(state);
+    if (next !== state) {
+      this.#set(next);
+    }
+    return next;
   }
 
   #set(state: SessionState): void {
@@ -158,10 +454,18 @@ export class Session {
   }
 }
 
-/** Every failure of a sign-in as a classified error (7.4). */
+/** The stored choice of collections, if it is one (7.3). */
+function readShown(value: unknown): ReadonlySet<string> | undefined {
+  if (!Array.isArray(value) || !value.every((key) => typeof key === 'string')) {
+    return undefined;
+  }
+  return new Set<string>(value);
+}
+
+/** Every failure of a sign-in or a refresh as a classified error (7.4). */
 function asDavError(error: unknown): DavError {
   if (error instanceof DavError) {
     return error;
   }
-  return new DavError('unexpected-response', 'Signing in failed unexpectedly', { cause: error });
+  return new DavError('unexpected-response', 'The operation failed unexpectedly', { cause: error });
 }

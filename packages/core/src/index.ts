@@ -110,6 +110,8 @@ export {
   type Principal,
 } from './dav/discovery.js';
 export { MemoryStore, type CollectionState, type StoreChange, type StoredObject, type SyncStore } from './sync/store.js';
+export { DATABASE_PREFIX, databaseName, IndexedDbStore, type PreferenceStore } from './sync/indexeddb-store.js';
+export { indexedDbCacheProvider, MemoryCache, memoryCacheProvider, type AccountCache, type CacheProvider } from './sync/cache.js';
 export {
   needsSync,
   refresh,
@@ -120,12 +122,19 @@ export {
   type SyncResult,
 } from './sync/sync.js';
 
-// Session (R-ARCH-3, R-ARCH-5).
+// Session and coordination between tabs (R-ARCH-3, R-ARCH-5, R-ARCH-8).
 export {
+  isSelectable,
+  isShown,
   Session,
+  SHOWN_COLLECTIONS,
   type CredentialStore,
+  type Reauthentication,
   type SessionListener,
   type SessionOptions,
   type SessionState,
+  type SignedIn,
   type SignInOptions,
+  type SyncStatus,
 } from './session/session.js';
+export { readTabMessage, singleTab, webTabs, type TabCoordinator, type TabMessage } from './session/tabs.js';

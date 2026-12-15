@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import type { CollectionInfo, Session } from '@nymphmist/core';
+import { hrefKey, isSelectable, isShown, type CollectionInfo, type Session, type SignedIn } from '@nymphmist/core';
 import { css, html, LitElement, nothing } from 'lit';
 import { collectionName, safeColor, sortCollections } from './collection-format.js';
 import { cssProperty } from './directives/css-property.js';
@@ -13,7 +13,9 @@ import { SessionController } from './session-controller.js';
  * The calendars and address books of a signed-in session (7.3): address
  * books, event calendars, and, apart, the calendars that hold no events.
  * Each is named, so that its colour is never the only way to tell it
- * (R-UX-13).
+ * (R-UX-13). A check box chooses whether an address book or an event
+ * calendar is shown; the choice is kept by the session, in the local
+ * cache, and only shown collections are synchronised.
  *
  * @csspart swatch - the colour mark of a collection
  */
@@ -36,10 +38,13 @@ export class NmCollectionList extends LitElement {
       margin: 0;
       padding: 0;
     }
-    li {
+    li,
+    label {
       display: flex;
       align-items: center;
       gap: 0.5rem;
+    }
+    li {
       padding-block: 0.25rem;
     }
     .swatch {
@@ -86,12 +91,13 @@ export class NmCollectionList extends LitElement {
     }
     return html`
       <h2>${t.format('collections.heading')}</h2>
-      ${this.#group(t, 'collections.address-books', addressBooks)} ${this.#group(t, 'collections.calendars', calendars)}
-      ${this.#group(t, 'collections.other-calendars', others, 'collections.other-calendars.hint')}
+      ${state.shown === undefined ? html`<p class="hint">${t.format('collections.choose')}</p>` : nothing}
+      ${this.#group(t, state, 'collections.address-books', addressBooks)} ${this.#group(t, state, 'collections.calendars', calendars)}
+      ${this.#group(t, state, 'collections.other-calendars', others, 'collections.other-calendars.hint')}
     `;
   }
 
-  #group(t: Messages, heading: MessageKey, collections: readonly CollectionInfo[], hint?: MessageKey) {
+  #group(t: Messages, state: SignedIn, heading: MessageKey, collections: readonly CollectionInfo[], hint?: MessageKey) {
     if (collections.length === 0) {
       return nothing;
     }
@@ -102,14 +108,45 @@ export class NmCollectionList extends LitElement {
         <ul>
           ${collections.map((collection) => {
             const color = safeColor(collection.color);
-            return html`<li>
+            const name = html`
               <span part="swatch" class="swatch" ${cssProperty('--nm-collection-color', color)}></span>
               <span>${collectionName(collection)}</span>
+            `;
+            return html`<li>
+              ${isSelectable(collection)
+                ? html`<label>
+                    <input
+                      type="checkbox"
+                      .checked=${isShown(state.shown, collection)}
+                      @change=${(event: Event) => {
+                        this.#choose(collection, event);
+                      }}
+                    />
+                    ${name}
+                  </label>`
+                : name}
               ${collection.readOnly ? html`<span class="badge">${t.format('collections.read-only')}</span>` : nothing}
             </li>`;
           })}
         </ul>
       </section>
     `;
+  }
+
+  /** Shows or hides a collection; the first choice starts from the default, every selectable collection. */
+  #choose(collection: CollectionInfo, event: Event): void {
+    const input = event.currentTarget;
+    const state = this.session?.state;
+    if (!(input instanceof HTMLInputElement) || state?.status !== 'signed-in') {
+      return;
+    }
+    const keys = new Set(state.shown ?? state.collections.filter(isSelectable).map((c) => hrefKey(c.url)));
+    const key = hrefKey(collection.url);
+    if (input.checked) {
+      keys.add(key);
+    } else {
+      keys.delete(key);
+    }
+    void this.session?.setShown(keys);
   }
 }

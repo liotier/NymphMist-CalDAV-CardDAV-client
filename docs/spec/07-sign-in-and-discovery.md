@@ -17,6 +17,8 @@ In the reference deployment (same origin, pinned DAV base), signing in means typ
 
 After the first successful discovery, the user sees the calendars and address books found, with their colours, and chooses which are shown (default: all event calendars and all address books). Task-only calendars are listed separately as "not event calendars" and cannot be selected for events. If no collection exists, the user is told so; creating a first address book or calendar is offered from the milestones that introduce collection management (M4, M6). Choices are stored locally, then on the server once server-side preferences exist (R-PROTO-50, M8): the read-only milestones issue no write (R-PROTO-21).
 
+The choice is a check box beside each address book and event calendar, in the list of collections, which stays available after the first run. Until the user changes one, every selectable collection is shown and an invitation to choose is displayed; the first change records the whole set. The choice is kept in the account's cache (2.5), so that it survives a reload and is shared by the tabs of the same account, and "forget data on this browser" erases it. Only shown collections are synchronised: a hidden collection costs no request beyond the home-set listing, and its cached data, if any, stays until it is shown again or leaves the server.
+
 ## 7.4 Diagnostics
 
 A browser reports a CORS refusal, a TLS failure, a DNS failure and a refused connection identically: `fetch()` rejects with a `TypeError` ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/Window/fetch#exceptions)). To tell CORS apart, the core retries with a `no-cors` GET ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/Request/mode)): if that succeeds (opaque response), the server is reachable with a valid certificate, so the failure was CORS. TLS, DNS and connection failures remain indistinguishable from one another.
@@ -36,8 +38,8 @@ A browser reports a CORS refusal, a TLS failure, a DNS failure and a refused con
 
 ## 7.5 Session
 
-- **R-SIGN-10** A 401 during a session opens the sign-in form over the current screen; unsaved edits survive re-authentication.
-- **R-SIGN-11** Sign-out clears credentials (R-SEC-10). Clearing the local cache is offered separately ("forget data on this browser"), and is advisable on shared computers.
+- **R-SIGN-10** A 401 during a session opens the sign-in form over the current screen; unsaved edits survive re-authentication. The form is a modal dialog with the user name fixed: the session stays signed in while the password is checked, and a refused password is said so in the dialog. The stored credentials are cleared at the first 401, as at sign-in. The user may close the dialog to read the screen; a "sign in again" button then reopens it, and refreshing stops until the password is accepted. The dialog also offers to sign out.
+- **R-SIGN-11** Sign-out clears credentials (R-SEC-10). Clearing the local cache is offered separately ("forget data on this browser", on the sign-in screen), and is advisable on shared computers. It deletes the databases of every account of the application's origin, and signs out the other tabs of the application, since a tab still signed in would fill the cache again at its next refresh.
 
 ## 7.6 Deployment configuration
 

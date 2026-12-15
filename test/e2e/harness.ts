@@ -7,7 +7,7 @@
 
 import { Browser as BrowserName, getInstalledBrowsers } from '@puppeteer/browsers';
 import { fileURLToPath } from 'node:url';
-import puppeteer, { type Browser, type Page } from 'puppeteer-core';
+import puppeteer, { type Browser, type BrowserContext, type Page } from 'puppeteer-core';
 import { inject } from 'vitest';
 import type { DavServer } from '../servers/stack.js';
 
@@ -100,8 +100,12 @@ export interface OpenOptions {
   readonly title?: string;
 }
 
-/** Opens the application, recording violations and errors from the start. */
-export async function openApplication(browser: Browser, url: string, options: OpenOptions = {}): Promise<OpenedApplication> {
+/** Opens the application, recording violations and errors from the start, in a browser or one of its contexts. */
+export async function openApplication(
+  browser: Pick<Browser, 'newPage'> | Pick<BrowserContext, 'newPage'>,
+  url: string,
+  options: OpenOptions = {},
+): Promise<OpenedApplication> {
   const page = await browser.newPage();
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(String(error)));

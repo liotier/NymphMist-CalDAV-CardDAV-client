@@ -17,6 +17,10 @@ export const en = {
 
   'shell.signed-in-as': 'Signed in as {$user}',
   'shell.sign-out': 'Sign out',
+  'shell.forget': 'Forget data on this browser',
+  'shell.forget.hint': 'Erases the calendars and contacts kept on this browser, and signs out every tab of this application. Advisable on a shared computer.',
+  'shell.forget.done': 'The data kept on this browser was erased.',
+  'shell.forget.failed': 'The data kept on this browser could not be erased.',
 
   'sign-in.heading': 'Sign in',
   'sign-in.username': 'User name',
@@ -28,6 +32,11 @@ export const en = {
   'sign-in.progress': 'Signing in…',
   'sign-in.colon': 'A user name cannot contain a colon (:).',
   'sign-in.start-url.invalid': 'This address is not on the server of this application, {$origin}.',
+
+  'reauth.heading': 'Sign in again',
+  'reauth.explanation': 'The server no longer accepts your password. Type it again to continue; nothing on this screen is lost.',
+  'reauth.submit': 'Continue',
+  'reauth.progress': 'Checking…',
 
   'diagnosis.unauthorized': 'User name or password incorrect.',
   'diagnosis.unauthorized.advice': 'Check them and try again.',
@@ -55,7 +64,7 @@ export const en = {
   'diagnosis.refused': 'This address is not allowed.',
   'diagnosis.refused.advice': 'Requests may only go to the server of this application, over HTTPS.',
   'diagnosis.refused.explanation': 'The request was refused before it was sent.',
-  'diagnosis.other': 'Signing in failed.',
+  'diagnosis.other': 'Something unexpected went wrong.',
   'diagnosis.other.advice': 'Try again; if this persists, tell the administrator of this site.',
   'diagnosis.other.explanation': 'An error the application does not classify; the lines below help a bug report.',
   'detail.request': 'Request: {$method} {$url}',
@@ -69,8 +78,13 @@ export const en = {
   'collections.other-calendars': 'Not event calendars',
   'collections.other-calendars.hint': 'These calendars hold only tasks or journal entries, which this application does not show.',
   'collections.read-only': '(read-only)',
+  'collections.choose': 'Choose the calendars and address books to show. You can change this at any time.',
   'collections.none': 'No calendars or address books exist on this account yet.',
   'collections.none.advice': 'Create them with another application for now; a later version of this one will offer to.',
+
+  'sync.refresh': 'Refresh',
+  'sync.progress': 'Refreshing…',
+  'sync.failed': 'The last refresh failed.',
 
   'config.failed': 'This site is not set up correctly, so the application cannot start.',
   'config.failed.advice': 'Please tell the administrator of this site; the details below will help them.',

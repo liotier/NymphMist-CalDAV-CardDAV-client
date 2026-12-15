@@ -6,7 +6,7 @@ NymphMist is a client and nothing else. It brings no server, no mail, no notes, 
 
 ## Status
 
-Early implementation. The specification, the architecture decisions and the research behind them are in [`docs/`](docs/README.md); work proceeds milestone by milestone ([`docs/spec/10-milestones.md`](docs/spec/10-milestones.md)). Milestones M0a - the repository's tooling, continuous integration and an empty application served under the strict Content Security Policy - and M0b - the reference nginx configuration, tested in front of Radicale and Baïkal with seeded data - are done; the application does nothing useful yet.
+Early implementation. The specification, the architecture decisions and the research behind them are in [`docs/`](docs/README.md); work proceeds milestone by milestone ([`docs/spec/10-milestones.md`](docs/spec/10-milestones.md)). Milestones M0a (tooling, continuous integration, the strict Content Security Policy), M0b (the reference nginx configuration, tested in front of Radicale and Baïkal), M1 (the headless core: lossless iCalendar and vCard model, WebDAV transport, discovery and synchronisation) and M2 (sign-in with diagnostics, the IndexedDB cache shared by tabs, refresh, the choice of collections) are done: the application signs in and lists the calendars and address books it finds, but shows no contact or event yet.
 
 ## Development
 

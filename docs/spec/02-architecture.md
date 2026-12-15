@@ -65,7 +65,11 @@ Custom elements named `nm-*`, for example `nm-sign-in`, `nm-calendar-view`, `nm-
 | Deployment configuration | Static `config.json` served with the application | Set by the administrator; contains no secret |
 
 - **R-ARCH-7** Losing the local cache never loses data: everything in it can be rebuilt from the server, except unsaved edits, which the user is warned about before leaving the page.
-- **R-ARCH-8** Several tabs of one deployment share the cache. Synchronisation of a collection is serialised across tabs with the Web Locks API, and a tab that changes the cache announces it on a `BroadcastChannel`, so that the other tabs refresh their views. Credentials live in each tab's `sessionStorage`, so a new tab may require signing in again.
+- **R-ARCH-8** Several tabs of one deployment share the cache. The refresh of an account is serialised across tabs with the Web Locks API, one lock per account; a tab that changes the cache, its data or its local preferences, announces it on a `BroadcastChannel`, so that the other tabs read it again. Credentials live in each tab's `sessionStorage`, so a new tab may require signing in again.
+
+The cache of an account is one IndexedDB database, named after the DAV base and the user name, holding the state of each collection (sync token and ctag), the objects as received (href, ETag, text), and the local preferences, such as the choice of collections (7.3). A change of a collection is written in one transaction, the members before the state that covers them, so that an interrupted refresh leaves a state that the next refresh completes. When the database cannot be opened (storage disabled, or a schema newer than the version of the application that reads it), the session keeps its data in memory for the lifetime of the page.
+
+The lock covers the whole refresh of an account rather than each collection: a tab that waits for it then finds, in its own home-set listing, that the other tab has already synchronised what changed, and fetches nothing. A lock per collection would let two tabs compute the same changes from the same listing. (Changed in M2: the first version of R-ARCH-8 serialised the synchronisation of each collection.)
 
 ## 2.6 Repository layout (target)
 

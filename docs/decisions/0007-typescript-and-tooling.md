@@ -32,6 +32,11 @@ The code is written mostly by coding agents working from this specification, one
 - xmldom had a series of advisories in 2026, mostly on its serialiser and on unbounded recursion over deep trees ([GHSA-f6ww-3ggp-fr8h](https://osv.dev/GHSA-f6ww-3ggp-fr8h), [GHSA-wh4c-j3r5-mjhp](https://osv.dev/GHSA-wh4c-j3r5-mjhp), [CVE-2026-41673](https://scout.docker.com/v/CVE-2026-41673)). NymphMist does not use its serialiser (requests are built by the core, R-PROTO-2), refuses document type declarations before parsing (R-SEC-23), and parses only responses of the local test servers with it. The version is raised when `npm audit` reports an advisory.
 - Alternatives: jsdom (a full browser DOM, far heavier, for one parser) and a parser of our own (a second XML implementation to keep correct, when the point of injection is to use a conformant one).
 
+## Amendment in M2: IndexedDB in Node.js
+
+- **`fake-indexeddb` 6.2.9** (Apache-2.0, no dependency) implements IndexedDB in memory under Node.js, as a development dependency pinned to an exact version, for the unit tests of the cache (2.5). The core receives an `IDBFactory` (R-ARCH-1), so that tests pass a fresh one each time; the browser passes its own `indexedDB`, and the application bundle never contains this implementation. The end-to-end tests exercise the browsers' own IndexedDB.
+- Alternatives: testing the cache only in browsers (slow, and a failure would be found far from its cause), and an in-memory stand-in written for the purpose (it would test our idea of IndexedDB, not IndexedDB: transaction auto-commit, structured cloning and key paths are where an implementation goes wrong).
+
 ## Alternatives considered
 
 - JavaScript with JSDoc types checked by `tsc`: no compilation step, but weaker ergonomics for agents and humans alike; kept as a fallback if TypeScript tooling becomes a burden.

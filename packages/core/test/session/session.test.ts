@@ -69,7 +69,8 @@ describe('Session (R-ARCH-3, R-ARCH-5)', () => {
     const { session: s, states } = session(server().fetch, store);
     const final = await s.signIn(ALICE);
 
-    expect(states.map((state) => state.status)).toEqual(['signing-in', 'signed-in']);
+    // The first refresh starts at once (R-PROTO-20), and publishes further states.
+    expect(states.map((state) => state.status).slice(0, 2)).toEqual(['signing-in', 'signed-in']);
     expect(final).toBe(s.state);
     expect(final.status === 'signed-in' && final.principal.url.href).toBe('https://dav.example.org/dav/alice/');
     expect(final.status === 'signed-in' && final.collections.map((c) => [c.kind, c.displayName])).toEqual([
@@ -174,7 +175,7 @@ describe('Session (R-ARCH-3, R-ARCH-5)', () => {
     await superseded;
     expect(final.status).toBe('signed-in');
     expect(s.state.status).toBe('signed-in');
-    expect(states.map((state) => state.status)).toEqual(['signing-in', 'signing-in', 'signed-in']);
+    expect(states.map((state) => state.status).slice(0, 3)).toEqual(['signing-in', 'signing-in', 'signed-in']);
   });
 
   it('stops publishing to an unsubscribed listener', async () => {

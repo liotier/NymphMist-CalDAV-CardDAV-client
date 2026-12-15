@@ -14,5 +14,6 @@ export { type Catalogue, type MessageArguments, Messages, type MessagesOptions }
 export { NmCollectionList } from './nm-collection-list.js';
 export { NmSignIn, PROGRESS_DELAY_MS } from './nm-sign-in.js';
 export { NmSourceLink } from './nm-source-link.js';
+export { NmSyncStatus } from './nm-sync-status.js';
 export { domXmlParser, XML_POLICY_NAME } from './platform/dom-xml-parser.js';
 export { SessionController, type SessionHost } from './session-controller.js';

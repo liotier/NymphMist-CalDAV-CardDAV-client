@@ -22,7 +22,7 @@ describe('diagnose (7.4, R-SIGN-1)', () => {
     ['unexpected-status', 'The server answered unexpectedly.'],
     ['timeout', 'The server did not answer in time.'],
     ['server-error', 'The server failed while answering.'],
-    ['too-large', 'Signing in failed.'],
+    ['too-large', 'Something unexpected went wrong.'],
   ])('tells the user what %s means', (kind, message) => {
     const t = new Messages();
     const diagnosis = diagnose(new DavError(kind, 'technical'));

@@ -4,11 +4,13 @@
 import { NmCollectionList } from './nm-collection-list.js';
 import { NmSignIn } from './nm-sign-in.js';
 import { NmSourceLink } from './nm-source-link.js';
+import { NmSyncStatus } from './nm-sync-status.js';
 
 const ELEMENTS: ReadonlyArray<readonly [string, CustomElementConstructor]> = [
   ['nm-collection-list', NmCollectionList],
   ['nm-sign-in', NmSignIn],
   ['nm-source-link', NmSourceLink],
+  ['nm-sync-status', NmSyncStatus],
 ];
 
 /** Registers every NymphMist element under its default `nm-*` name, once. */
