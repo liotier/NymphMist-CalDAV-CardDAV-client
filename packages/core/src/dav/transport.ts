@@ -140,7 +140,11 @@ export class DavTransport {
     }
     const destination = request.headers?.Destination;
     if (destination !== undefined) {
-      headers.set('Destination', this.resolve(destination).href);
+      // Checked like the request URL, then sent as an absolute path, which
+      // RFC 4918 section 8.3 allows: a server behind a proxy may compare the
+      // host of a full URL with an address of its own, and refuse it (R-PROTO-34).
+      const target = this.resolve(destination);
+      headers.set('Destination', `${target.pathname}${target.search}`);
     }
 
     const timeout = AbortSignal.timeout(request.timeoutMs ?? this.#options.timeoutMs ?? DEFAULT_TIMEOUT_MS);

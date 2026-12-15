@@ -28,8 +28,8 @@ describe('the English catalogue (R-UX-20, ADR 0015)', () => {
 
   it('puts a no-break space before "?" and "!", and no space before ":" (5.7)', () => {
     for (const key of KEYS) {
-      // The text of the message, without its expressions ({$name}, {$count :number}).
-      const text = en[key].replaceAll(/\{\s*[$:|][^{}]*\}/gu, '');
+      // The text of the message, each expression ({$name}, {$count :number}) standing as a word.
+      const text = en[key].replaceAll(/\{\s*[$:|][^{}]*\}/gu, 'x');
       expect(text, key).not.toMatch(/(?<!\u00A0)[?!]/u);
       expect(text, key).not.toMatch(/[ \u00A0\u202F]:/u);
     }

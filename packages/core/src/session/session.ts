@@ -7,10 +7,12 @@ import { CONTACT_PREFERENCES, readContactPreferences, type ContactPreferences } 
 import {
   createContact as createOnServer,
   deleteContact as deleteOnServer,
+  moveContact as moveOnServer,
   recreateContact as recreateOnServer,
   saveContact as saveOnServer,
   type ContactEdit,
   type DeleteOutcome,
+  type MoveOutcome,
   type SaveOutcome,
 } from '../contacts/save.js';
 import { readContact, type Contact } from '../contacts/vcard.js';
@@ -19,7 +21,7 @@ import { DavError } from '../dav/errors.js';
 import { hrefKey } from '../dav/href.js';
 import { DavTransport, type Credentials } from '../dav/transport.js';
 import type { XmlParser } from '../dav/xml.js';
-import type { Written } from '../dav/objects.js';
+import { writtenUrl, type Written } from '../dav/objects.js';
 import { firstProperty } from '../model/edit.js';
 import { parseComponent } from '../model/content-line.js';
 import { productId } from '../product.js';
@@ -135,6 +137,14 @@ export type EditRefusal = 'missing' | 'read-only' | 'stale' | 'unreadable' | 've
 
 export type EditStart = { readonly status: 'editable'; readonly editing: ContactEditing } | { readonly status: 'refused'; readonly reason: EditRefusal };
 
+/**
+ * A contact as a deletion or a move starts from (R-PROTO-33, R-PROTO-34):
+ * the version in the cache, whatever it holds; or why it cannot be changed.
+ */
+export type ChangeStart =
+  | { readonly status: 'ready'; readonly collection: string; readonly object: StoredObject }
+  | { readonly status: 'refused'; readonly reason: Extract<EditRefusal, 'missing' | 'read-only' | 'stale'> };
+
 /** What a session is doing; every change is published to subscribers (R-ARCH-5). */
 export type SessionState =
   | { readonly status: 'signed-out' }
@@ -188,6 +198,15 @@ interface Account {
   queue: Promise<void>;
   /** When synchronisation progress was last published. */
   published: number;
+}
+
+/**
+ * What the cache keeps of a write (R-PROTO-32): the object as read back, or,
+ * when that read failed, the text written under its new URL with an empty
+ * entity tag, which no edit starts from and the next refresh replaces.
+ */
+function written(result: Written, known: StoredObject): StoreChange {
+  return { upserts: [result.status === 'stored' ? result.object : { url: result.url, etag: '', text: known.text }] };
 }
 
 /**
@@ -282,8 +301,11 @@ export class Session {
     return book !== undefined && vcardVersion(book) === '4.0' ? '4.0' : '3.0';
   }
 
-  /** Reads a listed contact from the cache to edit it, or says why it cannot be edited. */
-  async startEdit(id: string): Promise<EditStart> {
+  /**
+   * Reads a listed contact from the cache to delete or move it, or says why
+   * it cannot be: unlike an edit, neither needs to read the vCard.
+   */
+  async startChange(id: string): Promise<ChangeStart> {
     const account = this.#account;
     const entry = account?.directory.get(id);
     if (account === undefined || entry === undefined) return { status: 'refused', reason: 'missing' };
@@ -291,6 +313,14 @@ export class Session {
     const object = await account.cache.object(entry.collection, id);
     if (object === undefined) return { status: 'refused', reason: 'missing' };
     if (object.etag === '') return { status: 'refused', reason: 'stale' };
+    return { status: 'ready', collection: entry.collection, object };
+  }
+
+  /** Reads a listed contact from the cache to edit it, or says why it cannot be edited. */
+  async startEdit(id: string): Promise<EditStart> {
+    const start = await this.startChange(id);
+    if (start.status === 'refused') return start;
+    const { collection, object } = start;
     let card;
     try {
       card = parseComponent(object.text);
@@ -300,7 +330,7 @@ export class Session {
     if (card.name.toUpperCase() !== 'VCARD') return { status: 'refused', reason: 'unreadable' };
     const version = firstProperty(card, 'VERSION')?.value.trim();
     if (version !== '3.0' && version !== '4.0') return { status: 'refused', reason: 'version' };
-    return { status: 'editable', editing: { id, collection: entry.collection, object, version, items: draftItems(card) } };
+    return { status: 'editable', editing: { id, collection, object, version, items: draftItems(card) } };
   }
 
   /**
@@ -341,7 +371,7 @@ export class Session {
       createOnServer(account.transport, book.url, items, this.#stamp(), { ...this.#writeOptions(account, collection), version: this.newContactVersion(collection) }),
     );
     await this.#stored(account, collection, written, undefined);
-    return hrefKey(written.status === 'stored' ? written.object.url : written.url);
+    return hrefKey(writtenUrl(written));
   }
 
   /**
@@ -354,6 +384,59 @@ export class Session {
     const outcome = await this.#writing(account, () => deleteOnServer(account.transport, object, this.#writeOptions(account, collection)));
     const change: StoreChange = outcome.status === 'deleted' ? { removals: [hrefKey(object.url)] } : { upserts: [outcome.current] };
     await this.#applyWrite(account, collection, change);
+    return outcome;
+  }
+
+  /**
+   * The address books a contact of `collection` can be moved to
+   * (R-PROTO-34): the others of the account that it may write, shown or
+   * not; none when the contact's own may not be written.
+   */
+  moveTargets(collection: string): readonly CollectionInfo[] {
+    const state = this.#state;
+    if (state.status !== 'signed-in' || !this.canWrite(collection)) return [];
+    return state.collections.filter((c) => c.kind === 'addressbook' && !c.readOnly && hrefKey(c.url) !== collection);
+  }
+
+  /**
+   * Moves the version of a contact the user saw to another address book of
+   * the account (R-PROTO-34). The cache, the contact list and the other tabs
+   * follow both address books: the contact leaves the source unless the
+   * move was only a copy (`copied`), and enters the target as read back.
+   * When someone changed it meanwhile, nothing is moved: the cache takes the
+   * newer version, for the user to see and confirm again (R-UX-7).
+   *
+   * @throws DavError when the server refuses, which leaves both address
+   *   books unchanged; a 401 also asks for the password again (R-SIGN-10)
+   */
+  async moveContact(collection: string, object: StoredObject, target: string): Promise<MoveOutcome> {
+    const account = this.#signedInAccount();
+    const book = this.#addressBook(target);
+    if (book === undefined || book.readOnly || !this.canWrite(collection) || target === collection) {
+      throw new DavError('forbidden', 'The contact cannot be moved to this address book', { url: target, method: 'MOVE' });
+    }
+    const outcome = await this.#writing(account, () => moveOnServer(account.transport, object, book.url, this.#writeOptions(account, target)));
+    const source = hrefKey(object.url);
+    switch (outcome.status) {
+      case 'moved':
+        await this.#applyWrites(account, [
+          [collection, { removals: [source] }],
+          [target, written(outcome.written, object)],
+        ]);
+        if (outcome.written.status === 'stale') void this.refresh();
+        break;
+      case 'copied':
+        // The source stays; it may have changed, which the refresh brings.
+        await this.#applyWrites(account, [[target, written(outcome.written, object)]]);
+        void this.refresh();
+        break;
+      case 'changed':
+        await this.#applyWrites(account, [[collection, { upserts: [outcome.current] }]]);
+        break;
+      case 'gone':
+        await this.#applyWrites(account, [[collection, { removals: [source] }]]);
+        break;
+    }
     return outcome;
   }
 
@@ -412,11 +495,18 @@ export class Session {
    * the other tabs follow.
    */
   async #applyWrite(account: Account, collection: string, change: StoreChange): Promise<void> {
+    await this.#applyWrites(account, [[collection, change]]);
+  }
+
+  /** Applies the changes of one write to several collections, in order, as `#applyWrite` does. */
+  async #applyWrites(account: Account, changes: readonly (readonly [string, StoreChange])[]): Promise<void> {
     await this.#serial(account, () =>
       this.#tabs.exclusive(account.cache.name, async () => {
-        if (account.ended.signal.aborted) return;
-        await account.cache.apply(collection, change);
-        if (account.directory.has(collection)) account.directory.apply(collection, change);
+        for (const [collection, change] of changes) {
+          if (account.ended.signal.aborted) return;
+          await account.cache.apply(collection, change);
+          if (account.directory.has(collection)) account.directory.apply(collection, change);
+        }
       }),
     );
     if (account.ended.signal.aborted) return;

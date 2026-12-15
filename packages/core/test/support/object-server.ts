@@ -3,9 +3,11 @@
 
 /**
  * Objects of a DAV server, in memory, with the conditional requests of 3.5:
- * GET, PUT with If-Match or If-None-Match, DELETE with If-Match. Each write
- * gives a new entity tag. Tests change objects behind the client's back
- * with `put` and `remove`, and may hold a request with `before`.
+ * GET, PUT with If-Match or If-None-Match, DELETE with If-Match, MOVE with
+ * If-Match and Overwrite (RFC 4918 section 9.9; a moved object keeps its
+ * entity tag, as on Radicale). Each other write gives a new entity tag.
+ * Tests change objects behind the client's back with `put` and `remove`,
+ * and may hold a request with `before`.
  */
 
 import type { RecordedRequest } from './fake-fetch.js';
@@ -65,6 +67,19 @@ export function objectServer(): ObjectServer {
           if (ifMatch !== null && object.etag !== ifMatch) return new Response(null, { status: 412 });
           objects.delete(path);
           return new Response(null, { status: 204 });
+        }
+        case 'MOVE': {
+          if (object === undefined) return new Response(null, { status: 404 });
+          if (ifMatch !== null && object.etag !== ifMatch) return new Response(null, { status: 412 });
+          const destination = request.headers.get('Destination');
+          if (destination === null) return new Response(null, { status: 400 });
+          const to = new URL(destination, request.url).pathname;
+          const existed = objects.has(to);
+          // RFC 4918 section 10.6: no Overwrite header means "T".
+          if (existed && request.headers.get('Overwrite') === 'F') return new Response(null, { status: 412 });
+          objects.delete(path);
+          objects.set(to, object);
+          return new Response(null, { status: existed ? 204 : 201 });
         }
         default:
           return undefined;

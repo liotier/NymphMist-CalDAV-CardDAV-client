@@ -301,6 +301,23 @@ export class ContactDirectory {
     return this.#groupsFor(locale).groups;
   }
 
+  /**
+   * The groups a contact belongs to only through group cards of its own
+   * address book, which match members by UID within it (R-DATA-12): those
+   * it leaves when it moves to another (R-PROTO-34). Categories move with
+   * the contact.
+   */
+  cardGroupsOf(id: string, locale: string): readonly ContactGroup[] {
+    const entry = this.#entries.get(id);
+    const uid = entry?.uid;
+    if (entry === undefined || uid === undefined) return [];
+    const book = this.#collections.get(entry.collection);
+    const categories = new Set(entry.categories.map((category) => `group:${foldText(category).trim()}`));
+    return this.groups(locale).filter(
+      (group) => !categories.has(group.id) && group.cards.some((card) => book?.get(card)?.members.includes(uid) === true),
+    );
+  }
+
   /** The `id`s of a group's contacts, `undefined` for an unknown group. */
   members(group: string, locale: string): ReadonlySet<string> | undefined {
     return this.#groupsFor(locale).members.get(group);

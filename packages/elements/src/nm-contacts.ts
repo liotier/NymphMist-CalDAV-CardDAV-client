@@ -1,7 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { DavError, displayName, hrefKey, isShown, type ContactPreferences, type NameOrder, type Session, type SortOrder } from '@nymphmist/core';
+import {
+  DavError,
+  displayName,
+  hrefKey,
+  isShown,
+  writtenUrl,
+  type ContactPreferences,
+  type NameOrder,
+  type Session,
+  type SortOrder,
+} from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { collectionName } from './collection-format.js';
 import type { MapLinks } from './contact-format.js';
@@ -29,9 +39,10 @@ const SORT_ORDERS: readonly SortOrder[] = ['family', 'given', 'display'];
  * width), one at a time, with a button back to the list.
  *
  * In address books the account may write, contacts can be created, edited
- * in `nm-contact-editor` and deleted after a confirmation that names what is
- * lost (5.4, M4). Choosing another contact while editing asks first; so
- * does `requestLeave()`, for a host about to remove it (signing out).
+ * in `nm-contact-editor`, moved to another address book and deleted, each
+ * after a confirmation that names what is lost (5.4, M4, R-PROTO-34).
+ * Choosing another contact while editing asks first; so does
+ * `requestLeave()`, for a host about to remove it (signing out).
  *
  * It needs `nm-contact-list`, `nm-contact-view` and `nm-contact-editor`
  * registered under their default names. It is given a height by its host:
@@ -51,6 +62,7 @@ export class NmContacts extends LitElement {
     mode: { state: true },
     notice: { state: true },
     deleting: { state: true },
+    moving: { state: true },
     working: { state: true },
   };
 
@@ -158,7 +170,9 @@ export class NmContacts extends LitElement {
   declare notice: Notice | undefined;
   /** The confirmation of a deletion is open. */
   declare deleting: boolean;
-  /** A deletion runs; shown after a while (5.4). */
+  /** The confirmation of a move is open, with the address book chosen as its target. */
+  declare moving: string | undefined;
+  /** A deletion or a move runs; shown after a while (5.4). */
   declare working: 'no' | 'quiet' | 'shown';
 
   readonly #state = new SessionController(this);
@@ -174,6 +188,7 @@ export class NmContacts extends LitElement {
     this.mode = { kind: 'view' };
     this.notice = undefined;
     this.deleting = false;
+    this.moving = undefined;
     this.working = 'no';
   }
 
@@ -318,14 +333,19 @@ export class NmContacts extends LitElement {
     const session = this.session;
     const entry = this.selected === undefined ? undefined : session?.contacts?.get(this.selected);
     const writable = entry !== undefined && !entry.unreadable && session?.canWrite(entry.collection) === true;
+    const movable = writable && session.moveTargets(entry.collection).length > 0;
     return html`${writable
         ? html`<div class="contact-actions">
             <button type="button" class="edit" @click=${this.#edit}>${t.format('contacts.edit')}</button>
+            ${movable
+              ? html`<button type="button" class="move" ?disabled=${this.working !== 'no'} @click=${this.#askMove}>${t.format('contacts.move')}</button>`
+              : nothing}
             <button type="button" class="delete" ?disabled=${this.working !== 'no'} @click=${this.#askDelete}>${t.format('contacts.delete')}</button>
           </div>`
         : nothing}
       <nm-contact-view .session=${this.session} .messages=${t} .mapLinks=${this.mapLinks} .contact=${this.selected}></nm-contact-view>
-      ${this.deleting && entry !== undefined ? this.#deleteDialog(t, entry.collection) : nothing}`;
+      ${this.deleting && entry !== undefined ? this.#deleteDialog(t, entry.collection) : nothing}
+      ${this.moving !== undefined && entry !== undefined ? this.#moveDialog(t, entry.collection, this.moving) : nothing}`;
   }
 
   #editorPane(t: Messages) {
@@ -347,17 +367,55 @@ export class NmContacts extends LitElement {
     return (entry === undefined ? undefined : displayName(entry, order)) ?? this.#messages().format('contact-list.no-name');
   }
 
-  #deleteDialog(t: Messages, collection: string) {
+  /** The name of an address book as listed, empty when it is not. */
+  #bookName(collection: string): string {
     const state = this.#state.state;
     const book = state?.status === 'signed-in' ? state.collections.find((c) => hrefKey(c.url) === collection) : undefined;
+    return book === undefined ? '' : collectionName(book);
+  }
+
+  #deleteDialog(t: Messages, collection: string) {
     const id = this.selected ?? '';
     return html`<dialog aria-labelledby="delete-question" @cancel=${this.#keep}>
-      <p id="delete-question">
-        ${t.format('contacts.delete.question', { name: this.#nameOf(id), book: book === undefined ? '' : collectionName(book) })}
-      </p>
+      <p id="delete-question">${t.format('contacts.delete.question', { name: this.#nameOf(id), book: this.#bookName(collection) })}</p>
       <div class="contact-actions">
         <button type="button" class="confirm-delete" @click=${this.#delete}>${t.format('contacts.delete.confirm')}</button>
         <button type="button" autofocus @click=${this.#keep}>${t.format('contacts.delete.cancel')}</button>
+      </div>
+    </dialog>`;
+  }
+
+  /**
+   * The confirmation of a move (R-PROTO-34), which names what is lost (5.4):
+   * the groups that only group cards of the contact's own address book give
+   * it (R-DATA-12).
+   */
+  #moveDialog(t: Messages, collection: string, target: string) {
+    const session = this.session;
+    const id = this.selected ?? '';
+    const targets = session?.moveTargets(collection) ?? [];
+    const groups = session?.contacts?.cardGroupsOf(id, t.locale) ?? [];
+    const book = this.#bookName(collection);
+    return html`<dialog aria-labelledby="move-question" @cancel=${this.#keepHere}>
+      <p id="move-question">${t.format('contacts.move.question', { name: this.#nameOf(id), book })}</p>
+      <label
+        >${t.format('contacts.move.target')}
+        <select class="move-target" autofocus @change=${this.#targetChosen}>
+          ${targets.map((c) => html`<option value=${hrefKey(c.url)} ?selected=${hrefKey(c.url) === target}>${collectionName(c)}</option>`)}
+        </select>
+      </label>
+      ${groups.length === 0
+        ? nothing
+        : html`<p>
+            ${t.format('contacts.move.groups', {
+              count: groups.length,
+              groups: new Intl.ListFormat(t.locale, { type: 'conjunction' }).format(groups.map((group) => group.name)),
+              book,
+            })}
+          </p>`}
+      <div class="contact-actions">
+        <button type="button" class="confirm-move" @click=${this.#move}>${t.format('contacts.move.confirm')}</button>
+        <button type="button" @click=${this.#keepHere}>${t.format('contacts.move.cancel')}</button>
       </div>
     </dialog>`;
   }
@@ -386,23 +444,57 @@ export class NmContacts extends LitElement {
     this.deleting = false;
   }
 
+  #askMove(): void {
+    const entry = this.selected === undefined ? undefined : this.session?.contacts?.get(this.selected);
+    const first = entry === undefined ? undefined : this.session?.moveTargets(entry.collection)[0];
+    if (first === undefined) return;
+    this.notice = undefined;
+    this.moving = hrefKey(first.url);
+  }
+
+  #targetChosen(event: Event): void {
+    this.moving = (event.target as HTMLSelectElement).value;
+  }
+
+  #keepHere(event?: Event): void {
+    event?.preventDefault();
+    this.moving = undefined;
+  }
+
+  /**
+   * Runs a deletion or a move: the progress shows after a while (5.4), and a
+   * failure becomes a notice with its details (7.4); `failed` may name it
+   * better.
+   */
+  async #run(task: () => Promise<void>, failed?: (failure: DavError) => Notice | undefined): Promise<void> {
+    this.working = 'quiet';
+    const timer = setTimeout(() => {
+      if (this.working === 'quiet') this.working = 'shown';
+    }, PROGRESS_DELAY_MS);
+    try {
+      await task();
+    } catch (error) {
+      const failure = error instanceof DavError ? error : new DavError('unexpected-response', String(error), { cause: error });
+      this.notice = failed?.(failure) ?? { message: diagnose(failure).message, error: failure, alert: true };
+    } finally {
+      clearTimeout(timer);
+      this.working = 'no';
+    }
+  }
+
   async #delete(): Promise<void> {
     const session = this.session;
     const id = this.selected;
     this.deleting = false;
     if (session === undefined || id === undefined) return;
     const name = this.#nameOf(id);
-    this.working = 'quiet';
-    const timer = setTimeout(() => {
-      if (this.working === 'quiet') this.working = 'shown';
-    }, PROGRESS_DELAY_MS);
-    try {
-      const start = await session.startEdit(id);
+    await this.#run(async () => {
+      const start = await session.startChange(id);
       if (start.status === 'refused') {
         this.notice = { message: `editor.refused.${start.reason}`, alert: true };
         return;
       }
-      const outcome = await session.deleteContact(start.editing.collection, start.editing.object);
+      const outcome = await session.deleteContact(start.collection, start.object);
       if (outcome.status === 'deleted') {
         this.notice = { message: 'contacts.deleted', args: { name }, alert: false };
         this.selected = undefined;
@@ -411,13 +503,52 @@ export class NmContacts extends LitElement {
         // Nothing deleted: the view shows the newer version (R-UX-7).
         this.notice = { message: 'contacts.delete.changed', alert: true };
       }
-    } catch (error) {
-      const failure = error instanceof DavError ? error : new DavError('unexpected-response', String(error), { cause: error });
-      this.notice = { message: diagnose(failure).message, error: failure, alert: true };
-    } finally {
-      clearTimeout(timer);
-      this.working = 'no';
-    }
+    });
+  }
+
+  /** Moves the contact to the chosen address book (R-PROTO-34); the selection follows it there when that one is listed. */
+  async #move(): Promise<void> {
+    const session = this.session;
+    const id = this.selected;
+    const target = this.moving;
+    this.moving = undefined;
+    if (session === undefined || id === undefined || target === undefined) return;
+    const name = this.#nameOf(id);
+    const targetName = this.#bookName(target);
+    await this.#run(
+      async () => {
+        const start = await session.startChange(id);
+        if (start.status === 'refused') {
+          this.notice = { message: `editor.refused.${start.reason}`, alert: true };
+          return;
+        }
+        const book = this.#bookName(start.collection);
+        const outcome = await session.moveContact(start.collection, start.object, target);
+        switch (outcome.status) {
+          case 'moved': {
+            const moved = hrefKey(writtenUrl(outcome.written));
+            const listed = session.contacts?.get(moved) !== undefined;
+            this.notice = { message: listed ? 'contacts.moved' : 'contacts.moved.hidden', args: { name, book: targetName }, alert: false };
+            this.selected = listed ? moved : undefined;
+            if (!listed) this.pane = 'list';
+            break;
+          }
+          case 'copied':
+            this.notice = { message: 'contacts.move.copied', args: { name, target: targetName, book }, error: outcome.cause, alert: true };
+            break;
+          case 'changed':
+            // Nothing moved: the view shows the newer version (R-UX-7).
+            this.notice = { message: 'contacts.move.changed', alert: true };
+            break;
+          case 'gone':
+            this.notice = { message: 'contacts.move.gone', alert: true };
+            this.selected = undefined;
+            this.pane = 'list';
+            break;
+        }
+      },
+      (failure) => (failure.kind === 'conflict' ? { message: 'contacts.move.refused', args: { target: targetName }, error: failure, alert: true } : undefined),
+    );
   }
 
   #saved(event: CustomEvent<ContactSavedDetail>): void {

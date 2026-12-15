@@ -2,10 +2,10 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 /**
- * Writes of single objects (3.5): creation under a fresh name, update and
- * deletion under the stored entity tag, and the read that follows every
- * write, whose text and entity tag are what is stored (R-PROTO-30 to
- * R-PROTO-33, R-PROTO-35, R-PROTO-36).
+ * Writes of single objects (3.5): creation under a fresh name, update,
+ * deletion and move under the stored entity tag, and the read that follows
+ * every write, whose text and entity tag are what is stored (R-PROTO-30 to
+ * R-PROTO-36).
  */
 
 import { DavError, kindForStatus } from './errors.js';
@@ -44,6 +44,11 @@ export interface CreateOptions extends WriteOptions {
  * synchronisation fetches it.
  */
 export type Written = { readonly status: 'stored'; readonly object: StoredObject } | { readonly status: 'stale'; readonly url: string; readonly cause: DavError };
+
+/** The URL of what a write left. */
+export function writtenUrl(written: Written): string {
+  return written.status === 'stored' ? written.object.url : written.url;
+}
 
 function failure(response: DavResponse): DavError {
   return new DavError(kindForStatus(response.status), `${response.method} answered ${String(response.status)}`, {
@@ -177,4 +182,29 @@ export async function deleteObject(transport: DavTransport, object: StoredObject
   });
   if (response.status === 404 || response.status === 410) return;
   if (response.status !== 200 && response.status !== 204) throw failure(response);
+}
+
+/**
+ * Moves an object to `destination`, another member URL on the DAV origin
+ * (R-PROTO-34): `MOVE` with `Overwrite: F` and `If-Match` on the stored
+ * entity tag, then the read back of the destination.
+ *
+ * @throws DavError with the status of a refusal: 412 when the object changed
+ *   or the destination is taken, which only the caller can tell apart; 405,
+ *   501 or 502 when the server does not move objects there
+ */
+export async function moveObject(transport: DavTransport, object: StoredObject, destination: string | URL, options: WriteOptions = {}): Promise<Written> {
+  const url = transport.resolve(object.url);
+  const target = transport.resolve(destination);
+  if (object.etag === '') {
+    throw new DavError('precondition-failed', 'The stored object has no entity tag: it must be read again first', { url: url.href, method: 'MOVE' });
+  }
+  const response = await transport.request({
+    method: 'MOVE',
+    url,
+    headers: { Destination: target.href, Overwrite: 'F', 'If-Match': object.etag },
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+  });
+  if (response.status !== 201 && response.status !== 204) throw failure(response);
+  return readBack(transport, target, options);
 }

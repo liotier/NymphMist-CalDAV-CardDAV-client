@@ -140,6 +140,29 @@ export function relatedProperty(version: '3.0' | '4.0'): string {
   return version === '4.0' ? 'RELATED' : 'X-ABRELATEDNAMES';
 }
 
+const DATES: ReadonlySet<string> = new Set(['BDAY', 'ANNIVERSARY', 'X-ABDATE']);
+
+/**
+ * An item of a new contact in the version of the address book it is now to
+ * be created in, when the user chooses another one (R-DATA-10, R-DATA-13): a
+ * related person takes that version's property, a full date its form, and
+ * an anniversary becomes Apple's labelled X-ABDATE in 3.0, which has no
+ * ANNIVERSARY. Other items, and dates the editor shows as written, are kept.
+ */
+export function forVersion(item: DraftItem, version: '3.0' | '4.0'): DraftItem {
+  let { property, label, parts } = item;
+  if (property === 'RELATED' || property === 'X-ABRELATEDNAMES') property = relatedProperty(version);
+  if (property === 'ANNIVERSARY' && version === '3.0') {
+    property = 'X-ABDATE';
+    label = { types: ['anniversary'], custom: undefined };
+  }
+  if (DATES.has(property)) {
+    const input = dateInput(partText(parts, 0, ''));
+    if (input !== undefined && input !== '') parts = [[dateFromInput(input, version)]];
+  }
+  return property === item.property && label === item.label && parts === item.parts ? item : { ...item, property, label, parts };
+}
+
 /** Where each property is edited. */
 export type Section = 'name' | 'work' | 'phone' | 'email' | 'address' | 'url' | 'messaging' | 'related' | 'date' | 'note';
 

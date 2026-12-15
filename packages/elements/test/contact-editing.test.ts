@@ -11,6 +11,7 @@ import {
   choiceOf,
   dateFromInput,
   dateInput,
+  forVersion,
   LABEL_CHOICES,
   linesFromText,
   listFromText,
@@ -117,6 +118,27 @@ describe('dates in the form (R-DATA-10)', () => {
     expect(dateFromInput('1996-04-15', '4.0')).toBe('19960415');
     expect(dateFromInput('1996-04-15', '3.0')).toBe('1996-04-15');
     expect(dateFromInput('', '4.0')).toBe('');
+  });
+});
+
+describe('a new contact whose address book changes (R-DATA-10, R-DATA-13)', () => {
+  it('writes related persons and full dates in the version of the address book chosen', () => {
+    const related = newItem('RELATED', [['Pierre Curie']], label(['spouse']));
+    const birthday = newItem('BDAY', [['18671107']]);
+    const anniversary = newItem('ANNIVERSARY', [['18950726']]);
+    expect(forVersion(related, '3.0')).toEqual({ ...related, property: 'X-ABRELATEDNAMES' });
+    expect(forVersion(birthday, '3.0').parts).toEqual([['1867-11-07']]);
+    expect(forVersion(anniversary, '3.0')).toEqual({ ...anniversary, property: 'X-ABDATE', label: label(['anniversary']), parts: [['1895-07-26']] });
+    expect(forVersion(forVersion(related, '3.0'), '4.0')).toEqual(related);
+    expect(forVersion(newItem('X-ABDATE', [['1895-07-26']], label(['anniversary'])), '4.0').parts).toEqual([['18950726']]);
+  });
+
+  it('keeps other items, and dates it shows as written, unchanged', () => {
+    const phone = newItem('TEL', [['+33 1 00 00 00 06']]);
+    const partial = newItem('BDAY', [['--1107']]);
+    expect(forVersion(phone, '3.0')).toBe(phone);
+    expect(forVersion(partial, '3.0')).toBe(partial);
+    expect(forVersion(newItem('BDAY', [['']]), '3.0').parts).toEqual([['']]);
   });
 });
 

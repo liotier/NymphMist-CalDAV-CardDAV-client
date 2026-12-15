@@ -135,13 +135,13 @@ describe('where credentials may go (R-PROTO-6, R-SEC-12)', () => {
     expect(requests).toHaveLength(0);
   });
 
-  it('refuses a Destination on another origin', async () => {
+  it('refuses a Destination on another origin, and sends one on the DAV origin as an absolute path (RFC 4918 8.3, R-PROTO-34)', async () => {
     const { dav, requests } = transport(() => new Response(null, { status: 201 }));
     const move = dav.request({ method: 'MOVE', url: 'a.vcf', headers: { Destination: 'https://evil.example.org/a.vcf' } });
     expect(await kindOf(move)).toBe('refused');
     expect(requests).toHaveLength(0);
     await dav.request({ method: 'MOVE', url: 'alice/a.vcf', headers: { Destination: '/dav/alice/b/a.vcf', Overwrite: 'F' } });
-    expect(requests[0]?.headers.get('Destination')).toBe('https://dav.example.org/dav/alice/b/a.vcf');
+    expect(requests[0]?.headers.get('Destination')).toBe('/dav/alice/b/a.vcf');
     expect(requests[0]?.headers.get('Overwrite')).toBe('F');
   });
 });

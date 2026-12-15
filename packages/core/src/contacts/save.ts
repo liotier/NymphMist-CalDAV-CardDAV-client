@@ -8,11 +8,12 @@
  * (R-UX-2): without conflict, the merge is written at once (R-UX-3); with
  * conflicts, nothing is written until the user has chosen (R-UX-4, R-UX-6);
  * when the contact was deleted meanwhile, the user may re-create it
- * (R-UX-5). A deletion refused with 412 is not retried (R-UX-7).
+ * (R-UX-5). A deletion refused with 412 is not retried (R-UX-7); nor is a
+ * move (R-PROTO-34).
  */
 
 import { DavError } from '../dav/errors.js';
-import { createObject, deleteObject, fetchObject, recreateObject, updateObject, type ReadOptions, type Written } from '../dav/objects.js';
+import { createObject, deleteObject, fetchObject, moveObject, recreateObject, updateObject, type ReadOptions, type Written } from '../dav/objects.js';
 import type { DavTransport } from '../dav/transport.js';
 import { parseComponent, serialise } from '../model/content-line.js';
 import type { StoredObject } from '../sync/store.js';
@@ -171,4 +172,96 @@ export async function deleteContact(transport: DavTransport, object: StoredObjec
   }
   const newer = await current(transport, object.url, options);
   return newer === undefined ? { status: 'deleted' } : { status: 'changed', current: newer };
+}
+
+/** How a move ended (R-PROTO-34). Failures that left both address books unchanged are thrown as `DavError`. */
+export type MoveOutcome =
+  /** In the target only; `copied` when the server does not move objects and it was copied, then deleted. */
+  | { readonly status: 'moved'; readonly written: Written; readonly copied: boolean }
+  /** Copied to the target, but the source could not be deleted: both address books hold it (a partial failure). */
+  | { readonly status: 'copied'; readonly written: Written; readonly cause: DavError }
+  /** Someone else changed it meanwhile: nothing was moved; the user sees this version and confirms again (R-UX-7). */
+  | { readonly status: 'changed'; readonly current: StoredObject }
+  /** Someone else deleted it meanwhile: there is nothing to move. */
+  | { readonly status: 'gone' };
+
+/**
+ * The statuses with which a server says that it does not move objects, or
+ * not there: 405 and 501 (the method), 502 (RFC 4918 section 9.9.4: the
+ * destination is "on another sub-section of the same server namespace"),
+ * and 400, from a server older than RFC 4918 that takes no absolute path as
+ * `Destination`. The move is then made by a copy and a deletion.
+ */
+export const MOVE_FALLBACK_STATUSES: ReadonlySet<number> = new Set([400, 405, 501, 502]);
+
+export interface MoveContactOptions extends SaveOptions {
+  /** Draws a resource name when the object's own is taken in the target; `crypto.randomUUID()` by default. */
+  readonly name?: () => string;
+}
+
+/** The last segment of a member URL, as sent (still percent-encoded). */
+function memberName(url: URL): string {
+  return url.pathname.slice(url.pathname.lastIndexOf('/') + 1);
+}
+
+/**
+ * Moves the version of a contact the user saw to another address book of
+ * the same account (R-PROTO-34): `MOVE` under its own name, or a fresh one
+ * when that name is taken in the target. A 412 is told apart by reading the
+ * contact again: changed or deleted meanwhile, nothing is moved; unchanged,
+ * the name was taken. A server that does not move objects gets a copy
+ * (`PUT` with `If-None-Match: *`, the same text and UID) then a deletion
+ * under the entity tag; the source is never deleted before the copy
+ * succeeded, and a failed deletion is reported, not hidden.
+ *
+ * @throws DavError when the server refuses, for instance a target that
+ *   already holds the UID (409), which leaves both address books unchanged
+ */
+export async function moveContact(
+  transport: DavTransport,
+  object: StoredObject,
+  collection: string | URL,
+  options: MoveContactOptions = {},
+): Promise<MoveOutcome> {
+  const source = transport.resolve(object.url);
+  const target = transport.resolve(collection);
+  if (!target.pathname.endsWith('/')) target.pathname += '/';
+  if (source.pathname.startsWith(target.pathname) && !source.pathname.slice(target.pathname.length).includes('/')) {
+    throw new DavError('conflict', 'The contact is already in this address book', { url: target.href, method: 'MOVE' });
+  }
+  const fresh = options.name ?? (() => crypto.randomUUID());
+  let name = memberName(source);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const written = await moveObject(transport, object, new URL(name, target), options);
+      return { status: 'moved', written, copied: false };
+    } catch (error) {
+      if (!(error instanceof DavError)) throw error;
+      if (error.status !== undefined && MOVE_FALLBACK_STATUSES.has(error.status)) return copyThenDelete(transport, object, target, options);
+      if (error.kind === 'not-found') return { status: 'gone' };
+      if (!isPreconditionFailed(error) || object.etag === '') throw error;
+    }
+    const newer = await current(transport, object.url, options);
+    if (newer === undefined) return { status: 'gone' };
+    // A server that sends no ETag with GET: the text tells.
+    if (newer.etag === '' ? newer.text !== object.text : newer.etag !== object.etag) return { status: 'changed', current: newer };
+    name = `${encodeURIComponent(fresh())}.vcf`;
+  }
+  throw new DavError('precondition-failed', 'Three names were all taken in the target', { url: target.href, method: 'MOVE', status: 412 });
+}
+
+async function copyThenDelete(transport: DavTransport, object: StoredObject, target: URL, options: MoveContactOptions): Promise<MoveOutcome> {
+  const written = await createObject(transport, target, 'vcard', object.text, {
+    accept: options.accept,
+    maxResourceSize: options.maxResourceSize,
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+    ...(options.name === undefined ? {} : { name: options.name }),
+  });
+  try {
+    await deleteObject(transport, object, options.signal === undefined ? {} : { signal: options.signal });
+    return { status: 'moved', written, copied: true };
+  } catch (error) {
+    if (!(error instanceof DavError) || error.kind === 'aborted') throw error;
+    return { status: 'copied', written, cause: error };
+  }
 }

@@ -8,8 +8,10 @@
 // the user's explicit choice (R-UX-4), a contact deleted meanwhile can be
 // re-created (R-UX-5); a contact is created (R-PROTO-30) and deleted under
 // its entity tag, never when it changed meanwhile (R-PROTO-33, R-UX-7);
-// leaving with unsaved changes, signing out included, asks first (5.4). Nothing breaks the content
-// security policy (R-SEC-10).
+// a contact is moved to another address book after a confirmation that
+// names the groups it leaves (R-PROTO-34, R-DATA-12); leaving with unsaved
+// changes, signing out included, asks first (5.4). Nothing breaks the
+// content security policy (R-SEC-10).
 //
 // The account "dave" gets a fresh address book before each test, so that
 // the seeded accounts of the other tests stay as they are. Each test signs
@@ -33,17 +35,24 @@ const dave = (() => {
 const BOOK = `${server.origin}${dave.addressbookHome}scratch/`;
 const ADA = `${BOOK}contact-v4.vcf`;
 const HENRI = `${BOOK}contact-v3.vcf`;
+/** A second address book, which the test of moves creates. */
+const ELSEWHERE = `${server.origin}${dave.addressbookHome}elsewhere/`;
 
-/** A fresh address book "scratch": Ada Lovelace in vCard 4.0, Henri Poincaré in 3.0. */
-async function resetBook(): Promise<void> {
+async function removeBook(url: string): Promise<void> {
   // Radicale 3.9 answers 500, not 404, to the DELETE of a collection that does not exist: look first.
-  const found = await dav(BOOK, { method: 'PROPFIND', credentials: dave, headers: { Depth: '0' } });
+  const found = await dav(url, { method: 'PROPFIND', credentials: dave, headers: { Depth: '0' } });
   if (found.status === 207) {
-    const removed = await dav(BOOK, { method: 'DELETE', credentials: dave });
-    if (removed.status !== 200 && removed.status !== 204) throw new Error(`DELETE ${BOOK}: HTTP ${String(removed.status)}`);
+    const removed = await dav(url, { method: 'DELETE', credentials: dave });
+    if (removed.status !== 200 && removed.status !== 204) throw new Error(`DELETE ${url}: HTTP ${String(removed.status)}`);
   } else if (found.status !== 404) {
-    throw new Error(`PROPFIND ${BOOK}: HTTP ${String(found.status)}`);
+    throw new Error(`PROPFIND ${url}: HTTP ${String(found.status)}`);
   }
+}
+
+/** A fresh address book "scratch": Ada Lovelace in vCard 4.0, Henri Poincaré in 3.0; and no other. */
+async function resetBook(): Promise<void> {
+  await removeBook(BOOK);
+  await removeBook(ELSEWHERE);
   await seedAccount({ origin: server.origin, calendarHome: dave.calendarHome, addressbookHome: dave.addressbookHome, credentials: dave }, [
     { name: 'scratch', kind: 'addressbook', displayName: 'Scratch', items: ['contact-v4.vcf', 'contact-v3.vcf'] },
   ]);
@@ -157,13 +166,14 @@ async function notice(page: Page, text: string): Promise<void> {
   );
 }
 
-/** The open dialog of the editor, as text, once it is shown. */
-async function dialogText(page: Page): Promise<string> {
-  const text = await page.waitForFunction(() => {
-    const editor = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot?.querySelector('nm-contact-editor')?.shadowRoot;
-    const dialog = editor?.querySelector('dialog[open]');
+/** The open dialog of the editor, or of the contacts element, as text, once it is shown. */
+async function dialogText(page: Page, within: 'contacts' | 'editor' = 'editor'): Promise<string> {
+  const text = await page.waitForFunction((scope) => {
+    const contacts = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot;
+    const root = scope === 'contacts' ? contacts : contacts?.querySelector('nm-contact-editor')?.shadowRoot;
+    const dialog = root?.querySelector('dialog[open]');
     return dialog == null ? false : dialog.textContent;
-  });
+  }, {}, within);
   return clean(String(await text.jsonValue()));
 }
 
@@ -370,6 +380,49 @@ describe.each(targets)('$label', (target) => {
     await waitForCount(page, '1 contact');
     expect((await onServer(HENRI)).status).toBe(404);
     expect((await onServer(ADA)).status).toBe(200);
+    await finish(started);
+  });
+
+  it('moves a contact to another address book after a confirmation that names the groups it leaves (R-PROTO-34, R-DATA-12)', async () => {
+    const before = await onServer(HENRI);
+    await seedAccount({ origin: server.origin, calendarHome: dave.calendarHome, addressbookHome: dave.addressbookHome, credentials: dave }, [
+      { name: 'elsewhere', kind: 'addressbook', displayName: 'Elsewhere', items: [] },
+    ]);
+    // An Apple group card of "scratch" that lists Henri by UID: membership that does not travel with him.
+    const group = ['BEGIN:VCARD', 'VERSION:3.0', 'UID:group-colleagues', 'FN:Colleagues', 'N:Colleagues;;;;', 'X-ADDRESSBOOKSERVER-KIND:group'];
+    const put = await dav(`${BOOK}colleagues.vcf`, {
+      method: 'PUT',
+      credentials: dave,
+      headers: { 'Content-Type': 'text/vcard; charset=utf-8' },
+      body: [...group, 'X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:8a2d4f6b-1c3e-4b5a-9e7d-0f2a4c6e8b06', 'END:VCARD', ''].join('\r\n'),
+    });
+    expect(put.status).toBe(201);
+    const started = await start();
+    const { page, methods } = started;
+    await open(page, 'Henri Poincaré');
+    await (await button(page, 'Move to…', 'contacts')).click();
+    const text = await dialogText(page, 'contacts');
+    expect(text).toContain('Move Henri Poincaré from Scratch to another address book.');
+    expect(text).toContain('It leaves the group Colleagues, which belongs to Scratch.');
+    await (await button(page, 'Keep it here', 'contacts')).click();
+    expect(methods).not.toContain('MOVE');
+
+    await (await button(page, 'Move to…', 'contacts')).click();
+    expect(await page.evaluate(`${CONTACTS}?.querySelector('dialog[open] select')?.selectedOptions[0]?.textContent.trim()`)).toBe('Elsewhere');
+    await (await page.waitForSelector('nm-shell >>> nm-contacts >>> dialog[open] .confirm-move'))?.click();
+    await notice(page, 'Henri Poincaré was moved to Elsewhere.');
+    await viewShows(page, 'Henri Poincaré');
+    await waitForCount(page, '2 contacts');
+
+    expect((await onServer(HENRI)).status).toBe(404);
+    const moved = await onServer(`${ELSEWHERE}contact-v3.vcf`);
+    expect(moved.status).toBe(200);
+    expect(moved.text).toBe(before.text);
+    // One MOVE, no copy and no deletion; the group card is left as it was (R-PROTO-37).
+    expect(methods.filter((m) => m === 'MOVE')).toHaveLength(1);
+    expect(methods).not.toContain('PUT');
+    expect(methods).not.toContain('DELETE');
+    expect((await onServer(`${BOOK}colleagues.vcf`)).text).toContain('X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:8a2d4f6b-1c3e-4b5a-9e7d-0f2a4c6e8b06');
     await finish(started);
   });
 

@@ -4,7 +4,8 @@
 // Saving an edited contact (3.5, 5.5): the write under the base's entity tag
 // (R-PROTO-31), the merge into a newer version (R-UX-2, R-UX-3), conflicts
 // left to the user (R-UX-4, R-UX-6), the contact deleted meanwhile (R-UX-5),
-// creation (R-PROTO-30, R-DATA-10) and deletion (R-PROTO-33, R-UX-7).
+// creation (R-PROTO-30, R-DATA-10), deletion (R-PROTO-33, R-UX-7) and moves
+// between address books (R-PROTO-34).
 
 import { describe, expect, it } from 'vitest';
 import {
@@ -13,6 +14,7 @@ import {
   deleteContact,
   draftItems,
   editOperations,
+  moveContact,
   parseComponent,
   productId,
   recreateContact,
@@ -223,5 +225,91 @@ describe('deleteContact (R-PROTO-33, R-UX-7)', () => {
     const { server, transport, base } = setup();
     server.remove(PATH);
     expect(await deleteContact(transport, base)).toEqual({ status: 'deleted' });
+  });
+});
+
+describe('moveContact (R-PROTO-34)', () => {
+  const WORK = '/dav/alice/work/';
+  const moved = (outcome: Awaited<ReturnType<typeof moveContact>>) => {
+    if (outcome.status !== 'moved' || outcome.written.status !== 'stored') throw new Error(`Not moved: ${outcome.status}`);
+    return { object: outcome.written.object, copied: outcome.copied };
+  };
+
+  it('moves the version seen under its own name, with Overwrite: F, If-Match and an absolute path as Destination, then reads it back', async () => {
+    const { server, fake, transport, base } = setup();
+    const { object, copied } = moved(await moveContact(transport, base, WORK, { accept: 'text/vcard; version=4.0' }));
+    expect(copied).toBe(false);
+    expect(object).toEqual({ url: `https://dav.example.org${WORK}ada.vcf`, etag: base.etag, text: CARD });
+    expect(server.objects.has(PATH)).toBe(false);
+    const [move, get] = fake.requests;
+    expect(move?.method).toBe('MOVE');
+    expect(move?.url).toBe(URL_);
+    expect([move?.headers.get('Destination'), move?.headers.get('Overwrite'), move?.headers.get('If-Match')]).toEqual([`${WORK}ada.vcf`, 'F', base.etag]);
+    expect([get?.method, get?.url, get?.headers.get('Accept')]).toEqual(['GET', `https://dav.example.org${WORK}ada.vcf`, 'text/vcard; version=4.0']);
+  });
+
+  it('takes a fresh name when its own is taken in the target, and leaves the other object alone', async () => {
+    const { server, transport, base } = setup();
+    const other = server.put(`${WORK}ada.vcf`, CARD.replace('Ada Lovelace', 'Ada Byron'));
+    const { object } = moved(await moveContact(transport, base, WORK, { name: () => 'fresh' }));
+    expect(object.url).toBe(`https://dav.example.org${WORK}fresh.vcf`);
+    expect(server.objects.get(`${WORK}ada.vcf`)?.etag).toBe(other);
+    expect(server.objects.has(PATH)).toBe(false);
+  });
+
+  it('moves nothing when someone changed the contact meanwhile, and returns that version (R-UX-7)', async () => {
+    const { server, transport, base } = setup();
+    const etag = server.put(PATH, CARD.replace('NOTE:Analyst', 'NOTE:Poet'));
+    expect(await moveContact(transport, base, WORK)).toMatchObject({ status: 'changed', current: { etag } });
+    expect([...server.objects.keys()]).toEqual([PATH]);
+  });
+
+  it('reports a contact deleted meanwhile', async () => {
+    const { server, transport, base } = setup();
+    server.remove(PATH);
+    expect(await moveContact(transport, base, WORK)).toEqual({ status: 'gone' });
+  });
+
+  it.each([400, 405, 501, 502])('copies, then deletes, on a server that answers MOVE with %i', async (status) => {
+    const { server, fake, transport, base } = setup();
+    server.before = (request) => (request.method === 'MOVE' ? new Response(null, { status }) : undefined);
+    const { object, copied } = moved(await moveContact(transport, base, WORK, { name: () => 'copy' }));
+    expect(copied).toBe(true);
+    expect(object).toMatchObject({ url: `https://dav.example.org${WORK}copy.vcf`, text: CARD });
+    expect(server.objects.has(PATH)).toBe(false);
+    const writes = fake.requests.filter((r) => r.method !== 'GET').map((r) => [r.method, r.headers.get('If-None-Match') ?? r.headers.get('If-Match')]);
+    expect(writes).toEqual([
+      ['MOVE', base.etag],
+      ['PUT', '*'],
+      ['DELETE', base.etag],
+    ]);
+  });
+
+  it('leaves both address books unchanged when the target refuses the copy', async () => {
+    const { server, transport, base } = setup();
+    server.before = (request) => (request.method === 'MOVE' ? new Response(null, { status: 405 }) : request.method === 'PUT' ? new Response(null, { status: 409 }) : undefined);
+    await expect(moveContact(transport, base, WORK)).rejects.toMatchObject({ kind: 'conflict' });
+    expect([...server.objects.keys()]).toEqual([PATH]);
+  });
+
+  it('reports a partial failure when the copy succeeded and the source cannot be deleted', async () => {
+    const { server, transport, base } = setup();
+    server.before = (request) => (request.method === 'MOVE' ? new Response(null, { status: 501 }) : request.method === 'DELETE' ? new Response(null, { status: 503 }) : undefined);
+    const outcome = await moveContact(transport, base, WORK, { name: () => 'copy' });
+    expect(outcome).toMatchObject({ status: 'copied', written: { status: 'stored' }, cause: { kind: 'server-error' } });
+    expect([...server.objects.keys()].sort()).toEqual([PATH, `${WORK}copy.vcf`]);
+  });
+
+  it('throws what the server refuses, such as a UID the target already holds (409), and changes nothing', async () => {
+    const { server, transport, base } = setup();
+    server.before = (request) => (request.method === 'MOVE' ? new Response('<d:error xmlns:d="DAV:" xmlns:cr="urn:ietf:params:xml:ns:carddav"><cr:no-uid-conflict/></d:error>', { status: 409 }) : undefined);
+    await expect(moveContact(transport, base, WORK)).rejects.toMatchObject({ kind: 'conflict', status: 409 });
+    expect([...server.objects.keys()]).toEqual([PATH]);
+  });
+
+  it('refuses to move a contact into its own address book, without a request', async () => {
+    const { fake, transport, base } = setup();
+    await expect(moveContact(transport, base, BOOK)).rejects.toMatchObject({ kind: 'conflict' });
+    expect(fake.requests).toEqual([]);
   });
 });

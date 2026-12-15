@@ -214,6 +214,20 @@ describe('groups in the three models (R-DATA-12)', () => {
     expect(d.groups('fr')[0]).toMatchObject({ size: 0, missing: 1 });
   });
 
+  it('names the groups a contact leaves when it moves: those of group cards of its own address book, unless it carries the category (R-PROTO-34)', () => {
+    const famille = card(BOOK, 'famille', ['FN:Famille', 'X-ADDRESSBOOKSERVER-KIND:group', 'X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:ann']);
+    const labo = card(BOOK, 'labo', ['FN:Labo', 'X-ADDRESSBOOKSERVER-KIND:group', 'X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:ann']);
+    const elsewhere = card(WORK, 'club', ['KIND:group', 'FN:Club', 'MEMBER:urn:uuid:ann']);
+    const ann = card(BOOK, 'ann', ['UID:ann', 'FN:Ann', 'CATEGORIES:famille']);
+    const bob = card(BOOK, 'bob', ['FN:Bob']);
+    const d = new ContactDirectory();
+    d.replace(hrefKey(BOOK), objects(famille, labo, ann, bob));
+    d.replace(hrefKey(WORK), objects(elsewhere, card(WORK, 'ann2', ['UID:ann', 'FN:Ann'])));
+    expect(d.cardGroupsOf(hrefKey(ann.url), 'fr').map((group) => group.name)).toEqual(['Labo']);
+    expect(d.cardGroupsOf(hrefKey(bob.url), 'fr')).toEqual([]);
+    expect(d.cardGroupsOf('https://dav.example.org/unknown.vcf', 'fr')).toEqual([]);
+  });
+
   it('lists nothing for an unknown group', () => {
     expect(list(directory(...PEOPLE), {}, { group: 'group:nobody' }).count).toBe(0);
   });

@@ -3,9 +3,10 @@
 
 // Contact writes through a session (M4): what can be edited (5.4,
 // R-PROTO-32, R-DATA-10), saves and their merges (R-UX-2 to R-UX-5),
-// creation (R-PROTO-30, R-DATA-10), deletion (R-PROTO-33, R-UX-7), and the
-// cache, the contact list and the other tabs following each write
-// (R-PROTO-32, R-ARCH-8); a 401 asks for the password again (R-SIGN-10).
+// creation (R-PROTO-30, R-DATA-10), deletion (R-PROTO-33, R-UX-7), moves
+// (R-PROTO-34), and the cache, the contact list and the other tabs following
+// each write (R-PROTO-32, R-ARCH-8); a 401 asks for the password again
+// (R-SIGN-10).
 
 import { describe, expect, it } from 'vitest';
 import {
@@ -30,13 +31,14 @@ const BASE = 'https://dav.example.org/dav/';
 const ORIGIN = 'https://dav.example.org';
 const CONTACTS = hrefKey(`${ORIGIN}/dav/alice/contacts/`);
 const SHARED = hrefKey(`${ORIGIN}/dav/alice/shared/`);
+const WORK = hrefKey(`${ORIGIN}/dav/alice/work/`);
 const PASSWORD = 'correct horse battery staple';
-const WRITES = new Set(['PUT', 'DELETE']);
+const WRITES = new Set(['PUT', 'DELETE', 'MOVE']);
 
 const card = (uid: string, name: string, version = '4.0') =>
   [`BEGIN:VCARD`, `VERSION:${version}`, 'PRODID:-//Another client//EN', `UID:${uid}`, `FN:${name}`, 'NOTE:Analyst', 'END:VCARD', ''].join('\r\n');
 
-/** Alice's address books: "contacts", writable and offering vCard 4.0; "shared", read-only. */
+/** Alice's address books: "contacts", writable and offering vCard 4.0; "shared", read-only; "work", writable, empty, in vCard 3.0. */
 function world() {
   const server = objectServer();
   server.put('/dav/alice/contacts/ada.vcf', card('ada', 'Ada Lovelace'));
@@ -54,7 +56,8 @@ function world() {
   const listing = () =>
     ok('/dav/alice/', '<d:resourcetype><d:collection/></d:resourcetype>') +
     ok('/dav/alice/contacts/', `<d:resourcetype><d:collection/><card:addressbook/></d:resourcetype><d:displayname>Contacts</d:displayname>${v4}${ctag('/dav/alice/contacts/')}`) +
-    ok('/dav/alice/shared/', `<d:resourcetype><d:collection/><card:addressbook/></d:resourcetype><d:displayname>Shared</d:displayname>${readOnly}${ctag('/dav/alice/shared/')}`);
+    ok('/dav/alice/shared/', `<d:resourcetype><d:collection/><card:addressbook/></d:resourcetype><d:displayname>Shared</d:displayname>${readOnly}${ctag('/dav/alice/shared/')}`) +
+    ok('/dav/alice/work/', `<d:resourcetype><d:collection/><card:addressbook/></d:resourcetype><d:displayname>Work</d:displayname>${ctag('/dav/alice/work/')}`);
   const members = (path: string) => () =>
     ms(ok(path, '<d:resourcetype><d:collection/></d:resourcetype>') + inBook(path).map(([key, o]) => ok(key, `<d:getetag>${o.etag}</d:getetag>`)).join(''));
   const multiget: Route = (request) =>
@@ -71,8 +74,10 @@ function world() {
     'PROPFIND /dav/alice/': (request) => ms(request.headers.get('Depth') === '0' ? homes : listing()),
     'PROPFIND /dav/alice/contacts/': members('/dav/alice/contacts/'),
     'PROPFIND /dav/alice/shared/': members('/dav/alice/shared/'),
+    'PROPFIND /dav/alice/work/': members('/dav/alice/work/'),
     'REPORT /dav/alice/contacts/': multiget,
     'REPORT /dav/alice/shared/': multiget,
+    'REPORT /dav/alice/work/': multiget,
   });
   const requests: RecordedRequest[] = [];
   const fetch: typeof globalThis.fetch = async (input, init = {}) => {
@@ -246,6 +251,18 @@ describe('Session.createContact and deleteContact (R-PROTO-30, R-PROTO-33, R-UX-
     expect(requests.some((r) => r.method === 'PUT')).toBe(false);
   });
 
+  it('deletes or moves a contact it cannot edit, such as a vCard 2.1, from the version in the cache', async () => {
+    const { session, server } = await ready();
+    const old = hrefKey(`${ORIGIN}/dav/alice/contacts/old.vcf`);
+    expect(await session.startEdit(old)).toEqual({ status: 'refused', reason: 'version' });
+    const start = await session.startChange(old);
+    if (start.status !== 'ready') throw new Error(start.reason);
+    expect(start).toMatchObject({ collection: CONTACTS, object: { etag: server.objects.get('/dav/alice/contacts/old.vcf')?.etag } });
+    expect(await session.startChange(hrefKey(`${ORIGIN}/dav/alice/shared/bob.vcf`))).toEqual({ status: 'refused', reason: 'read-only' });
+    expect(await session.deleteContact(start.collection, start.object)).toEqual({ status: 'deleted' });
+    expect(session.contacts?.get(old)).toBeUndefined();
+  });
+
   it('deletes the version seen, and the list follows', async () => {
     const { session, server } = await ready();
     const edit = await editing(session);
@@ -268,5 +285,68 @@ describe('Session.createContact and deleteContact (R-PROTO-30, R-PROTO-33, R-UX-
     const { session, requests } = await ready();
     await editing(session);
     expect(requests.filter((r) => WRITES.has(r.method))).toEqual([]);
+  });
+});
+
+describe('Session.moveContact (R-PROTO-34, R-UX-7)', () => {
+  const MOVED = hrefKey(`${ORIGIN}/dav/alice/work/ada.vcf`);
+
+  it('offers the other address books the account may write, and none from a read-only one', async () => {
+    const { session } = await ready();
+    expect(session.moveTargets(CONTACTS).map((book) => hrefKey(book.url))).toEqual([WORK]);
+    expect(session.moveTargets(SHARED)).toEqual([]);
+  });
+
+  it('moves the version seen; both address books, the list and the other tabs follow', async () => {
+    const tabs = fakeTabs();
+    const { session, server, requests } = await ready({ tabs: tabs.tab() });
+    tabs.announced.length = 0;
+    const edit = await editing(session);
+    const outcome = await session.moveContact(CONTACTS, edit.object, WORK);
+    expect(outcome).toMatchObject({ status: 'moved', copied: false, written: { status: 'stored' } });
+    expect(server.objects.has('/dav/alice/contacts/ada.vcf')).toBe(false);
+    expect(server.objects.get('/dav/alice/work/ada.vcf')?.text).toBe(card('ada', 'Ada Lovelace'));
+    expect(session.contacts?.get(ADA)).toBeUndefined();
+    expect(session.contacts?.get(MOVED)).toMatchObject({ collection: WORK, formattedName: 'Ada Lovelace' });
+    expect(await session.startEdit(MOVED)).toMatchObject({ status: 'editable', editing: { collection: WORK } });
+    expect(tabs.announced).toContainEqual({ type: 'changed', cache: expect.any(String) as string });
+    // It is read back as the target is read: "work" advertises no vCard 4.0, so no version is asked for (R-DATA-10).
+    expect(requests.filter((r) => r.method === 'GET').map((r) => r.headers.get('Accept'))).toEqual([null]);
+  });
+
+  it('moves nothing when the contact changed meanwhile, and shows the newer version (R-UX-7)', async () => {
+    const { session, server } = await ready();
+    const edit = await editing(session);
+    server.put('/dav/alice/contacts/ada.vcf', card('ada', 'Ada King'));
+    expect(await session.moveContact(CONTACTS, edit.object, WORK)).toMatchObject({ status: 'changed' });
+    expect(server.objects.has('/dav/alice/work/ada.vcf')).toBe(false);
+    expect(session.contacts?.get(ADA)?.formattedName).toBe('Ada King');
+  });
+
+  it('keeps the copy and the source when only the copy succeeded, and refreshes', async () => {
+    const { session, server } = await ready();
+    const edit = await editing(session);
+    server.before = (request) => (request.method === 'MOVE' ? new Response(null, { status: 405 }) : request.method === 'DELETE' ? new Response(null, { status: 403 }) : undefined);
+    const outcome = await session.moveContact(CONTACTS, edit.object, WORK);
+    if (outcome.status !== 'copied') throw new Error(outcome.status);
+    expect(outcome.cause.kind).toBe('forbidden');
+    expect(session.contacts?.get(ADA)).toBeDefined();
+    expect(session.contacts?.list({ preferences: signedIn(session.state).contactPreferences, locale: 'en' }).count).toBe(4);
+  });
+
+  it('refuses a read-only target, or the contact\'s own address book, without a request', async () => {
+    const { session, requests } = await ready();
+    const edit = await editing(session);
+    await expect(session.moveContact(CONTACTS, edit.object, SHARED)).rejects.toMatchObject({ kind: 'forbidden' });
+    await expect(session.moveContact(CONTACTS, edit.object, CONTACTS)).rejects.toMatchObject({ kind: 'forbidden' });
+    expect(requests.filter((r) => WRITES.has(r.method))).toEqual([]);
+  });
+
+  it('passes on what the server refuses, and changes nothing locally', async () => {
+    const { session, server } = await ready();
+    const edit = await editing(session);
+    server.before = (request) => (request.method === 'MOVE' ? new Response(null, { status: 409 }) : undefined);
+    await expect(session.moveContact(CONTACTS, edit.object, WORK)).rejects.toMatchObject({ kind: 'conflict' });
+    expect(session.contacts?.get(ADA)?.etag).toBe(edit.object.etag);
   });
 });

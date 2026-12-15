@@ -28,6 +28,7 @@ import {
   choiceOf,
   dateFromInput,
   dateInput,
+  forVersion,
   LABEL_CHOICES,
   linesFromText,
   listFromText,
@@ -510,6 +511,9 @@ export class NmContactEditor extends LitElement {
           @change=${(event: Event) => {
             this.collection = (event.target as HTMLSelectElement).value;
             this.#loadedFor = `new\n${this.collection}`;
+            // What was typed follows the version of the address book chosen (R-DATA-10).
+            const version = this.#version();
+            this.rows = this.rows.map(({ key, item }) => ({ key, item: forVersion(item, version) }));
           }}
         >
           ${books.map((book) => {
