@@ -5,7 +5,9 @@
 // serves the application with the headers of R-SEC-4 and R-SEC-5, and
 // exposes each DAV server of the matrix under /dav/ on the same origin:
 // hrefs carry the prefix, the well-known paths redirect, and 401 responses
-// carry no WWW-Authenticate (R-SEC-30, R-SIGN-2).
+// carry no WWW-Authenticate (R-SEC-30, R-SIGN-2). The reference Caddyfile
+// (deploy/caddy/) passes the same tests in front of Radicale, when Caddy is
+// installed.
 
 import { readFile } from 'node:fs/promises';
 import { describe, expect, inject, it } from 'vitest';
@@ -13,16 +15,24 @@ import { SECURITY_HEADERS } from '../../apps/web/security-headers.js';
 import { dav, elementTexts, hrefs, PROPFIND_HOMES } from '../servers/dav.js';
 import type { Account, DavServer } from '../servers/stack.js';
 
-const { servers } = inject('stack');
+const { servers, caddy } = inject('stack');
+
+interface Front {
+  readonly proxy: 'nginx' | 'caddy';
+  readonly server: DavServer;
+}
+
+/** Every DAV server behind nginx, and Radicale behind Caddy. */
+const fronts: readonly Front[] = [
+  ...servers.map((server): Front => ({ proxy: 'nginx', server })),
+  ...(caddy === undefined ? [] : [{ proxy: 'caddy', server: caddy } satisfies Front]),
+];
+/** One front per proxy, for what does not depend on the DAV server. */
+const applicationFronts = fronts.filter((front, index) => fronts.findIndex((other) => other.proxy === front.proxy) === index);
+const SERVER_HEADER = { nginx: 'nginx', caddy: 'Caddy' } as const;
 const STRICT_TRANSPORT_SECURITY = 'max-age=63072000';
 const PROPFIND_LISTING = `<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:displayname/></d:prop></d:propfind>`;
-
-function first<T>(items: readonly T[], what: string): T {
-  const item = items[0];
-  if (item === undefined) throw new Error(`No ${what}.`);
-  return item;
-}
 
 function account(server: DavServer, user: string): Account {
   const found = server.accounts.find((a) => a.user === user);
@@ -37,8 +47,8 @@ function expectSecurityHeaders(response: Response): void {
   expect(response.headers.get('Strict-Transport-Security')).toBe(STRICT_TRANSPORT_SECURITY);
 }
 
-describe('the application served by the reference configuration (R-SEC-4, R-SEC-5)', () => {
-  const { origin } = first(servers, 'server');
+describe.each(applicationFronts)('the application served by the reference $proxy configuration (R-SEC-4, R-SEC-5)', ({ proxy, server }) => {
+  const { origin } = server;
 
   it('sends every security header on the entry point, which is revalidated at each load', async () => {
     const response = await fetch(`${origin}/`);
@@ -46,7 +56,7 @@ describe('the application served by the reference configuration (R-SEC-4, R-SEC-
     expect(response.headers.get('Content-Type')).toMatch(/^text\/html/);
     expectSecurityHeaders(response);
     expect(response.headers.get('Cache-Control')).toBe('no-cache');
-    expect(response.headers.get('Server')).toBe('nginx');
+    expect(response.headers.get('Server')).toBe(SERVER_HEADER[proxy]);
   });
 
   it('marks hashed assets immutable and sends the headers on them too', async () => {
@@ -67,6 +77,14 @@ describe('the application served by the reference configuration (R-SEC-4, R-SEC-
     expectSecurityHeaders(response);
   });
 
+  it('serves config.json, revalidated at each load', async () => {
+    const response = await fetch(`${origin}/config.json`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Type')).toMatch(/^application\/json/);
+    expect(response.headers.get('Cache-Control')).toBe('no-cache');
+    expectSecurityHeaders(response);
+  });
+
   it('builds an entry point without inline script, style or event handler', async () => {
     const html = await readFile(new URL('../../apps/web/dist/index.html', import.meta.url), 'utf8');
     expect(html).not.toMatch(/<script(?![^>]*\ssrc=)[^>]*>/i);
@@ -76,7 +94,7 @@ describe('the application served by the reference configuration (R-SEC-4, R-SEC-
   });
 });
 
-describe.each(servers)('$name behind the reference configuration', (server) => {
+describe.each(fronts)('$server.name behind the reference $proxy configuration', ({ server }) => {
   const alice = account(server, 'alice');
   const bob = account(server, 'bob');
   const url = (path: string): string => new URL(path, server.origin).href;
@@ -86,6 +104,7 @@ describe.each(servers)('$name behind the reference configuration', (server) => {
       const response = await dav(url(`/.well-known/${service}`), { method });
       expect(response.status, method).toBe(301);
       expect(response.headers.get('Location'), method).toBe(server.contextPath);
+      expectSecurityHeaders(response);
     }
   });
 
@@ -186,11 +205,8 @@ describe.each(servers)('$name behind the reference configuration', (server) => {
   });
 });
 
-describe('Radicale mount point', () => {
-  const server = servers.find((s) => s.name === 'radicale');
-
-  it.runIf(server !== undefined)('ignores an X-Script-Name sent by the client', async () => {
-    if (server === undefined) return;
+describe.each(fronts.filter((front) => front.server.name === 'radicale'))('Radicale mount point behind $proxy', ({ server }) => {
+  it('ignores an X-Script-Name sent by the client', async () => {
     const alice = account(server, 'alice');
     const response = await dav(new URL(server.contextPath, server.origin).href, {
       method: 'PROPFIND',
@@ -200,5 +216,28 @@ describe('Radicale mount point', () => {
     });
     expect(response.status).toBe(207);
     for (const href of hrefs(await response.text())) expect(href).toMatch(/^\/dav\//);
+  });
+});
+
+describe.runIf(caddy !== undefined)('the host for native clients in the reference Caddyfile', () => {
+  it('serves Radicale at the root, whatever X-Script-Name the client sends, and keeps WWW-Authenticate', async () => {
+    if (caddy === undefined) return;
+    const alice = account(caddy, 'alice');
+    const response = await dav(`${caddy.nativeOrigin}/`, {
+      method: 'PROPFIND',
+      headers: { Depth: '0', 'X-Script-Name': '/elsewhere' },
+      credentials: alice,
+      body: PROPFIND_HOMES,
+    });
+    expect(response.status).toBe(207);
+    expect(response.headers.get('Strict-Transport-Security')).toBe(STRICT_TRANSPORT_SECURITY);
+    const found = hrefs(await response.text());
+    expect(found).toContain('/alice/');
+    for (const href of found) expect(href).not.toMatch(/elsewhere/);
+
+    // Native clients need the challenge to ask for a password.
+    const anonymous = await dav(`${caddy.nativeOrigin}/`, { method: 'PROPFIND', headers: { Depth: '0' } });
+    expect(anonymous.status).toBe(401);
+    expect(anonymous.headers.get('WWW-Authenticate')).toMatch(/^Basic /);
   });
 });

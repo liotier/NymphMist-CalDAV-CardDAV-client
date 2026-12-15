@@ -1,6 +1,8 @@
 # Reference nginx configuration
 
-NymphMist and Radicale on one origin: nginx serves the application and exposes Radicale under `/dav/`, with the security headers of the specification ([8.2](../../docs/spec/08-deployment.md), R-SEC-4, R-SEC-5, R-SEC-30). These files are included unchanged by the integration and end-to-end tests (`test/servers/stack.ts`), and `nymphmist.conf` is checked with `nginx -t`.
+NymphMist and Radicale on one origin: nginx serves the application and exposes Radicale under `/dav/`, with the security headers of the specification ([8.2](../../docs/spec/08-deployment.md), R-SEC-4, R-SEC-5, R-SEC-30). The principles and the steps common to every web server are in [`../README.md`](../README.md); [`../caddy/`](../caddy/README.md) does the same with Caddy.
+
+These files are included unchanged by the integration and end-to-end tests (`test/servers/stack.ts`), with the nginx of Ubuntu 24.04 (1.24), and `nymphmist.conf` is checked with `nginx -t`.
 
 | File | Include in | Purpose |
 |---|---|---|
@@ -11,10 +13,20 @@ NymphMist and Radicale on one origin: nginx serves the application and exposes R
 
 ## Installation
 
-1. Build the application (`npm ci && npm run build`) and copy `apps/web/dist/` to the server, for example to `/srv/nymphmist/`.
+1. Build and configure the application as described in [`../README.md`](../README.md) (steps 1 and 2), into `/srv/nymphmist/`.
 2. Copy the three snippets to `/etc/nginx/snippets/nymphmist/`.
-3. Copy `nymphmist.conf` to `/etc/nginx/conf.d/`, then replace the host names, the certificate paths, the application folder and Radicale's address.
-4. `nginx -t`, then reload nginx.
+3. Copy `nymphmist.conf` to `/etc/nginx/conf.d/`, then replace the host names, the certificate paths, the application folder and Radicale's address. The certificates come from your usual source, for example [Certbot](https://certbot.eff.org/).
+4. Check the configuration, then reload nginx:
+
+   ```bash
+   sudo nginx -t
+   ```
+
+   ```bash
+   sudo systemctl reload nginx
+   ```
+
+5. Check the result with the commands of [step 5](../README.md#step-5---check).
 
 Radicale needs nothing specific: it learns its mount point from `X-Script-Name`, per request, so the same instance keeps serving native clients at the root of its own host. Its authentication stays as it is (htpasswd, LDAP, IMAP...).
 

@@ -4,6 +4,9 @@
 // The server matrix of the integration and end-to-end tests (specification
 // 9.3): Radicale and, where installed, Baïkal, each behind the reference
 // nginx configuration (deploy/nginx/), seeded from test/fixtures/seed/.
+// Where Caddy is installed, Radicale is also served through the reference
+// Caddyfile (deploy/caddy/), so that both configurations pass the same
+// tests.
 // Everything runs natively, without containers; "npm run servers:install"
 // puts the DAV servers in .cache/servers/. Passwords are drawn at random for
 // each run and never written outside the run's temporary directory.
@@ -27,6 +30,7 @@ const WEB_ROOT = join(REPOSITORY, 'apps', 'web', 'dist');
 const RADICALE_PYTHON = join(SERVERS, 'radicale', 'bin', 'python');
 const BAIKAL_ROOT = join(SERVERS, 'baikal');
 const DEPLOY = join(REPOSITORY, 'deploy', 'nginx');
+const CADDYFILE = join(REPOSITORY, 'deploy', 'caddy', 'Caddyfile');
 const BAIKAL_FILES = join(REPOSITORY, 'test', 'servers', 'baikal');
 const USERS = ['alice', 'bob'] as const;
 const REALM = 'NymphMist test';
@@ -49,8 +53,16 @@ export interface DavServer {
   readonly accounts: readonly Account[];
 }
 
+/** Radicale through the reference Caddyfile, with the same accounts and data. */
+export interface CaddyFront extends DavServer {
+  /** The host for native clients, where Radicale is at the root. */
+  readonly nativeOrigin: string;
+}
+
 export interface StackInfo {
   readonly servers: readonly DavServer[];
+  /** Present when Caddy is installed. */
+  readonly caddy: CaddyFront | undefined;
 }
 
 declare module 'vitest' {
@@ -346,6 +358,56 @@ async function startNginx(directory: string, sites: readonly NginxSite[]): Promi
   return service;
 }
 
+// Caddy
+
+const CADDY_CANDIDATES = ['/usr/bin/caddy', '/usr/local/bin/caddy'];
+
+/** The Caddy executable: NM_CADDY, or a usual place; undefined if absent. */
+export async function findCaddy(): Promise<string | undefined> {
+  const configured = process.env['NM_CADDY'];
+  if (configured !== undefined && configured !== '') return configured;
+  for (const candidate of CADDY_CANDIDATES) {
+    if (await exists(candidate, constants.X_OK)) return candidate;
+  }
+  return undefined;
+}
+
+/**
+ * The reference Caddyfile, adapted to a test run as the nginx files are:
+ * plain HTTP on loopback ports instead of the two host names, the built
+ * application, the run's Radicale, and no admin endpoint.
+ */
+export async function caddyConfig(ports: { readonly application: number; readonly native: number; readonly radicale: number }): Promise<string> {
+  const reference = await readFile(CADDYFILE, 'utf8');
+  const replacements: readonly (readonly [string, string])[] = [
+    ['nymphmist.example.org {', `http://127.0.0.1:${String(ports.application)} {`],
+    ['dav.example.org {', `http://127.0.0.1:${String(ports.native)} {`],
+    ['root * /srv/nymphmist', `root * ${quote(WEB_ROOT)}`],
+    ['reverse_proxy 127.0.0.1:5232 {', `reverse_proxy 127.0.0.1:${String(ports.radicale)} {`],
+  ];
+  let config = reference;
+  for (const [from, to] of replacements) {
+    if (!config.includes(from)) throw new Error(`deploy/caddy/Caddyfile no longer contains "${from}".`);
+    config = config.replaceAll(from, to);
+  }
+  return `# Generated for one test run by test/servers/stack.ts.\n{\n\tadmin off\n}\n\n${config}`;
+}
+
+async function startCaddy(directory: string, caddy: string, radicalePort: number): Promise<{ service: Service; application: number; native: number }> {
+  const home = join(directory, 'caddy');
+  await mkdir(home);
+  const ports = { application: await freePort(), native: await freePort(), radicale: radicalePort };
+  const config = join(home, 'Caddyfile');
+  await writeFile(config, await caddyConfig(ports));
+  // Caddy keeps its state under the user's home: keep it in the run's directory.
+  const service = await startService('caddy', caddy, ['run', '--config', config, '--adapter', 'caddyfile'], {
+    directory,
+    env: { HOME: home, XDG_DATA_HOME: join(home, 'data'), XDG_CONFIG_HOME: join(home, 'config') },
+  });
+  await waitForHttp(`http://127.0.0.1:${String(ports.application)}/`, service);
+  return { service, application: ports.application, native: ports.native };
+}
+
 // The stack
 
 function accounts(credentials: readonly Credentials[], paths: (user: string) => Omit<Account, keyof Credentials>): Account[] {
@@ -406,6 +468,20 @@ export async function startStack(): Promise<Stack> {
     services.push(await startNginx(directory, sites));
     const servers: DavServer[] = pending.map((server, index) => ({ ...server, origin: `http://127.0.0.1:${String(sites[index]?.port)}` }));
 
+    let caddy: CaddyFront | undefined;
+    const caddyExecutable = await findCaddy();
+    if (caddyExecutable !== undefined) {
+      const front = await startCaddy(directory, caddyExecutable, radicale.port);
+      services.push(front.service);
+      const behindNginx = servers[0];
+      if (behindNginx === undefined) throw new Error('No Radicale in the stack.');
+      caddy = { ...behindNginx, origin: `http://127.0.0.1:${String(front.application)}`, nativeOrigin: `http://127.0.0.1:${String(front.native)}` };
+    } else if (process.env['NM_REQUIRE_CADDY'] === '1') {
+      throw new Error('NM_REQUIRE_CADDY is set, but Caddy was not found: install it or set NM_CADDY.');
+    } else {
+      console.warn('Caddy skipped: not installed (NM_CADDY names its executable).');
+    }
+
     for (const server of servers) {
       for (const account of server.accounts) {
         await seedAccount(
@@ -417,7 +493,7 @@ export async function startStack(): Promise<Stack> {
         });
       }
     }
-    return { info: { servers }, stop };
+    return { info: { servers, caddy }, stop };
   } catch (error) {
     await stop();
     throw error;

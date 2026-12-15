@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-// The example site of the reference deployment (deploy/nginx/nymphmist.conf,
-// 8.2), TLS included, is accepted by nginx as published. Only what a test
-// run cannot have is adapted: the paths of the snippets, a throwaway
-// certificate, and the listening addresses (nginx -t opens the sockets: an
-// unprivileged run cannot bind ports 80 and 443, and IPv6 may be absent).
+// The example sites of the reference deployment (8.2) are accepted as
+// published, TLS included. For nginx (deploy/nginx/nymphmist.conf), only
+// what a test run cannot have is adapted: the paths of the snippets, a
+// throwaway certificate, and the listening addresses (nginx -t opens the
+// sockets: an unprivileged run cannot bind ports 80 and 443, and IPv6 may be
+// absent). The Caddyfile (deploy/caddy/) is validated unchanged; Caddy
+// obtains its certificates itself, and validation does not ask for them.
 
 import { execFile } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { findNginx, freePort } from '../servers/stack.js';
+import { findCaddy, findNginx, freePort } from '../servers/stack.js';
 
 const run = promisify(execFile);
 const DEPLOY = new URL('../../deploy/nginx/', import.meta.url);
@@ -72,5 +75,26 @@ http {
     );
     expect(result.output).toContain('test is successful');
     expect(result.ok).toBe(true);
+  });
+});
+
+describe('the reference Caddyfile', async () => {
+  const caddy = await findCaddy();
+
+  it.runIf(caddy !== undefined)('passes caddy validate as published, TLS automation included', async () => {
+    if (caddy === undefined) return;
+    const home = await mkdtemp(join(tmpdir(), 'nymphmist-caddy-'));
+    try {
+      const result = await run(caddy, ['validate', '--config', fileURLToPath(new URL('../../deploy/caddy/Caddyfile', import.meta.url)), '--adapter', 'caddyfile'], {
+        env: { ...process.env, HOME: home, XDG_DATA_HOME: join(home, 'data'), XDG_CONFIG_HOME: join(home, 'config') },
+      }).then(
+        ({ stdout, stderr }) => ({ ok: true, output: `${stdout}${stderr}` }),
+        (error: unknown) => ({ ok: false, output: String((error as { stderr?: unknown }).stderr ?? error) }),
+      );
+      expect(result.output).toContain('Valid configuration');
+      expect(result.ok).toBe(true);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
   });
 });

@@ -28,7 +28,7 @@ Two sub-domains of one domain are different origins (scheme, host and port must 
 
 DAV responses contain absolute paths, so the DAV server must know it is mounted under `/dav/` on this host. Radicale learns it from the `X-Script-Name` header, per request, which lets one Radicale instance serve `/` on one host and `/dav/` on the other. SabreDAV-based servers use a base URI setting, Nextcloud `overwritewebroot`. The proxy must not rewrite XML bodies.
 
-The reference configuration is in [`deploy/nginx/`](../../deploy/nginx/), tested since M0b (`test/integration/`): the test runs include these files unchanged.
+The reference configuration is in [`deploy/nginx/`](../../deploy/nginx/), tested since M0b (`test/integration/`): the test runs include these files unchanged. An equivalent Caddy configuration, in one file, is in [`deploy/caddy/`](../../deploy/caddy/) and passes the same tests in front of Radicale (since M3); [`deploy/README.md`](../../deploy/README.md) is the step-by-step setup guide for both.
 
 | File | Context | Content |
 |---|---|---|
@@ -71,6 +71,8 @@ server {
 
 nginx does not merge `add_header` across levels: a `location` declaring its own `add_header` loses the server's, so the reference files declare none in locations.
 
+In the Caddyfile, the same rules are `header` directives at the level of the site, which Caddy applies before handling the request, so that redirects and error responses carry them; `handle_path /dav/*` strips the prefix, `header_up X-Script-Name /dav` sets the mount point and replaces a client's value, and `header_down -WWW-Authenticate` removes the challenge. The tests check these behaviours rather than assume them, with the Caddy of the test runner's distribution (2.6.2 on Ubuntu 24.04).
+
 For a SabreDAV-based server such as Baïkal, the proxy passes the path unchanged and the server's base URI is set to the public path: with Baïkal's `base_uri: /dav/`, its DAV endpoint is `/dav/dav.php/`, which is also where the well-known paths must lead. The test matrix runs Baïkal this way (`test/servers/baikal/nginx-dav.conf`).
 
 **Where authentication happens matters.** If Radicale authenticates (htpasswd, LDAP, IMAP...), nothing more is needed. If nginx authenticates and passes the user to Radicale (`http_x_remote_user`), the `/dav/` location must authenticate identically and must overwrite any `X-Remote-User` header sent by the client.
@@ -101,4 +103,4 @@ Needed only for read-only subscriptions to third-party feeds (R-DATA-61). nginx 
 
 ## 8.6 Later
 
-Container image (static files plus a templated proxy configuration, upstream given by an environment variable), configurations for Traefik and Caddy, and packaging of the feed fetcher.
+Container image (static files plus a templated proxy configuration, upstream given by an environment variable), a configuration for Traefik, and packaging of the feed fetcher. (Changed in M3: the Caddy configuration was moved forward, at the owner's request.)

@@ -77,7 +77,7 @@ The lock covers the whole refresh of an account rather than each collection: a t
 packages/core/        headless core (TypeScript, no DOM rendering)
 packages/elements/    Lit custom elements
 apps/web/             standalone application shell, index.html, config.json
-deploy/nginx/         reference nginx configuration (8.2); later a container image, other proxies
+deploy/               setup guide; reference configurations for nginx (nginx/) and Caddy (caddy/) (8.2)
 test/fixtures/        iCalendar and vCard corpus (seeded data in seed/), recorded server responses
 test/servers/         the server test matrix: pinned versions, test configuration, start-up, seeding
 test/integration/     tests against the server matrix through the reference proxy

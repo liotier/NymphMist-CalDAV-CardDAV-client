@@ -39,10 +39,13 @@ jobs:
     # The server matrix (9.3) behind the reference nginx configuration,
     # installed natively: Radicale from hash-pinned wheels, Baïkal from its
     # release archive on the runner's PHP, nginx from the distribution.
-    name: Integration (Radicale and Baïkal behind nginx)
+    # Radicale is also tested behind the reference Caddyfile, with the
+    # distribution's Caddy.
+    name: Integration (Radicale and Baïkal behind nginx, Radicale behind Caddy)
     runs-on: ubuntu-24.04
     env:
       NM_REQUIRE_BAIKAL: '1'
+      NM_REQUIRE_CADDY: '1'
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -52,8 +55,13 @@ jobs:
       - run: npm ci
       - name: Tools of the server matrix
         run: |
-          command -v nginx >/dev/null || { sudo apt-get update && sudo apt-get install -y nginx; }
+          sudo apt-get update
+          command -v nginx >/dev/null || sudo apt-get install -y nginx
           nginx -v
+          # The package starts a service of its own on port 80; the tests
+          # run their own instance.
+          command -v caddy >/dev/null || { sudo apt-get install -y caddy && sudo systemctl stop caddy; }
+          caddy version
           php --version
           python3 --version
       - run: npm run servers:install

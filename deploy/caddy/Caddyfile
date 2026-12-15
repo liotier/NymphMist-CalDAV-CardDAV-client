@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 NymphMist contributors
+#
+# NymphMist reference deployment for Caddy (specification 8.2): the same
+# site as deploy/nginx/, in one file. Replace the two host names, the
+# application folder (/srv/nymphmist) and Radicale's address
+# (127.0.0.1:5232). Caddy obtains and renews the certificates of both hosts
+# and redirects HTTP to HTTPS by itself.
+
+# The response headers of R-SEC-4 and R-SEC-5. They are set before the
+# request is handled, so that redirects and error responses carry them too.
+(nymphmist-headers) {
+	header {
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types lit-html nymphmist-xml"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Strict-Transport-Security "max-age=63072000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Cross-Origin-Opener-Policy "same-origin"
+	}
+}
+
+# The application, with Radicale under /dav/ on the same origin.
+nymphmist.example.org {
+	import nymphmist-headers
+
+	# Hashed build assets are immutable; every other file of the application
+	# (index.html, config.json) is revalidated at each load; DAV responses
+	# keep the DAV server's own caching headers.
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+	@application not path /assets/* /dav/*
+	header @application Cache-Control "no-cache"
+
+	# Service discovery (RFC 6764 section 5): the context path is /dav/.
+	redir /.well-known/caldav /dav/ 301
+	redir /.well-known/carddav /dav/ 301
+
+	# A fixed upstream: never an open proxy (R-SEC-30). handle_path strips
+	# /dav from the path; X-Script-Name tells Radicale where it is mounted,
+	# so that every href it returns starts with /dav/, and replaces any
+	# value sent by the client.
+	handle_path /dav/* {
+		request_body {
+			max_size 20MB
+		}
+		reverse_proxy 127.0.0.1:5232 {
+			header_up X-Script-Name /dav
+			# No native authentication dialog in the browser (R-SEC-30, R-SIGN-2).
+			header_down -WWW-Authenticate
+		}
+	}
+
+	handle {
+		root * /srv/nymphmist
+		file_server
+	}
+}
+
+# Native clients (DAVx5, Thunderbird) keep their own host, where Radicale
+# is mounted at the root. Not needed by NymphMist.
+dav.example.org {
+	header Strict-Transport-Security "max-age=63072000"
+	request_body {
+		max_size 20MB
+	}
+	reverse_proxy 127.0.0.1:5232 {
+		# Radicale would otherwise trust a mount point sent by the client.
+		header_up -X-Script-Name
+	}
+}

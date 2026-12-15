@@ -2,7 +2,7 @@
 
 A standards-first CalDAV and CardDAV web client: your calendars and address books, in any modern browser, on the DAV server you already run.
 
-NymphMist is a client and nothing else. It brings no server, no mail, no notes, no office suite. Point it at a standards-compliant DAV server (Radicale, Baïkal, Nextcloud, DAViCal...) and it gives you a calendar and a contacts application running entirely in the browser - for the many people whose only window on the outside world, at work, is a managed web browser.
+NymphMist is a client and nothing else. It brings no server, no mail, no notes, no office suite. Point it at a standards-compliant DAV server (Radicale, Baïkal, Nextcloud, DAViCal...) and it gives you a calendar and a contacts application running entirely in the browser - for the many people whose only window on the outside world, at work or elsewhere, is a managed web browser.
 
 ## Status
 
@@ -10,7 +10,7 @@ Early implementation. The specification, the architecture decisions and the rese
 
 ## Development
 
-Node.js 22.13 or later. The integration and end-to-end tests also need nginx and Python 3 (with `venv`); Baïkal, optional locally and required in CI, needs PHP 8.2 or later with `pdo_sqlite` and `dom`, and `unzip`. No containers. From the repository root:
+Node.js 22.13 or later. The integration and end-to-end tests also need nginx and Python 3 (with `venv`); Baïkal, optional locally and required in CI, needs PHP 8.2 or later with `pdo_sqlite` and `dom`, and `unzip`; Caddy, optional locally and required in CI, tests the Caddy configuration. No containers. From the repository root:
 
 | Command | Effect |
 |---|---|
@@ -20,7 +20,7 @@ Node.js 22.13 or later. The integration and end-to-end tests also need nginx and
 | `npm test` | Unit tests (Vitest, Node.js) |
 | `npm run browsers` | Download the stock browsers of the test matrix (Firefox, Firefox ESR, Chrome for Testing) into `.cache/browsers`; `npm run browsers -- firefox@esr` for one |
 | `npm run servers:install` | Install the DAV servers of the test matrix into `.cache/servers`: Radicale from hash-pinned wheels, Baïkal from its pinned release; `npm run servers:install -- radicale` for one |
-| `npm run test:integration` | Build the application, start Radicale (and Baïkal if installed) behind nginx with the reference configuration, seed them, and test the proxy and the servers; `NM_REQUIRE_BAIKAL=1` makes Baïkal mandatory, `NM_KEEP_STACK=1` keeps the run's configuration and logs; `NM_RECORD=1` re-records the Radicale responses of `test/fixtures/recorded/` |
+| `npm run test:integration` | Build the application, start Radicale (and Baïkal if installed) behind nginx with the reference configuration, seed them, and test the proxy and the servers; `NM_REQUIRE_BAIKAL=1` makes Baïkal mandatory and `NM_REQUIRE_CADDY=1` Caddy (`NM_CADDY` names its executable), `NM_KEEP_STACK=1` keeps the run's configuration and logs; `NM_RECORD=1` re-records the Radicale responses of `test/fixtures/recorded/` |
 | `npm run test:e2e` | Build the application, serve it through the same stack and test it in every installed browser; `NM_BROWSERS=firefox` narrows the set |
 | `npm run build` | Build the static application into `apps/web/dist` |
 | `npm run licences` | Check that runtime dependencies carry licences compatible with the AGPL |
@@ -48,7 +48,7 @@ Tasks are deliberately out of scope - but never damaged.
 
 ## Deployment in one paragraph
 
-Static files on any web server, ideally on the same origin as the DAV server: a reverse proxy serves the application and exposes the DAV server under a path of the same host. Same origin removes the need for any CORS configuration and lets a strict Content Security Policy forbid every other origin. The tested nginx configuration for Radicale is in [`deploy/nginx/`](deploy/nginx/README.md); the reasoning is in [`docs/spec/08-deployment.md`](docs/spec/08-deployment.md). The deployment is configured in `config.json`, next to `index.html`; its settings are listed in [`docs/spec/07-sign-in-and-discovery.md`](docs/spec/07-sign-in-and-discovery.md) (7.6), and the application refuses to start, explaining why, when the file is invalid.
+Static files on any web server, ideally on the same origin as the DAV server: a reverse proxy serves the application and exposes the DAV server under a path of the same host. Same origin removes the need for any CORS configuration and lets a strict Content Security Policy forbid every other origin. The setup guide, with tested configurations for Caddy and nginx, is [`deploy/README.md`](deploy/README.md); the reasoning is in [`docs/spec/08-deployment.md`](docs/spec/08-deployment.md). The deployment is configured in `config.json`, next to `index.html`; its settings are listed in [`docs/spec/07-sign-in-and-discovery.md`](docs/spec/07-sign-in-and-discovery.md) (7.6), and the application refuses to start, explaining why, when the file is invalid.
 
 ## Heritage
 
