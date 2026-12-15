@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
+import { ContactDirectory, type ContactEntry } from '../contacts/directory.js';
+import { CONTACT_PREFERENCES, readContactPreferences, type ContactPreferences } from '../contacts/names.js';
+import { readContact, type Contact } from '../contacts/vcard.js';
 import { discover, readPrincipal, type CollectionInfo, type Principal } from '../dav/discovery.js';
 import { DavError } from '../dav/errors.js';
 import { hrefKey } from '../dav/href.js';
 import { DavTransport, type Credentials } from '../dav/transport.js';
 import type { XmlParser } from '../dav/xml.js';
+import { parseComponent } from '../model/content-line.js';
 import { MemoryCache, memoryCacheProvider, type AccountCache, type CacheProvider } from '../sync/cache.js';
 import { databaseName } from '../sync/indexeddb-store.js';
+import type { StoreChange } from '../sync/store.js';
 import { refresh, type RefreshResult } from '../sync/sync.js';
 import { singleTab, type TabCoordinator, type TabMessage } from './tabs.js';
 
@@ -34,6 +39,8 @@ export interface SessionOptions {
   readonly cache?: CacheProvider;
   /** Coordination with other tabs (R-ARCH-8); none otherwise. */
   readonly tabs?: TabCoordinator;
+  /** The clock, in milliseconds, that paces the publication of a long synchronisation; `Date.now` otherwise. */
+  readonly now?: () => number;
 }
 
 export interface SignInOptions {
@@ -78,6 +85,16 @@ export interface SignedIn {
   /** Grows whenever the cache changes, here or in another tab: views read it again. */
   readonly revision: number;
   readonly reauthentication: Reauthentication | undefined;
+  /** The contacts of the cache are in `Session.contacts`; until then, the contact list is loading. */
+  readonly contactsLoaded: boolean;
+  readonly contactPreferences: ContactPreferences;
+}
+
+/** A contact read from the cache for display (5.2). */
+export interface ContactRecord {
+  readonly entry: ContactEntry;
+  /** `undefined` when the resource is not a readable vCard. */
+  readonly contact: Contact | undefined;
 }
 
 /** What a session is doing; every change is published to subscribers (R-ARCH-5). */
@@ -89,6 +106,13 @@ export type SessionState =
 
 /** The local preference that holds the shown collections (7.3). */
 export const SHOWN_COLLECTIONS = 'shown-collections';
+
+/**
+ * During a synchronisation, changes are published at most this often, the
+ * first time this long after it started, so that a list of thousands of
+ * contacts fills visibly without being sorted again for every batch (9.4).
+ */
+export const PROGRESS_INTERVAL_MS = 300;
 
 /**
  * Whether a collection can be shown: address books and event calendars.
@@ -120,6 +144,12 @@ interface Account {
    * collections): a refresh that started before the last one runs again.
    */
   generation: number;
+  /** The contacts of the shown address books (5.2). */
+  readonly directory: ContactDirectory;
+  /** Runs refreshes and loads of the directory one after the other, so that a load never undoes a refresh's changes. */
+  queue: Promise<void>;
+  /** When synchronisation progress was last published. */
+  published: number;
 }
 
 /**
@@ -152,6 +182,46 @@ export class Session {
     return this.#state;
   }
 
+  /**
+   * The contacts of the shown address books (5.2), `undefined` when signed
+   * out. The directory changes as the cache does; the state's `revision`
+   * grows with it, which is when views read it again.
+   */
+  get contacts(): ContactDirectory | undefined {
+    return this.#account?.directory;
+  }
+
+  /** Reads a listed contact from the cache, in full, for display; `undefined` if it is no longer there. */
+  async contact(id: string): Promise<ContactRecord | undefined> {
+    const account = this.#account;
+    const entry = account?.directory.get(id);
+    if (account === undefined || entry === undefined) {
+      return undefined;
+    }
+    const object = await account.cache.object(entry.collection, id);
+    if (object === undefined) {
+      return undefined;
+    }
+    try {
+      return { entry, contact: readContact(parseComponent(object.text)) };
+    } catch {
+      return { entry, contact: undefined };
+    }
+  }
+
+  /** Records the user's choices for the contact list (5.2), locally, and tells the other tabs. */
+  async setContactPreferences(change: Partial<ContactPreferences>): Promise<void> {
+    const account = this.#account;
+    const state = this.#state;
+    if (account === undefined || state.status !== 'signed-in') {
+      return;
+    }
+    const preferences = readContactPreferences({ ...state.contactPreferences, ...change });
+    this.#update(account, (current) => ({ ...current, contactPreferences: preferences }));
+    await account.cache.setPreference(CONTACT_PREFERENCES, preferences);
+    this.#tabs.announce({ type: 'changed', cache: account.cache.name });
+  }
+
   /** Calls `listener` at every change of state; returns the unsubscribe function. */
   subscribe(listener: SessionListener): () => void {
     this.#listeners.add(listener);
@@ -181,6 +251,7 @@ export class Session {
       const discovery = await discover(transport, { signal: attempt.signal, ...(start === undefined ? {} : { candidates: start }) });
       const cache = await this.#openCache(credentials.username);
       const shown = readShown(await cache.preference(SHOWN_COLLECTIONS).catch(() => undefined));
+      const contactPreferences = readContactPreferences(await cache.preference(CONTACT_PREFERENCES).catch(() => undefined));
       if (attempt.signal.aborted) {
         cache.close();
         return this.#state;
@@ -196,6 +267,9 @@ export class Session {
         listing: discovery.collections,
         refreshing: undefined,
         generation: 0,
+        directory: new ContactDirectory(),
+        queue: Promise.resolve(),
+        published: 0,
       };
       this.#account = account;
       this.#set({
@@ -207,7 +281,10 @@ export class Session {
         sync: { running: false, lastSuccess: undefined, error: undefined },
         revision: 0,
         reauthentication: undefined,
+        contactsLoaded: false,
+        contactPreferences,
       });
+      void this.#serial(account, () => this.#loadDirectory(account, 'all'));
       void this.refresh();
     } catch (error) {
       if (attempt.signal.aborted) {
@@ -283,6 +360,12 @@ export class Session {
       return;
     }
     this.#tabs.announce({ type: 'changed', cache: account.cache.name });
+    // Hidden address books leave the list at once; those shown again come
+    // back from the cache before the refresh brings them up to date.
+    if (this.#dropHidden(account)) {
+      this.#update(account, (state) => ({ ...state, revision: state.revision + 1 }));
+    }
+    void this.#serial(account, () => this.#loadDirectory(account, 'missing'));
     // A refresh in progress used the former choice: it runs again.
     account.generation += 1;
     await this.refresh();
@@ -334,6 +417,9 @@ export class Session {
 
   async #refreshOnce(account: Account): Promise<void> {
     const signal = account.ended.signal;
+    // Progress is published once the refresh has run for a while: a short
+    // refresh publishes its changes at the end only.
+    account.published = (this.#options.now ?? Date.now)();
     const started = this.#update(account, (state) =>
       state.reauthentication === undefined ? { ...state, sync: { ...state.sync, running: true } } : state,
     );
@@ -342,7 +428,8 @@ export class Session {
     }
     let result: RefreshResult;
     try {
-      result = await this.#tabs.exclusive(account.cache.name, () => {
+      result = await this.#serial(account, () =>
+        this.#tabs.exclusive(account.cache.name, () => {
         // The lock may have been granted after a sign-out.
         signal.throwIfAborted();
         const listing = account.listing;
@@ -354,9 +441,13 @@ export class Session {
         return refresh(account.transport, account.cache, homes, {
           signal,
           filter: (collection) => isShown(shown, collection),
+          onChange: (collection, change) => {
+            this.#synchronised(account, collection, change);
+          },
           ...(listing === undefined ? {} : { collections: listing }),
         });
-      });
+        }),
+      );
     } catch (error) {
       if (signal.aborted) {
         return;
@@ -375,6 +466,9 @@ export class Session {
     if (signal.aborted) {
       return;
     }
+    for (const forgotten of result.forgotten) {
+      account.directory.drop(forgotten);
+    }
     const changed =
       result.forgotten.length > 0 || result.results.some((sync) => sync.fetched > 0 || sync.removed > 0 || sync.tokenReset);
     this.#update(account, (state) => ({
@@ -383,9 +477,90 @@ export class Session {
       sync: { running: false, lastSuccess: new Date(), error: undefined },
       revision: changed ? state.revision + 1 : state.revision,
     }));
+    // Address books that the listing no longer shows (removed, or no longer
+    // an address book) leave the directory.
+    if (this.#dropHidden(account) && !changed) {
+      this.#update(account, (state) => ({ ...state, revision: state.revision + 1 }));
+    }
     if (changed) {
       this.#tabs.announce({ type: 'changed', cache: account.cache.name });
     }
+  }
+
+  /** A change written by the refresh: the directory follows, and progress is published now and then (9.4). */
+  #synchronised(account: Account, collection: CollectionInfo, change: StoreChange): void {
+    const state = this.#state;
+    if (this.#account !== account || state.status !== 'signed-in' || collection.kind !== 'addressbook' || !isShown(state.shown, collection)) {
+      return;
+    }
+    if (!account.directory.apply(hrefKey(collection.url), change)) {
+      return;
+    }
+    const now = (this.#options.now ?? Date.now)();
+    if (now - account.published >= PROGRESS_INTERVAL_MS) {
+      account.published = now;
+      this.#update(account, (current) => ({ ...current, revision: current.revision + 1 }));
+    }
+  }
+
+  /** The keys of the address books the directory should hold: those shown, as last listed. */
+  #wantedAddressBooks(): Set<string> {
+    const state = this.#state;
+    if (state.status !== 'signed-in') {
+      return new Set();
+    }
+    return new Set(state.collections.filter((c) => c.kind === 'addressbook' && isShown(state.shown, c)).map((c) => hrefKey(c.url)));
+  }
+
+  /** Drops from the directory the address books no longer shown; returns whether any was. */
+  #dropHidden(account: Account): boolean {
+    const wanted = this.#wantedAddressBooks();
+    let dropped = false;
+    for (const key of account.directory.collections()) {
+      if (!wanted.has(key)) {
+        dropped = account.directory.drop(key) || dropped;
+      }
+    }
+    return dropped;
+  }
+
+  /**
+   * Loads the directory from the cache: every shown address book, or only
+   * those it does not hold yet. Runs in the account's queue, never during a
+   * refresh. A cache that cannot be read leaves the directory as it is: the
+   * next refresh fills it.
+   */
+  async #loadDirectory(account: Account, which: 'all' | 'missing'): Promise<void> {
+    let changed = this.#dropHidden(account);
+    for (const key of this.#wantedAddressBooks()) {
+      if (account.ended.signal.aborted) {
+        return;
+      }
+      if (which === 'missing' && account.directory.has(key)) {
+        continue;
+      }
+      try {
+        const objects = await account.cache.objects(key);
+        if (this.#wantedAddressBooks().has(key)) {
+          changed = account.directory.replace(key, objects) || changed;
+        }
+      } catch {
+        // Unreadable cache: the refresh will bring the data.
+      }
+    }
+    this.#update(account, (state) =>
+      changed || !state.contactsLoaded ? { ...state, contactsLoaded: true, revision: changed ? state.revision + 1 : state.revision } : state,
+    );
+  }
+
+  /** Runs `task` after the account's previous tasks, whatever their outcome. */
+  #serial<T>(account: Account, task: () => Promise<T>): Promise<T> {
+    const run = account.queue.then(task, task);
+    account.queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
   }
 
   /** Another tab spoke (R-ARCH-8). */
@@ -400,7 +575,14 @@ export class Session {
       return;
     }
     const shown = readShown(await account.cache.preference(SHOWN_COLLECTIONS).catch(() => undefined));
-    this.#update(account, (state) => ({ ...state, shown: shown ?? state.shown, revision: state.revision + 1 }));
+    const stored = await account.cache.preference(CONTACT_PREFERENCES).catch(() => undefined);
+    this.#update(account, (state) => ({
+      ...state,
+      shown: shown ?? state.shown,
+      contactPreferences: stored === undefined ? state.contactPreferences : readContactPreferences(stored),
+      revision: state.revision + 1,
+    }));
+    await this.#serial(account, () => this.#loadDirectory(account, 'all'));
   }
 
   async #openCache(username: string): Promise<AccountCache> {

@@ -41,6 +41,8 @@ export interface SyncStore {
   etags(collection: string): Promise<ReadonlyMap<string, string>>;
   /** The members of a collection, by key. */
   objects(collection: string): Promise<ReadonlyMap<string, StoredObject>>;
+  /** One member of a collection, `undefined` if it is not held. */
+  object(collection: string, key: string): Promise<StoredObject | undefined>;
   /** Applies a change atomically. */
   apply(collection: string, change: StoreChange): Promise<void>;
   /** Removes a collection and its members. */
@@ -71,6 +73,10 @@ export class MemoryStore implements SyncStore {
 
   objects(collection: string): Promise<ReadonlyMap<string, StoredObject>> {
     return Promise.resolve(new Map(this.#entries.get(collection)?.objects ?? []));
+  }
+
+  object(collection: string, key: string): Promise<StoredObject | undefined> {
+    return Promise.resolve(this.#entries.get(collection)?.objects.get(key));
   }
 
   apply(collection: string, change: StoreChange): Promise<void> {

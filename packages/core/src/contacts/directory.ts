@@ -1,0 +1,428 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+/**
+ * The contacts of a session's shown address books, as a list view needs
+ * them (5.2): one light entry per contact, sorted, searchable and grouped,
+ * kept in step with the local cache. Entries hold what listing, sorting,
+ * searching and grouping need; the full contact is read again from the
+ * cache when it is displayed, so that photos and long notes of thousands of
+ * contacts are not held in memory.
+ *
+ * Groups come in the three models of R-DATA-12: vCard 4.0 `KIND:group` with
+ * `MEMBER`, Apple's `X-ADDRESSBOOKSERVER-KIND:group` with
+ * `X-ADDRESSBOOKSERVER-MEMBER`, and `CATEGORIES`. A group card's members are
+ * matched by UID among the contacts of its own address book. Groups and
+ * categories of the same name, ignoring case and accents, are listed as one
+ * group: a DAVx5 user sees the same groups whichever method DAVx5 uses.
+ *
+ * Changes arrive as the cache's changes (`replace`, `apply`, `drop`), and
+ * every change increments `version`. Listings are computed on demand and
+ * kept until the next change.
+ */
+
+import { hrefKey } from '../dav/href.js';
+import { parseComponent } from '../model/content-line.js';
+import type { StoreChange, StoredObject } from '../sync/store.js';
+import { displayName, sortKeys, type ContactPreferences, type Naming } from './names.js';
+import { foldText, matchesTerms, nationalDigits, phoneDigits, searchTerms } from './search.js';
+import { memberKey, readContact, type Contact } from './vcard.js';
+
+/** A contact as listed. */
+export interface ContactEntry extends Naming {
+  /** The `hrefKey` of the resource. */
+  readonly id: string;
+  /** The `hrefKey` of its address book. */
+  readonly collection: string;
+  readonly etag: string;
+  /** The UID as a member key (`memberKey`), to match group members. */
+  readonly uid: string | undefined;
+  readonly categories: readonly string[];
+  /** For a group, its members as member keys. */
+  readonly members: readonly string[];
+  /** Everything searchable, folded (5.2: "search over all fields and categories"). */
+  readonly search: string;
+  /** The resource is not a vCard that could be read; it is listed so that it is not silently lost. */
+  readonly unreadable: boolean;
+}
+
+export type ContactRow =
+  | { readonly kind: 'contact'; readonly entry: ContactEntry; readonly name: string | undefined }
+  | { readonly kind: 'heading'; readonly organization: string | undefined };
+
+export interface ContactQuery {
+  readonly preferences: ContactPreferences;
+  /** The locale of the collation. */
+  readonly locale: string;
+  readonly search?: string;
+  /** A group's `id`. */
+  readonly group?: string;
+}
+
+export interface ContactListing {
+  readonly rows: readonly ContactRow[];
+  /** Contacts in the directory, groups excluded. */
+  readonly total: number;
+  /** Contacts listed. */
+  readonly count: number;
+}
+
+export interface ContactGroup {
+  readonly id: string;
+  readonly name: string;
+  /** Contacts of the directory that belong to it. */
+  readonly size: number;
+  /** Members named by group cards that no contact of their address book matches. */
+  readonly missing: number;
+  /** The `id` of each group card that defines it. */
+  readonly cards: readonly string[];
+  /** Whether contacts carry it as a category. */
+  readonly category: boolean;
+}
+
+/** The text a contact can be found by. */
+export function searchText(contact: Contact): string {
+  const parts: string[] = [];
+  const add = (...values: (string | undefined)[]): void => {
+    for (const value of values) if (value !== undefined && value !== '') parts.push(value);
+  };
+  add(contact.formattedName);
+  if (contact.name !== undefined) {
+    const { prefixes, given, additional, family, suffixes } = contact.name;
+    add(...prefixes, ...given, ...additional, ...family, ...suffixes);
+  }
+  if (contact.phonetic !== undefined) {
+    add(contact.phonetic.given, contact.phonetic.middle, contact.phonetic.family, contact.phonetic.organization);
+  }
+  add(...contact.nicknames, contact.organization?.name, ...(contact.organization?.units ?? []), ...contact.titles, ...contact.roles);
+  add(...contact.categories);
+  for (const field of contact.fields) {
+    add(field.text, field.label.custom);
+    if (field.kind === 'phone') add(phoneDigits(field.text), nationalDigits(field.text));
+  }
+  return foldText(parts.join('\n'));
+}
+
+function first<T>(items: readonly T[], preferred: (item: T) => boolean): T | undefined {
+  return items.find(preferred) ?? items[0];
+}
+
+/** The entry of a stored object; an object that is not a readable vCard gives an unreadable entry. */
+export function entryOf(collection: string, object: StoredObject): ContactEntry {
+  const id = hrefKey(object.url);
+  let contact: Contact;
+  try {
+    contact = readContact(parseComponent(object.text));
+  } catch {
+    return {
+      id,
+      collection,
+      etag: object.etag,
+      kind: 'individual',
+      formattedName: undefined,
+      name: undefined,
+      nickname: undefined,
+      organization: undefined,
+      email: undefined,
+      phone: undefined,
+      uid: undefined,
+      categories: [],
+      members: [],
+      search: '',
+      unreadable: true,
+    };
+  }
+  const emails = contact.fields.filter((field) => field.kind === 'email' && field.text !== '');
+  const phones = contact.fields.filter((field) => field.kind === 'phone' && field.text !== '');
+  return {
+    id,
+    collection,
+    etag: object.etag,
+    kind: contact.kind,
+    formattedName: contact.formattedName,
+    name: contact.name,
+    nickname: contact.nicknames[0],
+    organization: contact.organization?.name === '' ? undefined : contact.organization?.name,
+    email: first(emails, (field) => field.preferred)?.text,
+    phone: first(phones, (field) => field.preferred)?.text,
+    uid: contact.uid === undefined ? undefined : memberKey(contact.uid),
+    categories: contact.categories,
+    members: contact.kind === 'group' ? contact.members.map((member) => memberKey(member)) : [],
+    search: searchText(contact),
+    unreadable: false,
+  };
+}
+
+interface Sorted {
+  readonly key: string;
+  readonly rows: readonly { readonly entry: ContactEntry; readonly name: string | undefined }[];
+}
+
+interface Grouping {
+  readonly version: number;
+  readonly locale: string;
+  readonly groups: readonly ContactGroup[];
+  readonly members: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+export class ContactDirectory {
+  readonly #collections = new Map<string, Map<string, ContactEntry>>();
+  readonly #entries = new Map<string, ContactEntry>();
+  readonly #collators = new Map<string, { readonly sort: Intl.Collator; readonly base: Intl.Collator }>();
+  #version = 0;
+  #sorted: Sorted | undefined;
+  #listing: { readonly key: string; readonly listing: ContactListing } | undefined;
+  #grouping: Grouping | undefined;
+
+  /** Grows at every change. */
+  get version(): number {
+    return this.#version;
+  }
+
+  /** Keys of the address books held. */
+  collections(): string[] {
+    return [...this.#collections.keys()];
+  }
+
+  has(collection: string): boolean {
+    return this.#collections.has(collection);
+  }
+
+  get(id: string): ContactEntry | undefined {
+    return this.#entries.get(id);
+  }
+
+  /**
+   * Replaces an address book's entries with its objects as the cache holds
+   * them (keyed by `hrefKey`); only objects whose ETag changed are read
+   * again. Returns whether anything changed.
+   */
+  replace(collection: string, objects: ReadonlyMap<string, StoredObject>): boolean {
+    const known = this.#collections.get(collection);
+    const next = new Map<string, ContactEntry>();
+    let changed = false;
+    for (const [key, object] of objects) {
+      const previous = known?.get(key);
+      if (previous !== undefined && previous.etag === object.etag) {
+        next.set(key, previous);
+      } else {
+        next.set(key, entryOf(collection, object));
+        changed = true;
+      }
+    }
+    if (known !== undefined) {
+      for (const key of known.keys()) {
+        if (!next.has(key)) changed = true;
+      }
+    }
+    if (!changed) {
+      // An address book newly held, and empty, changes no listing.
+      this.#collections.set(collection, next);
+      return false;
+    }
+    this.#drop(collection);
+    this.#collections.set(collection, next);
+    for (const [key, entry] of next) this.#entries.set(key, entry);
+    this.#changed();
+    return true;
+  }
+
+  /** Applies a change of the cache (upserts and removals); returns whether anything changed. */
+  apply(collection: string, change: StoreChange): boolean {
+    let entries = this.#collections.get(collection);
+    let changed = false;
+    if (entries === undefined) {
+      entries = new Map();
+      this.#collections.set(collection, entries);
+    }
+    for (const object of change.upserts ?? []) {
+      const key = hrefKey(object.url);
+      const previous = entries.get(key);
+      if (previous?.etag === object.etag && previous.etag !== '') continue;
+      const entry = entryOf(collection, object);
+      entries.set(key, entry);
+      this.#entries.set(key, entry);
+      changed = true;
+    }
+    for (const key of change.removals ?? []) {
+      if (entries.delete(key)) {
+        this.#entries.delete(key);
+        changed = true;
+      }
+    }
+    if (changed) this.#changed();
+    return changed;
+  }
+
+  /** Forgets an address book; returns whether any of its contacts was listed. */
+  drop(collection: string): boolean {
+    const size = this.#collections.get(collection)?.size ?? 0;
+    if (!this.#drop(collection) || size === 0) return false;
+    this.#changed();
+    return true;
+  }
+
+  /** The contacts listed for a query, groups excluded, sorted by the preferences. */
+  list(query: ContactQuery): ContactListing {
+    const terms = searchTerms(query.search ?? '');
+    const key = JSON.stringify([this.#version, query.preferences, query.locale, terms, query.group ?? null]);
+    if (this.#listing?.key === key) return this.#listing.listing;
+    const sorted = this.#sort(query.preferences, query.locale);
+    const members = query.group === undefined ? undefined : (this.#groupsFor(query.locale).members.get(query.group) ?? new Set<string>());
+    const selected = sorted.rows.filter(
+      (row) => (members === undefined || members.has(row.entry.id)) && (terms.length === 0 || matchesTerms(row.entry.search, terms)),
+    );
+    const rows: ContactRow[] = [];
+    if (query.preferences.groupByCompany) {
+      const base = this.#collator(query.locale).base;
+      let heading: string | undefined;
+      let started = false;
+      for (const row of selected) {
+        const organization = row.entry.organization;
+        const same =
+          started && (organization === undefined ? heading === undefined : heading !== undefined && base.compare(organization, heading) === 0);
+        if (!same) {
+          rows.push({ kind: 'heading', organization });
+          heading = organization;
+          started = true;
+        }
+        rows.push({ kind: 'contact', ...row });
+      }
+    } else {
+      for (const row of selected) rows.push({ kind: 'contact', ...row });
+    }
+    const listing = { rows, total: sorted.rows.length, count: selected.length };
+    this.#listing = { key, listing };
+    return listing;
+  }
+
+  /** The groups of the directory, sorted by name. */
+  groups(locale: string): readonly ContactGroup[] {
+    return this.#groupsFor(locale).groups;
+  }
+
+  /** The `id`s of a group's contacts, `undefined` for an unknown group. */
+  members(group: string, locale: string): ReadonlySet<string> | undefined {
+    return this.#groupsFor(locale).members.get(group);
+  }
+
+  #drop(collection: string): boolean {
+    const entries = this.#collections.get(collection);
+    if (entries === undefined) return false;
+    for (const key of entries.keys()) this.#entries.delete(key);
+    this.#collections.delete(collection);
+    return true;
+  }
+
+  #changed(): void {
+    this.#version += 1;
+    this.#sorted = undefined;
+    this.#listing = undefined;
+    this.#grouping = undefined;
+  }
+
+  #collator(locale: string): { readonly sort: Intl.Collator; readonly base: Intl.Collator } {
+    let collators = this.#collators.get(locale);
+    if (collators === undefined) {
+      collators = {
+        sort: new Intl.Collator(locale, { numeric: true }),
+        base: new Intl.Collator(locale, { sensitivity: 'base', numeric: true }),
+      };
+      this.#collators.set(locale, collators);
+    }
+    return collators;
+  }
+
+  #sort(preferences: ContactPreferences, locale: string): Sorted {
+    const key = JSON.stringify([preferences, locale]);
+    if (this.#sorted?.key === key) return this.#sorted;
+    const collator = this.#collator(locale).sort;
+    const items = [...this.#entries.values()]
+      .filter((entry) => entry.kind !== 'group')
+      .map((entry) => ({
+        entry,
+        name: displayName(entry, preferences.nameOrder),
+        keys: sortKeys(entry, preferences.sortBy, preferences.nameOrder),
+      }));
+    items.sort((a, b) => {
+      if (preferences.groupByCompany) {
+        const left = a.entry.organization;
+        const right = b.entry.organization;
+        if (left === undefined && right !== undefined) return 1;
+        if (left !== undefined && right === undefined) return -1;
+        if (left !== undefined && right !== undefined) {
+          const byOrganization = collator.compare(left, right);
+          if (byOrganization !== 0) return byOrganization;
+        }
+      }
+      const leftEmpty = a.keys[0] === '';
+      const rightEmpty = b.keys[0] === '';
+      if (leftEmpty !== rightEmpty) return leftEmpty ? 1 : -1;
+      const length = Math.max(a.keys.length, b.keys.length);
+      for (let i = 0; i < length; i++) {
+        const order = collator.compare(a.keys[i] ?? '', b.keys[i] ?? '');
+        if (order !== 0) return order;
+      }
+      return a.entry.id < b.entry.id ? -1 : a.entry.id > b.entry.id ? 1 : 0;
+    });
+    this.#sorted = { key, rows: items.map(({ entry, name }) => ({ entry, name })) };
+    return this.#sorted;
+  }
+
+  #groupsFor(locale: string): Grouping {
+    if (this.#grouping?.version === this.#version && this.#grouping.locale === locale) return this.#grouping;
+    interface Building {
+      name: string;
+      readonly cards: string[];
+      category: boolean;
+      readonly members: Set<string>;
+      missing: number;
+    }
+    const building = new Map<string, Building>();
+    const groupOf = (name: string): Building => {
+      const id = `group:${foldText(name).trim()}`;
+      let group = building.get(id);
+      if (group === undefined) {
+        group = { name, cards: [], category: false, members: new Set(), missing: 0 };
+        building.set(id, group);
+      }
+      return group;
+    };
+    for (const entries of this.#collections.values()) {
+      const byUid = new Map<string, string[]>();
+      for (const entry of entries.values()) {
+        if (entry.uid !== undefined && entry.kind !== 'group') {
+          const ids = byUid.get(entry.uid);
+          if (ids === undefined) byUid.set(entry.uid, [entry.id]);
+          else ids.push(entry.id);
+        }
+      }
+      for (const entry of entries.values()) {
+        if (entry.kind === 'group') {
+          const name = entry.formattedName ?? entry.name?.family.join(' ') ?? '';
+          if (name.trim() === '') continue;
+          const group = groupOf(name);
+          group.cards.push(entry.id);
+          for (const member of entry.members) {
+            const ids = byUid.get(member);
+            if (ids === undefined) group.missing += 1;
+            else for (const id of ids) group.members.add(id);
+          }
+        } else {
+          for (const category of entry.categories) {
+            const group = groupOf(category);
+            group.category = true;
+            group.members.add(entry.id);
+          }
+        }
+      }
+    }
+    const collator = this.#collator(locale).sort;
+    const groups = [...building]
+      .map(([id, group]) => ({ id, name: group.name, size: group.members.size, missing: group.missing, cards: group.cards, category: group.category }))
+      .sort((a, b) => collator.compare(a.name, b.name) || (a.id < b.id ? -1 : 1));
+    const members = new Map([...building].map(([id, group]) => [id, group.members as ReadonlySet<string>]));
+    this.#grouping = { version: this.#version, locale, groups, members };
+    return this.#grouping;
+  }
+}

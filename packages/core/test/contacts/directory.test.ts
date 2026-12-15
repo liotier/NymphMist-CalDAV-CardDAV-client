@@ -1,0 +1,268 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+// The contact directory (5.2): naming and sorting, grouping by company,
+// search over all fields and categories, groups in the three models of
+// R-DATA-12, and incremental changes from the cache.
+
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+  ContactDirectory,
+  DEFAULT_CONTACT_PREFERENCES,
+  displayName,
+  hrefKey,
+  nationalDigits,
+  readContactPreferences,
+  searchTerms,
+  type ContactPreferences,
+  type ContactRow,
+  type StoredObject,
+} from '../../src/index.js';
+
+const BOOK = 'https://dav.example.org/dav/alice/book/';
+const WORK = 'https://dav.example.org/dav/alice/work/';
+const FIXTURES = new URL('../../../../test/fixtures/', import.meta.url);
+
+function card(collection: string, name: string, lines: readonly string[], etag = '"1"'): StoredObject {
+  return { url: `${collection}${name}.vcf`, etag, text: ['BEGIN:VCARD', 'VERSION:3.0', ...lines, 'END:VCARD', ''].join('\r\n') };
+}
+
+function fixture(collection: string, file: string): StoredObject {
+  return { url: `${collection}${file}`, etag: '"f"', text: readFileSync(new URL(`corpus/${file}`, FIXTURES), 'utf8') };
+}
+
+function objects(...items: StoredObject[]): Map<string, StoredObject> {
+  return new Map(items.map((item) => [hrefKey(item.url), item]));
+}
+
+function names(rows: readonly ContactRow[]): string[] {
+  return rows.map((row) => (row.kind === 'heading' ? `# ${row.organization ?? '-'}` : (row.name ?? '?')));
+}
+
+const PEOPLE = [
+  card(BOOK, 'curie', ['FN:Marie Curie', 'N:Curie;Marie;Salomea;;', 'ORG:Institut du Radium']),
+  card(BOOK, 'noether', ['FN:Emmy Noether', 'N:Noether;Emmy;;;']),
+  card(BOOK, 'chatelet', ['FN:Émilie du Châtelet', 'N:du Châtelet;Émilie;;;', 'ORG:Cirey', 'TEL:+33 1 00 00 00 06']),
+  card(BOOK, 'germain', ['FN:Sophie Germain', 'N:Germain;Sophie;;;', 'CATEGORIES:Mathématiques', 'EMAIL:sophie@example.org']),
+  card(BOOK, 'acme', ['FN:Acme', 'ORG:Acme SA', 'X-ABShowAs:COMPANY']),
+  card(BOOK, 'onlyfn', ['FN:Zoé']),
+  card(BOOK, 'nameless', ['EMAIL:anonymous@example.org']),
+];
+
+function directory(...items: StoredObject[]): ContactDirectory {
+  const created = new ContactDirectory();
+  created.replace(hrefKey(BOOK), objects(...items));
+  return created;
+}
+
+function list(d: ContactDirectory, preferences: Partial<ContactPreferences> = {}, extra: { search?: string; group?: string } = {}) {
+  return d.list({ preferences: { ...DEFAULT_CONTACT_PREFERENCES, ...preferences }, locale: 'fr', ...extra });
+}
+
+describe('naming and sorting (5.2)', () => {
+  it('sorts by family name by default, showing names as written', () => {
+    const listing = list(directory(...PEOPLE));
+    expect(names(listing.rows)).toEqual([
+      'Acme SA',
+      'anonymous@example.org',
+      'Marie Curie',
+      'Émilie du Châtelet',
+      'Sophie Germain',
+      'Emmy Noether',
+      'Zoé',
+    ]);
+    expect(listing.total).toBe(7);
+    expect(listing.count).toBe(7);
+  });
+
+  it('sorts by given name, or by the displayed name', () => {
+    expect(names(list(directory(...PEOPLE), { sortBy: 'given' }).rows)).toEqual([
+      'Acme SA',
+      'anonymous@example.org',
+      'Émilie du Châtelet',
+      'Emmy Noether',
+      'Marie Curie',
+      'Sophie Germain',
+      'Zoé',
+    ]);
+    expect(names(list(directory(...PEOPLE), { sortBy: 'display', nameOrder: 'family-first' }).rows)).toEqual([
+      'Acme SA',
+      'anonymous@example.org',
+      'Curie, Marie Salomea',
+      'du Châtelet, Émilie',
+      'Germain, Sophie',
+      'Noether, Emmy',
+      'Zoé',
+    ]);
+  });
+
+  it('builds names from their parts when asked', () => {
+    const base = { kind: 'individual' as const, nickname: undefined, organization: undefined, email: undefined, phone: undefined };
+    const name = { family: ['King'], given: ['Martin'], additional: ['Luther'], prefixes: ['Dr.'], suffixes: ['Jr.'] };
+    expect(displayName({ ...base, formattedName: 'MLK', name }, 'formatted')).toBe('MLK');
+    expect(displayName({ ...base, formattedName: 'MLK', name }, 'given-first')).toBe('Dr. Martin Luther King Jr.');
+    expect(displayName({ ...base, formattedName: 'MLK', name }, 'family-first')).toBe('King, Martin Luther, Jr.');
+    expect(displayName({ ...base, formattedName: undefined, name: undefined }, 'formatted')).toBeUndefined();
+  });
+
+  it('lists a contact without any name last, and keeps it listed', () => {
+    const listing = list(directory(card(BOOK, 'empty', []), card(BOOK, 'ann', ['FN:Ann'])));
+    expect(listing.rows.map((row) => row.kind === 'contact' && row.name)).toEqual(['Ann', undefined]);
+  });
+
+  it('groups contacts by company on request, those without one last', () => {
+    const extra = card(BOOK, 'pierre', ['FN:Pierre Curie', 'N:Curie;Pierre;;;', 'ORG:INSTITUT DU RADIUM']);
+    expect(names(list(directory(...PEOPLE, extra), { groupByCompany: true }).rows)).toEqual([
+      '# Acme SA',
+      'Acme SA',
+      '# Cirey',
+      'Émilie du Châtelet',
+      '# Institut du Radium',
+      'Marie Curie',
+      'Pierre Curie',
+      '# -',
+      'anonymous@example.org',
+      'Sophie Germain',
+      'Emmy Noether',
+      'Zoé',
+    ]);
+  });
+
+  it('falls back to the default for preferences it does not know', () => {
+    expect(readContactPreferences({ nameOrder: 'given-first', sortBy: 'shoe size', groupByCompany: 'yes' })).toEqual({
+      nameOrder: 'given-first',
+      sortBy: 'family',
+      groupByCompany: false,
+    });
+    expect(readContactPreferences(null)).toEqual(DEFAULT_CONTACT_PREFERENCES);
+  });
+});
+
+describe('search over all fields and categories (5.2)', () => {
+  it('ignores case and accents, and needs every term', () => {
+    const d = directory(...PEOPLE);
+    expect(names(list(d, {}, { search: 'EMILIE chatelet' }).rows)).toEqual(['Émilie du Châtelet']);
+    expect(names(list(d, {}, { search: 'emilie noether' }).rows)).toEqual([]);
+    expect(list(d, {}, { search: 'emilie noether' }).total).toBe(7);
+  });
+
+  it('finds categories, organisations, e-mail addresses and telephone digits', () => {
+    const d = directory(...PEOPLE);
+    expect(names(list(d, {}, { search: 'mathematiques' }).rows)).toEqual(['Sophie Germain']);
+    expect(names(list(d, {}, { search: 'radium' }).rows)).toEqual(['Marie Curie']);
+    expect(names(list(d, {}, { search: 'sophie@example' }).rows)).toEqual(['Sophie Germain']);
+    for (const number of ['0100000006', '01 00 00 00 06', '+33 1 00 00 00 06', '+33100000006', '00 06']) {
+      expect(names(list(d, {}, { search: number }).rows), number).toEqual(['Émilie du Châtelet']);
+    }
+  });
+
+  it('derives the national form of a number only where the country code is written apart', () => {
+    expect(nationalDigits('+33 1 00 00 00 06')).toBe('0100000006');
+    expect(nationalDigits('+1-418-555-0102')).toBe('04185550102');
+    expect(nationalDigits('+33612345678')).toBeUndefined();
+    expect(nationalDigits('01 00 00 00 06')).toBeUndefined();
+    expect(searchTerms('Marie 06')).toEqual(['marie', '06']);
+    expect(searchTerms('(01) 00-00')).toEqual(['010000']);
+  });
+
+  it('finds every field of the Evolution fixture, including its relations', () => {
+    const d = directory(fixture(BOOK, 'evolution-contact.vcf'));
+    for (const term of ['voltaire', 'cirey', 'principia', 'example.org/blog', 'florent-claude']) {
+      expect(list(d, {}, { search: term }).count, term).toBe(1);
+    }
+  });
+});
+
+describe('groups in the three models (R-DATA-12)', () => {
+  const marie = fixture(BOOK, 'apple-contact.vcf');
+  const appleGroup = fixture(BOOK, 'apple-group.vcf');
+  const sophie = fixture(BOOK, 'davx5-contact.vcf');
+
+  it("resolves Apple's group members by UID, whatever their case, and counts those missing", () => {
+    const d = directory(marie, appleGroup, sophie);
+    const [famille, laboratoire, mathematiques] = d.groups('fr');
+    expect(laboratoire).toMatchObject({ name: 'Laboratoire', size: 1, missing: 1, category: false, cards: [hrefKey(appleGroup.url)] });
+    expect(famille).toMatchObject({ name: 'Famille', size: 1, category: true, cards: [] });
+    expect(mathematiques?.name).toBe('Mathématiques');
+    expect(names(list(d, {}, { group: laboratoire?.id ?? '' }).rows)).toEqual(['Marie Curie']);
+    // Group cards are not contacts.
+    expect(list(d).total).toBe(2);
+  });
+
+  it('resolves KIND:group members given as URNs', () => {
+    const member = card(BOOK, 'm', ['UID:3e7b1c9a-2d4f-4a6e-8b0c-1f5d7a9e3b05', 'FN:Membre']);
+    const d = directory(fixture(BOOK, 'vcard4-group.vcf'), member);
+    expect(d.groups('fr')).toEqual([expect.objectContaining({ name: 'Comité de rédaction', size: 1, missing: 1 })]);
+  });
+
+  it('lists a group card and a category of the same name as one group', () => {
+    const group = card(BOOK, 'g', ['KIND:group', 'FN:famille', 'X-ADDRESSBOOKSERVER-KIND:group', `X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:ann`]);
+    const ann = card(BOOK, 'ann', ['UID:ANN', 'FN:Ann']);
+    const bob = card(BOOK, 'bob', ['FN:Bob', 'CATEGORIES:Famille']);
+    const d = directory(group, ann, bob);
+    const groups = d.groups('fr');
+    expect(groups).toHaveLength(1);
+    expect(groups[0]).toMatchObject({ size: 2, category: true, cards: [hrefKey(group.url)] });
+    expect(names(list(d, {}, { group: groups[0]?.id ?? '' }).rows)).toEqual(['Ann', 'Bob']);
+  });
+
+  it('matches group members within the group card\'s own address book only', () => {
+    const d = new ContactDirectory();
+    d.replace(hrefKey(BOOK), objects(card(BOOK, 'g', ['KIND:group', 'FN:G', 'MEMBER:urn:uuid:ann'])));
+    d.replace(hrefKey(WORK), objects(card(WORK, 'ann', ['UID:ann', 'FN:Ann'])));
+    expect(d.groups('fr')[0]).toMatchObject({ size: 0, missing: 1 });
+  });
+
+  it('lists nothing for an unknown group', () => {
+    expect(list(directory(...PEOPLE), {}, { group: 'group:nobody' }).count).toBe(0);
+  });
+});
+
+describe('changes from the cache', () => {
+  it('reads again only the objects whose ETag changed, and counts each change once', () => {
+    const d = directory(card(BOOK, 'ann', ['FN:Ann']), card(BOOK, 'bob', ['FN:Bob']));
+    const version = d.version;
+    const ann = d.get(hrefKey(`${BOOK}ann.vcf`));
+    expect(d.replace(hrefKey(BOOK), objects(card(BOOK, 'ann', ['FN:Ann']), card(BOOK, 'bob', ['FN:Bob'])))).toBe(false);
+    expect(d.version).toBe(version);
+    expect(d.replace(hrefKey(BOOK), objects(card(BOOK, 'ann', ['FN:Ann']), card(BOOK, 'bob', ['FN:Robert'], '"2"')))).toBe(true);
+    expect(d.get(hrefKey(`${BOOK}ann.vcf`))).toBe(ann);
+    expect(names(list(d).rows)).toEqual(['Ann', 'Robert']);
+    expect(d.version).toBe(version + 1);
+  });
+
+  it('applies upserts and removals, and forgets an address book', () => {
+    const d = new ContactDirectory();
+    expect(d.apply(hrefKey(BOOK), { upserts: [card(BOOK, 'ann', ['FN:Ann'])] })).toBe(true);
+    expect(d.apply(hrefKey(WORK), { upserts: [card(WORK, 'bob', ['FN:Bob'])] })).toBe(true);
+    expect(d.apply(hrefKey(BOOK), { removals: [hrefKey(`${BOOK}nobody.vcf`)] })).toBe(false);
+    expect(names(list(d).rows)).toEqual(['Ann', 'Bob']);
+    expect(d.apply(hrefKey(BOOK), { removals: [hrefKey(`${BOOK}ann.vcf`)] })).toBe(true);
+    expect(d.drop(hrefKey(WORK))).toBe(true);
+    expect(d.drop(hrefKey(WORK))).toBe(false);
+    expect(list(d).total).toBe(0);
+    expect(d.collections()).toEqual([hrefKey(BOOK)]);
+  });
+
+  it('holds an empty address book without counting a change', () => {
+    const d = new ContactDirectory();
+    expect(d.replace(hrefKey(BOOK), new Map())).toBe(false);
+    expect(d.has(hrefKey(BOOK))).toBe(true);
+    expect(d.version).toBe(0);
+  });
+
+  it('lists a resource that is not a readable vCard, so that it is not silently lost', () => {
+    const d = directory({ url: `${BOOK}broken.vcf`, etag: '"1"', text: 'BEGIN:VCARD\r\nFN:unterminated\r\n' }, card(BOOK, 'ann', ['FN:Ann']));
+    const listing = list(d);
+    expect(listing.total).toBe(2);
+    expect(listing.rows.map((row) => row.kind === 'contact' && row.entry.unreadable)).toEqual([false, true]);
+  });
+
+  it('computes a listing once per change', () => {
+    const d = directory(...PEOPLE);
+    expect(list(d)).toBe(list(d));
+    d.apply(hrefKey(BOOK), { upserts: [card(BOOK, 'new', ['FN:New'])] });
+    expect(list(d).total).toBe(8);
+  });
+});

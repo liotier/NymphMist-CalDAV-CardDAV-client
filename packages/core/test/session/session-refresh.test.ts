@@ -13,6 +13,9 @@ import {
   readTabMessage,
   Session,
   SHOWN_COLLECTIONS,
+  CONTACT_PREFERENCES,
+  DEFAULT_CONTACT_PREFERENCES,
+  PROGRESS_INTERVAL_MS,
   singleTab,
   webTabs,
   type CacheProvider,
@@ -22,6 +25,7 @@ import {
   type SessionState,
   type SignedIn,
   type TabCoordinator,
+  type ContactListing,
 } from '../../src/index.js';
 import type { RecordedRequest } from '../support/fake-fetch.js';
 import { untilAborted } from '../support/fake-fetch.js';
@@ -127,6 +131,7 @@ interface Options {
   readonly cache?: CacheProvider;
   readonly tabs?: TabCoordinator;
   readonly credentials?: CredentialStore;
+  readonly now?: () => number;
 }
 
 function session(fetch: typeof globalThis.fetch, options: Options = {}) {
@@ -137,6 +142,7 @@ function session(fetch: typeof globalThis.fetch, options: Options = {}) {
     ...(options.cache === undefined ? {} : { cache: options.cache }),
     ...(options.tabs === undefined ? {} : { tabs: options.tabs }),
     ...(options.credentials === undefined ? {} : { credentialStore: options.credentials }),
+    ...(options.now === undefined ? {} : { now: options.now }),
   });
   const states: SessionState[] = [];
   created.subscribe((state) => states.push(state));
@@ -521,5 +527,125 @@ describe('Tabs (R-ARCH-8)', () => {
     alone.listen(() => {
       throw new Error('nobody speaks');
     })();
+  });
+});
+
+describe('Contacts of the shown address books (5.2)', () => {
+  const listed = (s: Session): string[] =>
+    (s.contacts?.list({ preferences: DEFAULT_CONTACT_PREFERENCES, locale: 'en' }) ?? ({ rows: [] } as unknown as ContactListing)).rows.map((row) =>
+      row.kind === 'contact' ? (row.name ?? '?') : '#',
+    );
+
+  it('fills the directory from the refresh, and reads a contact in full from the cache', async () => {
+    const server = world();
+    const { session: s } = session(server.fetch);
+    expect(s.contacts).toBeUndefined();
+    const after = signedIn(await s.signIn(ALICE()));
+    expect(after.contactsLoaded).toBe(false);
+    expect(after.contactPreferences).toEqual(DEFAULT_CONTACT_PREFERENCES);
+    await s.refresh();
+    expect(signedIn(s.state).contactsLoaded).toBe(true);
+    expect(listed(s)).toEqual(['ann 1', 'bob 1']);
+
+    const id = hrefKey(`${ORIGIN}/dav/alice/contacts/ann.vcf`);
+    const record = await s.contact(id);
+    expect(record?.entry.collection).toBe(CONTACTS);
+    expect(record?.contact?.formattedName).toBe('ann 1');
+    expect(await s.contact(hrefKey(`${ORIGIN}/dav/alice/contacts/nobody.vcf`))).toBeUndefined();
+
+    // The fake multiget reads the object it was given: change it in place.
+    delete server.state.cards['ann'];
+    server.state.cards['bob'] = '2';
+    await s.refresh();
+    expect(listed(s)).toEqual(['bob 2']);
+    expect(await s.contact(id)).toBeUndefined();
+    s.signOut();
+    expect(s.contacts).toBeUndefined();
+  });
+
+  it('loads the contacts kept in the cache before the first refresh fetches anything', async () => {
+    const server = world();
+    const cache = memoryCacheProvider();
+    const first = session(server.fetch, { cache });
+    await first.session.signIn(ALICE());
+    await first.session.refresh();
+    first.session.signOut();
+
+    const { session: s } = session(server.fetch, { cache });
+    await s.signIn(ALICE());
+    server.requests.length = 0;
+    await s.refresh();
+    expect(signedIn(s.state).contactsLoaded).toBe(true);
+    expect(listed(s)).toEqual(['ann 1', 'bob 1']);
+    expect(described(server.requests).some((line) => line.startsWith('REPORT'))).toBe(false);
+  });
+
+  it('drops a hidden address book at once, and brings it back from the cache when shown again (7.3)', async () => {
+    const server = world();
+    const { session: s } = session(server.fetch);
+    await s.signIn(ALICE());
+    await s.refresh();
+    const revision = signedIn(s.state).revision;
+    // Dropped as soon as the choice is recorded, before the refresh it starts.
+    const seen: string[][] = [];
+    const stop = s.subscribe((state) => {
+      if (state.status === 'signed-in' && !state.sync.running) seen.push(listed(s));
+    });
+    await s.setShown([WORK]);
+    stop();
+    // The choice, then the address book dropped, before any refresh state.
+    expect(seen.slice(0, 2)).toEqual([['ann 1', 'bob 1'], []]);
+    expect(signedIn(s.state).revision).toBe(revision + 1);
+    server.requests.length = 0;
+    await s.setShown([WORK, CONTACTS]);
+    expect(listed(s)).toEqual(['ann 1', 'bob 1']);
+    expect(described(server.requests).some((line) => line.startsWith('REPORT /dav/alice/contacts/'))).toBe(false);
+  });
+
+  it('publishes a long synchronisation batch by batch, at most every PROGRESS_INTERVAL_MS (9.4)', async () => {
+    const server = world();
+    server.state.cards = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`c${String(i).padStart(3, '0')}`, '1']));
+    let clock = 0;
+    const { session: s } = session(server.fetch, {
+      now: () => {
+        clock += PROGRESS_INTERVAL_MS;
+        return clock;
+      },
+    });
+    const seen: number[] = [];
+    s.subscribe((state) => {
+      if (state.status === 'signed-in' && state.sync.running) {
+        seen.push(s.contacts?.list({ preferences: DEFAULT_CONTACT_PREFERENCES, locale: 'en' }).total ?? -1);
+      }
+    });
+    await s.signIn(ALICE());
+    await s.refresh();
+    // Three batches of at most 100: the list grows while the refresh runs.
+    expect(seen.filter((total, index) => index === 0 || total !== seen[index - 1])).toEqual([0, 100, 200, 250]);
+    expect(listed(s)).toHaveLength(250);
+  });
+
+  it('keeps the contact preferences in the cache and shares them with the other tabs', async () => {
+    const server = world();
+    const tabs = fakeTabs();
+    const cache = memoryCacheProvider();
+    const one = session(server.fetch, { cache, tabs: tabs.tab() });
+    const two = session(server.fetch, { cache, tabs: tabs.tab() });
+    await one.session.signIn(ALICE());
+    await one.session.refresh();
+    await two.session.signIn(ALICE());
+    await two.session.refresh();
+
+    await one.session.setContactPreferences({ sortBy: 'given', groupByCompany: true });
+    const expected = { ...DEFAULT_CONTACT_PREFERENCES, sortBy: 'given', groupByCompany: true };
+    expect(signedIn(one.session.state).contactPreferences).toEqual(expected);
+    expect(await (await cache.open(one.session.base, 'alice')).preference(CONTACT_PREFERENCES)).toEqual(expected);
+    await vi.waitFor(() => {
+      expect(signedIn(two.session.state).contactPreferences).toEqual(expected);
+    });
+
+    const third = session(server.fetch, { cache });
+    expect(signedIn(await third.session.signIn(ALICE())).contactPreferences).toEqual(expected);
+    await third.session.refresh();
   });
 });

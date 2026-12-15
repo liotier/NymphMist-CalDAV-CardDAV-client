@@ -52,6 +52,12 @@ Priorities: **Must**, **Should**, **Could**, **Won't (now)**. "IC" marks feature
 | Create, rename, recolour, delete address books | Should | M4 | |
 | Duplicate detection and contact merging | Could | later | |
 
+Contact list details (M3):
+
+- **Name display and sort order.** Names are shown as written (FN), as "given family" or as "family, given", built from N; contacts are sorted by family name, given name or displayed name. Defaults: the name as written, sorted by family name. A company card (vCard 4.0 `KIND:org`, Apple's `X-ABShowAs:COMPANY`) is named and sorted by its organisation; a contact without any name by its nickname, organisation, e-mail address or telephone number, and sorted last when it has none. Grouping by company lists contacts under the name of their organisation, those without one last. These choices are local preferences until preferences live on the server (R-PROTO-50).
+- **Search** matches every term of the query against all the text of a contact (names, phonetic names, nicknames, organisation, titles, every field and label, categories), ignoring case and accents. A query made only of telephone characters is searched as one number, by its digits; an international number written with its country code apart ("+33 1 00 00 00 06") is also found by its national form ("01 00 00 00 06"). Without a numbering plan, "+33100000006" is found by its digits only.
+- **Filling the list.** While a refresh synchronises, its changes are published at most every 300 ms, from 300 ms after it started, so that a first synchronisation of thousands of contacts fills the list visibly without sorting it again for every batch of 100 (9.4); a short refresh publishes once, at its end.
+
 ## 5.3 Shared
 
 | Feature | Priority | Milestone |

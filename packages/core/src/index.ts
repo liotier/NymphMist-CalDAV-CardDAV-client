@@ -122,12 +122,62 @@ export {
   type SyncResult,
 } from './sync/sync.js';
 
+// Contacts, read (5.2, R-DATA-12 to R-DATA-15).
+export {
+  decodeUriValue,
+  IMAGE_TYPES,
+  parseCoordinates,
+  parsePartialDate,
+  type ContactImage,
+  type Coordinates,
+  type PartialDate,
+} from './contacts/values.js';
+export {
+  memberKey,
+  readContact,
+  TECHNICAL_PROPERTIES,
+  type Address,
+  type Contact,
+  type ContactField,
+  type ContactKind,
+  type FieldKind,
+  type Gender,
+  type Label,
+  type Organization,
+  type PhoneticName,
+  type StructuredName,
+} from './contacts/vcard.js';
+export {
+  CONTACT_PREFERENCES,
+  DEFAULT_CONTACT_PREFERENCES,
+  displayName,
+  readContactPreferences,
+  sortKeys,
+  type ContactPreferences,
+  type NameOrder,
+  type Naming,
+  type SortOrder,
+} from './contacts/names.js';
+export { foldText, matchesTerms, nationalDigits, phoneDigits, searchTerms } from './contacts/search.js';
+export {
+  ContactDirectory,
+  entryOf,
+  searchText,
+  type ContactEntry,
+  type ContactGroup,
+  type ContactListing,
+  type ContactQuery,
+  type ContactRow,
+} from './contacts/directory.js';
+
 // Session and coordination between tabs (R-ARCH-3, R-ARCH-5, R-ARCH-8).
 export {
   isSelectable,
   isShown,
+  PROGRESS_INTERVAL_MS,
   Session,
   SHOWN_COLLECTIONS,
+  type ContactRecord,
   type CredentialStore,
   type Reauthentication,
   type SessionListener,

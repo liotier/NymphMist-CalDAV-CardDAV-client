@@ -99,6 +99,11 @@ export class IndexedDbStore implements SyncStore, PreferenceStore {
     return new Map(records.map((record) => [record.key, { url: record.url, etag: record.etag, text: record.text }]));
   }
 
+  async object(collection: string, key: string): Promise<StoredObject | undefined> {
+    const record = (await done(this.#store(OBJECTS, 'readonly').get([collection, key]))) as ObjectRecord | undefined;
+    return record === undefined ? undefined : { url: record.url, etag: record.etag, text: record.text };
+  }
+
   /** One transaction: members first, then the state that covers them. */
   async apply(collection: string, change: StoreChange): Promise<void> {
     // Keys are computed before the transaction: a bad href fails the change

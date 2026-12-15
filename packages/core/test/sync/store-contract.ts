@@ -44,6 +44,15 @@ export function describeAccountCache(label: string, make: () => Promise<AccountC
       expect((await cache.objects(book)).get(hrefKey(ann.url))).toEqual(ann);
     });
 
+    it('reads one member by key, in its own collection only', async () => {
+      const cache = await make();
+      const ann = card(BOOK, 'ann');
+      await cache.apply(book, { upserts: [ann] });
+      expect(await cache.object(book, hrefKey(ann.url))).toEqual(ann);
+      expect(await cache.object(book, hrefKey(`${BOOK}nobody.vcf`))).toBeUndefined();
+      expect(await cache.object(other, hrefKey(ann.url))).toBeUndefined();
+    });
+
     it('registers a collection with its first change, even without a state', async () => {
       const cache = await make();
       await cache.apply(book, { upserts: [card(BOOK, 'ann')] });

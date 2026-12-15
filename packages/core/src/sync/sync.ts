@@ -18,7 +18,7 @@ import { isSuccess } from '../dav/multistatus.js';
 import { multigetBody, syncCollectionBody } from '../dav/requests.js';
 import type { DavTransport } from '../dav/transport.js';
 import { childNamed, NS } from '../dav/xml.js';
-import type { CollectionState, StoredObject, SyncStore } from './store.js';
+import type { CollectionState, StoreChange, StoredObject, SyncStore } from './store.js';
 
 export interface SyncOptions {
   readonly signal?: AbortSignal;
@@ -29,6 +29,12 @@ export interface SyncOptions {
    * forces the ETag comparison, for servers whose implementation is broken.
    */
   readonly useSyncCollection?: boolean;
+  /**
+   * Called after each change written to the store, so that views follow a
+   * long synchronisation batch by batch (9.4: the list is usable while it
+   * fills). An exception thrown here stops the synchronisation.
+   */
+  readonly onChange?: (collection: CollectionInfo, change: StoreChange) => void;
 }
 
 export interface SyncResult {
@@ -222,7 +228,7 @@ async function viaSyncCollection(
       removals.add(gone);
     }
   }
-  await store.apply(key, {
+  await applyChange(store, collection, options, {
     removals: [...removals],
     ...(fetched.incomplete ? {} : { state: { syncToken: token, ctag: collection.ctag } }),
   });
@@ -259,7 +265,7 @@ async function viaListing(transport: DavTransport, store: SyncStore, collection:
       removals.add(gone);
     }
   }
-  await store.apply(key, {
+  await applyChange(store, collection, options, {
     removals: [...removals],
     ...(fetched.incomplete ? {} : { state: { syncToken: undefined, ctag: collection.ctag } }),
   });
@@ -284,7 +290,6 @@ async function fetchMembers(
   members: readonly Member[],
   options: SyncOptions,
 ): Promise<{ count: number; gone: string[]; incomplete: boolean }> {
-  const key = hrefKey(collection.url);
   const data = collection.kind === 'calendar' ? PROPERTY.calendarData : PROPERTY.addressData;
   let size = Math.max(1, Math.floor(options.batchSize ?? 100));
   let count = 0;
@@ -335,11 +340,17 @@ async function fetchMembers(
     if (expected.size > 0) {
       incomplete = true;
     }
-    await store.apply(key, { upserts });
+    await applyChange(store, collection, options, { upserts });
     count += upserts.length;
     start += batch.length;
   }
   return { count, gone, incomplete };
+}
+
+/** Writes a change to the store, then tells the caller (`onChange`). */
+async function applyChange(store: SyncStore, collection: CollectionInfo, options: SyncOptions, change: StoreChange): Promise<void> {
+  await store.apply(hrefKey(collection.url), change);
+  options.onChange?.(collection, change);
 }
 
 function withSignal(signal: AbortSignal | undefined): { readonly signal?: AbortSignal } {

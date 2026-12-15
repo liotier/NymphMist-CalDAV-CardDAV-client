@@ -34,11 +34,13 @@
 | `model` | Lossless content-line tree of each object and its serialisation ([ADR 0013](../decisions/0013-content-line-model.md)); value decoding; editing view models for events and contacts whose edits are applied to the tree ([data model](04-data-model.md)). |
 | `recurrence` | Expansion of recurring events over a time range, with overrides and exclusions, through ical.js. |
 | `timezones` | Resolution of TZIDs (IANA, Windows, legacy prefixes) against the platform's database, VTIMEZONE generation, conversions ([ADR 0009](../decisions/0009-time-zone-data.md)). |
+| `contacts` | Read model of vCards for display; the directory of a session's contacts: naming, sorting, search, groups ([features](05-features-and-ux.md) 5.2, [data model](04-data-model.md) 4.3). |
 | `merge` | Replay of the user's edit onto the server's current version of an object after a conflict ([features](05-features-and-ux.md) 5.5). |
 | `io` | Import and export of `.ics` and `.vcf` files. |
 | `preferences` | User preferences stored on the DAV server, with a local fallback. |
 
 - **R-ARCH-5** The core exposes observable state (collections, objects in a range, sync status, errors) through a small subscription API; elements subscribe through Lit reactive controllers. The core does not depend on Lit.
+- **R-ARCH-9** Views of many objects read derived indexes that the session keeps in step with the cache, never the cache itself: since M3, the contact directory, one light entry per contact of the shown address books (names, organisation, first e-mail address and telephone number, categories, group members, folded search text). It is loaded from the cache at sign-in, follows each change a refresh writes, and is loaded again when another tab announces a change; loads and refreshes run one after the other, so that a load never undoes a refresh. A contact is read again from the cache, in full, when it is displayed, so that the photos and notes of thousands of contacts are not held in memory.
 - **R-ARCH-6** The transport is abstract enough that a JMAP transport could later implement the same higher-level operations (list collections, fetch changes, put, delete). This is a design constraint, not a feature.
 
 ## 2.3 Elements
