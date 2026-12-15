@@ -132,10 +132,19 @@ export function parseCoordinates(raw: string): Coordinates | undefined {
 /**
  * Undoes the backslash escapes that some producers apply to URI values
  * (`https\://example.com` from Google, `\,` in data URIs), which RFC 6350
- * does not define for URIs.
+ * does not define for URIs. They are undone until none is left: a
+ * backslash has no place in a URI (RFC 3986 section 2), and a server may
+ * have escaped the backslash again (Radicale, through vobject, stores
+ * Google's `https\://` as `https\\://`). The result is still checked by
+ * the scheme allowlist before it becomes a link (R-SEC-3).
  */
 export function decodeUriValue(value: string): string {
-  if (!value.includes('\\')) return value;
+  let current = value;
+  for (let pass = 0; pass < 4 && current.includes('\\'); pass++) current = unescapeOnce(current);
+  return current;
+}
+
+function unescapeOnce(value: string): string {
   let out = '';
   for (let i = 0; i < value.length; i++) {
     const c = value.charAt(i);

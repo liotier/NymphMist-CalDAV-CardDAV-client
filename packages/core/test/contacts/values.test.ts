@@ -46,6 +46,10 @@ describe('URI values and images (R-DATA-14, R-SEC-21)', () => {
   it('removes the escapes some producers put in URIs', () => {
     expect(decodeUriValue('https\\://example.com/a\\,b')).toBe('https://example.com/a,b');
     expect(decodeUriValue('plain')).toBe('plain');
+    // Google's escape, escaped again by the server (Radicale through vobject).
+    expect(decodeUriValue('https\\\\://example.com/blog')).toBe('https://example.com/blog');
+    expect(decodeUriValue('java\\\\script:alert(1)')).toBe('javascript:alert(1)');
+    expect(decodeUriValue('trailing\\')).toBe('trailing\\');
   });
 
   it('accepts base64 only, white space aside', () => {

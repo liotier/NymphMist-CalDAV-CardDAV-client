@@ -38,11 +38,24 @@
 - **Accessibility**: automated checks (axe-core) in end-to-end tests; manual screen-reader passes (NVDA with Firefox, Orca with Firefox) before each release.
 - **Security**: CodeQL and dependency audit in CI; hostile fixtures in unit and end-to-end tests.
 
-## 9.4 Budgets (initial, revisited at M3)
+## 9.4 Budgets (revisited at M3)
 
 - JavaScript transferred for the first screen: under 200 KB compressed, excluding time-zone data loaded on demand.
 - Sign-in to calendar displayed: under 3 s for 1,000 events; under 10 s for 10,000 contacts, with the list usable while it fills.
 - Scrolling and view switching without dropped frames on a mid-range laptop.
+
+**Measured at M3.** The contact budget is an end-to-end test (`test/e2e/contacts.e2e.test.ts`), run in CI in every browser of the matrix, which prints its measurements. The account holds 10,000 generated contacts (`test/servers/many-contacts.ts`): vCard 3.0 and 4.0, one to three telephone numbers, organisations, addresses, birthdays, categories, a 7 KB photo on one card in twenty and a group of 200 members, 8.4 MB in all, on Radicale 3.9 behind the reference nginx configuration, on the developer's machine (one run; runs differ by up to a second):
+
+| | Chromium 159 | Firefox ESR 153 | Firefox 162 |
+|---|---|---|---|
+| First contacts listed after sign-in | 3.6 s | 2.4 s | 2.4 s |
+| 10,000 contacts listed, fresh profile | 6.5 s | 5.9 s | 5.9 s |
+| 10,000 contacts listed after a reload, from the cache | 1.9 s | 1.6 s | 1.9 s |
+
+- The server dominates: listing the home set takes 0.8 to 1.1 s and the `sync-collection` report 1.5 to 2.2 s before the first multiget, and each multiget of 100 contacts some 25 ms. Before the request ahead of 3.4 step 4, the client's 35 ms between two multigets came on top, and Firefox took 8.6 to 10.6 s; the budget is kept, now met with a margin.
+- Radicale caches an item when it is written ([`upload.py`](https://github.com/Kozea/Radicale/blob/master/radicale/storage/multifilesystem/upload.py)); contacts written into its storage by the test bypass that, so the test lists them once before measuring (about 30 s), a cost no real deployment pays.
+- The list is sorted again at each publication of the synchronisation's progress (5.2, about every 300 ms): about 70 ms for 10,000 contacts under Node.js. An incremental sort is left for when a measurement calls for it.
+- The first screen loads 47 KB of compressed JavaScript.
 
 ## 9.5 Definition of done for a slice
 

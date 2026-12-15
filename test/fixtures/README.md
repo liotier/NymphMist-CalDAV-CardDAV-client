@@ -3,7 +3,7 @@
 | Folder | Content | Used by |
 |---|---|---|
 | `corpus/` | iCalendar and vCard objects covering the dialects NymphMist must preserve | byte-level round-trip tests (R-DATA-3), `packages/core/test/model/` |
-| `hostile/` | Objects built to attack a client: markup and scripts in values, `javascript:` and other dangerous URLs, invalid UTF-8 | model tests now; rendering tests from M3 (R-SEC-1, R-SEC-3) |
+| `hostile/` | Objects built to attack a client: markup and scripts in values, `javascript:` and other dangerous URLs, invalid UTF-8 | model tests; rendering tests in `test/e2e/contacts.e2e.test.ts` (R-SEC-1, R-SEC-3, R-SEC-21) |
 | `recorded/` | Responses captured verbatim from Radicale through the reference proxy ([its README](recorded/README.md)) | replay tests of discovery and of the ctag fallback, `packages/core/test/sync/` |
 | `seed/` | Data written to the test servers at the start of each integration and end-to-end run ([its README](seed/README.md)) | `test/servers/` |
 

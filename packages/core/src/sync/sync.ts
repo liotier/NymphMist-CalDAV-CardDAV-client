@@ -16,7 +16,7 @@ import { DavError, kindForStatus } from '../dav/errors.js';
 import { hrefKey, isWithin } from '../dav/href.js';
 import { isSuccess } from '../dav/multistatus.js';
 import { multigetBody, syncCollectionBody } from '../dav/requests.js';
-import type { DavTransport } from '../dav/transport.js';
+import type { DavResponse, DavTransport } from '../dav/transport.js';
 import { childNamed, NS } from '../dav/xml.js';
 import type { CollectionState, StoreChange, StoredObject, SyncStore } from './store.js';
 
@@ -283,6 +283,15 @@ async function viaListing(transport: DavTransport, store: SyncStore, collection:
  * Fetches members with multiget reports (3.4 step 4), in batches that halve
  * after a timeout, and stores each batch as it arrives.
  */
+/**
+ * Fetches members with multiget reports of `batchSize` hrefs, one request
+ * ahead: the next report is sent before the answer to the current one is
+ * parsed and stored, so that the server's work overlaps the client's
+ * (3.4 step 4, measured in M3: the two are of the same order with 10,000
+ * contacts). Answers are applied in order. After a timeout the batch is
+ * halved and the report sent again, the request ahead abandoned; when the
+ * synchronisation stops, the request ahead is aborted.
+ */
 async function fetchMembers(
   transport: DavTransport,
   store: SyncStore,
@@ -295,54 +304,83 @@ async function fetchMembers(
   let count = 0;
   let incomplete = false;
   const gone: string[] = [];
-  for (let start = 0; start < members.length; ) {
+  const stop = new AbortController();
+  const signal = options.signal === undefined ? stop.signal : AbortSignal.any([options.signal, stop.signal]);
+  interface Sent {
+    readonly start: number;
+    readonly batch: readonly Member[];
+    readonly controller: AbortController;
+    readonly response: Promise<DavResponse>;
+  }
+  const send = (start: number): Sent | undefined => {
     const batch = members.slice(start, start + size);
-    let response;
-    try {
-      response = await transport.report(
-        collection.url,
-        '1',
-        multigetBody(
-          collection.kind,
-          batch.map((member) => `${member.url.pathname}${member.url.search}`),
-          [PROPERTY.getEtag, data],
-        ),
-        withSignal(options.signal),
-      );
-    } catch (error) {
-      if (error instanceof DavError && error.kind === 'timeout' && size > 1) {
-        size = Math.max(1, Math.floor(size / 2));
-        continue;
+    if (batch.length === 0) return undefined;
+    const controller = new AbortController();
+    const response = transport.report(
+      collection.url,
+      '1',
+      multigetBody(
+        collection.kind,
+        batch.map((member) => `${member.url.pathname}${member.url.search}`),
+        [PROPERTY.getEtag, data],
+      ),
+      { signal: AbortSignal.any([signal, controller.signal]) },
+    );
+    // A request ahead may be abandoned; its failure is then nobody's concern.
+    response.catch(() => undefined);
+    return { start, batch, controller, response };
+  };
+  try {
+    let current = send(0);
+    while (current !== undefined) {
+      let response: DavResponse;
+      try {
+        response = await current.response;
+      } catch (error) {
+        if (error instanceof DavError && error.kind === 'timeout' && size > 1) {
+          size = Math.max(1, Math.floor(size / 2));
+          current = send(current.start);
+          continue;
+        }
+        throw error;
       }
-      throw error;
+      const { start, batch } = current;
+      const ahead = send(start + batch.length);
+      try {
+        const status = transport.multiStatus(response);
+        const expected = new Map(batch.map((member) => [hrefKey(member.url), member]));
+        const upserts: StoredObject[] = [];
+        for (const returned of status.responses) {
+          const returnedKey = hrefKey(returned.url);
+          const member = expected.get(returnedKey);
+          if (member === undefined) {
+            continue;
+          }
+          if (returned.status === 404 || returned.status === 410 || returned.propStatus(data) === 404) {
+            gone.push(returnedKey);
+            expected.delete(returnedKey);
+            continue;
+          }
+          const text = returned.text(data);
+          if (text === undefined) {
+            continue;
+          }
+          upserts.push({ url: member.url.href, etag: returned.text(PROPERTY.getEtag)?.trim() ?? member.etag ?? '', text });
+          expected.delete(returnedKey);
+        }
+        if (expected.size > 0) {
+          incomplete = true;
+        }
+        await applyChange(store, collection, options, { upserts });
+        count += upserts.length;
+      } catch (error) {
+        ahead?.controller.abort();
+        throw error;
+      }
+      current = ahead;
     }
-    const status = transport.multiStatus(response);
-    const expected = new Map(batch.map((member) => [hrefKey(member.url), member]));
-    const upserts: StoredObject[] = [];
-    for (const returned of status.responses) {
-      const returnedKey = hrefKey(returned.url);
-      const member = expected.get(returnedKey);
-      if (member === undefined) {
-        continue;
-      }
-      if (returned.status === 404 || returned.status === 410 || returned.propStatus(data) === 404) {
-        gone.push(returnedKey);
-        expected.delete(returnedKey);
-        continue;
-      }
-      const text = returned.text(data);
-      if (text === undefined) {
-        continue;
-      }
-      upserts.push({ url: member.url.href, etag: returned.text(PROPERTY.getEtag)?.trim() ?? member.etag ?? '', text });
-      expected.delete(returnedKey);
-    }
-    if (expected.size > 0) {
-      incomplete = true;
-    }
-    await applyChange(store, collection, options, { upserts });
-    count += upserts.length;
-    start += batch.length;
+  } finally {
+    stop.abort();
   }
   return { count, gone, incomplete };
 }

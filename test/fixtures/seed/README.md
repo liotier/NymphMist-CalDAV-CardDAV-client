@@ -6,5 +6,7 @@ Data written to every server of the test matrix at the start of the integration 
 - `task-only.ics`: the calendar "tasks", which accepts tasks only (R-DATA-21).
 - `contact-v4.vcf`, `contact-v3.vcf`: the address book "contacts".
 - `contact-bob.vcf`: the address book of the second account.
+- The account "carol" (M3) gets the contacts of the [corpus](../README.md) as their producers write them - Apple, Evolution, DAVx5, Google, vCard 4.0, an Apple group and a vCard 4.0 group - and, in an address book of its own, `../hostile/javascript-urls.vcf`. CardDAV requires a UID in every vCard ([RFC 6352 section 5.1](https://www.rfc-editor.org/rfc/rfc6352#section-5.1)) and Radicale refuses one without: the copy sent of a file that has none gets `UID:nymphmist-seed-<file name>`; the file itself stays as it is.
+- The account "many" (M3) holds the 10,000 generated contacts of the performance budget (specification 9.4), on Radicale only. They are not in this folder: `test/servers/many-contacts.ts` generates them and writes them into Radicale's storage, in the test files that need them.
 
 Names, addresses and numbers are fictitious; telephone numbers use the reserved French range +33 6 00.

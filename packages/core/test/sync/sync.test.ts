@@ -11,6 +11,7 @@ import {
   refresh,
   syncCollection,
   type CollectionInfo,
+  type StoreChange,
 } from '../../src/index.js';
 import { untilAborted } from '../support/fake-fetch.js';
 import { gone, ms, ok, requestedHrefs, routes, type Route } from '../support/routes.js';
@@ -220,6 +221,60 @@ describe('fetching content (3.4 step 4)', () => {
     await syncCollection(dav, store, book(), { batchSize: 2 });
     expect(requests.filter((r) => !isSync(r)).map((r) => requestedHrefs(r).length)).toEqual([2, 2, 1]);
     expect(Object.keys(await contents(store)).sort()).toEqual(names);
+  });
+
+  it('sends the next report while the previous answer is stored, and stores the answers in order (3.4 step 4)', async () => {
+    const names = ['a', 'b', 'c', 'd', 'e'];
+    const { dav, requests } = transport({
+      [`REPORT ${BOOK}`]: (request) => (isSync(request) ? listing(names)(request, undefined) : multiget(Object.fromEntries(names.map((n) => [n, '1'])))(request, undefined)),
+    });
+    const sentWhenStored: number[] = [];
+    const stored: string[][] = [];
+    class SlowStore extends MemoryStore {
+      override async apply(collection: string, change: StoreChange): Promise<void> {
+        // Let the request ahead reach the server before this answer is stored.
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        sentWhenStored.push(requests.filter((r) => !isSync(r)).length);
+        stored.push((change.upserts ?? []).map((object) => object.url.split('/').pop() ?? ''));
+        return super.apply(collection, change);
+      }
+    }
+    await syncCollection(dav, new SlowStore(), book(), { batchSize: 2 });
+    expect(stored.filter((batch) => batch.length > 0)).toEqual([
+      ['a.vcf', 'b.vcf'],
+      ['c.vcf', 'd.vcf'],
+      ['e.vcf'],
+    ]);
+    // While the first batch was stored, the second had been asked for, and the third during the second.
+    expect(sentWhenStored.slice(0, 3)).toEqual([2, 3, 3]);
+  });
+
+  it('aborts the report ahead when the synchronisation stops', async () => {
+    const names = ['a', 'b', 'c', 'd'];
+    let abortedAhead = false;
+    const { dav } = transport({
+      [`REPORT ${BOOK}`]: async (request, signal) => {
+        if (isSync(request)) return listing(names)(request, signal);
+        if (requestedHrefs(request).some((href) => href.endsWith('c.vcf'))) {
+          try {
+            return await untilAborted(signal);
+          } finally {
+            abortedAhead = signal?.aborted === true;
+          }
+        }
+        return multiget(Object.fromEntries(names.map((n) => [n, '1'])))(request, signal);
+      },
+    });
+    const stopped = new Error('stop');
+    const error = await syncCollection(dav, new MemoryStore(), book(), {
+      batchSize: 2,
+      onChange: () => {
+        throw stopped;
+      },
+    }).catch((e: unknown) => e);
+    expect(error).toBe(stopped);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(abortedAhead).toBe(true);
   });
 
   it('halves the batch after a timeout and carries on', async () => {

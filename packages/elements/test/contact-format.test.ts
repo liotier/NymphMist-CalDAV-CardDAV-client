@@ -51,6 +51,12 @@ describe('mail links (R-SEC-3)', () => {
     expect(mailLink('ann@example.org?bcc=eve@example.org')).toBeUndefined();
     expect(mailLink('ann@example.org#x')).toBeUndefined();
     expect(mailLink('')).toBeUndefined();
+    expect(mailLink('"><img src=x onerror=alert(1)>@example.org')).toBeUndefined();
+    expect(mailLink('ann @example.org')).toBeUndefined();
+    expect(mailLink('ann@example.org, eve@example.org')).toBeUndefined();
+    expect(mailLink('annexample.org')).toBeUndefined();
+    expect(mailLink('ann@')).toBeUndefined();
+    expect(mailLink('élodie@exemple.fr')).toBe('mailto:%C3%A9lodie@exemple.fr');
   });
 });
 

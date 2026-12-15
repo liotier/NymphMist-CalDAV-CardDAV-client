@@ -18,7 +18,7 @@ export interface SeedCollection {
   readonly color?: string;
   /** supported-calendar-component-set (RFC 4791 section 5.2.3). */
   readonly components?: readonly string[];
-  /** Fixture files, also used as resource names. */
+  /** Fixture files, relative to test/fixtures/seed/; their names are the resource names. */
   readonly items: readonly string[];
 }
 
@@ -36,6 +36,25 @@ export const SEED: Readonly<Record<string, readonly SeedCollection[]>> = {
     { name: 'contacts', kind: 'addressbook', displayName: 'Contacts', items: ['contact-v4.vcf', 'contact-v3.vcf'] },
   ],
   bob: [{ name: 'contacts', kind: 'addressbook', displayName: 'Bob contacts', items: ['contact-bob.vcf'] }],
+  // M3: the contacts of the corpus, as their producers write them, and a hostile one apart (R-SEC-1, R-SEC-3).
+  carol: [
+    {
+      name: 'contacts',
+      kind: 'addressbook',
+      displayName: 'Carol contacts',
+      items: [
+        '../corpus/apple-contact.vcf',
+        '../corpus/apple-group.vcf',
+        '../corpus/davx5-contact.vcf',
+        '../corpus/evolution-contact.vcf',
+        '../corpus/google-contact.vcf',
+        '../corpus/vcard4-contact.vcf',
+        '../corpus/vcard4-group.vcf',
+      ],
+    },
+    { name: 'hostile', kind: 'addressbook', displayName: 'Hostile', items: ['../hostile/javascript-urls.vcf'] },
+  ],
+  // "many" holds 10,000 generated contacts, on Radicale only (many-contacts.ts).
 };
 
 export interface SeedTarget {
@@ -75,6 +94,16 @@ async function expectStatus(response: Response, expected: readonly number[], wha
   }
 }
 
+/**
+ * CardDAV requires a UID in every vCard (RFC 6352 section 5.1), and Radicale
+ * refuses one without; some corpus files have none, as Google's exports.
+ * The copy sent gets one; the fixture file stays as it is.
+ */
+function withUid(text: string, resource: string): string {
+  if (!text.startsWith('BEGIN:VCARD') || /^UID[;:]/imu.test(text)) return text;
+  return text.replace(/\r\nEND:VCARD\r\n$/u, `\r\nUID:nymphmist-seed-${resource.replace(/\.vcf$/u, '')}\r\nEND:VCARD\r\n`);
+}
+
 export async function seedAccount(target: SeedTarget, collections: readonly SeedCollection[]): Promise<void> {
   for (const collection of collections) {
     const home = collection.kind === 'calendar' ? target.calendarHome : target.addressbookHome;
@@ -86,8 +115,9 @@ export async function seedAccount(target: SeedTarget, collections: readonly Seed
     });
     await expectStatus(created, [201], `create ${url}`);
     for (const item of collection.items) {
-      const content = await readFile(new URL(item, FIXTURES), 'utf8');
-      const put = await dav(`${url}${item}`, {
+      const resource = item.slice(item.lastIndexOf('/') + 1);
+      const content = withUid(await readFile(new URL(item, FIXTURES), 'utf8'), resource);
+      const put = await dav(`${url}${resource}`, {
         method: 'PUT',
         credentials: target.credentials,
         headers: {
@@ -96,7 +126,7 @@ export async function seedAccount(target: SeedTarget, collections: readonly Seed
         },
         body: content,
       });
-      await expectStatus(put, [201, 204], `PUT ${url}${item}`);
+      await expectStatus(put, [201, 204], `PUT ${url}${resource}`);
     }
   }
 }

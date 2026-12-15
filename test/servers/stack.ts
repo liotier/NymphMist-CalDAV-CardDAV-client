@@ -32,7 +32,7 @@ const BAIKAL_ROOT = join(SERVERS, 'baikal');
 const DEPLOY = join(REPOSITORY, 'deploy', 'nginx');
 const CADDYFILE = join(REPOSITORY, 'deploy', 'caddy', 'Caddyfile');
 const BAIKAL_FILES = join(REPOSITORY, 'test', 'servers', 'baikal');
-const USERS = ['alice', 'bob'] as const;
+const USERS = ['alice', 'bob', 'carol', 'many'] as const;
 const REALM = 'NymphMist test';
 
 export interface Account extends Credentials {
@@ -51,6 +51,8 @@ export interface DavServer {
   /** The same context on the DAV server itself, bypassing nginx (for controls). */
   readonly upstream: string;
   readonly accounts: readonly Account[];
+  /** Radicale's storage folder, for test data too large to write through the proxy (many-contacts.ts). */
+  readonly storage?: string;
 }
 
 /** Radicale through the reference Caddyfile, with the same accounts and data. */
@@ -182,7 +184,7 @@ async function exists(path: string, mode = constants.F_OK): Promise<boolean> {
 
 // Servers
 
-async function startRadicale(directory: string, credentials: readonly Credentials[]): Promise<{ service: Service; port: number }> {
+async function startRadicale(directory: string, credentials: readonly Credentials[]): Promise<{ service: Service; port: number; storage: string }> {
   if (!(await exists(RADICALE_PYTHON))) {
     throw new Error('Radicale is not installed: run "npm run servers:install".');
   }
@@ -222,7 +224,7 @@ mask_passwords = True
   );
   const service = await startService('radicale', RADICALE_PYTHON, ['-m', 'radicale', '--config', config], { directory });
   await waitForHttp(`http://127.0.0.1:${String(port)}/`, service);
-  return { service, port };
+  return { service, port, storage: join(home, 'collections') };
 }
 
 async function baikalAvailable(): Promise<string | undefined> {
@@ -441,6 +443,7 @@ export async function startStack(): Promise<Stack> {
       name: 'radicale',
       contextPath: '/dav/',
       upstream: `http://127.0.0.1:${String(radicale.port)}/`,
+      storage: radicale.storage,
       accounts: accounts(credentials, (user) => ({ principal: `/dav/${user}/`, calendarHome: `/dav/${user}/`, addressbookHome: `/dav/${user}/` })),
     });
 

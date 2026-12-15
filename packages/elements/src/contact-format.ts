@@ -63,10 +63,20 @@ export function telephoneText(value: string): string {
   return text.slice(0, 4).toLowerCase() === 'tel:' ? text.slice(4) : text;
 }
 
-/** A `mailto:` link for an address; the address is percent-encoded by the URL parser. */
+/**
+ * A `mailto:` link for something shaped like an address: one `@` between
+ * two non-empty parts, without white space, markup characters, quotes, or
+ * the `?` and `#` that would add headers or a fragment. Anything else is
+ * shown as text (R-SEC-3).
+ */
 export function mailLink(address: string): string | undefined {
   const text = address.trim();
-  if (text === '' || text.includes('?') || text.includes('#')) return undefined;
+  const at = text.indexOf('@');
+  if (at <= 0 || at !== text.lastIndexOf('@') || at === text.length - 1) return undefined;
+  for (const character of ['?', '#', '<', '>', '"', '(', ')', '[', ']', '\\', ',', ';', ':']) {
+    if (text.includes(character)) return undefined;
+  }
+  if (/\s/u.test(text)) return undefined;
   return safeLinkUrl(`mailto:${text}`);
 }
 
