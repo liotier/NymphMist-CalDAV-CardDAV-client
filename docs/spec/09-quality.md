@@ -52,6 +52,7 @@
 | 10,000 contacts listed, fresh profile | 6.5 s | 5.9 s | 5.9 s |
 | 10,000 contacts listed after a reload, from the cache | 1.9 s | 1.6 s | 1.9 s |
 
+- In CI, on GitHub-hosted runners (run of commit `da943bb`), 10,000 contacts were listed after 8.6 s in Chromium, 6.6 s in Firefox ESR and 7.0 s in Firefox, the first ones after 2.9 to 4.9 s, and after a reload in 1.6 to 2.8 s. Chromium's margin, 14 %, is the narrowest: if the test turns flaky, the incremental sort below is the first remedy to measure.
 - The server dominates: listing the home set takes 0.8 to 1.1 s and the `sync-collection` report 1.5 to 2.2 s before the first multiget, and each multiget of 100 contacts some 25 ms. Before the request ahead of 3.4 step 4, the client's 35 ms between two multigets came on top, and Firefox took 8.6 to 10.6 s; the budget is kept, now met with a margin.
 - Radicale caches an item when it is written ([`upload.py`](https://github.com/Kozea/Radicale/blob/master/radicale/storage/multifilesystem/upload.py)); contacts written into its storage by the test bypass that, so the test lists them once before measuring (about 30 s), a cost no real deployment pays.
 - The list is sorted again at each publication of the synchronisation's progress (5.2, about every 300 ms): about 70 ms for 10,000 contacts under Node.js. An incremental sort is left for when a measurement calls for it.
