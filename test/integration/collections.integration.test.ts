@@ -6,8 +6,9 @@
 // extended MKCOL (RFC 5689) with its name and InfCloud's colour, which
 // discovery then reads; it is renamed and recoloured by PROPPATCH, and its
 // colour removed; what deleting it would lose is counted, and DELETE
-// removes it with its contacts. A server that does not store the colour
-// creates and renames all the same, and says so (colorKept).
+// removes it with its contacts. Baïkal refuses the colour at creation,
+// which fails the whole MKCOL, and stores it by PROPPATCH (3.8): the
+// address book is created without it, then coloured.
 
 import { afterAll, describe, expect, inject, it } from 'vitest';
 import {
@@ -31,8 +32,13 @@ const WRITE = { now: new Date('2026-12-16T10:00:00Z'), product: productId('0.1.0
 const stack = inject('stack');
 const fronts = [...stack.servers, ...(stack.caddy === undefined ? [] : [{ ...stack.caddy, label: 'radicale behind Caddy' }])];
 
-/** Servers verified to store InfCloud's colour, a dead property (docs/research). */
-const STORES_COLOR: ReadonlySet<string> = new Set(['radicale']);
+/**
+ * The statuses of the extended MKCOL that carries the colour, by server
+ * (3.8): Radicale stores the colour as it creates; SabreDAV's CardDAV
+ * back end refuses a property it does not know (400), so Baïkal creates
+ * only when asked again without it.
+ */
+const MKCOL_STATUSES: Readonly<Record<string, readonly number[]>> = { radicale: [201], baikal: [400, 201] };
 
 function account(server: DavServer, user: string): Account {
   const found = server.accounts.find((a) => a.user === user);
@@ -46,10 +52,16 @@ describe.each(fronts.map((server) => ['label' in server ? server.label : server.
   const alice = account(server, 'alice');
   const home = new URL(alice.addressbookHome, server.origin);
   const book = new URL(`${crypto.randomUUID()}/`, home);
+  const statuses: { readonly method: string; readonly status: number }[] = [];
+  const recording: typeof fetch = async (input, init) => {
+    const response = await fetch(input, init);
+    statuses.push({ method: init?.method ?? 'GET', status: response.status });
+    return response;
+  };
   const transport = new DavTransport({
     base: new URL(server.contextPath, server.origin),
     credentials: { username: alice.user, password: alice.password },
-    fetch,
+    fetch: recording,
     xml: nodeXmlParser,
   });
   const listed = async (): Promise<CollectionInfo | undefined> => (await listCollections(transport, [home])).find((c) => hrefKey(c.url) === hrefKey(book));
@@ -61,8 +73,9 @@ describe.each(fronts.map((server) => ['label' in server ? server.label : server.
 
   it('creates, renames, recolours and deletes an address book with its contacts', async () => {
     const created = await createAddressBook(transport, book, { displayName: 'Travail & <amis>', color: '#1a2b3c' });
-    const stores = STORES_COLOR.has(server.name);
-    if (stores) expect(created.colorKept).toBe(true);
+    // Exact for each server, so that a change in what it does is noticed (3.8).
+    expect(statuses.filter((s) => s.method === 'MKCOL').map((s) => s.status)).toEqual(MKCOL_STATUSES[server.name]);
+    expect(created.colorKept).toBe(true);
     let info = await listed();
     expect(info).toMatchObject({ kind: 'addressbook', displayName: 'Travail & <amis>' });
     // The colour reads back as written, or not at all when the server did not keep it.

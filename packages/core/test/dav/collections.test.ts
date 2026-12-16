@@ -55,12 +55,32 @@ describe('creating an address book (R-PROTO-41, RFC 5689)', () => {
     await expect(createAddressBook(dav, BOOK, { displayName: 'Home' })).rejects.toMatchObject({ kind });
   });
 
-  it.each([400, 403, 409, 422, 424, 207])('sends it again without the colour when the server refuses the request with %i (RFC 5689 3.3)', async (status) => {
-    const { fake, dav } = transport((request) => new Response(null, { status: request.body?.includes('addressbook-color') === true ? status : 201 }));
+  it.each([400, 403, 409, 422, 424, 207])(
+    'sends it again without the colour when the server refuses the request with %i (RFC 5689 3.3), then sets the colour by PROPPATCH',
+    async (status) => {
+      const { fake, dav } = transport((request) =>
+        request.method === 'PROPPATCH'
+          ? new Response(null, { status: 200 })
+          : new Response(null, { status: request.body?.includes('addressbook-color') === true ? status : 201 }),
+      );
+      expect(await createAddressBook(dav, BOOK, { displayName: 'Home', color: '#123456' })).toEqual({ colorKept: true });
+      expect(fake.requests.map((r) => r.method)).toEqual(['MKCOL', 'MKCOL', 'PROPPATCH']);
+      expect(fake.requests[1]?.body).toContain('<d:displayname>Home</d:displayname>');
+      expect(fake.requests[1]?.body).not.toContain('addressbook-color');
+      expect(fake.requests[2]?.body).toContain('<inf:addressbook-color>#123456FF</inf:addressbook-color>');
+      expect(fake.requests[2]?.body).not.toContain('displayname');
+    },
+  );
+
+  it.each([
+    ['refuses the colour', () => multistatus(`<d:response><d:href>/dav/alice/7f0e/</d:href><d:propstat><d:prop><inf:addressbook-color xmlns:inf="http://inf-it.com/ns/ab/"/></d:prop><d:status>HTTP/1.1 403 Forbidden</d:status></d:propstat></d:response>`)],
+    ['fails', () => new Response(null, { status: 500 })],
+  ])('says the colour was not kept, the address book created, when the PROPPATCH that follows %s', async (_what, answer) => {
+    const { fake, dav } = transport((request) =>
+      request.method === 'PROPPATCH' ? answer() : new Response(null, { status: request.body?.includes('addressbook-color') === true ? 400 : 201 }),
+    );
     expect(await createAddressBook(dav, BOOK, { displayName: 'Home', color: '#123456' })).toEqual({ colorKept: false });
-    expect(fake.requests).toHaveLength(2);
-    expect(fake.requests[1]?.body).toContain('<d:displayname>Home</d:displayname>');
-    expect(fake.requests[1]?.body).not.toContain('addressbook-color');
+    expect(fake.requests.map((r) => r.method)).toEqual(['MKCOL', 'MKCOL', 'PROPPATCH']);
   });
 
   it('says the colour was kept when the server created the address book with it', async () => {

@@ -85,7 +85,9 @@ function properties(change: CollectionChange): XmlElementSpec[] {
  * 6.3.1), named and coloured in the same request. The server answers 201.
  * A refused property fails the whole request, and nothing is created (RFC
  * 5689 section 3.3): when a colour was asked for, the request is sent again
- * without it. Any other answer is a failure.
+ * without it, and the colour then set by PROPPATCH, since a server may
+ * refuse at creation a dead property that it stores afterwards (Baïkal,
+ * specification 3.8). Any other answer is a failure.
  */
 export async function createAddressBook(transport: DavTransport, url: URL, change: CollectionChange, options: RequestOptions = {}): Promise<CollectionWrite> {
   const send = (what: CollectionChange) => {
@@ -98,8 +100,14 @@ export async function createAddressBook(transport: DavTransport, url: URL, chang
   if (first.status === 201) return { colorKept: true };
   if (change.color === undefined || change.color === null || !PROPERTY_REFUSALS.has(first.status)) throw failure(first);
   const second = await send(change.displayName === undefined ? {} : { displayName: change.displayName });
-  if (second.status === 201) return { colorKept: false };
-  throw failure(second);
+  if (second.status !== 201) throw failure(second);
+  try {
+    return await updateAddressBook(transport, url, { color: change.color }, options);
+  } catch (error) {
+    // The address book exists: a failure now loses the colour, not the creation.
+    if (error instanceof DavError) return { colorKept: false };
+    throw error;
+  }
 }
 
 /** The status of each property of a PROPPATCH response that did not succeed, by Clark name. */
