@@ -118,8 +118,14 @@ export async function outcome(page: Page): Promise<Screen> {
     const signIn = shell?.querySelector('nm-sign-in:not([reauthenticate])')?.shadowRoot;
     const list = shell?.querySelector('nm-collection-list')?.shadowRoot;
     const collections: Record<string, string[]> = {};
+    // A collection's name and badge, without the buttons beside it (3.6).
+    const named = (li: Element) => {
+      const copy = li.cloneNode(true) as Element;
+      for (const button of copy.querySelectorAll('button')) button.remove();
+      return clean(copy.textContent);
+    };
     for (const section of list?.querySelectorAll('section') ?? []) {
-      collections[clean(section.querySelector('h3')?.textContent)] = [...section.querySelectorAll('li')].map((li) => clean(li.textContent));
+      collections[clean(section.querySelector('h3')?.textContent)] = [...section.querySelectorAll('li')].map(named);
     }
     for (const paragraph of [...(list?.children ?? [])].filter((child) => child.localName === 'p' && !child.classList.contains('hint'))) {
       (collections['(none)'] ??= []).push(clean(paragraph.textContent));

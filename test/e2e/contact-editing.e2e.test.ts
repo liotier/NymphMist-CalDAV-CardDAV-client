@@ -11,7 +11,10 @@
 // a contact is moved to another address book after a confirmation that
 // names the groups it leaves (R-PROTO-34, R-DATA-12); a photo is framed,
 // reduced and written in the form of each version, and removed (R-DATA-14);
-// leaving with unsaved changes, signing out included, asks first (5.4).
+// leaving with unsaved changes, signing out included, asks first (5.4);
+// an address book is created, renamed, recoloured and deleted after a
+// confirmation that names what it loses, counted again before DELETE
+// (R-PROTO-41, R-PROTO-42).
 // Nothing breaks the content security policy (R-SEC-10).
 //
 // The account "dave" gets a fresh address book before each test, so that
@@ -20,7 +23,7 @@
 
 import type { Browser, BrowserContext, ElementHandle, Page } from 'puppeteer-core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { dav, hrefs } from '../servers/dav.js';
+import { dav, elementTexts, hrefs } from '../servers/dav.js';
 import { seedAccount } from '../servers/seed.js';
 import { clean, open, refreshed, waitForCount } from './contact-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
@@ -50,10 +53,37 @@ async function removeBook(url: string): Promise<void> {
   }
 }
 
+const HOME = `${server.origin}${dave.addressbookHome}`;
+
+interface HomeBook {
+  readonly url: string;
+  readonly name: string | undefined;
+  readonly color: string | undefined;
+}
+
+/** The address books of dave's home, as the server holds them, with their name and InfCloud's colour. */
+async function homeBooks(): Promise<HomeBook[]> {
+  const listing = await dav(HOME, {
+    method: 'PROPFIND',
+    credentials: dave,
+    headers: { Depth: '1' },
+    body:
+      '<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:" xmlns:i="http://inf-it.com/ns/ab/">' +
+      '<d:prop><d:resourcetype/><d:displayname/><i:addressbook-color/></d:prop></d:propfind>',
+  });
+  const responses = (await listing.text()).split(/<(?:[A-Za-z][\w.-]*:)?response[\s>]/u).slice(1);
+  return responses.flatMap((chunk) => {
+    const href = hrefs(chunk)[0];
+    // An address book's resource type, not the colour's element, whose name continues.
+    if (href === undefined || !/<(?:[A-Za-z][\w.-]*:)?addressbook\s*\/>/u.test(chunk)) return [];
+    return [{ url: new URL(href, server.origin).href, name: elementTexts(chunk, 'displayname')[0], color: elementTexts(chunk, 'addressbook-color')[0] }];
+  });
+}
+
 /** A fresh address book "scratch": Ada Lovelace in vCard 4.0, Henri Poincaré in 3.0; and no other. */
 async function resetBook(): Promise<void> {
+  for (const book of await homeBooks()) await removeBook(book.url);
   await removeBook(BOOK);
-  await removeBook(ELSEWHERE);
   await seedAccount({ origin: server.origin, calendarHome: dave.calendarHome, addressbookHome: dave.addressbookHome, credentials: dave }, [
     { name: 'scratch', kind: 'addressbook', displayName: 'Scratch', items: ['contact-v4.vcf', 'contact-v3.vcf'] },
   ]);
@@ -96,6 +126,75 @@ async function bookContents(): Promise<string[]> {
 }
 
 const CONTACTS = "document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot";
+
+/** A button of the list of collections, found by its text or its accessible name. */
+async function listButton(page: Page, text: string): Promise<ElementHandle<HTMLButtonElement>> {
+  const handle = await page.waitForFunction((wanted) => {
+    const root = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-collection-list')?.shadowRoot;
+    const tidy = (value: string | null) =>
+      (value ?? '').replaceAll(String.fromCodePoint(0x2068), '').replaceAll(String.fromCodePoint(0x2069), '').replaceAll(/\s+/gu, ' ').trim();
+    return (
+      [...(root?.querySelectorAll('button') ?? [])].find(
+        (b) => (tidy(b.textContent) === wanted || tidy(b.getAttribute('aria-label')) === wanted) && b.checkVisibility() && !b.disabled,
+      ) ?? false
+    );
+  }, {}, text);
+  return handle as ElementHandle<HTMLButtonElement>;
+}
+
+/** The open dialog of the list of collections, as text. */
+async function listDialog(page: Page, containing: string): Promise<string> {
+  const text = await page.waitForFunction((wanted) => {
+    const root = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-collection-list')?.shadowRoot;
+    const shown = (root?.querySelector('dialog[open]')?.textContent ?? '')
+      .replaceAll(String.fromCodePoint(0x2068), '')
+      .replaceAll(String.fromCodePoint(0x2069), '')
+      .replaceAll(/\s+/gu, ' ');
+    return shown.includes(wanted) ? shown : false;
+  }, {}, containing);
+  return clean(String(await text.jsonValue()));
+}
+
+/** Waits for the notice of the list of collections to read `text`, its dialog closed. */
+async function listNotice(page: Page, text: string): Promise<void> {
+  await page.waitForFunction((wanted) => {
+    const root = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-collection-list')?.shadowRoot;
+    const shown = (root?.querySelector('.notice')?.textContent ?? '')
+      .replaceAll(String.fromCodePoint(0x2068), '')
+      .replaceAll(String.fromCodePoint(0x2069), '')
+      .replaceAll(/\s+/gu, ' ')
+      .trim();
+    return shown === wanted && root?.querySelector('dialog') == null;
+  }, {}, text);
+}
+
+/** The name field of the open dialog of the list of collections. */
+async function bookName(page: Page): Promise<ElementHandle<HTMLInputElement>> {
+  const handle = await page.waitForFunction(() => {
+    const root = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-collection-list')?.shadowRoot;
+    return root?.querySelector<HTMLInputElement>('dialog[open] .book-name') ?? false;
+  });
+  return handle as ElementHandle<HTMLInputElement>;
+}
+
+/** The names of the address books the list shows. */
+async function listedBooks(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const root = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-collection-list')?.shadowRoot;
+    return [...(root?.querySelector('section')?.querySelectorAll('li label') ?? [])].map((label) => label.textContent.replaceAll(/\s+/gu, ' ').trim());
+  });
+}
+
+/** Puts a contact in an address book, as another client would. */
+async function putContact(book: string, uid: string, name: string): Promise<void> {
+  const response = await dav(`${book}${uid}.vcf`, {
+    method: 'PUT',
+    credentials: dave,
+    headers: { 'Content-Type': 'text/vcard; charset=utf-8', 'If-None-Match': '*' },
+    body: `BEGIN:VCARD\r\nVERSION:3.0\r\nUID:${uid}\r\nFN:${name}\r\nN:${name};;;;\r\nEND:VCARD\r\n`,
+  });
+  if (response.status !== 201 && response.status !== 204) throw new Error(`PUT ${book}${uid}.vcf: HTTP ${String(response.status)}`);
+}
 
 /** A button of the contacts element or of its editor, found by its text. */
 async function button(page: Page, text: string, within: 'contacts' | 'editor' = 'editor'): Promise<ElementHandle<HTMLButtonElement>> {
@@ -584,6 +683,75 @@ describe.each(targets)('$label', (target) => {
     await (await button(page, 'Save')).click();
     await notice(page, 'Saved.');
     expect(storedPhoto((await onServer(ADA)).text)).toBeUndefined();
+    await finish(started);
+  });
+
+  it('creates, renames, recolours and deletes an address book, after a confirmation that names what it loses (R-PROTO-41, R-PROTO-42)', async () => {
+    const started = await start();
+    const { page, methods } = started;
+    const form = "document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-collection-list')?.shadowRoot?.querySelector('dialog[open] form')";
+
+    await (await listButton(page, 'New address book…')).click();
+    expect(await listDialog(page, 'New address book')).toContain('Name');
+    expect(await page.evaluate(`${form}?.querySelector('button[type="submit"]')?.disabled`)).toBe(true);
+    await (await bookName(page)).type('Work & friends');
+    await page.evaluate(`(() => { const input = ${form}.querySelector('input[type="color"]'); input.value = '#00aa00'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await (await listButton(page, 'Create')).click();
+    await listNotice(page, 'The address book Work & friends was created.');
+    let created = (await homeBooks()).find((book) => book.name === 'Work & friends');
+    // A fresh UUID names the resource; Radicale stores InfCloud's colour.
+    expect(created?.url).toMatch(/\/[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}\/$/u);
+    expect(created?.color).toBe('#00AA00FF');
+    await page.waitForFunction(() => {
+      const root = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-collection-list')?.shadowRoot;
+      return [...(root?.querySelectorAll('li label') ?? [])].some((label) => label.textContent.includes('Work & friends'));
+    });
+    expect(await listedBooks(page)).toEqual(['Scratch', 'Work & friends']);
+
+    await (await listButton(page, 'Edit the address book Work & friends')).click();
+    await listDialog(page, 'Edit the address book Work & friends');
+    expect(await page.evaluate(`${form}.querySelector('.book-name').value`)).toBe('Work & friends');
+    expect(await page.evaluate(`${form}.querySelector('input[type="color"]').value`)).toBe('#00aa00');
+    const renaming = await bookName(page);
+    await renaming.evaluate((element) => {
+      element.focus();
+      element.select();
+    });
+    await page.keyboard.press('Backspace');
+    await renaming.type('Clients');
+    await page.evaluate(`${form}.querySelector('input[type="checkbox"]').click()`);
+    await (await listButton(page, 'Save')).click();
+    await listNotice(page, 'The address book Clients was saved.');
+    created = (await homeBooks()).find((book) => book.url === created?.url);
+    expect(created).toMatchObject({ name: 'Clients', color: undefined });
+    const url = created?.url ?? '';
+
+    // What deleting loses is counted when asked, and again just before deleting.
+    await putContact(url, 'nm-e2e-books-1', 'Émilie du Châtelet');
+    await (await listButton(page, 'Edit the address book Clients')).click();
+    await (await listButton(page, 'Delete this address book…')).click();
+    const question = await listDialog(page, 'Delete the address book');
+    expect(question).toContain('Delete the address book Clients and its contact ?');
+    expect(question).toContain('This cannot be undone.');
+    // The safe answer has the focus, not the deletion (5.4).
+    await page.waitForFunction(() => {
+      const root = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-collection-list')?.shadowRoot;
+      return root?.activeElement?.textContent.trim() === 'Keep it';
+    });
+    await putContact(url, 'nm-e2e-books-2', 'Sophie Germain');
+    await (await listButton(page, 'Delete the address book')).click();
+    const again = await listDialog(page, 'changed meanwhile');
+    expect(again).toContain('The address book changed meanwhile, so nothing was deleted.');
+    expect(again).toContain('Delete the address book Clients and its 2 contacts ?');
+    expect((await homeBooks()).some((book) => book.url === url)).toBe(true);
+
+    await (await listButton(page, 'Delete the address book')).click();
+    await listNotice(page, 'The address book Clients was deleted.');
+    expect((await homeBooks()).some((book) => book.url === url)).toBe(false);
+    expect(await listedBooks(page)).toEqual(['Scratch']);
+    // Scratch and its contacts are untouched.
+    expect(await bookContents()).toHaveLength(2);
+    expect(methods.filter((method) => ['MKCOL', 'PROPPATCH', 'DELETE'].includes(method))).toEqual(['MKCOL', 'PROPPATCH', 'DELETE']);
     await finish(started);
   });
 

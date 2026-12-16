@@ -41,3 +41,17 @@ export function sortCollections(collections: readonly CollectionInfo[], locale: 
       collator.compare(collectionName(a), collectionName(b)),
   );
 }
+
+/**
+ * A colour as an `<input type="color">` takes it, `#rrggbb`: `#RGB` and
+ * `#RGBA` expanded, the alpha left out; undefined for no colour, or one that
+ * is not hexadecimal.
+ */
+export function colorInput(value: string | undefined): string | undefined {
+  const color = safeColor(value);
+  if (color === undefined) return undefined;
+  const hex = color.slice(1).toLowerCase();
+  // Hexadecimal digits only, as safeColor checked.
+  const full = hex.length <= 4 ? hex.slice(0, 3).replaceAll(/./gu, (digit) => digit + digit) : hex.slice(0, 6);
+  return `#${full}`;
+}

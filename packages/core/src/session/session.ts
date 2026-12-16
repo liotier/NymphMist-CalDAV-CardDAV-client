@@ -19,6 +19,15 @@ import {
   type SaveOutcome,
 } from '../contacts/save.js';
 import { readContact, type Contact } from '../contacts/vcard.js';
+import {
+  colorValue,
+  countMembers,
+  createAddressBook as createBookOnServer,
+  deleteCollection,
+  updateAddressBook as updateBookOnServer,
+  type CollectionChange,
+  type CollectionWrite,
+} from '../dav/collections.js';
 import { discover, readPrincipal, vcardAccept, vcardVersion, type CollectionInfo, type Principal } from '../dav/discovery.js';
 import { DavError } from '../dav/errors.js';
 import { hrefKey } from '../dav/href.js';
@@ -27,6 +36,7 @@ import type { XmlParser } from '../dav/xml.js';
 import { createObject, writtenUrl, type Written } from '../dav/objects.js';
 import { firstProperty } from '../model/edit.js';
 import { parseComponent, serialise } from '../model/content-line.js';
+import { sanitiseInput } from '../model/text.js';
 import { productId } from '../product.js';
 import { MemoryCache, memoryCacheProvider, type AccountCache, type CacheProvider } from '../sync/cache.js';
 import { databaseName } from '../sync/indexeddb-store.js';
@@ -150,6 +160,13 @@ export type ChangeStart =
 
 /** How a change of group membership ended: made, or not, the contact having been deleted meanwhile. */
 export type MembershipOutcome = { readonly status: 'saved' } | { readonly status: 'gone' };
+
+/**
+ * How the deletion of an address book ended (R-PROTO-42): deleted; or not, because
+ * it no longer holds the number of resources the user was told, which is
+ * given to ask again.
+ */
+export type AddressBookDeletion = { readonly status: 'deleted' } | { readonly status: 'changed'; readonly count: number };
 
 /** What a session is doing; every change is published to subscribers (R-ARCH-5). */
 export type SessionState =
@@ -402,6 +419,108 @@ export class Session {
     const state = this.#state;
     if (state.status !== 'signed-in' || !this.canWrite(collection)) return [];
     return state.collections.filter((c) => c.kind === 'addressbook' && !c.readOnly && hrefKey(c.url) !== collection);
+  }
+
+  /** Whether the account may be offered to create an address book: discovery found where they live (3.6). */
+  canCreateAddressBook(): boolean {
+    const state = this.#state;
+    return state.status === 'signed-in' && state.principal.addressbookHomes.length > 0;
+  }
+
+  /**
+   * Creates an address book in the account's first address-book home (R-PROTO-41),
+   * under a fresh UUID as its resource name, so that two creations never
+   * collide and the name typed never reaches a URL; then lists it. When the
+   * user has chosen the collections to show (7.3), the new one is shown.
+   * Returns its key (`hrefKey`), and whether the server kept its colour.
+   *
+   * @throws DavError when the server refuses; a 401 also asks for the
+   *   password again (R-SIGN-10)
+   */
+  async createAddressBook(name: string, color: string | undefined): Promise<{ readonly key: string; readonly colorKept: boolean }> {
+    const account = this.#signedInAccount();
+    const state = this.#state;
+    const home = state.status === 'signed-in' ? state.principal.addressbookHomes[0] : undefined;
+    if (home === undefined) throw new DavError('not-supported', 'The account has no address-book home');
+    const parent = home.pathname.endsWith('/') ? home : new URL(`${home.pathname}/`, home);
+    const url = new URL(`${crypto.randomUUID()}/`, parent);
+    const change: CollectionChange = { displayName: oneLine(name), ...(color === undefined ? {} : { color }) };
+    const { colorKept } = await this.#writing(account, () => createBookOnServer(account.transport, url, change, { signal: account.ended.signal }));
+    const key = hrefKey(url);
+    const current = this.#state;
+    if (current.status === 'signed-in' && current.shown !== undefined) {
+      await this.setShown([...current.shown, key]);
+    } else {
+      account.generation += 1;
+      await this.refresh();
+    }
+    return { key, colorKept };
+  }
+
+  /**
+   * Renames or recolours an address book (R-PROTO-41); a colour of `null` removes
+   * it. The list shows the change at once; a refresh then reads the
+   * collection as the server holds it. Says whether the server kept the
+   * colour: one that stores none renames all the same.
+   *
+   * @throws DavError when the server refuses, which changes nothing
+   */
+  async updateAddressBook(collection: string, change: CollectionChange): Promise<CollectionWrite> {
+    const account = this.#signedInAccount();
+    const book = this.#addressBook(collection);
+    if (book === undefined) throw new DavError('not-found', 'The address book is no longer listed');
+    const clean: CollectionChange = {
+      ...(change.displayName === undefined ? {} : { displayName: oneLine(change.displayName) }),
+      ...(change.color === undefined ? {} : { color: change.color }),
+    };
+    const written = await this.#writing(account, () => updateBookOnServer(account.transport, book.url, clean, { signal: account.ended.signal }));
+    this.#update(account, (state) => ({
+      ...state,
+      collections: state.collections.map((c) =>
+        hrefKey(c.url) !== collection
+          ? c
+          : {
+              ...c,
+              ...(clean.displayName === undefined ? {} : { displayName: clean.displayName === '' ? undefined : clean.displayName }),
+              ...(clean.color === undefined || !written.colorKept ? {} : { color: clean.color === null ? undefined : colorValue(clean.color) }),
+            },
+      ),
+    }));
+    account.generation += 1;
+    void this.refresh();
+    return written;
+  }
+
+  /** The number of resources an address book holds, as the server lists them now: what deleting it would lose (R-PROTO-42). */
+  async addressBookSize(collection: string): Promise<number> {
+    const account = this.#signedInAccount();
+    const book = this.#addressBook(collection);
+    if (book === undefined) throw new DavError('not-found', 'The address book is no longer listed');
+    return this.#writing(account, () => countMembers(account.transport, book.url, { signal: account.ended.signal }));
+  }
+
+  /**
+   * Deletes an address book with everything in it (R-PROTO-42), if it still holds
+   * the `expected` number of resources, the number the user confirmed;
+   * otherwise nothing is deleted and the number now is returned, to ask
+   * again. Its contacts leave the list at once; the refresh that follows
+   * forgets them in the cache.
+   *
+   * @throws DavError when the server refuses
+   */
+  async deleteAddressBook(collection: string, expected: number): Promise<AddressBookDeletion> {
+    const account = this.#signedInAccount();
+    const book = this.#addressBook(collection);
+    if (book === undefined) return { status: 'deleted' };
+    const signal = account.ended.signal;
+    const count = await this.#writing(account, () => countMembers(account.transport, book.url, { signal }));
+    if (count !== expected) return { status: 'changed', count };
+    await this.#writing(account, () => deleteCollection(account.transport, book.url, { signal }));
+    this.#update(account, (state) => ({ ...state, collections: state.collections.filter((c) => hrefKey(c.url) !== collection) }));
+    if (this.#dropHidden(account)) this.#update(account, (state) => ({ ...state, revision: state.revision + 1 }));
+    account.generation += 1;
+    void this.refresh();
+    return { status: 'deleted' };
   }
 
   /**
@@ -1028,6 +1147,11 @@ export class Session {
       listener(state);
     }
   }
+}
+
+/** A name typed for a collection: one line, without control characters (R-DATA-8). */
+function oneLine(text: string): string {
+  return sanitiseInput(text).replaceAll(/[\r\n]+/gu, ' ').trim();
 }
 
 /** The stored choice of collections, if it is one (7.3). */

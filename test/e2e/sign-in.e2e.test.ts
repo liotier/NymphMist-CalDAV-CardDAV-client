@@ -175,11 +175,13 @@ describe.each(targets)('$label', (target) => {
     const { page } = await openApplication(browser, applicationUrl, { prepare: prepare(methods, interception) });
     await submitForm(page, { username: 'nobody', password: 'x' });
     const screen = await outcome(page);
+    // An address book can be created in the empty home (3.6); calendars not yet (M6).
     expect(screen.collections).toEqual({
       '(none)': [
         'No calendars or address books exist on this account yet.',
-        'Create them with another application for now; a later version of this one will offer to.',
+        'Create an address book below. Calendars are created with another application for now; a later version of this one will offer to.',
       ],
+      'Address books': [],
     });
     await page.close();
   });

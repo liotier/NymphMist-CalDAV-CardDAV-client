@@ -3,7 +3,7 @@
 
 import type { CollectionInfo } from '@nymphmist/core';
 import { describe, expect, it } from 'vitest';
-import { collectionName, safeColor, sortCollections } from '../src/collection-format.js';
+import { collectionName, colorInput, safeColor, sortCollections } from '../src/collection-format.js';
 
 function collection(path: string, extra: Partial<CollectionInfo> = {}): CollectionInfo {
   return {
@@ -26,6 +26,21 @@ function collection(path: string, extra: Partial<CollectionInfo> = {}): Collecti
     ...extra,
   };
 }
+
+describe('colorInput (3.6)', () => {
+  it.each([
+    ['#ABC', '#aabbcc'],
+    ['#abcd', '#aabbcc'],
+    ['#1A2B3C', '#1a2b3c'],
+    ['#1A2B3CFF', '#1a2b3c'],
+  ])('gives %s to a colour input as %s', (value, expected) => {
+    expect(colorInput(value)).toBe(expected);
+  });
+
+  it.each([undefined, 'red', '#12345'])('gives no colour for %s', (value) => {
+    expect(colorInput(value)).toBeUndefined();
+  });
+});
 
 describe('safeColor (R-SEC-1)', () => {
   it.each(['#abc', '#ABCD', '#a1b2c3', '#A1B2C3FF', ' #ff0000 '])('accepts the hexadecimal colour %s', (value) => {

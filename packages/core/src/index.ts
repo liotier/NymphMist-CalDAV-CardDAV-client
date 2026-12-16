@@ -48,6 +48,15 @@ export { decodeText, encodeText, sanitiseInput, splitValue } from './model/text.
 export { DavError, kindForStatus, type DavErrorDetail, type DavErrorKind } from './dav/errors.js';
 export { hrefKey, isWithin, resolveHref, sameResource } from './dav/href.js';
 export {
+  colorValue,
+  countMembers,
+  createAddressBook,
+  deleteCollection,
+  updateAddressBook,
+  type CollectionChange,
+  type CollectionWrite,
+} from './dav/collections.js';
+export {
   hrefsIn,
   isSuccess,
   MultiStatusResponse,
@@ -256,6 +265,7 @@ export {
   type EditStart,
   type CredentialStore,
   type MembershipOutcome,
+  type AddressBookDeletion,
   type Reauthentication,
   type SessionListener,
   type SessionOptions,

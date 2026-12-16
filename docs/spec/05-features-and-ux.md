@@ -49,7 +49,7 @@ Priorities: **Must**, **Should**, **Could**, **Won't (now)**. "IC" marks feature
 | Group membership editing, "remove from group" | Must | M4 | IC |
 | Create, delete, move contacts between address books | Must | M4 | IC |
 | Country-aware address entry and formatting | Should | M4 | IC |
-| Create, rename, recolour, delete address books | Should | M4 | |
+| Create, rename, recolour, delete address books | Should | M4 | R-PROTO-41, R-PROTO-42 |
 | Duplicate detection and contact merging | Could | later | |
 
 Contact list details (M3):
@@ -91,6 +91,12 @@ Moves between address books (M4c, R-PROTO-34):
 
 - **"Move to…"** is offered beside Edit and Delete when another address book of the account may be written, shown or not. Its confirmation names the source, offers the targets, and names the groups the contact leaves: those that only group cards of its own address book give it, since categories travel with the contact (R-DATA-12). The group cards keep their member entries, which match the contact again if it comes back.
 - **The outcome** is told: moved, with the selection following the contact when its new address book is shown; nothing moved because someone changed the contact meanwhile, the newer version being shown (as R-UX-7 for deletions); nothing to move because it was deleted meanwhile; refused by the target, perhaps because it already holds the contact (409), nothing having changed; or, on a server without MOVE, copied but not removed from the source, both address books then holding it, with the reason.
+
+Address books (M4c, 3.6):
+
+- **"New address book…"** follows the list of address books when the account has an address-book home, even when it has none yet; **"Edit…"** is offered beside each address book the account may write. The dialog asks for a name, required, and a colour, or none. A new address book is shown at once, also when the user has chosen what to show (7.3).
+- **Deleting** is offered in the edit dialog. Its confirmation names the address book and the number of contacts it holds, says that every device and program using it loses it, and that nothing undoes it; "Keep it" has the focus. When the number changed meanwhile, nothing is deleted and the confirmation is asked again with the new number (R-PROTO-42).
+- **The outcome** is told under the list: created, saved or deleted, and, on a server that stores no colour for address books, that it has none (R-PROTO-41). A failure is shown in the dialog, which stays open; nothing was changed.
 
 ## 5.3 Shared
 
