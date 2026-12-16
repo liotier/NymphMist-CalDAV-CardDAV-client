@@ -13,8 +13,10 @@ import {
   displayName,
   hrefKey,
   nationalDigits,
+  parseComponents,
   readContactPreferences,
   searchTerms,
+  serialise,
   type ContactPreferences,
   type ContactRow,
   type StoredObject,
@@ -278,5 +280,23 @@ describe('changes from the cache', () => {
     expect(list(d)).toBe(list(d));
     d.apply(hrefKey(BOOK), { upserts: [card(BOOK, 'new', ['FN:New'])] });
     expect(list(d).total).toBe(8);
+  });
+});
+
+describe('the address books of the manual M4 acceptance (test/manual/m4, R-DATA-12)', () => {
+  // A wrong file would waste a tester's time: each holds one group of one member, read as such.
+  it.each([
+    ['groups-as-cards.vcf', 'Team', 'Ada Lovelace', true, false],
+    ['groups-as-categories.vcf', 'Family', 'Émilie du Châtelet', false, true],
+    ['vcard4-groups.vcf', 'Lab', 'Marie Curie', true, false],
+  ])('%s: the group %s holds %s', (file, group, member, byCard, byCategory) => {
+    const text = readFileSync(new URL(`../../../../test/manual/m4/${file}`, import.meta.url), 'utf8');
+    const cards = parseComponents(text).map((component, n) => ({ url: `${BOOK}${String(n)}.vcf`, etag: '"m"', text: serialise(component) }));
+    const d = directory(...cards);
+    const groups = d.groups('en');
+    expect(groups.map((g) => [g.name, g.size, g.missing, g.cards.length > 0, g.category])).toEqual([[group, 1, 0, byCard, byCategory]]);
+    const id = groups[0]?.id ?? '';
+    expect(names(list(d, {}, { group: id }).rows)).toEqual([member]);
+    expect(list(d).total).toBe(3);
   });
 });

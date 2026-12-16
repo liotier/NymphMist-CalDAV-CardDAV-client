@@ -15,6 +15,12 @@ Read in order. Requirements are numbered so that tests, commits and decisions ca
 9. [Quality](spec/09-quality.md) - browser policy, tooling, tests, budgets.
 10. [Milestones](spec/10-milestones.md) - vertical slices with acceptance criteria, open questions.
 
+## Acceptance (`acceptance/`)
+
+For each milestone whose criteria need more than CI: the evidence for each criterion, the tests that give it, and the protocol of the manual checks, with their results.
+
+- [M4 - Contact editing](acceptance/m4.md): conflict scenarios traced to tests; groups in DAVx5 and Thunderbird, by hand.
+
 ## Decisions (`decisions/`)
 
 Architecture Decision Records: one decision per file, with context, the decision, its consequences and its status (Accepted, Proposed, Open or Superseded). A decision changes only through a new or amended record.
