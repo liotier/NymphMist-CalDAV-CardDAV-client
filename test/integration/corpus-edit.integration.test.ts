@@ -46,6 +46,12 @@ const CORPUS = new URL('../fixtures/corpus/', import.meta.url);
 const servers = inject('stack').servers;
 /** Properties the editor maintains or derives rather than keeps (R-DATA-9, R-DATA-16). */
 const MAINTAINED = new Set(['REV', 'PRODID']);
+/**
+ * Properties whose edited value stays valid: SabreDAV validates what it
+ * receives and refuses with 415 a date that is no date, as an editor's
+ * date field never writes. An e-mail address gets a prefix, text a suffix.
+ */
+const TEXT = ['EMAIL', 'ORG', 'TITLE', 'NOTE', 'ADR', 'NICKNAME', 'ROLE', 'FN'];
 
 /** Each vCard of the corpus, one resource each; CardDAV requires a UID (RFC 6352 section 5.1), which the copy sent gets if it has none. */
 const cards = readdirSync(CORPUS)
@@ -144,14 +150,15 @@ describe.each(servers.map((server) => [server.name, server] as const))('the corp
     const base = parseComponent(object.text);
     const items = draftItems(base);
 
-    // The first item that is no name is changed; the last other one is removed; a note is added.
+    // The first text item, in the order of TEXT, is changed; the last item that is no name is removed; a note is added.
     const named = (item: DraftItem) => item.property === 'N' || item.property === 'FN';
-    const changed = items.find((item) => !named(item)) ?? items[0];
+    const changed = TEXT.map((property) => items.find((item) => item.property === property)).find((item) => item !== undefined);
     if (changed === undefined) throw new Error('Nothing to edit.');
+    const edited = (text: string) => (changed.property === 'EMAIL' ? `edited.${text}` : `${text} (edited)`);
     const removed = items.findLast((item) => !named(item) && item !== changed);
     const draft: DraftItem[] = items
       .filter((item) => item !== removed)
-      .map((item) => (item === changed ? { ...item, parts: item.parts.map((part, i) => (i === 0 ? part.map((t, j) => (j === 0 ? `${t} (edited)` : t)) : part)) } : item));
+      .map((item) => (item === changed ? { ...item, parts: item.parts.map((part, i) => (i === 0 ? part.map((t, j) => (j === 0 ? edited(t) : t)) : part)) } : item));
     draft.push({ property: 'NOTE', parts: [['Edited by the M4 acceptance test']], label: { types: [], custom: undefined }, preferred: false, origin: undefined });
     const operations = editOperations(items, draft);
     expect(operations.length).toBe(removed === undefined ? 2 : 3);
