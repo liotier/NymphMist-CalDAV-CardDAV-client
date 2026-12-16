@@ -157,7 +157,7 @@ describe('the sections of the form', () => {
     expect(sectionOf(property)).toBe(section);
   });
 
-  it.each(['PHOTO', 'GEO', 'X-EVOLUTION-SPOUSE', 'MEMBER', 'KEY'])('keeps %s without showing it (R-DATA-1)', (property) => {
+  it.each(['PHOTO', 'GEO', 'X-EVOLUTION-SPOUSE', 'MEMBER', 'KEY'])('puts %s in no section: kept as received, or edited apart like the photo (R-DATA-1, R-DATA-14)', (property) => {
     expect(sectionOf(property)).toBeUndefined();
   });
 });

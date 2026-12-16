@@ -142,6 +142,7 @@ export {
 export {
   decodeUriValue,
   IMAGE_TYPES,
+  imageFromUri,
   parseCoordinates,
   parsePartialDate,
   type ContactImage,

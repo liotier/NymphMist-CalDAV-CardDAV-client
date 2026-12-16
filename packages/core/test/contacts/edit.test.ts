@@ -78,6 +78,7 @@ describe('draft items (M4)', () => {
       'X-ABDATE:0',
       'BDAY:0',
       'X-SOCIALPROFILE:0',
+      'PHOTO:0',
       'NOTE:0',
     ]);
     const tel = items.find((item) => item.property === 'TEL');
@@ -95,9 +96,10 @@ describe('draft items (M4)', () => {
     ]);
   });
 
-  it('leaves out what an editor does not offer: photos, binary data, keys, unknown properties', () => {
+  it('leaves out what an editor does not offer: maintained properties, Apple qualifiers, keys, unknown properties', () => {
     const properties = new Set(draftItems(fixture('corpus/apple-contact.vcf').card).map((item) => item.property));
-    for (const absent of ['PHOTO', 'VERSION', 'PRODID', 'REV', 'UID', 'X-ABLABEL', 'X-ABADR']) expect(properties.has(absent)).toBe(false);
+    for (const absent of ['VERSION', 'PRODID', 'REV', 'UID', 'X-ABLABEL', 'X-ABADR']) expect(properties.has(absent)).toBe(false);
+    expect(draftItems(fixture('corpus/vcard4-contact.vcf').card).map((item) => item.property)).not.toContain('KEY');
   });
 
   it('gives no operation and no write for an edit that changes nothing (R-PROTO-37)', () => {
@@ -290,6 +292,98 @@ describe('writing an edit', () => {
   it('ignores an added item left empty', () => {
     const items = draftItems(apple);
     expect(editOperations(items, [...items, added('EMAIL', value('  '))])).toEqual([]);
+  });
+});
+
+describe('photos (R-DATA-14)', () => {
+  const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ';
+  const v3 = (lines: string) => card(`BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Ada\r\n${lines}END:VCARD\r\n`);
+  const v4 = (lines: string) => card(`BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Ada\r\n${lines}END:VCARD\r\n`);
+  const photo = (base: Component) => draftItems(base).find((item) => item.property === 'PHOTO');
+  const setPhoto = (base: Component, uri: string | undefined) =>
+    editContact(base, edit(base, (item) => item.property === 'PHOTO', (item) => (uri === undefined ? undefined : { ...item, parts: [[uri]] })), WRITE);
+
+  it('offers an inline vCard 3.0 photo as one data: URI, its TYPE no label', () => {
+    const item = photo(fixture('corpus/apple-contact.vcf').card);
+    expect(item?.label).toEqual(nameless);
+    expect(item?.preferred).toBe(false);
+    expect(item?.parts[0]?.[0]).toMatch(/^data:image\/jpeg;base64,OLTmUuRNp\/I3DZ4mDicTZVCko6bQf1wMMy\+LEiQIP9IrkC\+JEegYGPj/u);
+    expect(item?.parts[0]?.[0]).not.toMatch(/\s/u);
+  });
+
+  it('offers a vCard 4.0 photo, inline or not, as the URI written', () => {
+    expect(photo(v4(`PHOTO:${JPEG}\r\n`))?.parts).toEqual([[JPEG]]);
+    expect(photo(v4('PHOTO;MEDIATYPE=image/png:https://example.org/a.png\r\n'))?.parts).toEqual([['https://example.org/a.png']]);
+    // An unrecognised type is still one URI, compared as such.
+    expect(photo(v3('PHOTO;ENCODING=b;TYPE=TIFF:SUkqAA==\r\n'))?.parts).toEqual([['data:application/octet-stream;base64,SUkqAA==']]);
+  });
+
+  it('keeps an untouched photo line for line when something else changes', () => {
+    const { card: base } = fixture('corpus/apple-contact.vcf');
+    const before = base.children.find((child): child is Property => child.kind === 'property' && child.name === 'PHOTO')?.raw ?? [];
+    expect(before.length).toBeGreaterThan(1);
+    const edited = editContact(base, edit(base, (i) => i.property === 'TEL', (i) => ({ ...i, parts: [['+33 6 00 00 00 99']] })), WRITE);
+    expect(isSubsequence(before, lines(edited))).toBe(true);
+  });
+
+  it('writes a new photo afresh in vCard 3.0: ENCODING=b and its type, without the old type or Apple crop', () => {
+    const base = v3('PHOTO;ENCODING=b;TYPE=PNG;X-ABCROP-RECTANGLE=ABClipRect_1&0&0&10&10&abc:iVBORw0KGgo=\r\nNOTE:x\r\n');
+    const out = lines(setPhoto(base, JPEG));
+    expect(out).toContain('PHOTO;ENCODING=b;TYPE=JPEG:/9j/4AAQSkZJRgABAQ');
+    expect(out.join('\n')).not.toMatch(/PNG|X-ABCROP/u);
+    // In place, before the lines that followed it.
+    expect(out.indexOf('PHOTO;ENCODING=b;TYPE=JPEG:/9j/4AAQSkZJRgABAQ')).toBeLessThan(out.indexOf('NOTE:x'));
+  });
+
+  it('writes a new photo as a data: URI in vCard 4.0, without the old media type', () => {
+    const out = lines(setPhoto(v4('PHOTO;MEDIATYPE=image/png:https://example.org/a.png\r\n'), JPEG));
+    expect(out).toContain(`PHOTO:${JPEG}`);
+    expect(out.join('\n')).not.toContain('MEDIATYPE');
+  });
+
+  it('adds a photo to a contact without one, in either version, and to a new contact', () => {
+    const add = (base: Component, uri: string) => {
+      const items = draftItems(base);
+      return lines(editContact(base, editOperations(items, [...items, added('PHOTO', value(uri))]), WRITE));
+    };
+    expect(add(v3(''), JPEG)).toContain('PHOTO;ENCODING=b;TYPE=JPEG:/9j/4AAQSkZJRgABAQ');
+    expect(add(v4(''), JPEG)).toContain(`PHOTO:${JPEG}`);
+    // A URI that is not inline data keeps VALUE=uri in vCard 3.0.
+    expect(add(v3(''), 'https://example.org/a.jpg')).toContain('PHOTO;VALUE=uri:https://example.org/a.jpg');
+    const created = lines(newContact([added('FN', value('Ada')), added('PHOTO', value(JPEG))], { ...WRITE, version: '3.0', uid: 'u1' }));
+    expect(created).toContain('PHOTO;ENCODING=b;TYPE=JPEG:/9j/4AAQSkZJRgABAQ');
+  });
+
+  it('removes a photo, all its lines', () => {
+    const { card: base } = fixture('corpus/apple-contact.vcf');
+    const out = lines(setPhoto(base, undefined));
+    expect(out.some((line) => line.startsWith('PHOTO'))).toBe(false);
+    expect(out).not.toContain(' EegYGPjJnV1dmDGVdQTZDpRd4uj1TueBzHX2NthQmQlaowAWWmcDb5tUDWuPC+IRJBecPdn3OB');
+  });
+
+  it('folds a large photo into lines of 75 octets that read back as the same photo', () => {
+    const data = `/9j/${'A'.repeat(40_000)}`;
+    for (const base of [v3(''), v4('')]) {
+      const items = draftItems(base);
+      const edited = editContact(base, editOperations(items, [...items, added('PHOTO', value(`data:image/jpeg;base64,${data}`))]), WRITE);
+      const text = serialise(edited);
+      expect(text.split('\r\n').every((line) => new TextEncoder().encode(line).length <= 75)).toBe(true);
+      expect(photo(card(text))?.parts).toEqual([[`data:image/jpeg;base64,${data}`]]);
+    }
+  });
+
+  it('makes a photo changed on both sides a conflict without "keep both", settled by choice (R-UX-4)', () => {
+    const base = v4(`PHOTO:${JPEG}\r\n`);
+    const operations = edit(base, (i) => i.property === 'PHOTO', (i) => ({ ...i, parts: [['data:image/jpeg;base64,/9j/mine']] }));
+    const theirs = v4('PHOTO:data:image/jpeg;base64,/9j/theirs\r\n');
+    const result = replay(base, theirs, operations);
+    expect(result.conflicts).toHaveLength(1);
+    expect(result.conflicts[0]).toMatchObject({ property: 'PHOTO', several: false });
+    expect(lines(replay(base, theirs, operations, new Map([[0, 'mine']])).card)).toContain('PHOTO:data:image/jpeg;base64,/9j/mine');
+    // A photo added on both sides is one photo: a conflict too.
+    const bare = v4('');
+    const adding = editOperations(draftItems(bare), [...draftItems(bare), added('PHOTO', value('data:image/jpeg;base64,/9j/mine'))]);
+    expect(replay(bare, theirs, adding).conflicts).toHaveLength(1);
   });
 });
 

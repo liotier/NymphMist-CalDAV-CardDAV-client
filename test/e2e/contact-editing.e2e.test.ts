@@ -9,9 +9,10 @@
 // re-created (R-UX-5); a contact is created (R-PROTO-30) and deleted under
 // its entity tag, never when it changed meanwhile (R-PROTO-33, R-UX-7);
 // a contact is moved to another address book after a confirmation that
-// names the groups it leaves (R-PROTO-34, R-DATA-12); leaving with unsaved
-// changes, signing out included, asks first (5.4). Nothing breaks the
-// content security policy (R-SEC-10).
+// names the groups it leaves (R-PROTO-34, R-DATA-12); a photo is framed,
+// reduced and written in the form of each version, and removed (R-DATA-14);
+// leaving with unsaved changes, signing out included, asks first (5.4).
+// Nothing breaks the content security policy (R-SEC-10).
 //
 // The account "dave" gets a fresh address book before each test, so that
 // the seeded accounts of the other tests stay as they are. Each test signs
@@ -191,6 +192,75 @@ async function viewShows(page: Page, name: string): Promise<void> {
     {},
     name,
   );
+}
+
+/**
+ * Gives the editor's file input a file, as choosing one does: a picture
+ * drawn in the page, `width` by `height` pixels, red on its left half and
+ * blue on its right; or, with `text`, a file that is no picture.
+ */
+async function choosePicture(page: Page, width: number, height: number, text?: string): Promise<void> {
+  await page.evaluate(
+    async (w, h, notPicture) => {
+      const editor = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot?.querySelector('nm-contact-editor')?.shadowRoot;
+      const input = editor?.querySelector<HTMLInputElement>('input[type="file"]');
+      if (input == null) throw new Error('No file input');
+      let file: File;
+      if (notPicture === undefined) {
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const drawing = canvas.getContext('2d');
+        if (drawing === null) throw new Error('No canvas');
+        drawing.fillStyle = '#f00';
+        drawing.fillRect(0, 0, w / 2, h);
+        drawing.fillStyle = '#00f';
+        drawing.fillRect(w / 2, 0, w / 2, h);
+        const blob = await new Promise<Blob | null>((resolve) => {
+          canvas.toBlob(resolve, 'image/png');
+        });
+        if (blob === null) throw new Error('No PNG');
+        file = new File([blob], 'picture.png', { type: 'image/png' });
+      } else {
+        file = new File([notPicture], 'notes.png', { type: 'image/png' });
+      }
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    },
+    width,
+    height,
+    text,
+  );
+}
+
+/**
+ * The photo of a stored vCard, unfolded: its parameters and value, without
+ * the backslashes with which Radicale escapes a data: URI as text (3.8);
+ * undefined without one.
+ */
+function storedPhoto(text: string): { readonly parameters: string; readonly value: string } | undefined {
+  const unfolded = text.replaceAll(/\r\n[ \t]/gu, '');
+  const line = unfolded.split('\r\n').find((l) => /^PHOTO[;:]/iu.test(l));
+  if (line === undefined) return undefined;
+  const colon = line.indexOf(':');
+  return { parameters: line.slice(5, colon), value: line.slice(colon + 1).replaceAll(/\\([;,\\])/gu, '$1') };
+}
+
+/** The width and height of a JPEG, from its first start-of-frame segment. */
+function jpegSize(bytes: Uint8Array): { readonly width: number; readonly height: number } {
+  let at = 2;
+  while (at + 9 < bytes.length) {
+    if (bytes[at] !== 0xff) throw new Error('Not a JPEG segment');
+    const marker = bytes[at + 1] ?? 0;
+    const length = ((bytes[at + 2] ?? 0) << 8) + (bytes[at + 3] ?? 0);
+    if (marker >= 0xc0 && marker <= 0xc3) {
+      return { height: ((bytes[at + 5] ?? 0) << 8) + (bytes[at + 6] ?? 0), width: ((bytes[at + 7] ?? 0) << 8) + (bytes[at + 8] ?? 0) };
+    }
+    at += 2 + length;
+  }
+  throw new Error('No start of frame');
 }
 
 interface Started {
@@ -463,6 +533,57 @@ describe.each(targets)('$label', (target) => {
     const after = (await bookContents()).filter((card) => card.includes('X-ADDRESSBOOKSERVER-KIND:group'));
     expect(after).toHaveLength(1);
     expect(after[0]).not.toContain('X-ADDRESSBOOKSERVER-MEMBER');
+    await finish(started);
+  });
+
+  it('frames a picture into a photo of 512 pixels, written as each version takes it, and removes it (R-DATA-14)', async () => {
+    const started = await start();
+    const { page } = started;
+
+    // A file that is no picture is refused, and nothing changes.
+    await edit(page, 'Henri Poincaré');
+    await choosePicture(page, 0, 0, 'not a picture');
+    await page.waitForFunction(`${CONTACTS}?.querySelector('nm-contact-editor')?.shadowRoot?.querySelector('[role="alert"]')?.textContent.includes('could not be read as a picture') === true`);
+
+    // vCard 3.0: framed with the keys and the zoom, then saved.
+    await choosePicture(page, 900, 600);
+    expect(await dialogText(page)).toContain('Frame the photo');
+    const zoom = await field(page, 'Zoom');
+    expect(await zoom.evaluate((input) => input.value)).toBe('1');
+    await page.keyboard.press('+');
+    await page.keyboard.press('ArrowRight');
+    expect(Number(await zoom.evaluate((input) => input.value))).toBeCloseTo(1.1, 5);
+    await (await button(page, 'Use this photo')).click();
+    await page.waitForFunction(`${CONTACTS}?.querySelector('nm-contact-editor')?.shadowRoot?.querySelector('img.photo')?.getAttribute('src')?.startsWith('data:image/jpeg;base64,') === true`);
+    await (await button(page, 'Save')).click();
+    await notice(page, 'Saved.');
+    await page.waitForFunction(
+      `${CONTACTS}?.querySelector('nm-contact-view')?.shadowRoot?.querySelector('img.photo')?.getAttribute('src')?.startsWith('data:image/jpeg;base64,') === true`,
+    );
+    const three = await onServer(HENRI);
+    const photo3 = storedPhoto(three.text);
+    expect(photo3?.parameters.toUpperCase()).toContain('ENCODING=B');
+    expect(photo3?.parameters.toUpperCase()).toContain('TYPE=JPEG');
+    expect(jpegSize(Buffer.from(photo3?.value ?? '', 'base64'))).toEqual({ width: 512, height: 512 });
+    expect(three.text).toContain('TEL;TYPE=CELL:+33 6 00 00 00 02');
+
+    // vCard 4.0: a data: URI.
+    await edit(page, 'Ada Lovelace');
+    await choosePicture(page, 300, 400);
+    await (await button(page, 'Use this photo')).click();
+    await (await button(page, 'Save')).click();
+    await notice(page, 'Saved.');
+    const photo4 = storedPhoto((await onServer(ADA)).text);
+    expect(photo4?.value).toMatch(/^data:image\/jpeg;base64,\/9j\//u);
+    // A picture smaller than 512 pixels is not enlarged.
+    expect(jpegSize(Buffer.from(photo4?.value.slice('data:image/jpeg;base64,'.length) ?? '', 'base64'))).toEqual({ width: 300, height: 300 });
+
+    // Removed.
+    await edit(page, 'Ada Lovelace');
+    await (await button(page, 'Remove the photo')).click();
+    await (await button(page, 'Save')).click();
+    await notice(page, 'Saved.');
+    expect(storedPhoto((await onServer(ADA)).text)).toBeUndefined();
     await finish(started);
   });
 

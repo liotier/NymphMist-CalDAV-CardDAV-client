@@ -18,14 +18,16 @@
 import { sameName, type Component, type Property } from '../model/content-line.js';
 import { component, firstProperty, parameterValues, property as newProperty, withParameter, withValue } from '../model/edit.js';
 import { decodeText, encodeText, sanitiseInput, splitValue } from '../model/text.js';
-import { decodeUriValue } from './values.js';
+import { cleanBase64, decodeUriValue, imageMediaType, sniffImageType } from './values.js';
 import { appleLabels, isPreferred, labelOf, type Label } from './vcard.js';
 
 /**
  * An item's value as an editor shows it: the components of a structured
  * value (N, ADR, ORG, GENDER), each a list of texts. A list (NICKNAME,
  * CATEGORIES) is one component; any other value is one component of one
- * text. Texts are unescaped; a telephone URI is shown without `tel:`.
+ * text. Texts are unescaped; a telephone URI is shown without `tel:`. A
+ * photo is one URI: a `data:` URI for an inline photo, whatever its version
+ * wrote.
  */
 export type ItemParts = readonly (readonly string[])[];
 
@@ -88,7 +90,7 @@ export interface WriteStamp {
   readonly product: string;
 }
 
-type Shape = 'text' | 'list' | 'structured' | 'verbatim' | 'tel-uri';
+type Shape = 'text' | 'list' | 'structured' | 'verbatim' | 'tel-uri' | 'photo';
 
 const TEXT: ReadonlySet<string> = new Set([
   'FN',
@@ -115,7 +117,7 @@ const COMPONENTS: ReadonlyMap<string, number> = new Map([
 ]);
 
 /** The properties an editor offers; every other one is kept as received. */
-export const EDITABLE_PROPERTIES: ReadonlySet<string> = new Set([...TEXT, ...LISTS, ...STRUCTURED, ...LINKS, ...DATES, ...MEMBERS, 'TEL', 'RELATED']);
+export const EDITABLE_PROPERTIES: ReadonlySet<string> = new Set([...TEXT, ...LISTS, ...STRUCTURED, ...LINKS, ...DATES, ...MEMBERS, 'TEL', 'RELATED', 'PHOTO']);
 
 /** Properties that hold one item at most: a second one is a conflict, not an addition. */
 export const SINGLE_PROPERTIES: ReadonlySet<string> = new Set([
@@ -128,6 +130,7 @@ export const SINGLE_PROPERTIES: ReadonlySet<string> = new Set([
   'X-PHONETIC-MIDDLE-NAME',
   'X-PHONETIC-LAST-NAME',
   'X-PHONETIC-ORG',
+  'PHOTO',
 ]);
 
 /** Apple's properties that only qualify the other properties of their group. */
@@ -150,8 +153,9 @@ function hasTelScheme(value: string): boolean {
 }
 
 function shapeOf(property: Property): Shape | undefined {
-  if (isEncoded(property)) return undefined;
   const name = upper(property.name);
+  if (name === 'PHOTO') return 'photo';
+  if (isEncoded(property)) return undefined;
   if (TEXT.has(name)) return 'text';
   if (LISTS.has(name)) return 'list';
   if (STRUCTURED.has(name)) return 'structured';
@@ -165,7 +169,48 @@ function shapeOf(property: Property): Shape | undefined {
 /** The shape of an item the edit adds: telephone numbers and related people as text. */
 function newShape(name: string): Shape {
   if (name === 'TEL' || name === 'RELATED') return 'text';
+  if (name === 'PHOTO') return 'photo';
   return TEXT.has(name) ? 'text' : LISTS.has(name) ? 'list' : STRUCTURED.has(name) ? 'structured' : 'verbatim';
+}
+
+/**
+ * A photo as one URI (R-DATA-14): inline data in vCard 3.0
+ * (`ENCODING=b`) becomes a `data:` URI of its declared or recognised media
+ * type; a URI, inline (`data:`, vCard 4.0) or not, is kept as written.
+ */
+function photoUri(property: Property): string {
+  if (!isEncoded(property)) return decodeUriValue(property.value).trim();
+  const data = cleanBase64(property.value) ?? property.value.replace(/\s/gu, '');
+  const declared = [...parameterValues(property, 'TYPE'), ...parameterValues(property, 'MEDIATYPE')]
+    .map((value) => imageMediaType(value))
+    .find((value) => value !== undefined);
+  return `data:${declared ?? sniffImageType(data) ?? 'application/octet-stream'};base64,${data}`;
+}
+
+/**
+ * A photo property for a card of `version`, written afresh (R-DATA-14): a
+ * URI in vCard 4.0, the `data:` URI included, unescaped as RFC 6350's ABNF
+ * has URI values (its erratum 3845 would escape the comma, which a reader
+ * of the ABNF would not read); in vCard 3.0, inline data with `ENCODING=b`
+ * and the image type, as RFC 2426 section 3.1.4 writes it, or another URI
+ * with `VALUE=uri`. Nothing of the photo it replaces is kept: its type, or
+ * Apple's crop rectangle, described another image.
+ */
+function photoProperty(uri: string, version: 3 | 4, group: string | undefined): Property {
+  const value = oneLine(uri);
+  const options = group === undefined ? {} : { group };
+  if (version === 4) return newProperty('PHOTO', value, options);
+  const inline = /^data:image\/([a-z0-9.+-]+);base64,(.*)$/isu.exec(value);
+  if (inline?.[1] !== undefined && inline[2] !== undefined) {
+    return newProperty('PHOTO', inline[2], {
+      ...options,
+      parameters: [
+        { name: 'ENCODING', values: ['b'] },
+        { name: 'TYPE', values: [inline[1].toUpperCase()] },
+      ],
+    });
+  }
+  return newProperty('PHOTO', value, { ...options, parameters: [{ name: 'VALUE', values: ['uri'] }] });
 }
 
 function decode(shape: Shape, value: string): ItemParts {
@@ -182,6 +227,8 @@ function decode(shape: Shape, value: string): ItemParts {
       const uri = decodeUriValue(value).trim();
       return [[hasTelScheme(uri) ? uri.slice(4) : uri]];
     }
+    case 'photo':
+      return [[decodeUriValue(value).trim()]];
   }
 }
 
@@ -210,6 +257,7 @@ function encode(shape: Shape, name: string, parts: ItemParts): string {
       return components.join(';');
     }
     case 'verbatim':
+    case 'photo':
       return oneLine(only(parts));
     case 'tel-uri': {
       const typed = oneLine(only(parts));
@@ -256,11 +304,11 @@ function locate(card: Component): Map<string, Located[]> {
     const shape = shapeOf(child);
     if (shape === undefined) return;
     const name = upper(child.name);
-    const value: ItemValue = {
-      parts: decode(shape, child.value),
-      label: labelOf(child, labels, undefined),
-      preferred: isPreferred(child),
-    };
+    // A photo's TYPE is its image type, not a label.
+    const value: ItemValue =
+      shape === 'photo'
+        ? { parts: [[photoUri(child)]], label: { types: [], custom: undefined }, preferred: false }
+        : { parts: decode(shape, child.value), label: labelOf(child, labels, undefined), preferred: isPreferred(child) };
     let list = items.get(name);
     if (list === undefined) {
       list = [];
@@ -409,6 +457,11 @@ class Plan {
   }
 
   change(item: Located, after: ItemValue): void {
+    if (item.shape === 'photo') {
+      this.#replacements.set(item.index, [photoProperty(only(after.parts), this.#version, item.property.group)]);
+      this.#changes++;
+      return;
+    }
     let property = item.property;
     if (!sameParts(item.value.parts, after.parts)) {
       property = withValue(property, encode(item.shape, upper(property.name), after.parts));
@@ -432,7 +485,7 @@ class Plan {
     const shape = newShape(name);
     let property = newProperty(name, encode(shape, name, after.parts));
     if (name === 'RELATED' && this.#version === 4) property = withParameter(property, 'VALUE', ['text']);
-    const labelled = this.#label(property, after);
+    const labelled = shape === 'photo' ? { property: photoProperty(only(after.parts), this.#version, undefined), lines: [] } : this.#label(property, after);
     let anchor = -1;
     this.#card.children.forEach((child, index) => {
       if (child.kind === 'property' && sameName(child.name, name)) anchor = index;

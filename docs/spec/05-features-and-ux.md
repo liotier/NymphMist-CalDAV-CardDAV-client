@@ -63,7 +63,7 @@ Contact list details (M3):
 
 Contact editor details (M4b):
 
-- **What the form edits.** Names (given, middle and family names, the name as shown, and behind "More name fields" prefix, suffix, nicknames and phonetic names), work (organisation, department, job title, role), then lists of telephone numbers, e-mail addresses, postal addresses, web and messaging addresses, related people and dates, then notes and categories. Items the form does not show (photos, keys, positions, unknown properties) are kept as they are, and so is every item the user leaves alone (R-DATA-1, R-DATA-3).
+- **What the form edits.** Names (given, middle and family names, the name as shown, and behind "More name fields" prefix, suffix, nicknames and phonetic names), work (organisation, department, job title, role), then lists of telephone numbers, e-mail addresses, postal addresses, web and messaging addresses, related people and dates, then notes and categories. The photo is edited apart (below, M4c). Items the form does not show (keys, positions, unknown properties) are kept as they are, and so is every item the user leaves alone (R-DATA-1, R-DATA-3).
 - **Labels.** Each item of a list offers the usual labels of its kind (for a telephone number: mobile, home, work, main, home fax, work fax, pager, other), no label, or a custom label, written as R-DATA-13 says. Types that no choice offers stay as written, shown as such, until the user picks another label. Apple's "mobile" is recognised as "cell", and "voice" beside another type is ignored when recognising a choice.
 - **Related people and dates.** A related person is written as `RELATED` with `VALUE=text` in vCard 4.0 and as Apple's `X-ABRELATEDNAMES` in 3.0; a date added is `ANNIVERSARY` in 4.0 while the contact has none, otherwise Apple's `X-ABDATE` labelled "anniversary". A full date is edited in a date field and written in the format of the contact's version (`19960415` in 4.0, `1996-04-15` in 3.0); a date without a year, or with a time, is edited as written.
 - **The name as shown** (FN) follows the structured name while the user has not typed it and it was empty or made from that name; left empty, it is filled when saving (R-DATA-16). Filling it is not a change by itself: a contact stored without FN is not written, nor counted as changed, unless the user changes something else (R-PROTO-37).
@@ -78,6 +78,14 @@ Group membership (M4c, R-DATA-12):
 - **"Groups…"** is offered beside Edit for a contact of an address book the account may write. Its dialog lists every group of the list, the contact's own ticked, and a field for a new group; a new group named like an existing one, ignoring case and accents, is that group. Saving joins and leaves one group after the other, as R-DATA-12 says, and tells the outcome; a failure leaves the changes made before it made, with the reason.
 - **"Remove from {group}"** is offered beside them while the list is filtered by a group the contact belongs to, without confirmation: nothing is lost that "Groups…" cannot restore.
 - Groups are changed from the contact pane, not from the editor, so that a change of group writes only the resources it concerns: a group card is written without the contact, and the contact is not written unless it carries the group as a category (R-PROTO-37).
+
+Photos (M4c, R-DATA-14):
+
+- **The editor** shows the photo as the contact view does, with "Choose a photo…" (or "Replace the photo…") and "Remove the photo". A photo stored elsewhere is shown as its address, not loaded (R-SEC-21), and can be replaced or removed.
+- **Framing.** A picture chosen, of any type the browser decodes, opens a dialog whose square shows what will be saved. The picture is moved by dragging it or with the arrow keys (with Shift, by smaller steps), and zoomed up to four times with a slider or the + and - keys. "Use this photo" puts it in the form; it is written when the contact is saved. A file that is not a picture is refused with a message, and the form is left as it was.
+- **Encoding.** The square is drawn on a canvas, halved step by step while it is more than twice the size wanted so that a large picture does not alias, and written as R-DATA-14 says. A picture larger than the largest zoom needs (2,048 pixels on its shorter side) is reduced once when chosen, so that framing redraws it quickly.
+- **No photo from a URL** (the "Could" of 5.1): fetching another origin is refused by the content security policy (R-SEC-40), and storing an address that NymphMist then never shows would save what the user cannot see.
+- **In a conflict** (R-UX-4), both photos are shown, small, beside the choices.
 
 Moves between address books (M4c, R-PROTO-34):
 

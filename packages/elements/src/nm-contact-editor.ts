@@ -5,6 +5,7 @@ import {
   DavError,
   editOperations,
   hrefKey,
+  imageFromUri,
   nameFromParts,
   withFormattedName,
   type Choice,
@@ -45,6 +46,7 @@ import { diagnose, technicalDetail } from './diagnosis.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
 import { PROGRESS_DELAY_MS } from './nm-sign-in.js';
+import { drawRegion, encodePhoto, initialCrop, loadPicture, MAX_ZOOM, moved, workingCopy, zoomed, zoomOf, type Crop, type Size } from './photo-editing.js';
 import { SessionController } from './session-controller.js';
 
 /** The detail of `nm-contact-saved`. */
@@ -56,6 +58,16 @@ export interface ContactSavedDetail {
   /** Written, but not read back: the next refresh reads it (R-PROTO-32). */
   readonly stale: boolean;
 }
+
+/** A picture being framed before it becomes the photo (R-DATA-14). */
+interface Framing {
+  readonly source: CanvasImageSource;
+  readonly size: Size;
+  readonly crop: Crop;
+}
+
+/** The side, in pixels, of the canvas that shows the frame. */
+const FRAME = 400;
 
 /** One item of the form; `key` identifies it while items are added and removed. */
 interface Row {
@@ -117,8 +129,9 @@ const STARTERS: readonly (readonly [string, ItemParts])[] = [
  * Edits a contact of a session, or creates one (M4, 5.4, R-DATA-13 to
  * R-DATA-16): names, work, telephone numbers, e-mail and postal addresses,
  * web and messaging addresses, related people, dates and notes, with
- * Apple's custom labels. Items the form does not show are kept as they are;
- * so is every item the user leaves alone (R-DATA-1, R-DATA-3).
+ * Apple's custom labels, and the photo, framed and reduced in the browser.
+ * Items the form does not show are kept as they are; so is every item the
+ * user leaves alone (R-DATA-1, R-DATA-3).
  *
  * Saving merges the edit into a version written meanwhile elsewhere, or asks
  * the user to choose where both changed the same field, or to re-create a
@@ -142,6 +155,8 @@ export class NmContactEditor extends LitElement {
     error: { state: true },
     slow: { state: true },
     discarding: { state: true },
+    framing: { state: true },
+    unreadable: { state: true },
   };
 
   static override styles = css`
@@ -223,6 +238,27 @@ export class NmContactEditor extends LitElement {
       gap: 0.25rem;
       font-size: 1rem;
     }
+    .photo {
+      inline-size: 6rem;
+      block-size: 6rem;
+      object-fit: cover;
+      border-radius: 50%;
+    }
+    .thumbnail {
+      inline-size: 3rem;
+      block-size: 3rem;
+      object-fit: cover;
+      margin-inline-start: 0.5rem;
+      vertical-align: middle;
+    }
+    .frame {
+      display: block;
+      inline-size: min(20rem, 70vw);
+      aspect-ratio: 1;
+      touch-action: none;
+      cursor: move;
+      margin-block-end: 0.5rem;
+    }
   `;
 
   declare session: Session | undefined;
@@ -238,6 +274,10 @@ export class NmContactEditor extends LitElement {
   declare slow: boolean;
   /** The confirmation that discards the changes is open. */
   declare discarding: boolean;
+  /** A picture chosen, being framed. */
+  declare framing: Framing | undefined;
+  /** The file chosen as a photo could not be read as a picture. */
+  declare unreadable: boolean;
 
   readonly #state = new SessionController(this);
   #english: Messages | undefined;
@@ -250,6 +290,8 @@ export class NmContactEditor extends LitElement {
   #nameFollows = true;
   #slowTimer: ReturnType<typeof setTimeout> | undefined;
   #leaving: ((leave: boolean) => void) | undefined;
+  /** The pointer dragging the picture in the frame, and where it was. */
+  #drag: { readonly pointer: number; x: number; y: number } | undefined;
   readonly #beforeUnload = (event: BeforeUnloadEvent) => {
     if (this.dirty) event.preventDefault();
   };
@@ -263,6 +305,8 @@ export class NmContactEditor extends LitElement {
     this.error = undefined;
     this.slow = false;
     this.discarding = false;
+    this.framing = undefined;
+    this.unreadable = false;
   }
 
   override connectedCallback(): void {
@@ -325,8 +369,13 @@ export class NmContactEditor extends LitElement {
     for (const dialog of this.renderRoot.querySelectorAll('dialog')) {
       if (!dialog.open) dialog.showModal();
     }
+    const frame = this.renderRoot.querySelector<HTMLCanvasElement>('canvas.frame');
+    if (frame !== null && this.framing !== undefined && changed.has('framing')) {
+      const { x, y, side } = this.framing.crop;
+      drawRegion(this.framing.source, { x, y, width: side, height: side }, frame);
+    }
     if (changed.has('phase') && this.phase.kind === 'editing' && changed.get('phase')?.kind === 'loading') {
-      this.renderRoot.querySelector<HTMLInputElement>('input, select, textarea')?.focus();
+      this.renderRoot.querySelector<HTMLElement>('input:not([type="file"]), select, textarea')?.focus();
     }
   }
 
@@ -354,9 +403,11 @@ export class NmContactEditor extends LitElement {
     const fnText = fn === undefined ? '' : partText(fn.parts, 0, ' ').trim();
     this.#nameFollows = fnText === '' || (n !== undefined && fnText === nameFromParts(n.parts));
     this.rows = items.map((item) => ({ key: this.#nextKey++, item }));
+    this.framing = undefined;
+    this.unreadable = false;
     this.phase = { kind: 'editing' };
     // A loaded contact gets the focus in updated(); a new one here.
-    if (from === 'new') void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLInputElement>('input')?.focus());
+    if (from === 'new') void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLInputElement>('input:not([type="file"])')?.focus());
   }
 
   #version(): '3.0' | '4.0' {
@@ -466,7 +517,7 @@ export class NmContactEditor extends LitElement {
     const busy = this.phase.kind === 'saving';
     return html`<form novalidate @submit=${this.#submitted} aria-labelledby="editor-heading" aria-busy=${busy ? 'true' : 'false'}>
       <h2 id="editor-heading">${heading}</h2>
-      ${this.#errorPanel(t)} ${editing === undefined ? this.#bookChoice(t) : nothing} ${this.#nameSection(t)} ${this.#workSection(t)}
+      ${this.#errorPanel(t)} ${editing === undefined ? this.#bookChoice(t) : nothing} ${this.#photoSection(t)} ${this.#nameSection(t)} ${this.#workSection(t)}
       ${LISTS.map(([section, legend, add, value]) => this.#listSection(t, section, legend, add, value))} ${this.#noteSection(t)}
       <div class="actions">
         <button type="submit" ?disabled=${busy}>${t.format('editor.save')}</button>
@@ -542,6 +593,48 @@ export class NmContactEditor extends LitElement {
 
   #firstRow(property: string): Row | undefined {
     return this.rows.find((row) => row.item.property === property);
+  }
+
+  /** The photo: shown as the contact view shows it, replaced by a picture framed here, or removed (R-DATA-14). */
+  #photoSection(t: Messages) {
+    const row = this.#firstRow('PHOTO');
+    const uri = row === undefined ? '' : partText(row.item.parts, 0);
+    const image = uri === '' ? undefined : imageFromUri(uri);
+    const fn = this.#firstRow('FN');
+    const name = fn === undefined ? '' : partText(fn.item.parts, 0, ' ');
+    let shown: TemplateResult | typeof nothing = nothing;
+    if (image?.kind === 'inline') shown = html`<img class="photo" src=${image.source} alt=${t.format('contact-view.photo', { name })} />`;
+    else if (image?.kind === 'external') shown = html`<p>${t.format('contact-view.photo.external', { url: image.uri })}</p>`;
+    else if (image !== undefined) shown = html`<p>${t.format('contact-view.photo.unsupported')}</p>`;
+    return html`<fieldset>
+      <legend>${t.format('editor.section.photo')}</legend>
+      ${shown}
+      <div class="fields">
+        <input type="file" accept="image/*" hidden @change=${this.#pictureChosen} />
+        <button
+          type="button"
+          class="choose-photo"
+          @click=${() => {
+            this.renderRoot.querySelector<HTMLInputElement>('input[type="file"]')?.click();
+          }}
+        >
+          ${t.format(image === undefined ? 'editor.photo.choose' : 'editor.photo.replace')}
+        </button>
+        ${row === undefined
+          ? nothing
+          : html`<button
+              type="button"
+              class="remove-photo"
+              @click=${() => {
+                this.rows = this.rows.filter((r) => r.key !== row.key);
+                this.#focusPhoto();
+              }}
+            >
+              ${t.format('editor.photo.remove')}
+            </button>`}
+      </div>
+      ${this.unreadable ? html`<p role="alert">${t.format('editor.photo.unreadable')}</p>` : nothing}
+    </fieldset>`;
   }
 
   #nameSection(t: Messages) {
@@ -805,6 +898,7 @@ export class NmContactEditor extends LitElement {
         </div>
       </dialog>`;
     }
+    if (this.framing !== undefined) return this.#framingDialog(t, this.framing);
     if (phase.kind === 'conflict') return this.#conflictDialog(t, phase);
     if (phase.kind === 'deleted') {
       return html`<dialog aria-labelledby="deleted-heading" aria-describedby="deleted-explanation" @cancel=${this.#backToEditing}>
@@ -826,6 +920,84 @@ export class NmContactEditor extends LitElement {
     return nothing;
   }
 
+  /**
+   * Frames a picture chosen as the photo: the canvas shows the square that
+   * will be written; the picture is moved by dragging it or with the arrow
+   * keys, and zoomed with the slider or the + and - keys.
+   */
+  #framingDialog(t: Messages, framing: Framing) {
+    const zoom = zoomOf(framing.crop, framing.size);
+    const reframe = (crop: Crop) => {
+      this.framing = { ...framing, crop };
+    };
+    const keyed = (event: KeyboardEvent) => {
+      const step = framing.crop.side * (event.shiftKey ? 0.01 : 0.05);
+      const moves: Partial<Record<string, readonly [number, number]>> = {
+        ArrowLeft: [step, 0],
+        ArrowRight: [-step, 0],
+        ArrowUp: [0, step],
+        ArrowDown: [0, -step],
+      };
+      const move = moves[event.key];
+      if (move !== undefined) reframe(moved(framing.crop, framing.size, move[0], move[1]));
+      else if (event.key === '+' || event.key === '=') reframe(zoomed(framing.crop, framing.size, zoom * 1.1));
+      else if (event.key === '-') reframe(zoomed(framing.crop, framing.size, zoom / 1.1));
+      else return;
+      event.preventDefault();
+    };
+    const dragged = (event: PointerEvent) => {
+      const drag = this.#drag;
+      if (drag?.pointer !== event.pointerId) return;
+      const canvas = event.currentTarget as HTMLCanvasElement;
+      const scale = framing.crop.side / Math.max(1, canvas.getBoundingClientRect().width);
+      reframe(moved(framing.crop, framing.size, (drag.x - event.clientX) * scale, (drag.y - event.clientY) * scale));
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+    };
+    return html`<dialog aria-labelledby="photo-heading" @cancel=${this.#stopFraming}>
+      <h3 id="photo-heading">${t.format('editor.photo.heading')}</h3>
+      <canvas
+        class="frame"
+        width=${FRAME}
+        height=${FRAME}
+        tabindex="0"
+        role="img"
+        aria-label=${t.format('editor.photo.frame')}
+        aria-describedby="photo-help"
+        @keydown=${keyed}
+        @pointerdown=${(event: PointerEvent) => {
+          (event.currentTarget as HTMLCanvasElement).setPointerCapture(event.pointerId);
+          this.#drag = { pointer: event.pointerId, x: event.clientX, y: event.clientY };
+        }}
+        @pointermove=${dragged}
+        @pointerup=${() => {
+          this.#drag = undefined;
+        }}
+        @pointercancel=${() => {
+          this.#drag = undefined;
+        }}
+      ></canvas>
+      <p id="photo-help" class="hint">${t.format('editor.photo.help')}</p>
+      <label
+        >${t.format('editor.photo.zoom')}
+        <input
+          type="range"
+          min="1"
+          max=${MAX_ZOOM}
+          step="0.01"
+          .value=${String(zoom)}
+          @input=${(event: Event) => {
+            reframe(zoomed(framing.crop, framing.size, Number((event.target as HTMLInputElement).value)));
+          }}
+        />
+      </label>
+      <div class="actions">
+        <button type="button" class="use-photo" @click=${this.#useFraming}>${t.format('editor.photo.use')}</button>
+        <button type="button" @click=${this.#stopFraming}>${t.format('editor.cancel')}</button>
+      </div>
+    </dialog>`;
+  }
+
   #conflictDialog(t: Messages, phase: Extract<Phase, { kind: 'conflict' }>) {
     const kept = phase.edit.operations.length - phase.conflicts.length;
     const complete = phase.conflicts.every((conflict) => phase.choices.has(conflict.operation));
@@ -839,7 +1011,7 @@ export class NmContactEditor extends LitElement {
       <p id="conflict-explanation">${t.format('conflict.explanation')}</p>
       ${phase.conflicts.map((conflict) => {
         const name = `conflict-${String(conflict.operation)}`;
-        const radio = (choice: Choice, text: string) =>
+        const radio = (choice: Choice, text: string, value?: ItemValue) =>
           html`<label
             ><input
               type="radio"
@@ -848,12 +1020,12 @@ export class NmContactEditor extends LitElement {
               @change=${() => {
                 choose(conflict.operation, choice);
               }}
-            />${text}</label
+            />${text}${conflict.property === 'PHOTO' ? this.#thumbnail(value) : nothing}</label
           >`;
         return html`<fieldset>
           <legend>${t.format('conflict.field', { field: propertyCaption(conflict.property, t) })}</legend>
-          ${radio('mine', t.format('conflict.mine', { value: this.#valueText(t, conflict.mine) }))}
-          ${radio('theirs', t.format('conflict.theirs', { value: this.#valueText(t, conflict.theirs) }))}
+          ${radio('mine', t.format('conflict.mine', { value: this.#valueText(t, conflict.mine, conflict.property) }), conflict.mine)}
+          ${radio('theirs', t.format('conflict.theirs', { value: this.#valueText(t, conflict.theirs, conflict.property) }), conflict.theirs)}
           ${conflict.several && conflict.mine !== undefined && conflict.theirs !== undefined ? radio('both', t.format('conflict.both')) : nothing}
         </fieldset>`;
       })}
@@ -874,9 +1046,13 @@ export class NmContactEditor extends LitElement {
     </dialog>`;
   }
 
-  /** An item's value in one line, with its label: what a conflict compares. */
-  #valueText(t: Messages, value: ItemValue | undefined): string {
+  /** An item's value in one line, with its label: what a conflict compares. A photo is shown beside it (see #thumbnail). */
+  #valueText(t: Messages, value: ItemValue | undefined, property: string): string {
     if (value === undefined) return t.format('conflict.removed');
+    if (property === 'PHOTO') {
+      const image = imageFromUri(partText(value.parts, 0));
+      return image.kind === 'external' ? image.uri : t.format('conflict.photo');
+    }
     const text = value.parts
       .flat()
       .map((part) => part.trim())
@@ -884,6 +1060,65 @@ export class NmContactEditor extends LitElement {
       .join(', ');
     const label = labelText(value.label, t);
     return label === '' ? text : `${text} (${label})`;
+  }
+
+  /** A photo of a conflict, small; its words say what it is. */
+  #thumbnail(value: ItemValue | undefined) {
+    const image = value === undefined ? undefined : imageFromUri(partText(value.parts, 0));
+    return image?.kind === 'inline' ? html`<img class="thumbnail" src=${image.source} alt="" />` : nothing;
+  }
+
+  // ----- Photo -----
+
+  async #pictureChosen(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    // The same file may be chosen again.
+    input.value = '';
+    if (file === undefined) return;
+    this.unreadable = false;
+    try {
+      const { source, size } = workingCopy(await loadPicture(file));
+      if (size.width < 1 || size.height < 1) throw new RangeError('An empty picture');
+      this.framing = { source, size, crop: initialCrop(size) };
+    } catch {
+      this.unreadable = true;
+    }
+  }
+
+  #useFraming(): void {
+    const framing = this.framing;
+    if (framing === undefined) return;
+    this.framing = undefined;
+    this.#drag = undefined;
+    let uri: string;
+    try {
+      uri = encodePhoto(framing.source, framing.crop);
+    } catch {
+      this.unreadable = true;
+      return;
+    }
+    const row = this.#firstRow('PHOTO');
+    if (row !== undefined) {
+      this.#setParts(row.key, [[uri]]);
+    } else {
+      // A photo removed then chosen again replaces the one the contact had, in its place.
+      const had = this.#editing?.items.find((item) => item.property === 'PHOTO' && !this.rows.some((r) => r.item.property === 'PHOTO' && r.item.origin === item.origin));
+      const item = had === undefined ? newItem('PHOTO', [[uri]]) : { ...had, parts: [[uri]] };
+      this.rows = [...this.rows, { key: this.#nextKey++, item }];
+    }
+    this.#focusPhoto();
+  }
+
+  #stopFraming(event?: Event): void {
+    event?.preventDefault();
+    this.framing = undefined;
+    this.#drag = undefined;
+    this.#focusPhoto();
+  }
+
+  #focusPhoto(): void {
+    void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>('.choose-photo')?.focus());
   }
 
   // ----- Actions -----
