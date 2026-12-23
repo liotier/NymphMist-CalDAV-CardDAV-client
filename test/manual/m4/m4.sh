@@ -7,7 +7,10 @@
 #
 #   m4.sh up [ADDRESS...]  build and start the stack, with the account alice;
 #                          DAVx5 and Thunderbird reach Radicale at
-#                          http://ADDRESS:8081/ for each address given
+#                          http://ADDRESS:8081/ for each address given, and
+#                          CardBook, which refuses plain HTTP, at
+#                          https://ADDRESS:8443/, with a certificate signed
+#                          by nobody
 #   m4.sh seed             create the three address books as they start
 #   m4.sh edit STEP...     make NymphMist's edits of G1, G2, G3 or G4, and
 #                          check each
@@ -19,8 +22,8 @@
 #
 # The password of alice comes from M4_PASSWORD, or is asked for; it is
 # written nowhere but hashed, in deploy/compose/radicale/users.
-# M4_APP_PORT and M4_DAV_PORT replace 8080 and 8081 where those are taken;
-# set them for every command.
+# M4_APP_PORT, M4_DAV_PORT and M4_HTTPS_PORT replace 8080, 8081 and 8443
+# where those are taken; set them for every command.
 
 set -euo pipefail
 
@@ -33,6 +36,7 @@ user=alice
 user_name=$(id -un)
 app_port=${M4_APP_PORT:-8080}
 dav_port=${M4_DAV_PORT:-8081}
+https_port=${M4_HTTPS_PORT:-8443}
 
 # The stack's settings, whatever deploy/compose/.env says of another one.
 # The HTTPS port, unused here, is any free one.
@@ -100,6 +104,14 @@ write_override() {
 	YAML
 	local address
 	for address in "$@"; do echo "      - '$address:$dav_port:8081'"; done
+	if [ $# -gt 0 ]; then
+		for address in "$@"; do echo "      - '$address:$https_port:8443'"; done
+		cat <<-YAML
+			    command: [caddy, run, --config, /m4/Caddyfile, --adapter, caddyfile]
+			    volumes:
+			      - '$state/tls:/m4:ro'
+		YAML
+	fi
 	# The scripts run in the stack's build stage, which holds Node.js and
 	# NymphMist's core, and share the web server's network: there, NymphMist
 	# is on a loopback host, as R-PROTO-6 asks of plain HTTP.
@@ -122,6 +134,44 @@ write_override() {
 		    cap_drop: [ALL]
 		    security_opt: [no-new-privileges:true]
 	YAML
+}
+
+# Radicale over HTTPS too, on the addresses given, with a certificate signed
+# by nobody that names them all. A client that connects to an IP address
+# sends no server name, hence default_sni.
+write_tls() {
+	local address names=''
+	command -v openssl >/dev/null || die 'openssl is missing: on Debian, "sudo apt install openssl".'
+	mkdir -p "$state/tls"
+	for address in "$@"; do
+		address=${address#[}
+		names+=${names:+,}IP:${address%]}
+	done
+	if [ "$(cat "$state/tls/names" 2>/dev/null || true)" != "$names" ]; then
+		openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 \
+			-subj '/CN=NymphMist M4 acceptance' -addext "subjectAltName=$names" \
+			-addext 'basicConstraints=critical,CA:FALSE' -addext 'extendedKeyUsage=serverAuth' \
+			-keyout "$state/tls/key.pem" -out "$state/tls/cert.pem" 2>/dev/null
+		# Caddy runs as another user; the folder above is closed to the others of this machine.
+		chmod 644 "$state/tls/key.pem"
+		echo "$names" >"$state/tls/names"
+	fi
+	address=${1#[}
+	cat >"$state/tls/Caddyfile" <<-CADDY
+		{
+			default_sni ${address%]}
+		}
+		import /etc/caddy/Caddyfile
+		https://:8443 {
+			tls /m4/cert.pem /m4/key.pem
+			request_body {
+				max_size 20MB
+			}
+			reverse_proxy radicale:5232 {
+				header_up -X-Script-Name
+			}
+		}
+	CADDY
 }
 
 add_user() {
@@ -155,6 +205,8 @@ up() {
 			die "\"$address\" is neither an IPv4 address nor an IPv6 address in brackets."
 	done
 	mkdir -p "$state"
+	chmod 700 "$state"
+	[ $# -eq 0 ] || write_tls "$@"
 	write_override "$@" >"$override"
 	password
 	add_user
@@ -166,10 +218,12 @@ up() {
 		answers "http://localhost:$app_port/" || die "NymphMist does not answer at http://localhost:$app_port/."
 		for address in "$@"; do
 			answers -X OPTIONS "http://$address:$dav_port/" || die "Radicale does not answer at http://$address:$dav_port/."
+			answers --cacert "$state/tls/cert.pem" -X OPTIONS "https://$address:$https_port/" || die "Radicale does not answer at https://$address:$https_port/."
 		done
 	fi
 	echo 'The stack runs:'
-	for address in "$@"; do echo "  Radicale, for DAVx5 and Thunderbird, at http://$address:$dav_port/"; done
+	for address in "$@"; do echo "  Radicale at http://$address:$dav_port/ (DAVx5, Thunderbird) and https://$address:$https_port/ (CardBook)"; done
+	[ $# -eq 0 ] || echo "  Certificate, signed by nobody: $(openssl x509 -in "$state/tls/cert.pem" -noout -fingerprint -sha256 | sed 's/.*=/SHA-256 /')"
 	echo "  NymphMist at http://localhost:$app_port/, on this machine only"
 	echo 'Next: m4.sh seed'
 }
