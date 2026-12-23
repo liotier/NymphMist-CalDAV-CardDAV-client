@@ -51,7 +51,13 @@ docker_ready() {
 	docker compose version >/dev/null 2>&1 || die 'the Compose plugin of Docker is missing (deploy/compose/README.md, "Before you start").'
 	problem=$(docker version --format '{{.Server.Version}}' 2>&1 >/dev/null) && return
 	case $problem in
-	*'permission denied'*) die "$user_name may not use Docker: run this script with \"sudo --preserve-env=M4_PASSWORD\", or join the docker group, which amounts to root." ;;
+	*'permission denied'*)
+		# "id" with a name reads the user database; this shell keeps the groups it started with.
+		if id -nG "$user_name" | grep -qw docker; then
+			die "$user_name is in the docker group, but this shell started before: run \"newgrp docker\", then this command again, or log out and back in."
+		fi
+		die "$user_name may not use Docker: run this script with \"sudo --preserve-env=M4_PASSWORD\", or join the docker group, which amounts to root."
+		;;
 	*) die "the Docker daemon does not answer; on Debian, \"sudo systemctl enable --now docker\" starts it. Docker says: $problem" ;;
 	esac
 }
