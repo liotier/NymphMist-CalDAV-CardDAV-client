@@ -30,6 +30,7 @@ state=${XDG_STATE_HOME:-$HOME/.local/state}/nymphmist-m4
 override=$state/compose.override.yaml
 users=$compose_dir/radicale/users
 user=alice
+user_name=$(id -un)
 app_port=${M4_APP_PORT:-8080}
 dav_port=${M4_DAV_PORT:-8081}
 
@@ -41,6 +42,18 @@ export PUBLISH_HTTP=127.0.0.1:$app_port PUBLISH_HTTPS=127.0.0.1: PUBLISH_DAV=127
 die() {
 	echo "m4.sh: $*" >&2
 	exit 2
+}
+
+# Docker answers this user; otherwise says what to do about it.
+docker_ready() {
+	local problem
+	command -v docker >/dev/null || die 'Docker is missing (deploy/compose/README.md, "Before you start").'
+	docker compose version >/dev/null 2>&1 || die 'the Compose plugin of Docker is missing (deploy/compose/README.md, "Before you start").'
+	problem=$(docker version --format '{{.Server.Version}}' 2>&1 >/dev/null) && return
+	case $problem in
+	*'permission denied'*) die "$user_name may not use Docker: run this script with \"sudo --preserve-env=M4_PASSWORD\", or join the docker group, which amounts to root." ;;
+	*) die "the Docker daemon does not answer; on Debian, \"sudo systemctl enable --now docker\" starts it. Docker says: $problem" ;;
+	esac
 }
 
 # A project name of its own: neither the data nor the containers of another
@@ -130,7 +143,6 @@ answers() {
 }
 
 up() {
-	docker compose version >/dev/null 2>&1 || die 'Docker Compose is missing (deploy/compose/README.md, "Before you start").'
 	local address
 	for address in "$@"; do
 		[[ $address =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ || $address =~ ^\[[0-9A-Fa-f:.]+\]$ ]] ||
@@ -187,6 +199,10 @@ usage='usage: m4.sh up [ADDRESS...] | seed | edit STEP... | check STEP... | show
 command=${1:-}
 [ $# -gt 0 ] && shift
 case $command in
+up | seed | edit | check | show | dump | down) docker_ready ;;
+*) die "$usage" ;;
+esac
+case $command in
 up) up "$@" ;;
 seed) tool m4.ts seed ;;
 edit)
@@ -212,5 +228,4 @@ check)
 show) tool m4.ts show ;;
 dump) dump ;;
 down) down ;;
-*) die "$usage" ;;
 esac
