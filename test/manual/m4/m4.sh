@@ -1,0 +1,216 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 NymphMist contributors
+#
+# The M4 manual acceptance (docs/acceptance/m4.md, section 3), on the
+# machine that runs the stack; it needs Docker and nothing else.
+#
+#   m4.sh up [ADDRESS...]  build and start the stack, with the account alice;
+#                          DAVx5 and Thunderbird reach Radicale at
+#                          http://ADDRESS:8081/ for each address given
+#   m4.sh seed             create the three address books as they start
+#   m4.sh edit STEP...     make NymphMist's edits of G1, G2, G3 or G4, and
+#                          check each
+#   m4.sh check STEP...    check the server after each STEP: round0, G1, G2,
+#                          G3, G4, D1, D2, T2
+#   m4.sh show             the groups as the server holds them now
+#   m4.sh dump             save the stored cards in a new folder here
+#   m4.sh down             stop the stack and delete everything it made
+#
+# The password of alice comes from M4_PASSWORD, or is asked for; it is
+# written nowhere but hashed, in deploy/compose/radicale/users.
+# M4_APP_PORT and M4_DAV_PORT replace 8080 and 8081 where those are taken;
+# set them for every command.
+
+set -euo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+compose_dir=$(cd "$here/../../../deploy/compose" && pwd)
+state=${XDG_STATE_HOME:-$HOME/.local/state}/nymphmist-m4
+override=$state/compose.override.yaml
+users=$compose_dir/radicale/users
+user=alice
+app_port=${M4_APP_PORT:-8080}
+dav_port=${M4_DAV_PORT:-8081}
+
+# The stack's settings, whatever deploy/compose/.env says of another one.
+# The HTTPS port, unused here, is any free one.
+export NYMPHMIST_ADDRESS=http://localhost DAV_ADDRESS=http://:8081
+export PUBLISH_HTTP=127.0.0.1:$app_port PUBLISH_HTTPS=127.0.0.1: PUBLISH_DAV=127.0.0.1:$dav_port
+
+die() {
+	echo "m4.sh: $*" >&2
+	exit 2
+}
+
+# A project name of its own: neither the data nor the containers of another
+# NymphMist stack on this machine are touched.
+compose() {
+	[ -f "$override" ] || die 'the stack is not set up: run "m4.sh up" first.'
+	docker compose --progress quiet --project-name nymphmist-m4 --profile tools -f "$compose_dir/compose.yaml" -f "$override" "$@"
+}
+
+password() {
+	if [ -z "${M4_PASSWORD:-}" ]; then
+		read -rsp "Password of $user: " M4_PASSWORD </dev/tty
+		echo >&2
+		[ -n "$M4_PASSWORD" ] || die 'the password is empty.'
+	fi
+	export M4_PASSWORD
+}
+
+# Runs a script of this folder; options of "docker compose run" may precede.
+tool() {
+	local options=()
+	while [[ $1 == -* ]]; do
+		options+=("$1" "$2")
+		shift 2
+	done
+	password
+	compose run --rm -T --no-deps --user "$(id -u):$(id -g)" ${options[@]+"${options[@]}"} tools \
+		node --disable-warning=ExperimentalWarning "test/manual/m4/$1" "${@:2}"
+}
+
+write_override() {
+	cat <<-YAML
+		# Written by test/manual/m4/m4.sh up.
+		services:
+		  web:
+		    ports:
+		      - '127.0.0.1:$dav_port:8081'
+	YAML
+	local address
+	for address in "$@"; do echo "      - '$address:$dav_port:8081'"; done
+	# The scripts run in the stack's build stage, which holds Node.js and
+	# NymphMist's core, and share the web server's network: there, NymphMist
+	# is on a loopback host, as R-PROTO-6 asks of plain HTTP.
+	cat <<-YAML
+		  tools:
+		    profiles: [tools]
+		    build:
+		      context: ../..
+		      dockerfile: deploy/compose/Dockerfile
+		      target: build
+		    network_mode: service:web
+		    environment:
+		      M4_PASSWORD:
+		      M4_USER: $user
+		      M4_STATE: /state
+		    volumes:
+		      - '$here:/src/test/manual/m4:ro'
+		      - '$state:/state'
+		    read_only: true
+		    cap_drop: [ALL]
+		    security_opt: [no-new-privileges:true]
+	YAML
+}
+
+add_user() {
+	if [ -f "$users" ] && grep -q "^$user:" "$users"; then
+		echo "$user is already in radicale/users: her password there stays, and M4_PASSWORD must be the same."
+		return
+	fi
+	local line made=extended
+	line=$(printf '%s\n' "$M4_PASSWORD" | compose run --rm --no-deps -T --entrypoint htpasswd radicale -niB "$user" | grep "^$user:")
+	if [ ! -f "$users" ]; then
+		made=created
+		touch "$users"
+		# Radicale's user in the container has the user ID 1000 (deploy/compose/README.md, step 2).
+		if [ "$(id -u)" = 1000 ]; then chmod 600 "$users"; else chmod 644 "$users"; fi
+	fi
+	echo "$made" >"$state/users-file"
+	printf '%s\n' "$line" >>"$users"
+	echo "$user added to radicale/users."
+}
+
+answers() {
+	local code
+	code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$@" || true)
+	[ "$code" = 200 ]
+}
+
+up() {
+	docker compose version >/dev/null 2>&1 || die 'Docker Compose is missing (deploy/compose/README.md, "Before you start").'
+	local address
+	for address in "$@"; do
+		[[ $address =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ || $address =~ ^\[[0-9A-Fa-f:.]+\]$ ]] ||
+			die "\"$address\" is neither an IPv4 address nor an IPv6 address in brackets."
+	done
+	mkdir -p "$state"
+	write_override "$@" >"$override"
+	password
+	add_user
+	echo 'Building and starting the stack; the first time takes a few minutes.'
+	compose build
+	compose up --detach --wait web radicale
+
+	if command -v curl >/dev/null; then
+		answers "http://localhost:$app_port/" || die "NymphMist does not answer at http://localhost:$app_port/."
+		for address in "$@"; do
+			answers -X OPTIONS "http://$address:$dav_port/" || die "Radicale does not answer at http://$address:$dav_port/."
+		done
+	fi
+	echo 'The stack runs:'
+	for address in "$@"; do echo "  Radicale, for DAVx5 and Thunderbird, at http://$address:$dav_port/"; done
+	echo "  NymphMist at http://localhost:$app_port/, on this machine only"
+	echo 'Next: m4.sh seed'
+}
+
+check() {
+	local status=0
+	tool m4.ts check "$1" || status=$?
+	case ${1^^} in
+	D1 | D2 | T2) if [ "$status" -lt 2 ]; then tool nymphmist.ts read "${1^^}" || status=$?; fi ;;
+	esac
+	return "$status"
+}
+
+dump() {
+	local folder
+	folder=$PWD/m4-dump-$(date +%Y%m%d-%H%M%S)
+	mkdir "$folder"
+	tool --volume "$folder:/out" m4.ts dump /out
+	echo "The stored cards are in $folder, one folder per address book."
+}
+
+down() {
+	compose down --volumes --rmi local
+	case $(cat "$state/users-file" 2>/dev/null || true) in
+	created) rm -f "$users" ;;
+	extended) sed -i "/^$user:/d" "$users" ;;
+	esac
+	rm -rf "$state"
+	echo "The stack, its data, its images and $user's account are gone."
+}
+
+usage='usage: m4.sh up [ADDRESS...] | seed | edit STEP... | check STEP... | show | dump | down'
+command=${1:-}
+[ $# -gt 0 ] && shift
+case $command in
+up) up "$@" ;;
+seed) tool m4.ts seed ;;
+edit)
+	[ $# -gt 0 ] || die "$usage"
+	password
+	# Stops at the first failure: each step starts from the previous one's result.
+	for step in "$@"; do
+		echo
+		tool nymphmist.ts edit "${step^^}"
+		check "$step"
+	done
+	;;
+check)
+	[ $# -gt 0 ] || die "$usage"
+	password
+	failed=0
+	for step in "$@"; do
+		echo
+		check "$step" || failed=$?
+	done
+	exit "$failed"
+	;;
+show) tool m4.ts show ;;
+dump) dump ;;
+down) down ;;
+*) die "$usage" ;;
+esac
