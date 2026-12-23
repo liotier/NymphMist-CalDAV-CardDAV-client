@@ -12,10 +12,10 @@
 #                          https://ADDRESS:8443/, with a certificate signed
 #                          by nobody
 #   m4.sh seed             create the three address books as they start
-#   m4.sh edit STEP...     make NymphMist's edits of G1, G2, G3 or G4, and
-#                          check each
+#   m4.sh edit STEP...     make NymphMist's edits of G1, G2, G3, G4 or G5,
+#                          and check each
 #   m4.sh check STEP...    check the server after each STEP: round0, G1, G2,
-#                          G3, G4, D1, D2, T2
+#                          G3, G4, G5, D1, D2, D3, T2, C2
 #   m4.sh show             the groups as the server holds them now
 #   m4.sh dump             save the stored cards in a new folder here
 #   m4.sh down             stop the stack and delete everything it made
@@ -230,9 +230,11 @@ up() {
 
 check() {
 	local status=0
+	# Who wrote what, for the checks that depend on it.
+	compose logs --no-color --no-log-prefix radicale 2>/dev/null | grep -F ' PUT re' >"$state/writes.log" || true
 	tool m4.ts check "$1" || status=$?
 	case ${1^^} in
-	D1 | D2 | T2) if [ "$status" -lt 2 ]; then tool nymphmist.ts read "${1^^}" || status=$?; fi ;;
+	D1 | D2 | D3 | T2 | C2) if [ "$status" -lt 2 ]; then tool nymphmist.ts read "${1^^}" || status=$?; fi ;;
 	esac
 	return "$status"
 }

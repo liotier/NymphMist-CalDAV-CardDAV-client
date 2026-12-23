@@ -728,8 +728,19 @@ export function editContact(card: Component, operations: readonly Operation[], w
 
 export interface NewContactOptions extends WriteStamp {
   readonly version: '3.0' | '4.0';
-  /** A UUID from `crypto.randomUUID()` (R-DATA-5); written as a URN in vCard 4.0. */
+  /** A UUID from `crypto.randomUUID()` (R-DATA-5). */
   readonly uid: string;
+}
+
+/**
+ * The UID of a new card (R-DATA-5): the bare UUID in both versions. In vCard
+ * 4.0, whose UID is a URI unless said otherwise, `VALUE=text` says so
+ * ([RFC 6350 section 6.7.6](https://www.rfc-editor.org/rfc/rfc6350#section-6.7.6)).
+ * The `urn:uuid:` form is not used: clients that remove the prefix cannot
+ * edit the card on a server that checks the UID (ADR 0017).
+ */
+export function newUid(version: '3.0' | '4.0', uid: string): Property {
+  return newProperty('UID', uid, version === '4.0' ? { parameters: [{ name: 'VALUE', values: ['text'] }] } : {});
 }
 
 /**
@@ -800,7 +811,7 @@ export function newContact(items: readonly DraftItem[], options: NewContactOptio
   let card = component('VCARD', [
     newProperty('VERSION', options.version),
     newProperty('PRODID', encodeText(options.product)),
-    newProperty('UID', v4 ? `urn:uuid:${options.uid}` : options.uid),
+    newUid(options.version, options.uid),
   ]);
   const names = items.map((item) => upper(item.property));
   const values = items.map(valueOf);

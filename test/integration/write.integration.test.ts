@@ -26,6 +26,7 @@ import {
   listCollections,
   MemoryStore,
   newContact,
+  newGroupCard,
   parseComponent,
   productId,
   readContact,
@@ -170,6 +171,36 @@ describe.each(servers.map((server) => [server.name, server] as const))('writing 
     const untouched = object.text.split('\r\n').filter((line) => line !== '' && !line.startsWith('NOTE') && !line.startsWith('REV') && !line.startsWith('PRODID'));
     const lines = after.text.split('\r\n');
     for (const line of untouched) expect(lines).toContain(line);
+  });
+
+  /** A vCard put under its entity tag by a client that writes the UID as `uid` says, with a note. */
+  async function rewritten(object: StoredObject, uid: string): Promise<number> {
+    const body = object.text.replace(/^UID[^\r\n]*/mu, `UID:${uid}`).replace('END:VCARD', 'X-EDITED:elsewhere\r\nEND:VCARD');
+    const response = await dav(object.url, {
+      method: 'PUT',
+      credentials: alice,
+      headers: { 'Content-Type': 'text/vcard; charset=utf-8', 'If-Match': object.etag },
+      body,
+    });
+    return response.status;
+  }
+
+  it('creates vCard 4.0 cards that a client writing their UID bare can edit (R-DATA-5, ADR 0017)', async () => {
+    const uid = crypto.randomUUID();
+    const contact = await created(fresh('4.0').replace(/^(UID;VALUE=text:).*$/mu, `$1${uid}`));
+    expect(await rewritten(contact, uid)).toBeLessThan(300);
+    expect((await fetchObject(transport, contact.url, read)).text).toContain('X-EDITED:elsewhere');
+    const own = crypto.randomUUID();
+    const group = await created(serialise(newGroupCard('Analysts', [uid], { ...WRITE, version: '4.0', model: 'kind', uid: own })));
+    expect(await rewritten(group, own)).toBeLessThan(300);
+    expect(readContact(parseComponent((await fetchObject(transport, group.url, read)).text)).members.map((m) => m.toLowerCase())).toEqual([`urn:uuid:${uid}`]);
+  });
+
+  it.runIf(server.name === 'radicale')('refuses a UID that lost its urn:uuid: prefix (3.8)', async () => {
+    const uid = crypto.randomUUID();
+    const contact = await created(fresh('4.0').replace(/^UID.*$/mu, `UID:urn:uuid:${uid}`));
+    expect(await rewritten(contact, uid)).toBe(409);
+    expect(await rewritten(contact, `urn:uuid:${uid}`)).toBeLessThan(300);
   });
 
   it('keeps Apple custom labels through an edit (R-DATA-13)', async () => {

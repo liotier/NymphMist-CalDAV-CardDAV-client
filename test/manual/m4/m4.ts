@@ -22,7 +22,7 @@
 //                for seed and check
 
 import { Buffer } from 'node:buffer';
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const BOOKS = {
@@ -34,7 +34,7 @@ type BookKey = keyof typeof BOOKS;
 const BOOK_KEYS = Object.keys(BOOKS) as BookKey[];
 
 /** The checks, in the order of the protocol; `seed` is the state the address books start from. */
-const ORDER = ['seed', 'round0', 'G1', 'G2', 'G3', 'G4', 'D1', 'D2', 'T2'] as const;
+const ORDER = ['seed', 'round0', 'G1', 'G2', 'G3', 'G4', 'G5', 'D1', 'D2', 'D3', 'T2', 'C2'] as const;
 type StepId = (typeof ORDER)[number];
 
 // ---------------------------------------------------------------------------
@@ -275,15 +275,58 @@ async function saveSnapshot(config: Settings, step: StepId, snapshot: Snapshot):
 }
 
 /** The snapshot of the latest check before `step` in the protocol's order, and its name. */
-async function previousSnapshot(config: Settings, step: StepId): Promise<{ step: StepId; snapshot: Snapshot }> {
+async function previousSnapshot(config: Settings, step: StepId): Promise<{ step: StepId; snapshot: Snapshot; taken: Date }> {
   const folder = stateFolder(config);
   const present = new Set(await readdir(folder));
   for (const earlier of ORDER.slice(0, ORDER.indexOf(step)).reverse()) {
     if (present.has(`${earlier}.json`)) {
-      return { step: earlier, snapshot: JSON.parse(await readFile(join(folder, `${earlier}.json`), 'utf8')) as Snapshot };
+      const file = join(folder, `${earlier}.json`);
+      return { step: earlier, snapshot: JSON.parse(await readFile(file, 'utf8')) as Snapshot, taken: (await stat(file)).mtime };
     }
   }
   throw new Error('Nothing to compare with: run "m4.sh seed" first.');
+}
+
+// ---------------------------------------------------------------------------
+// Who wrote: Radicale's log, which m4.sh copies to writes.log before a check.
+
+interface Write {
+  readonly at: Date;
+  /** The path, percent-decoded as Radicale logs it. */
+  readonly path: string;
+  /** Such as `DAVx5/4.5.22-ose`; `NymphMist` for these scripts. */
+  readonly client: string;
+  readonly status: number;
+}
+
+function clientName(userAgent: string): string {
+  if (userAgent === 'node') return 'NymphMist';
+  return /(?:DAVx5|CardBook|Thunderbird)\/[\w.-]+/u.exec(userAgent)?.[0] ?? userAgent;
+}
+
+/** The PUT requests of the log with their answers, which the same thread writes on the next line it logs. */
+function parseLog(log: string): Write[] {
+  const writes: Write[] = [];
+  const pending = new Map<string, { path: string; client: string }>();
+  for (const line of log.split('\n')) {
+    const [, date, time, thread] = /^\[(\S+) (\S+) \+0000\] \[([^\]]*)\]/u.exec(line) ?? [];
+    if (date === undefined || time === undefined || thread === undefined) continue;
+    const request = /PUT request for '([^']*)' received from .* using '([^']*)'/u.exec(line);
+    if (request !== null) {
+      pending.set(thread, { path: request[1] ?? '', client: clientName(request[2] ?? '') });
+      continue;
+    }
+    const status = /PUT response status for .*: (\d{3}) /u.exec(line)?.[1];
+    const asked = pending.get(thread);
+    if (status === undefined || asked === undefined) continue;
+    pending.delete(thread);
+    writes.push({ at: new Date(`${date}T${time}Z`), ...asked, status: Number(status) });
+  }
+  return writes;
+}
+
+async function readLog(config: Settings): Promise<Write[]> {
+  return parseLog(await readFile(join(stateFolder(config), 'writes.log'), 'utf8').catch(() => ''));
 }
 
 // ---------------------------------------------------------------------------
@@ -359,8 +402,13 @@ interface Result {
 class World {
   readonly now: Record<BookKey, Card[]>;
   readonly before: Record<BookKey, Card[]>;
+  /** The writes the server's log shows, oldest first, and when the previous check looked. */
+  readonly log: readonly Write[];
+  readonly since: Date;
 
-  constructor(now: Snapshot, before: Snapshot) {
+  constructor(now: Snapshot, before: Snapshot, log: readonly Write[], since: Date) {
+    this.log = log;
+    this.since = since;
     const cards = (snapshot: Snapshot, key: BookKey) => Object.entries(snapshot[key]).map(([href, text]) => parseCard(href, text));
     this.now = { cards: cards(now, 'cards'), categories: cards(now, 'categories'), v4: cards(now, 'v4') };
     this.before = { cards: cards(before, 'cards'), categories: cards(before, 'categories'), v4: cards(before, 'v4') };
@@ -485,6 +533,36 @@ function property(world: World, key: BookKey, person: string, name: string, expe
   return check(values.length === 1 && values[0] === expected, `${person}'s ${name} is ${expected}`, `${person}'s ${name} is ${expected} - expected, found ${values.join(', ') || 'none'}`);
 }
 
+/** The card's last accepted write came from the client the step is about. */
+function writtenBy(world: World, key: BookKey, label: string, client: string): Result {
+  const card = world.now[key].find((c) => c.label === label);
+  const text = `${label} was last written by ${client}, says the server's log`;
+  if (card === undefined) return fail(`${text} - the card is missing`);
+  const last = world.log.filter((write) => write.path === decodeURIComponent(card.href) && write.status < 300).at(-1);
+  if (last === undefined) return fail(`${text} - expected, but the log shows no write of it`);
+  return check(last.client.startsWith(`${client}/`), `${text} (${last.client})`, `${text} - expected, found ${last.client}`);
+}
+
+/** The writes the server refused since the previous check: a client may drop the edit without telling (DAVx5 does). */
+function refused(world: World): Result[] {
+  const cards = new Map(BOOK_KEYS.flatMap((key) => world.now[key].map((card) => [decodeURIComponent(card.href), `${BOOKS[key].title}: ${card.label}`] as const)));
+  const found = new Map<string, number>();
+  for (const write of world.log) {
+    // The log has whole seconds.
+    if (write.status < 400 || write.at.getTime() < Math.floor(world.since.getTime() / 1000) * 1000) continue;
+    const text = `${cards.get(write.path) ?? write.path}, from ${write.client}, with ${String(write.status)}`;
+    found.set(text, (found.get(text) ?? 0) + 1);
+  }
+  return [...found].map(([text, times]) => note(`Refused by the server since the previous check: ${text}${times > 1 ? ` (${String(times)} times)` : ''}`));
+}
+
+/** The UID is the bare UUID, declared as text in vCard 4.0 (R-DATA-5, ADR 0017). */
+function bareUid(world: World, key: BookKey, label: string): Result {
+  const line = world.now[key].find((card) => card.label === label)?.lines.find((l) => l.name === 'UID')?.text;
+  const text = `${label} carries a bare UUID, declared as text (R-DATA-5)`;
+  return check(line !== undefined && /^UID;VALUE=text:[0-9a-f-]{36}$/iu.test(line), text, `${text} - found ${line ?? 'no UID'}`);
+}
+
 function sameUid(world: World, key: BookKey, person: string): Result {
   const now = world.person(key, person)?.uid;
   return check(now !== undefined && now === world.person(key, person, 'before')?.uid, `${person} keeps the UID group cards name`, `${person} keeps the UID group cards name - found ${now ?? 'no UID'}`);
@@ -553,6 +631,7 @@ const STEPS: readonly Step[] = [
       members(w, 'v4', 'Physics', ['Rosalind Franklin']),
       inNoGroup(w, 'v4', 'Marie Curie'),
       heldAs(w, 'v4', 'Physics', 'kind'),
+      bareUid(w, 'v4', 'group Physics'),
       wrote(w, ['vCard 4.0 groups: group Lab (changed)', 'vCard 4.0 groups: group Physics (new)']),
       kept(w, 'v4', 'group Lab', ['MEMBER']),
     ],
@@ -570,14 +649,45 @@ const STEPS: readonly Step[] = [
     look: 'in "alice cards", Grace Hopper shows the new address and is still in Team.',
   },
   {
+    id: 'G5',
+    title: 'G5, in NymphMist, "vCard 4.0 groups": Chien-Shiung Wu and Maria Goeppert Mayer are created in vCard 4.0 and join Physics',
+    results: (w) => [
+      members(w, 'v4', 'Physics', ['Rosalind Franklin', 'Chien-Shiung Wu', 'Maria Goeppert Mayer']),
+      bareUid(w, 'v4', 'Chien-Shiung Wu'),
+      bareUid(w, 'v4', 'Maria Goeppert Mayer'),
+      wrote(w, ['vCard 4.0 groups: Chien-Shiung Wu (new)', 'vCard 4.0 groups: Maria Goeppert Mayer (new)', 'vCard 4.0 groups: group Physics (changed)']),
+      kept(w, 'v4', 'group Physics', ['MEMBER']),
+    ],
+    look: 'in "alice cards", Physics shows Rosalind Franklin, Chien-Shiung Wu and Maria Goeppert Mayer.',
+  },
+  {
     id: 'D1',
     title: 'D1, in the contacts app, account "alice cards": Ada Lovelace joins Friends',
-    results: (w) => [members(w, 'cards', 'Friends', ['Alan Turing', 'Ada Lovelace']), groupNote(w, 'cards', 'Friends'), wroteNote(w)],
+    results: (w) => [members(w, 'cards', 'Friends', ['Alan Turing', 'Ada Lovelace']), writtenBy(w, 'cards', 'group Friends', 'DAVx5'), groupNote(w, 'cards', 'Friends'), wroteNote(w)],
   },
   {
     id: 'D2',
     title: 'D2, in the contacts app, account "alice categories": Émilie du Châtelet joins Neighbours',
-    results: (w) => [members(w, 'categories', 'Neighbours', ['Emmy Noether', 'Émilie du Châtelet']), groupNote(w, 'categories', 'Neighbours'), wroteNote(w)],
+    results: (w) => [
+      members(w, 'categories', 'Neighbours', ['Emmy Noether', 'Émilie du Châtelet']),
+      writtenBy(w, 'categories', 'Émilie du Châtelet', 'DAVx5'),
+      groupNote(w, 'categories', 'Neighbours'),
+      wroteNote(w),
+    ],
+  },
+  {
+    id: 'D3',
+    title: 'D3, in the contacts app, account "alice cards": a telephone number added to Chien-Shiung Wu, and Marie Curie joins Physics',
+    results: (w) => [
+      property(w, 'v4', 'Chien-Shiung Wu', 'TEL'),
+      sameUid(w, 'v4', 'Chien-Shiung Wu'),
+      writtenBy(w, 'v4', 'Chien-Shiung Wu', 'DAVx5'),
+      members(w, 'v4', 'Physics', ['Rosalind Franklin', 'Chien-Shiung Wu', 'Maria Goeppert Mayer', 'Marie Curie']),
+      writtenBy(w, 'v4', 'group Physics', 'DAVx5'),
+      groupNote(w, 'v4', 'Physics'),
+      rewritten(w, 'v4', 'Chien-Shiung Wu'),
+      wroteNote(w),
+    ],
   },
   {
     id: 'T2',
@@ -590,6 +700,18 @@ const STEPS: readonly Step[] = [
       members(w, 'v4', 'Lab', ['Lise Meitner']),
       rewritten(w, 'categories', 'Sophie Germain'),
       rewritten(w, 'v4', 'Lise Meitner'),
+      wroteNote(w),
+    ],
+  },
+  {
+    id: 'C2',
+    title: 'C2, in CardBook: a telephone number added to Maria Goeppert Mayer',
+    results: (w) => [
+      property(w, 'v4', 'Maria Goeppert Mayer', 'TEL'),
+      sameUid(w, 'v4', 'Maria Goeppert Mayer'),
+      writtenBy(w, 'v4', 'Maria Goeppert Mayer', 'CardBook'),
+      groupNote(w, 'v4', 'Physics'),
+      rewritten(w, 'v4', 'Maria Goeppert Mayer'),
       wroteNote(w),
     ],
   },
@@ -606,7 +728,8 @@ async function runCheck(config: Settings, id: string): Promise<boolean> {
   }
   const previous = await previousSnapshot(config, step.id);
   const now = await readAll(config);
-  const results = step.results(new World(now, previous.snapshot));
+  const world = new World(now, previous.snapshot, await readLog(config), previous.taken);
+  const results = [...step.results(world), ...refused(world)];
   await saveSnapshot(config, step.id, now);
   console.log(`${step.title}.`);
   console.log(`Compared with what "${previous.step === 'seed' ? 'm4.sh seed' : `m4.sh check ${previous.step}`}" saw.`);

@@ -115,7 +115,7 @@ describe('new group cards (R-DATA-12)', () => {
       'BEGIN:VCARD',
       'VERSION:4.0',
       'PRODID:-//NymphMist//NymphMist 1.0.0//EN',
-      'UID:urn:uuid:d1c2b3a4-9e8f-4d7c-b6a5-4f3e2d1c0b9a',
+      'UID;VALUE=text:d1c2b3a4-9e8f-4d7c-b6a5-4f3e2d1c0b9a',
       'KIND:group',
       'FN:Comité',
       'MEMBER:urn:uuid:3e7b1c9a-2d4f-4a6e-8b0c-1f5d7a9e3b05',

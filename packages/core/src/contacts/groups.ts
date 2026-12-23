@@ -13,7 +13,7 @@
 import type { Component } from '../model/content-line.js';
 import { component, firstProperty, property as newProperty } from '../model/edit.js';
 import { encodeText } from '../model/text.js';
-import { stamp, type DraftItem, type WriteStamp } from './edit.js';
+import { newUid, stamp, type DraftItem, type WriteStamp } from './edit.js';
 import { foldText } from './search.js';
 import { memberKey } from './vcard.js';
 
@@ -119,7 +119,7 @@ export function newGroupCard(name: string, members: readonly string[], options: 
   const children = [
     newProperty('VERSION', options.version),
     newProperty('PRODID', encodeText(options.product)),
-    newProperty('UID', v4 ? `urn:uuid:${options.uid}` : options.uid),
+    newUid(options.version, options.uid),
     ...(options.model === 'kind' ? [newProperty('KIND', 'group')] : []),
     newProperty('FN', text),
     ...(v4 ? [] : [newProperty('N', `${text};;;;`)]),

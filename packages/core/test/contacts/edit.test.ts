@@ -395,10 +395,10 @@ describe('new contacts (R-DATA-5, R-DATA-10)', () => {
     added('TEL', value('+49 30 0000000', { types: [], custom: 'Institut' })),
   ];
 
-  it('writes vCard 4.0 with a URN UID, FN from N, PRODID and REV', () => {
+  it('writes vCard 4.0 with a bare UID declared as text (ADR 0017), FN from N, PRODID and REV', () => {
     const contact = newContact(items, { ...WRITE, version: '4.0', uid });
     const out = lines(contact);
-    expect(out.slice(0, 4)).toEqual(['BEGIN:VCARD', 'VERSION:4.0', 'PRODID:-//NymphMist//NymphMist 0.1.0//EN', `UID:urn:uuid:${uid}`]);
+    expect(out.slice(0, 4)).toEqual(['BEGIN:VCARD', 'VERSION:4.0', 'PRODID:-//NymphMist//NymphMist 0.1.0//EN', `UID;VALUE=text:${uid}`]);
     expect(out).toContain('FN:Lise Meitner');
     expect(out).toContain('N:Meitner;Lise;;;');
     expect(out).toContain('EMAIL;TYPE=work;PREF=1:lise@example.org');
@@ -406,7 +406,7 @@ describe('new contacts (R-DATA-5, R-DATA-10)', () => {
     expect(out).toContain('item1.X-ABLabel:Institut');
     expect(out.at(-2)).toBe('REV:20261215T093005Z');
     const read = readContact(contact);
-    expect(read).toMatchObject({ version: '4.0', uid: `urn:uuid:${uid}`, formattedName: 'Lise Meitner' });
+    expect(read).toMatchObject({ version: '4.0', uid, formattedName: 'Lise Meitner' });
   });
 
   it('writes vCard 3.0 with a bare UID, N always and TYPE=pref', () => {

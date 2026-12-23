@@ -243,7 +243,18 @@ describe('Session.createContact and deleteContact (R-PROTO-30, R-PROTO-33, R-UX-
     expect(session.contacts?.get(id)?.formattedName).toBe('Grace Hopper');
     const stored = server.objects.get(new URL(id).pathname)?.text ?? '';
     expect(stored).toContain('VERSION:4.0');
-    expect(stored).toMatch(/^UID:urn:uuid:[0-9a-f-]{36}\r$/mu);
+    expect(stored).toMatch(/^UID;VALUE=text:[0-9a-f-]{36}\r$/mu);
+  });
+
+  it('finds a contact it created in vCard 4.0 in the group card that names it, whose member is a URN (R-DATA-12, ADR 0017)', async () => {
+    const { session, server } = await ready();
+    const id = await session.createContact(CONTACTS, items);
+    const uid = /^UID;VALUE=text:(.*)\r$/mu.exec(server.objects.get(new URL(id).pathname)?.text ?? '')?.[1] ?? '';
+    expect(await session.setMembership(id, 'Navy', true)).toEqual({ status: 'saved' });
+    expect([...server.objects.values()].filter((o) => o.text.includes(`MEMBER:urn:uuid:${uid}\r\n`))).toHaveLength(1);
+    expect([...(session.contacts?.members('group:navy', 'en') ?? [])]).toEqual([id]);
+    expect(await session.setMembership(id, 'Navy', false)).toEqual({ status: 'saved' });
+    expect([...(session.contacts?.members('group:navy', 'en') ?? [])]).toEqual([]);
   });
 
   it('refuses to create in a read-only address book', async () => {
