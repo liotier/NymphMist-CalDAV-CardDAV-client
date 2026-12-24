@@ -135,12 +135,32 @@ describe('importing without telling anybody (R-DATA-47)', () => {
 
   it('marks those whom the user invites, but not the user, nor those that the client handles', async () => {
     const [step] = steps(mine, await planImport(mine, [], TARGET), SILENT);
-    expect(marked(step)).toEqual(['mailto:alice@example.org -', 'mailto:alice@example.org -', 'mailto:bob@example.org NONE', 'mailto:carol@example.org CLIENT']);
+    expect(marked(step)).toEqual(['mailto:alice@example.org -', 'mailto:alice@example.org -', 'mailto:bob@example.org CLIENT', 'mailto:carol@example.org CLIENT']);
   });
 
   it('marks the organiser when the user is invited', async () => {
     const [step] = steps(theirs, await planImport(theirs, [], TARGET), SILENT);
-    expect(marked(step)).toEqual(['mailto:bob@example.org NONE', 'mailto:alice@example.org -', 'mailto:carol@example.org -']);
+    expect(marked(step)).toEqual(['mailto:bob@example.org CLIENT', 'mailto:alice@example.org -', 'mailto:carol@example.org -']);
+  });
+
+  it('writes CLIENT for a NONE of the file, which some servers do not respect', async () => {
+    const quiet = readText(calendar(event('quiet', 'Quiet', 'ORGANIZER:mailto:alice@example.org', 'ATTENDEE;SCHEDULE-AGENT=NONE:mailto:bob@example.org')));
+    const [step] = steps(quiet, await planImport(quiet, [], TARGET), SILENT);
+    expect(marked(step)).toEqual(['mailto:alice@example.org -', 'mailto:bob@example.org CLIENT']);
+  });
+
+  it('leaves an invitation without an answer as it is, so that the answer can be sent', async () => {
+    const open = readText(calendar(event('open', 'Open', 'ORGANIZER:mailto:bob@example.org', 'ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:alice@example.org')));
+    const [step] = steps(open, await planImport(open, [], TARGET), SILENT);
+    expect(step?.text).toBe(open.items[0]?.text);
+  });
+
+  it('finds the event the same when the file is imported again, whatever the server noted', async () => {
+    const [step] = steps(mine, await planImport(mine, [], TARGET), SILENT);
+    const told = (mine.items[0]?.text ?? '').replace('ATTENDEE;CN=Bob', 'ATTENDEE;SCHEDULE-STATUS=1.1;CN=Bob');
+    for (const text of [step?.text ?? '', told]) {
+      expect(countPlan(await planImport(mine, [stored('mine.ics', text)], TARGET))).toMatchObject({ added: 0, same: 1, differing: 0 });
+    }
   });
 
   it('changes nothing when the user wants them told', async () => {

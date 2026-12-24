@@ -32,6 +32,8 @@ import { seedAccount } from '../servers/seed.js';
 const servers = inject('stack').servers;
 const FIXTURES = new URL('../fixtures/', import.meta.url);
 const SCHEDULES: Readonly<Record<string, boolean>> = { radicale: false, baikal: true };
+/** Valid, from RFC 5545 itself (FREQ=YEARLY;BYDAY=20MO), and answered by HTTP 500. */
+const FAILING: Readonly<Record<string, readonly string[]>> = { radicale: [], baikal: ['rfc5545-26@nymphmist.test'] };
 const NEW: ImportChoices = { policy: 'skip', notify: false };
 
 /** Broken on purpose, or written with what servers refuse, as Radicale does: an unquoted double quote in a parameter, dates given as periods. */
@@ -75,23 +77,27 @@ describe.each(servers.map((server) => [server.name, server] as const))('import a
     for (const url of Object.values(urls)) await dav(url.href, { method: 'DELETE', credentials: dave });
   });
 
-  async function importInto(collection: string, bytes: Uint8Array, choices = NEW): Promise<{ readonly report: ImportReport; readonly plan: ImportPlan; readonly skipped: string[] }> {
+  async function importInto(collection: string, bytes: Uint8Array, choices = NEW): Promise<{ readonly report: ImportReport; readonly plan: ImportPlan; readonly skipped: string[]; readonly failed: (string | undefined)[] }> {
     const file = readImportFile(bytes, session.importOptions());
     const plan = await session.planImport(file, collection);
     const report = await session.importItems(file, plan, choices);
     await session.refresh();
-    return { report, plan, skipped: file.skipped.map(({ reason }) => reason) };
+    return { report, plan, skipped: file.skipped.map(({ reason }) => reason), failed: report.failures.map(({ index }) => file.items[index]?.uid) };
   }
   const exported = async (collection: string): Promise<string> => (await session.exportCollection(collection)).text;
   const bytesOf = (text: string): Uint8Array => new TextEncoder().encode(text);
 
   it('imports the events of every client, invitations included', async () => {
     let created = 0;
+    const refused: (string | undefined)[] = [];
     for (const bytes of [...inside('import/', '.ics'), ...inside('corpus/', '.ics'), ...inside('recurrence/', '.ics')]) {
-      const { report } = await importInto(keys.calendar, bytes);
-      expect(report).toMatchObject({ updated: 0, failures: [], left: 0, ended: undefined });
+      const { report, failed } = await importInto(keys.calendar, bytes);
+      // One event that the server fails on does not keep the others out (R-DATA-45).
+      expect(report).toMatchObject({ updated: 0, left: 0, ended: undefined });
       created += report.created;
+      refused.push(...failed);
     }
+    expect(refused).toEqual(FAILING[name]);
     expect(created).toBeGreaterThan(15);
     const text = await exported(keys.calendar);
     expect(text).not.toContain('METHOD');
@@ -175,12 +181,14 @@ describe.each(servers.map((server) => [server.name, server] as const))('import a
     if (own === undefined) return;
     const meeting = (uid: string): Uint8Array =>
       bytesOf(['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', `UID:${uid}`, 'DTSTAMP:20261201T000000Z', 'DTSTART:20270501T100000Z', 'SUMMARY:Migrated', `ORGANIZER:${own}`, `ATTENDEE;PARTSTAT=ACCEPTED:${own}`, 'ATTENDEE:mailto:someone@example.com', 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n'));
-    const attendee = async (uid: string): Promise<string> => /^ATTENDEE[^\r\n]*someone@example\.com$/mu.exec((await exported(keys.calendar)).replaceAll('\r\n ', '').split(`UID:${uid}`)[1] ?? '')?.[0] ?? '';
+    const outbox = server.outbox ?? '';
+    const told = (): string[] => readdirSync(outbox).map((file) => readFileSync(`${outbox}/${file}`, 'utf8'));
+    const about = (uid: string): number => told().filter((message) => message.includes(uid)).length;
     expect((await importInto(keys.calendar, meeting(`silent-${run}`))).report).toMatchObject({ created: 1, failures: [] });
     expect((await importInto(keys.calendar, meeting(`told-${run}`), { policy: 'skip', notify: true })).report).toMatchObject({ created: 1, failures: [] });
-    // The server writes what became of each message it sent (RFC 6638 section 7.3).
-    expect(await attendee(`told-${run}`)).toContain('SCHEDULE-STATUS=');
-    expect(await attendee(`silent-${run}`)).toContain('SCHEDULE-AGENT=NONE');
-    expect(await attendee(`silent-${run}`)).not.toContain('SCHEDULE-STATUS=');
+    expect(about(`told-${run}`)).toBe(1);
+    expect(about(`silent-${run}`)).toBe(0);
+    // Nor is either thought to differ from the file, whatever the import or the server noted beside the names.
+    for (const uid of [`silent-${run}`, `told-${run}`]) expect(countPlan((await importInto(keys.calendar, meeting(uid))).plan)).toMatchObject({ added: 0, differing: 0 });
   });
 });

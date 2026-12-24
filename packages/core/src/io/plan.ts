@@ -197,13 +197,17 @@ function withMembers(card: Component, copies: ReadonlyMap<string, string>): Comp
 /**
  * The event marked so that the server tells nobody of it, now or later: the
  * attendees of a meeting that the user organises, else its organiser
- * (R-DATA-47, RFC 6638 section 7.1).
+ * (R-DATA-47, RFC 6638 section 7.1). The mark is CLIENT, not NONE: both
+ * forbid the server to write, but SabreDAV, hence Baïkal, does so for NONE.
+ * For the same reason a NONE of the file becomes CLIENT. When the server
+ * would tell nobody anyway (`told` false), nothing else is marked: a user who
+ * has not answered an invitation yet wants the answer to be sent.
  */
-function unannounced(event: Component, me: readonly string[]): Component {
+function unannounced(event: Component, me: readonly string[], told: boolean): Component {
   if (firstProperty(event, 'ORGANIZER') === undefined) return event;
   const mark = (property: Property): Property => {
-    const agent = parameterValues(property, 'SCHEDULE-AGENT')[0]?.trim().toUpperCase();
-    return agent === undefined || agent === 'SERVER' ? withParameter(property, 'SCHEDULE-AGENT', ['NONE']) : property;
+    const agent = parameterValues(property, 'SCHEDULE-AGENT')[0]?.trim().toUpperCase() ?? 'SERVER';
+    return agent === 'CLIENT' || (agent === 'SERVER' && !told) ? property : withParameter(property, 'SCHEDULE-AGENT', ['CLIENT']);
   };
   const own = ownAttendee(event, me);
   if (roleOf(event, me) !== 'organizer') return mapProperties(event, 'ORGANIZER', mark);
@@ -251,7 +255,7 @@ export function* importSteps(file: ImportFile, plan: ImportPlan, choices: Import
     if (item === undefined) continue;
     const duplicate = plan.duplicates[index];
     const text = textOf(item, plan.version);
-    const silent = !choices.notify && item.notified !== undefined;
+    const silent = !choices.notify && /^ORGANIZER[;:]/imu.test(text);
     const copy = duplicate === undefined ? undefined : copies.get(memberKey(item.uid));
     const over = duplicate !== undefined && choices.policy === 'update' ? duplicate.object : undefined;
     if (!silent && copy === undefined && over === undefined && !(item.group === true && copies.size > 0)) {
@@ -262,7 +266,7 @@ export function* importSteps(file: ImportFile, plan: ImportPlan, choices: Import
     if (over !== undefined) object = updated(parseComponent(over.text), object);
     if (copy !== undefined) object = renamed(object, copy);
     if (item.group === true) object = withMembers(object, copies);
-    if (silent) object = mapEvents(object, (event) => unannounced(event, options.me));
+    if (silent) object = mapEvents(object, (event) => unannounced(event, options.me, item.notified !== undefined));
     yield { index, text: serialise(object), over };
   }
 }

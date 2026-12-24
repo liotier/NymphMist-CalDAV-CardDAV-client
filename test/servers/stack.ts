@@ -35,8 +35,8 @@ const BAIKAL_FILES = join(REPOSITORY, 'test', 'servers', 'baikal');
 // "dave" begins with the mount point's name, which the reference proxy
 // configurations must survive (specification 8.2); the tests of editing
 // write to its account. The tests of the calendar give "erin" hers, those
-// of the event editor "fiona".
-const USERS = ['alice', 'bob', 'carol', 'many', 'dave', 'erin', 'fiona', 'busy'] as const;
+// of the event editor "fiona", those of imports and exports "gina".
+const USERS = ['alice', 'bob', 'carol', 'many', 'dave', 'erin', 'fiona', 'gina', 'busy'] as const;
 const REALM = 'NymphMist test';
 
 export interface Account extends Credentials {
@@ -57,6 +57,8 @@ export interface DavServer {
   readonly accounts: readonly Account[];
   /** Radicale's storage folder, for test data too large to write through the proxy (generated.ts). */
   readonly storage?: string;
+  /** Baïkal's outgoing mail: a folder with one file for each message. Nothing is sent. */
+  readonly outbox?: string;
 }
 
 /** Radicale through the reference Caddyfile, with the same accounts and data. */
@@ -247,7 +249,7 @@ async function baikalVersion(): Promise<string> {
   return release.version;
 }
 
-async function startBaikal(directory: string, credentials: readonly Credentials[]): Promise<{ service: Service; port: number }> {
+async function startBaikal(directory: string, credentials: readonly Credentials[]): Promise<{ service: Service; port: number; outbox: string }> {
   const php = process.env['NM_PHP'] ?? 'php';
   const env = {
     NM_BAIKAL_ROOT: BAIKAL_ROOT,
@@ -258,13 +260,16 @@ async function startBaikal(directory: string, credentials: readonly Credentials[
   const init = await run(php, [join(BAIKAL_FILES, 'init.php')], env, JSON.stringify(credentials));
   if (init.code !== 0) throw new Error(`Baïkal initialisation failed (exit ${String(init.code)}):\n${init.output}`);
   const port = await freePort();
-  const service = await startService('baikal', php, ['-S', `127.0.0.1:${String(port)}`, join(BAIKAL_FILES, 'router.php')], {
+  const outbox = join(directory, 'outbox');
+  await mkdir(outbox);
+  const mail = `sendmail_path=sh ${join(BAIKAL_FILES, 'deliver.sh')} ${outbox}`;
+  const service = await startService('baikal', php, ['-d', mail, '-S', `127.0.0.1:${String(port)}`, join(BAIKAL_FILES, 'router.php')], {
     directory,
     cwd: join(BAIKAL_ROOT, 'html'),
     env: { ...env, PHP_CLI_SERVER_WORKERS: '4' },
   });
   await waitForHttp(`http://127.0.0.1:${String(port)}/dav/dav.php/`, service);
-  return { service, port };
+  return { service, port, outbox };
 }
 
 // nginx
@@ -460,6 +465,7 @@ export async function startStack(): Promise<Stack> {
         name: 'baikal',
         contextPath: '/dav/dav.php/',
         upstream: `http://127.0.0.1:${String(baikal.port)}/dav/dav.php/`,
+        outbox: baikal.outbox,
         accounts: accounts(credentials, (user) => ({
           principal: `/dav/dav.php/principals/${user}/`,
           calendarHome: `/dav/dav.php/calendars/${user}/`,

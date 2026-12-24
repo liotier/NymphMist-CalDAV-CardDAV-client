@@ -11,6 +11,12 @@ import { parameterValues } from '../model/edit.js';
 /** What tells of the writing, not of the event or the contact. */
 const BOOKKEEPING: ReadonlySet<string> = new Set(['PRODID', 'VERSION', 'CALSCALE', 'DTSTAMP', 'CREATED', 'LAST-MODIFIED', 'SEQUENCE', 'REV']);
 
+/**
+ * What tells of the messages about an event, not of the event (RFC 6638
+ * section 7): an import may add the first (R-DATA-47), a server the second.
+ */
+const DELIVERY: ReadonlySet<string> = new Set(['SCHEDULE-AGENT', 'SCHEDULE-STATUS', 'SCHEDULE-FORCE-SEND']);
+
 export interface CompareOptions {
   /** For an item to which the import gave a UID of its own. */
   readonly ignoreUid?: boolean;
@@ -20,7 +26,7 @@ function propertyKey(property: Property): string {
   const parameters = new Map<string, string>();
   for (const { name } of property.parameters) {
     const upper = name.toUpperCase();
-    if (parameters.has(upper)) continue;
+    if (parameters.has(upper) || DELIVERY.has(upper)) continue;
     const values = parameterValues(property, name);
     // The values of TYPE are a set without case, written as one parameter or as several.
     parameters.set(upper, upper === 'TYPE' ? values.flatMap((value) => value.toUpperCase().split(',')).sort().join(',') : values.join(','));
