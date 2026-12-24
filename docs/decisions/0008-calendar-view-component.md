@@ -38,14 +38,14 @@ Conducted on 2026-12-24 in Firefox 162 and Chromium 159, with the same results i
 | Structure for assistive technologies | Table, rows, cells, lists of events | Table with broken nesting (axe: critical) | Buttons without structure | Grid, rows, cells |
 | Tab stops in the month | 134: every event and every day number | None on events, as configured | 113: every event | 4: the grid, then the events of the current day |
 | Arrow keys | None in its code | None in its code | No effect from an event | From day to day |
-| Month displayed | 40 to 53 ms | 2 ms | 7 to 10 ms | 15 to 46 ms |
+| Change to the week view | 61 to 71 ms | 42 to 54 ms, titles missing | 127 to 141 ms, without a shadow root | 16 to 22 ms |
 | Compressed size | 94 KB, its copy of Temporal included | 47 KB | 75 KB, its copy of Temporal included | 21 KB, Lit and the core's calendar code included |
 | Licence | MIT | MIT declared; no licence file in the package | MIT; some features are paid | Ours |
 
-Timings are one run on the developer's machine, and those of EventCalendar and Schedule-X leave out their first display. axe also reports the contrast of FullCalendar's default event colour, which a theme corrects, and in our prototype the accessible names of the cells, which must begin with their visible text.
+Timings are of one or two runs on the developer's machine. axe also reports the contrast of FullCalendar's default event colour, which a theme corrects, and in our prototype the accessible names of the cells, which must begin with their visible text.
 
 - **EventCalendar and Schedule-X are ruled out** by criterion 2: passing it would mean loosening the policy that R-SEC-4 and R-SEC-6 protect, or giving up Shadow DOM (R-EMB-2).
-- **FullCalendar 7 is a sound candidate**, which its version 6 was not: it no longer injects styles, and its layout is more finished than ours (overlaps, "more" lists, drag and drop). It fails criterion 1: a keyboard user crosses 134 stops to leave a month, and moving an event has no keyboard form. Correcting that means driving from outside the DOM that the library owns, whose class names change with each build.
+- **FullCalendar 7 is a sound candidate**, which its version 6 was not: it no longer injects styles, and its layout is more finished than ours (overlaps, "more" lists, drag and drop). It fails criterion 1: a keyboard user crosses 134 stops to leave a month, and moving an event has no keyboard form. Correcting that means driving from outside the DOM that the library owns, whose class names are generated.
 - **Own views** cost their writing: about 1,000 lines for M5 by estimate, then 300 to 400 for drag and drop in M6, and the maintenance of both.
 
 ## Proposed decision
