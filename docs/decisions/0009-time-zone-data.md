@@ -1,6 +1,6 @@
 # 0009 - Time-zone model and data source
 
-- Status: Accepted (decided by the owner on 2026-12-14; validation in M5 and M6); amended by [0018](0018-own-recurrence-expansion.md): embedded definitions are read by our own code, no longer through ical.js
+- Status: Accepted (decided by the owner on 2026-12-14; validated in M5 and M6); amended by [0018](0018-own-recurrence-expansion.md): embedded definitions are read by our own code, no longer through ical.js
 - Date: 2026-12-14
 
 ## Context
@@ -29,6 +29,18 @@ Two questions follow:
 ## Consequences
 
 - No time-zone data in the bundle except the Windows table; nothing in the first-screen budget (9.4).
-- Generated VTIMEZONEs are validated against reference definitions (for instance those produced by [vzic](https://github.com/libical/vzic) from tzdata) for a sample of zones, when event editing is built (M6). Resolution of TZIDs is tested with the read-only calendars (M5).
+- Resolution of TZIDs is tested with the read-only calendars (M5), the generated VTIMEZONEs with event editing (M6), as below.
 - Displayed times follow the browser's tzdb version; two browsers with different versions may disagree on a recently changed zone, as any two clients do.
 - Temporal is required, which R-QA-1 permits; no `Intl`-only fallback is written.
+
+## Validation of the generated definitions (M6)
+
+`packages/core/test/calendar/definition.test.ts` generates the definitions of 24 zones - with and without daylight saving, of both hemispheres, with half-hour changes, and with rules that changed recently - and compares, change by change:
+
+- with the platform's own transitions, over the period that a definition covers: they agree for every zone;
+- with the definitions that [vzic](https://github.com/libical/vzic) makes from tzdata, as packaged in [timezones-ical-library](https://www.npmjs.com/package/timezones-ical-library) (Apache-2.0), a development dependency that the tests alone use: they agree except for America/Santiago, America/Nuuk, Africa/Cairo and Asia/Jerusalem. The rules of these zones ("the Friday before the last Sunday") have no plain form in an RRULE, and vzic writes an approximation. `zdump`, which reads the IANA rules themselves, sides with our definitions in all four.
+
+Two limits remain:
+
+- the transitions of the next 28 years are read, the period after which weekdays and dates repeat; a rule that spills into another month only now and then, such as Egypt's in autumn, is written with a list of dates that ends there;
+- a definition says what the platform knew when it was written. A government that changes its rules later makes it wrong for the clients that read it, as it does every VTIMEZONE; NymphMist itself reads the platform's rules (decision 1).

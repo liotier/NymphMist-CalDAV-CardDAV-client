@@ -3,6 +3,20 @@
 
 import { readDetails, readRecurrence, type EventDetails, type EventRecurrence } from '../calendar/details.js';
 import { EventDirectory, type Occurrence } from '../calendar/directory.js';
+import { roleOf, type EventDraft } from '../calendar/draft.js';
+import { editScopes, isForeign, openDraft, type EditScope, type EventTarget, type EventWrite } from '../calendar/edit.js';
+import {
+  createEvent as createEventOnServer,
+  deleteFromServer as deleteEventOnServer,
+  moveEvent as moveEventOnServer,
+  recreateEvent as recreateEventOnServer,
+  saveEvent as saveEventOnServer,
+  type EventDeleteOutcome,
+  type EventEdit,
+  type EventSaveOutcome,
+} from '../calendar/save.js';
+import { autoSchedules, notifiedOf, type Notified } from '../calendar/scheduling.js';
+import { ZoneNames } from '../calendar/zones.js';
 import { ContactDirectory, type ContactEntry } from '../contacts/directory.js';
 import { draftItems, type DraftItem } from '../contacts/edit.js';
 import { cardModels, groupKey, newGroupCard, withCategory, withMember, type GroupModel } from '../contacts/groups.js';
@@ -17,8 +31,6 @@ import {
   saveContact as saveOnServer,
   type ChangeOutcome,
   type ContactEdit,
-  type DeleteOutcome,
-  type MoveOutcome,
   type SaveOutcome,
 } from '../contacts/save.js';
 import { readContact, type Contact } from '../contacts/vcard.js';
@@ -37,8 +49,9 @@ import { hrefKey } from '../dav/href.js';
 import { DavTransport, type Credentials } from '../dav/transport.js';
 import type { XmlParser } from '../dav/xml.js';
 import { createObject, writtenUrl, type Written } from '../dav/objects.js';
+import type { DeleteOutcome, MoveOutcome } from '../dav/writes.js';
 import { findComponents, firstProperty } from '../model/edit.js';
-import { parseComponent, serialise } from '../model/content-line.js';
+import { parseComponent, serialise, type Component } from '../model/content-line.js';
 import { sanitiseInput } from '../model/text.js';
 import { productId } from '../product.js';
 import { MemoryCache, memoryCacheProvider, type AccountCache, type CacheProvider } from '../sync/cache.js';
@@ -174,6 +187,33 @@ export type ChangeStart =
   | { readonly status: 'ready'; readonly collection: string; readonly object: StoredObject }
   | { readonly status: 'refused'; readonly reason: Extract<EditRefusal, 'missing' | 'read-only' | 'stale'> };
 
+/** An event as an edit, a deletion or a move starts from (M6). */
+export interface EventChange {
+  /** The `hrefKey` of its calendar. */
+  readonly collection: string;
+  /** The version in the cache: the base of the edit (R-UX-1). */
+  readonly object: StoredObject;
+  readonly uid: string;
+  /** The occurrence the user chose, `EventTarget.original`. */
+  readonly original: number;
+  /** What a change may be about, the narrowest first; never empty (R-DATA-25). */
+  readonly scopes: readonly EditScope[];
+  /** What the user is to the event (R-DATA-29). */
+  readonly role: 'organizer' | 'attendee' | 'other';
+  /** Whom a scheduling server would tell (R-PROTO-38); see `Session.schedules`. */
+  readonly notified: Notified | undefined;
+}
+
+/**
+ * Why an event cannot be changed: gone from the cache; in a calendar the
+ * account may not write (5.4); not read back since the last write
+ * (R-PROTO-32); not readable; or in an object that holds something else
+ * than events (R-DATA-22, R-DATA-23).
+ */
+export type EventChangeStart =
+  | { readonly status: 'ready'; readonly change: EventChange }
+  | { readonly status: 'refused'; readonly reason: Extract<EditRefusal, 'missing' | 'read-only' | 'stale' | 'unreadable'> | 'foreign' };
+
 /** How a change of group membership ended: made, or not, the contact having been deleted meanwhile. */
 export type MembershipOutcome = { readonly status: 'saved' } | { readonly status: 'gone' };
 
@@ -239,6 +279,8 @@ interface Account {
   queue: Promise<void>;
   /** When synchronisation progress was last published. */
   published: number;
+  /** Whether the server sends invitations by itself (R-PROTO-38), asked once. */
+  schedules: Promise<boolean | undefined> | undefined;
 }
 
 /**
@@ -264,6 +306,7 @@ export class Session {
   readonly #cache: CacheProvider;
   readonly #tabs: TabCoordinator;
   readonly #listeners = new Set<SessionListener>();
+  readonly #zones = new ZoneNames();
   #state: SessionState = { status: 'signed-out' };
   #attempt: AbortController | undefined;
   #account: Account | undefined;
@@ -367,17 +410,22 @@ export class Session {
     this.#tabs.announce({ type: 'changed', cache: account.cache.name });
   }
 
-  /** The address book of `collection` as last listed, if the account is signed in. */
-  #addressBook(collection: string): CollectionInfo | undefined {
+  /** A collection as last listed, if the account is signed in. */
+  #collection(key: string): CollectionInfo | undefined {
     const state = this.#state;
-    if (state.status !== 'signed-in') return undefined;
-    return state.collections.find((c) => c.kind === 'addressbook' && hrefKey(c.url) === collection);
+    return state.status === 'signed-in' ? state.collections.find((c) => hrefKey(c.url) === key) : undefined;
   }
 
-  /** Whether contacts can be created and edited in an address book (5.4). */
+  /** The address book of `collection` as last listed, if the account is signed in. */
+  #addressBook(collection: string): CollectionInfo | undefined {
+    const found = this.#collection(collection);
+    return found?.kind === 'addressbook' ? found : undefined;
+  }
+
+  /** Whether contacts, or events, can be created and edited in a collection (5.4). */
   canWrite(collection: string): boolean {
-    const book = this.#addressBook(collection);
-    return book !== undefined && !book.readOnly;
+    const found = this.#collection(collection);
+    return found !== undefined && !found.readOnly && isSelectable(found);
   }
 
   /**
@@ -476,14 +524,15 @@ export class Session {
   }
 
   /**
-   * The address books a contact of `collection` can be moved to
-   * (R-PROTO-34): the others of the account that it may write, shown or
-   * not; none when the contact's own may not be written.
+   * The collections a contact or an event of `collection` can be moved to
+   * (R-PROTO-34): the others of the same kind that the account may write,
+   * shown or not; none when its own may not be written.
    */
   moveTargets(collection: string): readonly CollectionInfo[] {
     const state = this.#state;
     if (state.status !== 'signed-in' || !this.canWrite(collection)) return [];
-    return state.collections.filter((c) => c.kind === 'addressbook' && !c.readOnly && hrefKey(c.url) !== collection);
+    const kind = this.#collection(collection)?.kind;
+    return state.collections.filter((c) => c.kind === kind && hrefKey(c.url) !== collection && this.canWrite(hrefKey(c.url)));
   }
 
   /** Whether the account may be offered to create an address book: discovery found where they live (3.6). */
@@ -600,12 +649,16 @@ export class Session {
    *   books unchanged; a 401 also asks for the password again (R-SIGN-10)
    */
   async moveContact(collection: string, object: StoredObject, target: string): Promise<MoveOutcome> {
+    return this.#move(collection, object, target, moveOnServer);
+  }
+
+  async #move(collection: string, object: StoredObject, target: string, move: typeof moveOnServer): Promise<MoveOutcome> {
     const account = this.#signedInAccount();
-    const book = this.#addressBook(target);
-    if (book === undefined || book.readOnly || !this.canWrite(collection) || target === collection) {
-      throw new DavError('forbidden', 'The contact cannot be moved to this address book', { url: target, method: 'MOVE' });
+    const destination = this.moveTargets(collection).find((c) => hrefKey(c.url) === target);
+    if (destination === undefined) {
+      throw new DavError('forbidden', 'The object cannot be moved to this collection', { url: target, method: 'MOVE' });
     }
-    const outcome = await this.#writing(account, () => moveOnServer(account.transport, object, book.url, this.#writeOptions(account, target)));
+    const outcome = await this.#writing(account, () => move(account.transport, object, destination.url, this.#writeOptions(account, target)));
     const source = hrefKey(object.url);
     switch (outcome.status) {
       case 'moved':
@@ -628,6 +681,135 @@ export class Session {
         break;
     }
     return outcome;
+  }
+
+  /**
+   * Reads the event of an occurrence from the cache to edit, delete, copy or
+   * move it, or says why it cannot be changed.
+   */
+  async startEventChange(occurrence: Pick<Occurrence, 'collection' | 'resource' | 'uid' | 'original'>): Promise<EventChangeStart> {
+    const refused = (reason: Extract<EventChangeStart, { status: 'refused' }>['reason']): EventChangeStart => ({ status: 'refused', reason });
+    const { collection, resource, uid, original } = occurrence;
+    const object = await this.#account?.cache.object(collection, resource);
+    if (object === undefined) return refused('missing');
+    if (!this.canWrite(collection)) return refused('read-only');
+    if (object.etag === '') return refused('stale');
+    let calendar: Component;
+    try {
+      calendar = parseComponent(object.text);
+    } catch {
+      return refused('unreadable');
+    }
+    if (isForeign(calendar)) return refused('foreign');
+    const context = this.#eventWrite();
+    // The object may have changed since the occurrence was computed.
+    const scopes = editScopes(calendar, uid, original, context.names).filter((scope) => openDraft(calendar, { uid, original, scope }, context) !== undefined);
+    if (scopes.length === 0) return refused('missing');
+    const own = findComponents(calendar, 'VEVENT').filter((event) => firstProperty(event, 'UID')?.value.trim() === uid);
+    const event = own.find((item) => firstProperty(item, 'RECURRENCE-ID') === undefined) ?? own[0];
+    return {
+      status: 'ready',
+      change: {
+        collection,
+        object,
+        uid,
+        original,
+        scopes,
+        role: event === undefined ? 'other' : roleOf(event, context.me),
+        notified: event === undefined ? undefined : notifiedOf(event, context.me),
+      },
+    };
+  }
+
+  /** What an editor starts from, in one of the scopes of a change (R-DATA-25). */
+  openEvent(change: EventChange, scope: EditScope): EventDraft | undefined {
+    const { uid, original } = change;
+    return openDraft(parseComponent(change.object.text), { uid, original, scope }, this.#eventWrite());
+  }
+
+  /**
+   * Whether the server tells the people invited by itself when an event is
+   * written or deleted (R-PROTO-38); `undefined` when it cannot be told. It is
+   * asked once for the account, when an event with attendees first needs it.
+   */
+  schedules(): Promise<boolean | undefined> {
+    const account = this.#signedInAccount();
+    account.schedules ??= autoSchedules(account.transport, this.#ownCalendar() ?? this.base, { signal: account.ended.signal }).catch(() => {
+      // Asked again next time.
+      account.schedules = undefined;
+      return undefined;
+    });
+    return account.schedules;
+  }
+
+  #ownCalendar(): URL | undefined {
+    const state = this.#state;
+    return state.status === 'signed-in' ? state.collections.find((c) => c.eventCalendar)?.url : undefined;
+  }
+
+  /**
+   * Saves an edit (R-PROTO-31), merging it into a newer version when there
+   * is one (R-UX-2, R-UX-3), as `saveContact` does.
+   *
+   * @throws DavError when the server refuses or cannot be reached
+   * @throws RangeError when the edit makes no event, such as one that ends before it starts
+   */
+  async saveEvent(collection: string, edit: EventEdit): Promise<EventSaveOutcome> {
+    const account = this.#signedInAccount();
+    return this.#storedEvent(account, collection, edit, await this.#writing(account, () => saveEventOnServer(account.transport, edit, this.#eventWrite(), this.#writeOptions(account, collection))));
+  }
+
+  /** Re-creates an event deleted elsewhere while it was edited, with the edit (R-UX-5). */
+  async recreateEvent(collection: string, edit: EventEdit): Promise<EventSaveOutcome> {
+    const account = this.#signedInAccount();
+    return this.#storedEvent(account, collection, edit, await this.#writing(account, () => recreateEventOnServer(account.transport, edit, this.#eventWrite(), this.#writeOptions(account, collection))));
+  }
+
+  /** The cache follows a save, whose two halves it holds when a series was split. */
+  async #storedEvent(account: Account, collection: string, edit: EventEdit, outcome: EventSaveOutcome): Promise<EventSaveOutcome> {
+    if ((outcome.status === 'saved' || outcome.status === 'partial') && outcome.created !== undefined) await this.#stored(account, collection, outcome.created, undefined);
+    if (outcome.status === 'saved') await this.#stored(account, collection, outcome.written, edit.theirs ?? edit.base);
+    // What the server holds is not known.
+    else if (outcome.status === 'partial') void this.refresh();
+    return outcome;
+  }
+
+  /**
+   * Creates an event in a calendar (R-PROTO-30), as a copy of another one or
+   * not. Returns the `hrefKey` of its resource.
+   */
+  async createEvent(collection: string, draft: EventDraft, copyOf?: { readonly object: StoredObject; readonly target: EventTarget }): Promise<string> {
+    const account = this.#signedInAccount();
+    const calendar = this.#collection(collection);
+    if (calendar?.eventCalendar !== true || calendar.readOnly) {
+      throw new DavError('forbidden', 'This calendar cannot be written', { url: collection, method: 'PUT' });
+    }
+    const options = { ...this.#writeOptions(account, collection), copyOf };
+    const result = await this.#writing(account, () => createEventOnServer(account.transport, calendar.url, draft, this.#eventWrite(), options));
+    await this.#stored(account, collection, result, undefined);
+    return hrefKey(writtenUrl(result));
+  }
+
+  /**
+   * Deletes an event, or some of its occurrences (R-DATA-25), from the version
+   * the user saw. When someone changed it meanwhile, nothing is deleted: the
+   * cache takes the newer version (R-UX-7). `scheduleReply: false` spares the
+   * organiser the refusal that deleting an invitation sends (R-PROTO-38).
+   */
+  async deleteEvent(change: EventChange, scope: EditScope, options: { readonly scheduleReply?: boolean } = {}): Promise<EventDeleteOutcome> {
+    const account = this.#signedInAccount();
+    const { collection, object, uid, original } = change;
+    const outcome = await this.#writing(account, () =>
+      deleteEventOnServer(account.transport, object, { uid, original, scope }, this.#eventWrite(), { ...this.#writeOptions(account, collection), ...options }),
+    );
+    if (outcome.status === 'saved') await this.#stored(account, collection, outcome.written, object);
+    else await this.#applyWrite(account, collection, outcome.status === 'deleted' ? { removals: [hrefKey(object.url)] } : { upserts: [outcome.current] });
+    return outcome;
+  }
+
+  /** Moves an event, with all its occurrences, to another calendar of the account, as `moveContact` does (R-PROTO-34). */
+  async moveEvent(change: EventChange, target: string): Promise<MoveOutcome> {
+    return this.#move(change.collection, change.object, target, moveEventOnServer);
   }
 
   /**
@@ -738,9 +920,15 @@ export class Session {
     return { now: new Date((this.#options.now ?? Date.now)()), product: productId(this.#options.version ?? '0.0.0') };
   }
 
+  /** What writing an event takes: whose it is, and the zones it names. */
+  #eventWrite(): EventWrite {
+    const state = this.#state;
+    return { ...this.#stamp(), names: this.#zones, me: state.status === 'signed-in' ? state.principal.calendarUserAddresses : [] };
+  }
+
   #writeOptions(account: Account, collection: string) {
     const book = this.#addressBook(collection);
-    return { signal: account.ended.signal, maxResourceSize: book?.maxResourceSize, accept: book === undefined ? undefined : vcardAccept(book) };
+    return { signal: account.ended.signal, maxResourceSize: this.#collection(collection)?.maxResourceSize, accept: book === undefined ? undefined : vcardAccept(book) };
   }
 
   /** Runs a write; a 401 asks for the password again, as during a refresh (R-SIGN-10). */
@@ -777,8 +965,8 @@ export class Session {
   /**
    * Applies a write to the cache after any refresh in progress, under the
    * lock that refreshes take (R-ARCH-8), so that a refresh that read the
-   * former version cannot overwrite the new one; then the contact list and
-   * the other tabs follow.
+   * former version cannot overwrite the new one; then the contact list or
+   * the calendar, and the other tabs, follow.
    */
   async #applyWrite(account: Account, collection: string, change: StoreChange): Promise<void> {
     await this.#applyWrites(account, [[collection, change]]);
@@ -791,7 +979,7 @@ export class Session {
         for (const [collection, change] of changes) {
           if (account.ended.signal.aborted) return;
           await account.cache.apply(collection, change);
-          if (account.directory.has(collection)) account.directory.apply(collection, change);
+          for (const directory of [account.directory, account.events]) if (directory.has(collection)) directory.apply(collection, change);
         }
       }),
     );
@@ -850,6 +1038,7 @@ export class Session {
         events: new EventDirectory(),
         queue: Promise.resolve(),
         published: 0,
+        schedules: undefined,
       };
       this.#account = account;
       this.#set({

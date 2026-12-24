@@ -17,3 +17,10 @@ export function productId(version: string): string {
   }
   return `-//NymphMist//NymphMist ${version}//EN`;
 }
+
+/** What a write stamps on an object (R-DATA-6, R-DATA-9). */
+export interface WriteStamp {
+  readonly now: Date;
+  /** The PRODID value, from `productId()`. */
+  readonly product: string;
+}

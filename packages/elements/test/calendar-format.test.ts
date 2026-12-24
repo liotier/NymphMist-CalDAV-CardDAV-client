@@ -150,6 +150,8 @@ describe('Occurrences as the entries of the views (R-ARCH-10)', () => {
     collection: 'c',
     etag: '"1"',
     index: 0,
+    uid: 'one',
+    original: 0,
     allDay: false,
     start: at,
     end: at.add({ hours: 1 }),

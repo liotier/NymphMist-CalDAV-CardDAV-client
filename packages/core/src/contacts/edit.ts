@@ -17,7 +17,9 @@
 
 import { sameName, type Component, type Property } from '../model/content-line.js';
 import { component, firstProperty, parameterValues, property as newProperty, withParameter, withValue } from '../model/edit.js';
+import { matchItems } from '../model/match.js';
 import { decodeText, encodeText, sanitiseInput, splitValue } from '../model/text.js';
+import type { WriteStamp } from '../product.js';
 import { cleanBase64, decodeUriValue, imageMediaType, sniffImageType } from './values.js';
 import { appleLabels, isPreferred, labelOf, type Label } from './vcard.js';
 
@@ -81,13 +83,6 @@ export interface Replayed {
   readonly conflicts: readonly Conflict[];
   /** Whether the card differs from the version replayed on. */
   readonly changed: boolean;
-}
-
-/** What a write stamps on a card (R-DATA-6, R-DATA-9). */
-export interface WriteStamp {
-  readonly now: Date;
-  /** The PRODID value, from `productId()`. */
-  readonly product: string;
 }
 
 type Shape = 'text' | 'list' | 'structured' | 'verbatim' | 'tel-uri' | 'photo';
@@ -372,41 +367,6 @@ export function editOperations(base: readonly DraftItem[], edited: readonly Draf
   return operations;
 }
 
-/**
- * Pairs the base's items of one property with the other version's (R-UX-2):
- * by content first, then by position, among the other version's items that
- * match no base item - those it changed. A base item left without a pair
- * was removed by the other version.
- */
-function match(base: readonly Located[], other: readonly Located[]): (number | undefined)[] {
-  const pairs: (number | undefined)[] = base.map(() => undefined);
-  const used = new Set<number>();
-  base.forEach((item, i) => {
-    const same = other[i];
-    if (same !== undefined && sameItem(same.value, item.value)) {
-      pairs[i] = i;
-      used.add(i);
-    }
-  });
-  base.forEach((item, i) => {
-    if (pairs[i] !== undefined) return;
-    const j = other.findIndex((candidate, k) => !used.has(k) && sameItem(candidate.value, item.value));
-    if (j >= 0) {
-      pairs[i] = j;
-      used.add(j);
-    }
-  });
-  base.forEach((_item, i) => {
-    const candidate = other[i];
-    if (pairs[i] !== undefined || candidate === undefined || used.has(i)) return;
-    if (!base.some((b) => sameItem(b.value, candidate.value))) {
-      pairs[i] = i;
-      used.add(i);
-    }
-  });
-  return pairs;
-}
-
 function versionOf(card: Component): 3 | 4 {
   return firstProperty(card, 'VERSION')?.value.trim() === '4.0' ? 4 : 3;
 }
@@ -623,7 +583,7 @@ export function replay(
   const paired = (property: string, ordinal: number): Located | undefined => {
     let list = pairs.get(property);
     if (list === undefined) {
-      list = match(before.get(property) ?? [], items.get(property) ?? []);
+      list = matchItems(before.get(property) ?? [], items.get(property) ?? [], (a, b) => sameItem(a.value, b.value));
       pairs.set(property, list);
     }
     const j = list[ordinal];

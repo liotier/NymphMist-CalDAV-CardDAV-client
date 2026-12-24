@@ -4,7 +4,7 @@
 // DATE, DATE-TIME, DURATION and PERIOD values (RFC 5545 section 3.3,
 // R-DATA-24). Linear scans, no regular expression (R-SEC-22).
 
-import { DAY_SECONDS, dayOf, daysInMonth, wallOf } from './civil.js';
+import { civilOf, DAY_SECONDS, dayOf, dayOfWall, daysInMonth, modulo, wallOf } from './civil.js';
 
 /** A DATE or DATE-TIME as written: its wall time, and what the wall time refers to. */
 export interface TimeValue {
@@ -128,4 +128,44 @@ export function readOffset(text: string): number | undefined {
   const offset = hours * 3600 + minutes * 60 + seconds;
   if (minutes > 59 || seconds > 59 || offset >= DAY_SECONDS) return undefined;
   return sign === 1 ? offset : 0 - offset;
+}
+
+function padded(value: number, length: number): string {
+  return String(value).padStart(length, '0');
+}
+
+/** Writes a DATE or a DATE-TIME, `Z` included for UTC. */
+export function formatTime(value: Pick<TimeValue, 'type' | 'wall'>): string {
+  const { year, month, day } = civilOf(dayOfWall(value.wall));
+  const date = `${padded(year, 4)}${padded(month, 2)}${padded(day, 2)}`;
+  if (value.type === 'date') return date;
+  const seconds = modulo(value.wall, DAY_SECONDS);
+  const time = `${padded(Math.floor(seconds / 3600), 2)}${padded(Math.floor(seconds / 60) % 60, 2)}${padded(seconds % 60, 2)}`;
+  return `${date}T${time}${value.type === 'utc' ? 'Z' : ''}`;
+}
+
+/** Writes a DURATION; both parts have the same sign, or one is zero. */
+export function formatDuration({ days, seconds }: DurationValue): string {
+  const negative = days < 0 || seconds < 0;
+  const d = Math.abs(days);
+  const s = Math.abs(seconds);
+  // Weeks stand alone (RFC 5545 section 3.3.6).
+  if (s === 0 && d > 0 && d % 7 === 0) return `${negative ? '-' : ''}P${String(d / 7)}W`;
+  const time = [
+    [Math.floor(s / 3600), 'H'],
+    [Math.floor(s / 60) % 60, 'M'],
+    [s % 60, 'S'],
+  ] as const;
+  // Hours and seconds never without the minutes between them (the same section's grammar).
+  const first = time.findIndex(([amount]) => amount > 0);
+  const last = time.findLastIndex(([amount]) => amount > 0);
+  const clock = first === -1 ? '' : time.slice(first, last + 1).map(([amount, unit]) => `${String(amount)}${unit}`).join('');
+  if (d === 0 && clock === '') return 'PT0S';
+  return `${negative ? '-' : ''}P${d === 0 ? '' : `${String(d)}D`}${clock === '' ? '' : `T${clock}`}`;
+}
+
+/** Writes a UTC-OFFSET. */
+export function formatOffset(offset: number): string {
+  const s = Math.abs(offset);
+  return `${offset < 0 ? '-' : '+'}${padded(Math.floor(s / 3600), 2)}${padded(Math.floor(s / 60) % 60, 2)}${s % 60 === 0 ? '' : padded(s % 60, 2)}`;
 }

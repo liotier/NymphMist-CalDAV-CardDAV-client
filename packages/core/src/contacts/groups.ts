@@ -13,7 +13,8 @@
 import type { Component } from '../model/content-line.js';
 import { component, firstProperty, property as newProperty } from '../model/edit.js';
 import { encodeText } from '../model/text.js';
-import { newUid, stamp, type DraftItem, type WriteStamp } from './edit.js';
+import type { WriteStamp } from '../product.js';
+import { newUid, stamp, type DraftItem } from './edit.js';
 import { foldText } from './search.js';
 import { memberKey } from './vcard.js';
 

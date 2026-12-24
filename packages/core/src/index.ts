@@ -8,7 +8,7 @@
  * R-ARCH-3). Its type environment is that of a Web Worker, so that any
  * use of `document`, `window` or `DOMParser` fails to compile (R-ARCH-4).
  */
-export { productId } from './product.js';
+export { productId, type WriteStamp } from './product.js';
 export { LINK_SCHEMES, safeLinkUrl } from './links.js';
 
 // Content-line model (ADR 0013).
@@ -211,25 +211,21 @@ export {
   type NewContactOptions,
   type Operation,
   type Replayed,
-  type WriteStamp,
 } from './contacts/edit.js';
 export {
   createContact,
   deleteContact,
-  MOVE_FALLBACK_STATUSES,
   moveContact,
   recreateContact,
-  SAVE_ATTEMPTS,
   saveChange,
   saveContact,
   type ChangeOutcome,
   type ContactEdit,
   type CreateContactOptions,
-  type DeleteOutcome,
-  type MoveOutcome,
   type SaveOptions,
   type SaveOutcome,
 } from './contacts/save.js';
+export { MOVE_FALLBACK_STATUSES, SAVE_ATTEMPTS, type DeleteOutcome, type MoveOutcome } from './dav/writes.js';
 export {
   cardModels,
   groupKey,
@@ -275,6 +271,48 @@ export {
   type CalendarViewName,
 } from './calendar/preferences.js';
 export { EventDirectory, eventEntryOf, type EventEntry, type EventQuery, type Occurrence } from './calendar/directory.js';
+export {
+  emptyDraft,
+  eventOperations,
+  sameValue,
+  type DraftAlarm,
+  type DraftTime,
+  type DraftZone,
+  type EventDraft,
+  type EventOperation,
+  type Repeat,
+} from './calendar/draft.js';
+export { fitPattern, movePattern, type RepeatEnd, type RepeatPattern } from './calendar/pattern.js';
+export {
+  deleteEvent,
+  editScopes,
+  newEvent,
+  openDraft,
+  replayEvent,
+  type EditScope,
+  type EventChoice,
+  type EventConflict,
+  type EventContext,
+  type EventDeletion,
+  type EventTarget,
+  type EventWrite,
+  type NewEventOptions,
+  type ReplayedEvent,
+} from './calendar/edit.js';
+export {
+  createEvent,
+  deleteFromServer,
+  moveEvent,
+  recreateEvent,
+  saveEvent,
+  type CreateEventOptions,
+  type EventDeleteOutcome,
+  type EventEdit,
+  type EventRefusal,
+  type EventSaveOutcome,
+} from './calendar/save.js';
+export { autoSchedules, notifiedOf, type CalendarUser, type Notified } from './calendar/scheduling.js';
+export { zoneDefinition } from './calendar/definition.js';
 
 // Session and coordination between tabs (R-ARCH-3, R-ARCH-5, R-ARCH-8).
 export {
@@ -288,6 +326,8 @@ export {
   type ContactRecord,
   type EditRefusal,
   type EditStart,
+  type EventChange,
+  type EventChangeStart,
   type EventRecord,
   type CredentialStore,
   type MembershipOutcome,

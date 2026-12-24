@@ -1,0 +1,294 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+/**
+ * Saving events: the write protocol of `dav/writes.ts`, with the event's
+ * operations replayed on whatever version the server holds (R-UX-2).
+ *
+ * A change of an occurrence and those that follow writes two objects, which
+ * no server does at once (R-DATA-25). The second half is written first, and
+ * taken back only when it is certain that the first half was not and will
+ * not be shortened: a failure in between can leave occurrences twice, never
+ * lose them, and saving again completes the split.
+ */
+
+import { DavError } from '../dav/errors.js';
+import { createObject, deleteObject, EXTENSIONS, recreateObject, updateObject, type Written, type WriteOptions } from '../dav/objects.js';
+import type { DavTransport } from '../dav/transport.js';
+import {
+  currentObject,
+  deleteVersion,
+  isPreconditionFailed,
+  keepsChanging,
+  moveVersion,
+  recreateVersion,
+  SAVE_ATTEMPTS,
+  saveVersion,
+  type DeleteOptions,
+  type MoveOptions,
+  type MoveOutcome,
+  type VersionEdit,
+} from '../dav/writes.js';
+import { parseComponent, serialise } from '../model/content-line.js';
+import type { StoredObject } from '../sync/store.js';
+import type { EventDraft, EventOperation } from './draft.js';
+import {
+  deleteEvent,
+  endsBefore,
+  isForeign,
+  newEvent,
+  replayEvent,
+  type EventChoice,
+  type EventConflict,
+  type EventTarget,
+  type EventWrite,
+  type NewEventOptions,
+} from './edit.js';
+
+/** An edit of an event on its way to the server (R-UX-1). */
+export interface EventEdit {
+  /** The version the edit started from. */
+  readonly base: StoredObject;
+  readonly target: EventTarget;
+  readonly operations: readonly EventOperation[];
+  /**
+   * The UID, and the resource name, of the second half when the scope splits
+   * the series: a UUID drawn once for the edit, so that saving again after a
+   * failure finds what the first attempt wrote.
+   */
+  readonly splitUid: string;
+  /** The user's choices on conflicts so far, by operation index (R-UX-4). */
+  readonly choices?: ReadonlyMap<number, EventChoice>;
+  /** The newer version that the choices were made on. */
+  readonly theirs?: StoredObject;
+  /** How many occurrences changed on their own the user agreed to lose with the new repetition; none otherwise. */
+  readonly mayDrop?: number;
+}
+
+/** Why nothing was written; `theirs` is the version that the answer is about. */
+export type EventRefusal =
+  /** The user must choose (R-UX-4). */
+  | { readonly status: 'conflict'; readonly conflicts: readonly EventConflict[] }
+  /** The occurrence, or the event in the object, is not there any more (R-UX-5). */
+  | { readonly status: 'gone' }
+  /** So many occurrences changed on their own do not fit the new repetition: the user must agree (R-DATA-25). */
+  | { readonly status: 'drops'; readonly count: number }
+  /** The object holds something else than events by now (R-DATA-22, R-DATA-23). */
+  | { readonly status: 'foreign' };
+
+/** How a save ended. Failures that left everything as it was are thrown as `DavError`. */
+export type EventSaveOutcome =
+  | {
+      /** Written and read back (R-PROTO-32), or written but not read back: `written.status` is then `stale`. */
+      readonly status: 'saved';
+      readonly written: Written;
+      /** The second half of a series that was split. */
+      readonly created: Written | undefined;
+      /** Someone else's changes were merged into the edit (R-UX-3). */
+      readonly merged: boolean;
+    }
+  | (EventRefusal & { readonly theirs: StoredObject })
+  /** Deleted on the server meanwhile: re-create it or discard the edit (R-UX-5). */
+  | { readonly status: 'deleted' }
+  /**
+   * The second half was written, but it is not known whether the first was
+   * shortened: occurrences may be there twice. Saving again completes it.
+   */
+  | { readonly status: 'partial'; readonly created: Written; readonly cause: DavError };
+
+type AppliedEdit =
+  | { readonly status: 'write'; readonly text: string; readonly created: string | undefined }
+  | { readonly status: 'unchanged' }
+  | { readonly status: 'refused'; readonly refusal: EventRefusal };
+
+function applyEdit(edit: EventEdit, target: StoredObject, write: EventWrite): AppliedEdit {
+  const base = parseComponent(edit.base.text);
+  const calendar = target.text === edit.base.text ? base : parseComponent(target.text);
+  if (isForeign(calendar)) return { status: 'refused', refusal: { status: 'foreign' } };
+  const replayed = replayEvent(base, calendar, edit, write, edit.choices);
+  if (replayed.status === 'gone') return { status: 'refused', refusal: { status: 'gone' } };
+  if (replayed.conflicts.length > 0) return { status: 'refused', refusal: { status: 'conflict', conflicts: replayed.conflicts } };
+  if (replayed.dropped > (edit.mayDrop ?? 0)) return { status: 'refused', refusal: { status: 'drops', count: replayed.dropped } };
+  if (!replayed.changed) return { status: 'unchanged' };
+  return { status: 'write', text: serialise(replayed.calendar), created: replayed.created === undefined ? undefined : serialise(replayed.created) };
+}
+
+function versionEdit(edit: EventEdit, write: EventWrite): VersionEdit<EventRefusal> {
+  return { type: 'icalendar', base: edit.base, theirs: edit.theirs, apply: (target) => applyEdit(edit, target, write) };
+}
+
+/**
+ * Writes `edit`: on its base, or on the newer version its choices were made
+ * on, following later versions a few times (`saveVersion`).
+ *
+ * @throws DavError when the server refuses, cannot be reached, or the
+ *   version keeps changing
+ * @throws RangeError when the edit makes no event
+ */
+export async function saveEvent(transport: DavTransport, edit: EventEdit, write: EventWrite, options: WriteOptions = {}): Promise<EventSaveOutcome> {
+  if (edit.target.scope === 'following') return saveSplit(transport, edit, write, options, false);
+  const outcome = await saveVersion(transport, versionEdit(edit, write), options);
+  if (outcome.status === 'refused') return { ...outcome.refusal, theirs: outcome.theirs };
+  return outcome.status === 'saved' ? { ...outcome, created: undefined } : outcome;
+}
+
+/** Writes the edit of an object deleted meanwhile at its former address (R-UX-5), or merges it into the version found there. */
+export async function recreateEvent(transport: DavTransport, edit: EventEdit, write: EventWrite, options: WriteOptions = {}): Promise<EventSaveOutcome> {
+  if (edit.target.scope === 'following') return saveSplit(transport, edit, write, options, true);
+  const outcome = await recreateVersion(transport, versionEdit(edit, write), options);
+  if (outcome.status === 'refused') return { ...outcome.refusal, theirs: outcome.theirs };
+  return outcome.status === 'saved' ? { ...outcome, created: undefined } : outcome;
+}
+
+/** Whether a failed write certainly changed nothing: the server said no. Any other failure may have come after the write. */
+function wasRefused(error: DavError): boolean {
+  return error.status !== undefined && error.status >= 400 && error.status < 500;
+}
+
+/** Writes the second half at its address, over what a former attempt left there. */
+async function putHalf(transport: DavTransport, url: URL, text: string, options: WriteOptions): Promise<Written> {
+  try {
+    return await recreateObject(transport, url, 'icalendar', text, options);
+  } catch (error) {
+    if (!isPreconditionFailed(error)) throw error;
+  }
+  const former = await currentObject(transport, url.href, options);
+  return former === undefined ? recreateObject(transport, url, 'icalendar', text, options) : updateObject(transport, former, 'icalendar', text, options);
+}
+
+async function saveSplit(transport: DavTransport, edit: EventEdit, write: EventWrite, options: WriteOptions, recreate: boolean): Promise<EventSaveOutcome> {
+  const { base, target, splitUid } = edit;
+  const { original } = target;
+  const url = new URL(`${encodeURIComponent(splitUid)}${EXTENSIONS.icalendar}`, new URL('.', transport.resolve(base.url)));
+  let created: Written | undefined;
+
+  /** Ends without the first half written: the second goes too, or the user is told that it stays. */
+  const withdraw = async (): Promise<EventSaveOutcome | undefined> => {
+    if (created === undefined) return undefined;
+    try {
+      const half = await currentObject(transport, url.href, options);
+      if (half !== undefined) await deleteObject(transport, half, options.signal === undefined ? {} : { signal: options.signal });
+      return undefined;
+    } catch (error) {
+      if (!(error instanceof DavError)) throw error;
+      return { status: 'partial', created, cause: error };
+    }
+  };
+
+  // Read again first: it is cheaper than taking back a half made from an old version.
+  let version = await currentObject(transport, base.url, options);
+  if (version === undefined && !recreate) return { status: 'deleted' };
+  for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
+    const from = version ?? base;
+    const merged = from.text !== base.text;
+    const applied = applyEdit(edit, from, write);
+    if (applied.status === 'refused') return (await withdraw()) ?? { ...applied.refusal, theirs: from };
+    if (applied.status === 'unchanged' || applied.created === undefined) {
+      return (await withdraw()) ?? { status: 'saved', written: { status: 'stored', object: from }, created: undefined, merged };
+    }
+    if (version?.etag === '') throw new DavError('precondition-failed', 'The server gives no entity tag to write under', { url: base.url, method: 'PUT' });
+    created = await putHalf(transport, url, applied.created, options);
+    try {
+      const written =
+        version === undefined
+          ? await recreateObject(transport, base.url, 'icalendar', applied.text, options)
+          : await updateObject(transport, version, 'icalendar', applied.text, options);
+      return { status: 'saved', written, created, merged };
+    } catch (error) {
+      if (!(error instanceof DavError)) throw error;
+      if (wasRefused(error) && !isPreconditionFailed(error)) {
+        const partial = await withdraw();
+        if (partial !== undefined) return partial;
+        throw error;
+      }
+      let current: StoredObject | undefined;
+      try {
+        current = await currentObject(transport, base.url, options);
+      } catch {
+        // Not known: both halves stay, whatever the first one holds.
+        return { status: 'partial', created, cause: error };
+      }
+      if (!wasRefused(error)) {
+        const done = current !== undefined && original !== undefined && endsBefore(parseComponent(current.text), target.uid, original, write.names);
+        if (current !== undefined && done) return { status: 'saved', written: { status: 'stored', object: current }, created, merged };
+        if (current?.etag === version?.etag) {
+          // Without an answer, the server may yet carry the write out.
+          if (error.status === undefined) return { status: 'partial', created, cause: error };
+          const partial = await withdraw();
+          if (partial !== undefined) return partial;
+          throw error;
+        }
+      }
+      if (current === undefined && !recreate) return (await withdraw()) ?? { status: 'deleted' };
+      version = current;
+    }
+  }
+  const partial = await withdraw();
+  if (partial !== undefined) return partial;
+  throw keepsChanging(base.url);
+}
+
+export interface CreateEventOptions extends WriteOptions {
+  /** A UUID for the new event (R-DATA-5); `crypto.randomUUID()` by default. */
+  readonly uid?: string;
+  /** Draws a resource name; `crypto.randomUUID()` by default (R-PROTO-30). */
+  readonly name?: () => string;
+  /** The event that this one is a copy of. */
+  readonly copyOf?: { readonly object: StoredObject; readonly target: EventTarget } | undefined;
+}
+
+/** Creates an event in `collection` from the editor's draft (R-PROTO-30), copied from another or not. */
+export async function createEvent(
+  transport: DavTransport,
+  collection: string | URL,
+  draft: EventDraft,
+  write: EventWrite,
+  { uid, copyOf, ...options }: CreateEventOptions = {},
+): Promise<Written> {
+  const source: NewEventOptions['copyOf'] = copyOf === undefined ? undefined : { calendar: parseComponent(copyOf.object.text), target: copyOf.target };
+  const event = newEvent(draft, { ...write, uid: uid ?? crypto.randomUUID(), copyOf: source });
+  return createObject(transport, collection, 'icalendar', serialise(event), options);
+}
+
+/** How a deletion ended. */
+export type EventDeleteOutcome =
+  /** The object is gone, or what was to be deleted already was. */
+  | { readonly status: 'deleted' }
+  /** Some occurrences are left: the object was written. */
+  | { readonly status: 'saved'; readonly written: Written }
+  /** Someone else changed it meanwhile: nothing was deleted; the user sees this version and confirms again (R-UX-7). */
+  | { readonly status: 'changed'; readonly current: StoredObject };
+
+function refuseForeign(object: StoredObject, method: string): void {
+  if (isForeign(parseComponent(object.text))) throw new DavError('forbidden', 'The object holds something else than events', { url: object.url, method });
+}
+
+/**
+ * Deletes an event, or the occurrences that the target names, from the
+ * version the user saw and no other (R-PROTO-33, R-DATA-25, R-UX-7).
+ */
+export async function deleteFromServer(
+  transport: DavTransport,
+  object: StoredObject,
+  target: EventTarget,
+  write: EventWrite,
+  { scheduleReply, ...options }: WriteOptions & Pick<DeleteOptions, 'scheduleReply'> = {},
+): Promise<EventDeleteOutcome> {
+  refuseForeign(object, 'DELETE');
+  const deletion = deleteEvent(parseComponent(object.text), target, write);
+  if (deletion.status === 'gone') return { status: 'deleted' };
+  if (deletion.status === 'object') return deleteVersion(transport, object, scheduleReply === undefined ? options : { ...options, scheduleReply });
+  try {
+    return { status: 'saved', written: await updateObject(transport, object, 'icalendar', serialise(deletion.calendar), options) };
+  } catch (error) {
+    if (!isPreconditionFailed(error) || object.etag === '') throw error;
+  }
+  const newer = await currentObject(transport, object.url, options);
+  return newer === undefined ? { status: 'deleted' } : { status: 'changed', current: newer };
+}
+
+/** Moves the version of an event the user saw to another calendar of the same account, with all its occurrences (R-PROTO-34). */
+export function moveEvent(transport: DavTransport, object: StoredObject, collection: string | URL, options: MoveOptions = {}): Promise<MoveOutcome> {
+  refuseForeign(object, 'MOVE');
+  return moveVersion(transport, 'icalendar', object, collection, options);
+}

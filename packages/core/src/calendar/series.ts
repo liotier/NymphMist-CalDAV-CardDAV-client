@@ -80,6 +80,8 @@ export interface EventSeries {
 export interface SeriesOccurrence {
   /** Names the occurrence within its series: the start it has by the rule, in seconds. */
   readonly key: number;
+  /** The same start as a wall time in the event's own zone: what RECURRENCE-ID and EXDATE name, whatever the zone of the display. */
+  readonly original: number;
   readonly version: EventVersion;
   readonly allDay: boolean;
   readonly start: number;
@@ -234,6 +236,94 @@ export function isRecurring(series: EventSeries): boolean {
   return series.rules.length > 0 || series.dates.length > 0 || series.overrides.length > 0;
 }
 
+/** The end of a rule as a wall time of the event's zone, included. */
+function untilWall({ until }: RecurrenceRule, dated: boolean, zone: Zone): number | undefined {
+  if (until?.type === 'utc') return dated ? until.wall : zone.toWall(until.wall);
+  // A date as the end of a series of times: that day is still in it.
+  if (until?.type === 'date') return until.wall + (dated ? 0 : DAY_SECONDS - 1);
+  return until?.wall;
+}
+
+/**
+ * The recurrence set of a series, asked about the wall times of its own zone
+ * (a floating series is its own): what an edit needs, which has no display.
+ */
+export class RecurrenceSet {
+  readonly #series: EventSeries;
+  readonly #zone: Zone;
+  readonly #dated: boolean;
+  readonly #start: number | undefined;
+
+  constructor(series: EventSeries) {
+    const reference = series.master ?? series.overrides[0];
+    this.#series = series;
+    this.#zone = reference?.zone ?? UTC;
+    this.#dated = reference?.start.type === 'date';
+    this.#start = series.master?.start.wall;
+  }
+
+  /** The start that a RECURRENCE-ID, an EXDATE or an RDATE names. */
+  wallOf(value: TimeValue): number {
+    if (this.#dated) return dayOfWall(value.wall) * DAY_SECONDS;
+    if (value.type === 'floating') return value.wall;
+    return this.#zone.toWall((this.#series.zones.of(value) ?? this.#zone).toInstant(value.wall));
+  }
+
+  #expand(from: number, to: number): { readonly walls: readonly number[]; readonly incomplete: boolean } {
+    const start = this.#start;
+    if (start === undefined) return { walls: [], incomplete: false };
+    const walls = new Set<number>(this.#series.rules.length === 0 && start >= from && start < to ? [start] : []);
+    let incomplete = false;
+    for (const rule of this.#series.rules) {
+      try {
+        const found = expandRule(rule, start, { from, to, allDay: this.#dated, until: untilWall(rule, this.#dated, this.#zone) });
+        for (const wall of found.walls) walls.add(wall);
+        incomplete ||= found.incomplete;
+      } catch {
+        incomplete = true;
+      }
+    }
+    return { walls: [...walls], incomplete };
+  }
+
+  /** Whether a rule, or the start of the event, gives an occurrence at `wall`. */
+  byRule(wall: number): boolean {
+    return this.#expand(wall, wall + 1).walls.length > 0;
+  }
+
+  /** Whether the set holds `wall`, before EXDATE. */
+  holds(wall: number): boolean {
+    return this.byRule(wall) || this.#series.dates.some(({ start }) => this.wallOf(start) === wall);
+  }
+
+  excludes(wall: number): boolean {
+    return this.#series.excluded.some((value) => (value.type === 'date' && !this.#dated ? dayOfWall(value.wall) === dayOfWall(wall) : this.wallOf(value) === wall));
+  }
+
+  /** How many occurrences the rules give before `wall`, `undefined` when there are too many to count. */
+  countBefore(wall: number): number | undefined {
+    const { walls, incomplete } = this.#expand(this.#start ?? wall, wall);
+    return incomplete ? undefined : walls.length;
+  }
+
+  /** Whether nothing of the set is at or after `wall`. */
+  endsBefore(wall: number): boolean {
+    const { overrides, dates } = this.#series;
+    const { walls, incomplete } = this.#expand(wall, Number.MAX_SAFE_INTEGER);
+    const named = [...dates.map(({ start }) => start), ...overrides.flatMap(({ recurrenceId }) => recurrenceId ?? [])];
+    return walls.length === 0 && !incomplete && named.every((value) => this.wallOf(value) < wall);
+  }
+
+  /** Whether something is left to show once EXDATE has its way; `true` when it cannot be told. */
+  remains(): boolean {
+    const { overrides, rules, dates } = this.#series;
+    if (overrides.some(({ recurrenceId }) => recurrenceId !== undefined && !this.excludes(this.wallOf(recurrenceId)))) return true;
+    if (rules.some((rule) => rule.count === undefined && rule.until === undefined)) return true;
+    const { walls, incomplete } = this.#expand(this.#start ?? 0, Number.MAX_SAFE_INTEGER);
+    return incomplete || [...walls, ...dates.map(({ start }) => this.wallOf(start))].some((wall) => !this.excludes(wall));
+  }
+}
+
 /** The end of an occurrence that starts at `start`, a wall time in `zone`. */
 function endOf(start: number, span: Span, zone: Zone): number {
   return (span.days === 0 ? zone.toInstant(start) : zone.toInstant(start + span.days * DAY_SECONDS)) + span.seconds;
@@ -266,7 +356,7 @@ export function occurrencesOf(series: EventSeries, range: SeriesRange): { readon
     const allDay = version.start.type === 'date';
     const { from, to } = allDay ? days : range;
     // An event without duration is in the range that holds its start.
-    if (start < to && (end > from || (end === start && start >= from))) occurrences.push({ key, version, allDay, start, end });
+    if (start < to && (end > from || (end === start && start >= from))) occurrences.push({ key, original: dated ? key : zone.toWall(key), version, allDay, start, end });
   };
 
   /** A time that names an occurrence, in the terms of the master's own starts. */
@@ -317,13 +407,8 @@ export function occurrencesOf(series: EventSeries, range: SeriesRange): { readon
   const bounds = { from: zone.toWall(range.from) - margin, to: zone.toWall(range.to) + margin, allDay: dated };
   if (series.rules.length === 0) emit(master.start.wall, master.span);
   for (const rule of series.rules) {
-    let until: number | undefined;
-    if (rule.until?.type === 'utc') until = dated ? rule.until.wall : zone.toWall(rule.until.wall);
-    // A date as the end of a series of times: that day is still in it.
-    else if (rule.until?.type === 'date') until = rule.until.wall + (dated ? 0 : DAY_SECONDS - 1);
-    else until = rule.until?.wall;
     try {
-      const { walls, incomplete } = expandRule(rule, master.start.wall, { ...bounds, until });
+      const { walls, incomplete } = expandRule(rule, master.start.wall, { ...bounds, until: untilWall(rule, dated, zone) });
       if (incomplete) issues.add('incomplete');
       for (const wall of walls) emit(wall, master.span);
     } catch {

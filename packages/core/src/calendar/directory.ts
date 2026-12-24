@@ -18,6 +18,7 @@ import { hrefKey } from '../dav/href.js';
 import { parseComponent, sameName } from '../model/content-line.js';
 import type { StoreChange, StoredObject } from '../sync/store.js';
 import { dayOf, dayOfWall, wallOf, wallToDateTime } from './civil.js';
+import { isForeign } from './edit.js';
 import { isRecurring, occurrencesOf, readEvents, type EventIssue, type EventSeries, type EventSummary } from './series.js';
 import { platformZone, ZoneNames } from './zones.js';
 
@@ -45,6 +46,10 @@ export interface Occurrence extends EventSummary {
   readonly etag: string;
   /** Which VEVENT of the resource gives it: the master or an override. */
   readonly index: number;
+  /** The event within the resource. */
+  readonly uid: string;
+  /** The start that the event gives this occurrence in its own zone, moved or not: what an edit names it by (`EventTarget`). */
+  readonly original: number;
   readonly allDay: boolean;
   /** For an all-day event, midnight on its first day. */
   readonly start: Temporal.PlainDateTime;
@@ -72,7 +77,7 @@ export function eventEntryOf(collection: string, object: StoredObject, names: Zo
   try {
     const calendar = parseComponent(object.text);
     const children = calendar.children.filter((child) => child.kind === 'component');
-    const foreign = children.some(({ name }) => !sameName(name, 'VEVENT') && !sameName(name, 'VTIMEZONE'));
+    const foreign = isForeign(calendar);
     const series = readEvents(calendar, names);
     const onlyOther = children.length > 0 && children.every(({ name }) => sameName(name, 'VTIMEZONE') || COMPONENTS_BESIDE_EVENTS.some((other) => sameName(name, other)));
     return { ...base, series, foreign, unreadable: series.length === 0 && !onlyOther };
@@ -196,7 +201,7 @@ export class EventDirectory {
         for (const [position, series] of entry.series.entries()) {
           const found = occurrencesOf(series, range);
           const recurring = isRecurring(series);
-          for (const { key: name, version, allDay, start, end } of found.occurrences) {
+          for (const { key: name, original, version, allDay, start, end } of found.occurrences) {
             const from = allDay ? start : display.toWall(start);
             placed.push({
               day: dayOfWall(from),
@@ -207,6 +212,8 @@ export class EventDirectory {
                 collection: entry.collection,
                 etag: entry.etag,
                 index: version.index,
+                uid: series.uid,
+                original,
                 allDay,
                 start: wallToDateTime(from),
                 end: wallToDateTime(allDay ? end : display.toWall(end)),

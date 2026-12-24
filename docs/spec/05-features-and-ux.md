@@ -140,7 +140,7 @@ A conflict occurs when a PUT or DELETE with `If-Match` receives 412: someone els
   - Items of multi-valued fields (TEL, EMAIL, IMPP, URL, ADR, ATTENDEE, VALARM...) are matched between base and theirs by content, then by position among items of the same kind; an item the user changed but that theirs removed is a conflict. Components are identified by UID and RECURRENCE-ID.
 - **R-UX-3** Without conflicts, the merged object is saved automatically (`If-Match` with the new ETag) and the user is told that someone else's changes were merged.
 - **R-UX-4** With conflicts, a dialog lists only the conflicting fields, side by side, with "mine" or "theirs" per field and "keep both" for multi-valued properties; non-conflicting merged changes are summarised. Saving retries with the latest ETag; if the object changed again meanwhile, the process repeats.
-- **R-UX-5** If the object was deleted on the server (404 on fetch): offer to recreate it (`If-None-Match: *`) or to discard the edit.
+- **R-UX-5** If the object was deleted on the server (404 on fetch): offer to recreate it (`If-None-Match: *`) or to discard the edit. If the event is there but the occurrence being edited is not any more, offer to keep the edit as an event of its own or to discard it.
 - **R-UX-6** Nothing is ever overwritten without either a clean merge or an explicit choice.
 - **R-UX-7** A deletion refused with 412 is not retried: the user sees the current version and confirms the deletion again, which is then sent with its ETag. A deletion whose object is already gone counts as done.
 

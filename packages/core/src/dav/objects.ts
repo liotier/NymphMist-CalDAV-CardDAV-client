@@ -18,7 +18,8 @@ const CONTENT_TYPES: Readonly<Record<ObjectType, string>> = {
   vcard: 'text/vcard; charset=utf-8',
   icalendar: 'text/calendar; charset=utf-8',
 };
-const EXTENSIONS: Readonly<Record<ObjectType, string>> = { vcard: '.vcf', icalendar: '.ics' };
+/** The extension of a resource name (R-PROTO-30). */
+export const EXTENSIONS: Readonly<Record<ObjectType, string>> = { vcard: '.vcf', icalendar: '.ics' };
 const encoder = new TextEncoder();
 
 /** How an object is read. */
@@ -168,8 +169,14 @@ export async function recreateObject(transport: DavTransport, url: string | URL,
 /**
  * Deletes an object (R-PROTO-33): `DELETE` with `If-Match`. A 412 throws
  * `precondition-failed`; an object already gone (404) counts as deleted.
+ * `scheduleReply: false` asks a scheduling server not to send the organiser
+ * the refusal that deleting an invitation stands for (RFC 6638 section 8.1).
  */
-export async function deleteObject(transport: DavTransport, object: StoredObject, options: { readonly signal?: AbortSignal } = {}): Promise<void> {
+export async function deleteObject(
+  transport: DavTransport,
+  object: StoredObject,
+  options: { readonly signal?: AbortSignal; readonly scheduleReply?: boolean } = {},
+): Promise<void> {
   const url = transport.resolve(object.url);
   if (object.etag === '') {
     throw new DavError('precondition-failed', 'The stored object has no entity tag: it must be read again first', { url: url.href, method: 'DELETE' });
@@ -177,7 +184,7 @@ export async function deleteObject(transport: DavTransport, object: StoredObject
   const response = await transport.request({
     method: 'DELETE',
     url,
-    headers: { 'If-Match': object.etag },
+    headers: { 'If-Match': object.etag, ...(options.scheduleReply === false ? { 'Schedule-Reply': 'F' } : {}) },
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   });
   if (response.status === 404 || response.status === 410) return;
