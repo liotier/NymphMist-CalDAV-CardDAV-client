@@ -13,8 +13,12 @@ const HOLD_DELAY = 500;
 const HOLD_SLIP = 10;
 /** Within this distance of an edge, in pixels, the view scrolls under the entry dragged. */
 const SCROLL_EDGE = 32;
-/** How fast at most, in pixels for each frame. */
-const SCROLL_SPEED = 14;
+/** How long, in milliseconds, the pointer stays at an edge before the view scrolls: an entry that only crosses one, from the whole days to the hours, is not to find them elsewhere. */
+const SCROLL_DELAY = 300;
+/** The greatest speed, in pixels per millisecond, at the edge itself and beyond. */
+const SCROLL_SPEED = 0.85;
+/** A frame that comes later than this, in milliseconds, scrolls no further. */
+const SLOW_FRAME = 50;
 
 /** An entry on its way: where it is, and where it would go. */
 export interface Moving {
@@ -78,6 +82,8 @@ export class Mover implements ReactiveController {
   #press: Press | undefined;
   #hold: ReturnType<typeof setTimeout> | undefined;
   #frame: number | undefined;
+  /** When the pointer came to an edge that the view scrolls at, and the time of the last frame there. */
+  #edge: { readonly since: number; last: number } | undefined;
   #moving: Moving | undefined;
   #news: MoverNews | undefined;
   /** The click that ends a drag opens nothing. */
@@ -239,17 +245,25 @@ export class Mover implements ReactiveController {
     this.#place(dragged(press.entry, press.grip, press.from, place));
   }
 
-  readonly #scroll = (): void => {
+  readonly #scroll = (now: number): void => {
     const press = this.#press;
     if (press === undefined) return;
     this.#frame = requestAnimationFrame(this.#scroll);
     const area = this.#host.scrollArea(press.y);
-    if (area === undefined) return;
-    const left = speed(press.x, area.left, area.right);
-    const top = speed(press.y, area.top, area.bottom);
-    if (left === 0 && top === 0) return;
+    const across = area === undefined ? 0 : speed(press.x, area.left, area.right);
+    const down = area === undefined ? 0 : speed(press.y, area.top, area.bottom);
+    if (area === undefined || (across === 0 && down === 0)) {
+      this.#edge = undefined;
+      return;
+    }
+    this.#edge ??= { since: now, last: now };
+    // By the time that went by, whatever the rate of the screen.
+    const elapsed = Math.min(now - this.#edge.last, SLOW_FRAME);
+    this.#edge.last = now;
+    if (now - this.#edge.since < SCROLL_DELAY) return;
+    const pixels = (rate: number) => Math.sign(rate) * Math.ceil(Math.abs(rate) * elapsed);
     const { scrollLeft, scrollTop } = area.element;
-    area.element.scrollBy({ left, top, behavior: 'instant' });
+    area.element.scrollBy({ left: pixels(across), top: pixels(down), behavior: 'instant' });
     if (area.element.scrollLeft !== scrollLeft || area.element.scrollTop !== scrollTop) this.#follow();
   };
 
@@ -331,6 +345,7 @@ export class Mover implements ReactiveController {
     this.#forget();
     if (this.#frame !== undefined) cancelAnimationFrame(this.#frame);
     this.#frame = undefined;
+    this.#edge = undefined;
     window.removeEventListener('keydown', this.#escaped, { capture: true });
     if (this.#moving === undefined) return;
     this.#moving = undefined;
@@ -357,10 +372,10 @@ function gripAt(element: Element, x: number, y: number): Grip {
   return on(element.querySelector('.grip.start')) ? 'start' : 'whole';
 }
 
-/** Faster nearer to an edge, and beyond it; none in the middle. */
+/** In pixels per millisecond: faster nearer to an edge, and beyond it; none in the middle. */
 function speed(at: number, from: number, to: number): number {
   const before = from + SCROLL_EDGE - at;
   const after = at - (to - SCROLL_EDGE);
   const depth = before > 0 ? -before : Math.max(after, 0);
-  return Math.sign(depth) * Math.ceil((Math.min(Math.abs(depth), SCROLL_EDGE) / SCROLL_EDGE) * SCROLL_SPEED);
+  return Math.sign(depth) * (Math.min(Math.abs(depth), SCROLL_EDGE) / SCROLL_EDGE) * SCROLL_SPEED;
 }

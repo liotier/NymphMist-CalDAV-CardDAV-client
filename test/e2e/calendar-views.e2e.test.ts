@@ -467,6 +467,26 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
       await page.close();
     });
 
+    it('does not scroll while an entry only crosses the edge, on its way from the whole days to an hour', async () => {
+      const page = await open('view=week&day=2027-03-04');
+      const from = await spot(page, '.long [data-entry="conference"]');
+      const to = await at(page, '2027-03-03', 9.1);
+      const head = await spot(page, '.top', 0.5, 1);
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, head.y - 5);
+      await page.mouse.move(to.x, head.y + 6);
+      await page.evaluate(async () => {
+        for (let frame = 0; frame < 4; frame += 1) await new Promise(requestAnimationFrame);
+      });
+      await page.mouse.move(to.x, to.y);
+      // On the screen: the browser scrolls by itself for the row that the whole days lose, and the hours stay in place.
+      expect(Math.abs((await at(page, '2027-03-03', 9.1)).y - to.y)).toBeLessThan(2);
+      await page.mouse.up();
+      expect((await said(page)).moved).toMatch(/^conference 2027-03-03T09:00/u);
+      await page.close();
+    });
+
     it('moves an entry with Alt and the arrow keys, says where it goes, and waits for Enter (R-UX-10, R-UX-11)', async () => {
       const page = await open('view=week&day=2027-03-04');
       await focusOn(page, 'lunch');
