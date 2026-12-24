@@ -46,7 +46,7 @@
 
 ## 2.3 Elements
 
-Custom elements named `nm-*`, for example `nm-sign-in`, `nm-calendar` (toolbar, search, views, chosen event), `nm-event-view`, `nm-event-editor`, `nm-collection-list`, `nm-contacts` (search, groups, list and view), `nm-contact-list`, `nm-contact-view`, `nm-contact-editor`, `nm-conflict-dialog`, `nm-import-dialog`. The list is indicative; the elements are specified with the milestones. The views that `nm-calendar` shows are the `calendar-weeks`, `calendar-days`, `calendar-agenda`, `calendar-results` and `calendar-picker` of the calendar library (R-ARCH-10).
+Custom elements named `nm-*`, for example `nm-sign-in`, `nm-calendar` (toolbar, search, views, chosen event), `nm-event-view`, `nm-event-editor`, `nm-collection-list`, `nm-contacts` (search, groups, list and view), `nm-contact-list`, `nm-contact-view`, `nm-contact-editor`, `nm-conflict-dialog`, `nm-import-dialog`, `nm-preferences`. The list is indicative; the elements are specified with the milestones. The views that `nm-calendar` shows are the `calendar-weeks`, `calendar-days`, `calendar-agenda`, `calendar-results` and `calendar-picker` of the calendar library (R-ARCH-10).
 
 `nm-calendar` takes a `Session`, and its host may add controls to it through two slots, `toolbar` and `side` (the shell puts the refresh and the list of collections there). It scrolls inside the height its host gives it; where the host lets it grow with the page, as the shell does when narrow, `--nm-calendar-size` sets the height of the view. Its property `day` is the day it is on, and `nm-day-change` (detail: `day`, a `Temporal.PlainDate`) tells the host when the user moves: the shell keeps it to find the same days again after a visit to the contacts.
 
@@ -68,7 +68,7 @@ Custom elements named `nm-*`, for example `nm-sign-in`, `nm-calendar` (toolbar, 
 |---|---|---|
 | Credentials | Memory and `sessionStorage`, for the lifetime of the tab ([security](06-security.md) R-SEC-10, [ADR 0014](../decisions/0014-credentials-for-the-tab-lifetime.md)) | A reload does not sign the user out; browsers may write `sessionStorage` to disk for session restore, an accepted exposure; never on any server of ours |
 | Cached collections and objects | IndexedDB, per server and user, kept by default (R-SEC-43) | Fast start, offline reading; a cache only, never the source of truth |
-| User preferences | On the DAV server (dead property on the principal or a dedicated collection), local fallback | Follow the user across browsers; survive corporate storage wiping |
+| User preferences | On the DAV server (dead properties of the principal, R-PROTO-50), with a local copy that is the only one where the server refuses them | Follow the user across browsers; survive corporate storage wiping |
 | Deployment configuration | Static `config.json` served with the application | Set by the administrator; contains no secret |
 
 - **R-ARCH-7** Losing the local cache never loses data: everything in it can be rebuilt from the server, except unsaved edits, which the user is warned about before leaving the page.

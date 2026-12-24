@@ -160,7 +160,7 @@ describe.each(targets)('$label', (target) => {
       return label?.querySelector('input')?.checked === false;
     });
 
-    await (await two.page.waitForSelector('nm-shell >>> .account button'))?.click();
+    await (await two.page.waitForSelector('nm-shell >>> .account .sign-out'))?.click();
     await signInForm(two.page);
     await (await two.page.waitForSelector('nm-shell >>> .forget button'))?.click();
     await two.page.waitForFunction(() =>

@@ -39,7 +39,7 @@ export default defineConfig({
           name: 'e2e',
           include: ['test/e2e/**/*.e2e.test.ts'],
           environment: 'node',
-          setupFiles: [TEMPORAL],
+          setupFiles: [TEMPORAL, './test/e2e/no-preferences.ts'],
           globalSetup: [SERVER_STACK],
           fileParallelism: false,
           testTimeout: 60_000,

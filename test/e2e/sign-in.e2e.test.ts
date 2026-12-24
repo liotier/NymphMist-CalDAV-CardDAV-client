@@ -81,7 +81,7 @@ describe.each(targets)('$label', (target) => {
     await page.reload({ waitUntil: 'load' });
     expect((await outcome(page)).collections).toEqual(ALICE_COLLECTIONS);
 
-    const button = await page.waitForSelector('nm-shell >>> .account button');
+    const button = await page.waitForSelector('nm-shell >>> .account .sign-out');
     await button?.click();
     await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-sign-in:not([reauthenticate])') != null);
     expect(await page.evaluate(() => sessionStorage.length)).toBe(0);

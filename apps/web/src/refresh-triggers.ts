@@ -11,9 +11,6 @@
  * a browser.
  */
 
-/** The default interval of R-PROTO-20. */
-export const REFRESH_INTERVAL_MS = 2 * 60 * 1000;
-
 /**
  * Visibility and focus often change together, and a user switching
  * windows changes them often: a refresh this recent makes another
@@ -32,13 +29,13 @@ export interface TriggerEnvironment {
 }
 
 export interface TriggerOptions {
-  readonly intervalMs?: number;
+  readonly intervalMs: number;
   readonly minimumGapMs?: number;
 }
 
-/** Starts the triggers; returns the function that stops them. */
-export function startRefreshTriggers(environment: TriggerEnvironment, refresh: () => void, options: TriggerOptions = {}): () => void {
-  const intervalMs = options.intervalMs ?? REFRESH_INTERVAL_MS;
+/** Starts the triggers; returns the function that stops them. Whoever refreshes only when asked starts none. */
+export function startRefreshTriggers(environment: TriggerEnvironment, refresh: () => void, options: TriggerOptions): () => void {
+  const { intervalMs } = options;
   const minimumGapMs = options.minimumGapMs ?? MINIMUM_GAP_MS;
   let last = environment.now();
   const visible = () => environment.document.visibilityState === 'visible';

@@ -65,6 +65,19 @@ import { MemoryCache, memoryCacheProvider, type AccountCache, type CacheProvider
 import { databaseName } from '../sync/indexeddb-store.js';
 import type { StoreChange, StoredObject } from '../sync/store.js';
 import { refresh, type RefreshResult } from '../sync/sync.js';
+import { isRefusal, PREFERENCE_PROPERTIES, preferencesOf, writePreferences } from './preference-server.js';
+import {
+  APPLICATION_PREFERENCES,
+  changedTexts,
+  preferenceTexts,
+  readApplicationPreferences,
+  readKeptTexts,
+  readPreferenceTexts,
+  settleTexts,
+  type ApplicationPreferences,
+  type Preferences,
+  type PreferenceTexts,
+} from './preferences.js';
 import { singleTab, type TabCoordinator, type TabMessage } from './tabs.js';
 
 /**
@@ -146,6 +159,13 @@ export interface SignedIn {
   readonly eventsLoaded: boolean;
   readonly contactPreferences: ContactPreferences;
   readonly calendarPreferences: CalendarPreferences;
+  readonly applicationPreferences: ApplicationPreferences;
+  /**
+   * Where the preferences are kept (R-PROTO-50): on the server; on this
+   * browser until the server can be reached again; or on this browser
+   * alone, because the server refuses them.
+   */
+  readonly preferencesKept: 'server' | 'pending' | 'browser';
 }
 
 /** A contact read from the cache for display (5.2). */
@@ -243,6 +263,9 @@ export type SessionState =
 /** The local preference that holds the shown collections (7.3). */
 export const SHOWN_COLLECTIONS = 'shown-collections';
 
+/** The local copy of the preferences as the server last had them, from which those not yet written there are told (R-PROTO-50). */
+export const SERVER_PREFERENCES = 'server-preferences';
+
 /**
  * During a synchronisation, changes are published at most this often, the
  * first time this long after it started, so that a list of thousands of
@@ -290,6 +313,11 @@ interface Account {
   published: number;
   /** Whether the server sends invitations by itself (R-PROTO-38), asked once. */
   schedules: Promise<boolean | undefined> | undefined;
+  /** Preferences changed on this browser that the server may not have (R-PROTO-50). */
+  unkept: boolean;
+  /** They could not be written: to try again after a refresh that succeeds. */
+  waiting: boolean;
+  keeping: Promise<void> | undefined;
 }
 
 /**
@@ -393,30 +421,128 @@ export class Session {
     }
   }
 
-  /** Records the user's choices for the contact list (5.2), locally, and tells the other tabs. */
+  /** Records the user's choices for the contact list (5.2), as `#setPreferences` does. */
   async setContactPreferences(change: Partial<ContactPreferences>): Promise<void> {
-    const account = this.#account;
-    const state = this.#state;
-    if (account === undefined || state.status !== 'signed-in') {
-      return;
-    }
-    const preferences = readContactPreferences({ ...state.contactPreferences, ...change });
-    this.#update(account, (current) => ({ ...current, contactPreferences: preferences }));
-    await account.cache.setPreference(CONTACT_PREFERENCES, preferences);
-    this.#tabs.announce({ type: 'changed', cache: account.cache.name });
+    await this.#setPreferences(CONTACT_PREFERENCES, (state) => {
+      const contactPreferences = readContactPreferences({ ...state.contactPreferences, ...change });
+      return [contactPreferences, { ...state, contactPreferences }];
+    });
   }
 
   /** Records the user's choices for the calendar (5.1), likewise; `undefined` goes back to the default. */
   async setCalendarPreferences(change: Partial<CalendarPreferences>): Promise<void> {
+    await this.#setPreferences(CALENDAR_PREFERENCES, (state) => {
+      const calendarPreferences = readCalendarPreferences({ ...state.calendarPreferences, ...change });
+      return [calendarPreferences, { ...state, calendarPreferences }];
+    });
+  }
+
+  /** Records the user's choices for the application, likewise. */
+  async setApplicationPreferences(change: Partial<ApplicationPreferences>): Promise<void> {
+    await this.#setPreferences(APPLICATION_PREFERENCES, (state) => {
+      const applicationPreferences = readApplicationPreferences({ ...state.applicationPreferences, ...change });
+      return [applicationPreferences, { ...state, applicationPreferences }];
+    });
+  }
+
+  /** Makes a change of preferences: at once in the state, then on this browser, for the other tabs too, then on the server. */
+  async #setPreferences(key: string, change: (state: SignedIn) => readonly [value: unknown, state: SignedIn]): Promise<void> {
     const account = this.#account;
     const state = this.#state;
-    if (account === undefined || state.status !== 'signed-in') {
-      return;
-    }
-    const preferences = readCalendarPreferences({ ...state.calendarPreferences, ...change });
-    this.#update(account, (current) => ({ ...current, calendarPreferences: preferences }));
-    await account.cache.setPreference(CALENDAR_PREFERENCES, preferences);
+    if (account === undefined || state.status !== 'signed-in') return;
+    const [value, next] = change(state);
+    this.#update(account, () => next);
+    await account.cache.setPreference(key, value);
     this.#tabs.announce({ type: 'changed', cache: account.cache.name });
+    void this.#keepPreferences(account);
+  }
+
+  /** The preferences on this browser. */
+  async #preferencesHere(cache: AccountCache): Promise<Preferences> {
+    return {
+      calendar: readCalendarPreferences(await cache.preference(CALENDAR_PREFERENCES)),
+      contacts: readContactPreferences(await cache.preference(CONTACT_PREFERENCES)),
+      application: readApplicationPreferences(await cache.preference(APPLICATION_PREFERENCES)),
+      shown: readShown(await cache.preference(SHOWN_COLLECTIONS)),
+    };
+  }
+
+  /**
+   * Settles, at sign-in, the preferences of this browser and those of the
+   * server (R-PROTO-50). Texts of the server that this version does not
+   * understand count as no choice, and are left there. Nothing is written
+   * to the server here.
+   */
+  async #settlePreferences(cache: AccountCache, principal: URL, server: PreferenceTexts): Promise<{ readonly preferences: Preferences; readonly unkept: boolean }> {
+    const understood = preferenceTexts(readPreferenceTexts(server, principal), principal);
+    try {
+      const here = preferenceTexts(await this.#preferencesHere(cache), principal);
+      const texts = settleTexts(here, readKeptTexts(await cache.preference(SERVER_PREFERENCES)), understood);
+      const preferences = readPreferenceTexts(texts, principal);
+      if (changedTexts(here, texts).size > 0) {
+        await cache.setPreference(CALENDAR_PREFERENCES, preferences.calendar);
+        await cache.setPreference(CONTACT_PREFERENCES, preferences.contacts);
+        await cache.setPreference(APPLICATION_PREFERENCES, preferences.application);
+        if (preferences.shown !== undefined) await cache.setPreference(SHOWN_COLLECTIONS, [...preferences.shown]);
+        this.#tabs.announce({ type: 'changed', cache: cache.name });
+      }
+      await cache.setPreference(SERVER_PREFERENCES, understood);
+      return { preferences, unkept: changedTexts(understood, texts).size > 0 };
+    } catch {
+      // Unreadable cache: what the server has is all there is.
+      return { preferences: readPreferenceTexts(understood, principal), unkept: false };
+    }
+  }
+
+  /**
+   * Writes to the server the preferences that it does not have yet
+   * (R-PROTO-50): after each change, and after a refresh when they could
+   * not be written before. Changes made meanwhile are written in turn.
+   */
+  #keepPreferences(account: Account): Promise<void> {
+    account.unkept = true;
+    account.keeping ??= (async () => {
+      try {
+        while (account.unkept && !account.ended.signal.aborted) {
+          account.unkept = false;
+          await this.#keepOnce(account);
+        }
+      } finally {
+        account.keeping = undefined;
+      }
+    })();
+    return account.keeping;
+  }
+
+  async #keepOnce(account: Account): Promise<void> {
+    const state = this.#state;
+    // Refused once, they are not offered again before the next sign-in.
+    if (state.status !== 'signed-in' || state.preferencesKept === 'browser') return;
+    const principal = state.principal.url;
+    const { cache } = account;
+    const { signal } = account.ended;
+    try {
+      // One tab at a time compares, writes and notes what the server has.
+      await this.#tabs.exclusive(`${cache.name}:preferences`, async () => {
+        signal.throwIfAborted();
+        const here = preferenceTexts(await this.#preferencesHere(cache), principal);
+        const known = readKeptTexts(await cache.preference(SERVER_PREFERENCES)) ?? {};
+        const changes = changedTexts(known, here);
+        if (changes.size === 0) return;
+        await writePreferences(account.transport, principal, known, changes, signal);
+        await cache.setPreference(SERVER_PREFERENCES, here);
+      });
+      this.#update(account, (current) => ({ ...current, preferencesKept: 'server' }));
+    } catch (error) {
+      if (signal.aborted) return;
+      const failure = asDavError(error);
+      const refused = isRefusal(failure);
+      this.#update(account, (current) => ({ ...current, preferencesKept: refused ? 'browser' : 'pending' }));
+      if (failure.kind === 'unauthorized') this.#refusedPassword(account);
+      // Tried again after the next refresh that succeeds, which tells that
+      // the server is back; a request that makes it fail would again (500).
+      account.waiting = !refused && failure.status !== 500;
+    }
   }
 
   /** A collection as last listed, if the account is signed in. */
@@ -1117,11 +1243,13 @@ export class Session {
     try {
       const transport = this.#transport(credentials);
       const start = options.start === undefined ? undefined : [transport.resolve(options.start)];
-      const discovery = await discover(transport, { signal: attempt.signal, ...(start === undefined ? {} : { candidates: start }) });
+      const discovery = await discover(transport, {
+        signal: attempt.signal,
+        properties: PREFERENCE_PROPERTIES,
+        ...(start === undefined ? {} : { candidates: start }),
+      });
       const cache = await this.#openCache(credentials.username);
-      const shown = readShown(await cache.preference(SHOWN_COLLECTIONS).catch(() => undefined));
-      const contactPreferences = readContactPreferences(await cache.preference(CONTACT_PREFERENCES).catch(() => undefined));
-      const calendarPreferences = readCalendarPreferences(await cache.preference(CALENDAR_PREFERENCES).catch(() => undefined));
+      const { preferences, unkept } = await this.#settlePreferences(cache, discovery.principal.url, preferencesOf(discovery.properties));
       if (attempt.signal.aborted) {
         cache.close();
         return this.#state;
@@ -1142,6 +1270,9 @@ export class Session {
         queue: Promise.resolve(),
         published: 0,
         schedules: undefined,
+        unkept: false,
+        waiting: unkept,
+        keeping: undefined,
       };
       this.#account = account;
       this.#set({
@@ -1149,14 +1280,16 @@ export class Session {
         username: credentials.username,
         principal: discovery.principal,
         collections: discovery.collections,
-        shown,
+        shown: preferences.shown,
         sync: { running: false, lastSuccess: undefined, error: undefined },
         revision: 0,
         reauthentication: undefined,
         contactsLoaded: false,
         eventsLoaded: false,
-        contactPreferences,
-        calendarPreferences,
+        contactPreferences: preferences.contacts,
+        calendarPreferences: preferences.calendar,
+        applicationPreferences: preferences.application,
+        preferencesKept: 'server',
       });
       void this.#serial(account, () => this.#loadDirectories(account, 'all'));
       void this.refresh();
@@ -1222,7 +1355,7 @@ export class Session {
     return account.refreshing;
   }
 
-  /** Records the user's choice of collections (7.3), locally, and synchronises those newly shown. */
+  /** Records the user's choice of collections (7.3), as the other preferences, and synchronises those newly shown. */
   async setShown(keys: Iterable<string>): Promise<void> {
     const account = this.#account;
     if (account === undefined) {
@@ -1234,6 +1367,7 @@ export class Session {
       return;
     }
     this.#tabs.announce({ type: 'changed', cache: account.cache.name });
+    void this.#keepPreferences(account);
     // Hidden collections leave the views at once; those shown again come
     // back from the cache before the refresh brings them up to date.
     if (this.#dropHidden(account)) {
@@ -1360,6 +1494,10 @@ export class Session {
     if (changed) {
       this.#tabs.announce({ type: 'changed', cache: account.cache.name });
     }
+    if (account.waiting) {
+      account.waiting = false;
+      void this.#keepPreferences(account);
+    }
   }
 
   /** A change written by the refresh: the directory follows, and progress is published now and then (9.4). */
@@ -1461,11 +1599,13 @@ export class Session {
     const shown = readShown(await account.cache.preference(SHOWN_COLLECTIONS).catch(() => undefined));
     const stored = await account.cache.preference(CONTACT_PREFERENCES).catch(() => undefined);
     const calendar = await account.cache.preference(CALENDAR_PREFERENCES).catch(() => undefined);
+    const application = await account.cache.preference(APPLICATION_PREFERENCES).catch(() => undefined);
     this.#update(account, (state) => ({
       ...state,
       shown: shown ?? state.shown,
       contactPreferences: stored === undefined ? state.contactPreferences : readContactPreferences(stored),
       calendarPreferences: calendar === undefined ? state.calendarPreferences : readCalendarPreferences(calendar),
+      applicationPreferences: application === undefined ? state.applicationPreferences : readApplicationPreferences(application),
       revision: state.revision + 1,
     }));
     await this.#serial(account, () => this.#loadDirectories(account, 'all'));

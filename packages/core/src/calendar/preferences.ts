@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-// The user's choices for the calendar (5.1), kept locally until
-// preferences live on the server (R-PROTO-50).
+// The user's choices for the calendar (5.1), which the server keeps with
+// the other preferences (R-PROTO-50).
 
 export type CalendarViewName = 'month' | 'weeks' | 'week' | 'day' | 'agenda';
 

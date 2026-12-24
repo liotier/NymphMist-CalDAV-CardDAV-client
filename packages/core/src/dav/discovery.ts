@@ -128,6 +128,8 @@ export function vcardAccept(collection: Pick<CollectionInfo, 'addressData'>): st
 export interface Discovery {
   readonly principal: Principal;
   readonly collections: readonly CollectionInfo[];
+  /** What the principal says of the properties asked for besides (`DiscoverOptions.properties`). */
+  readonly properties: MultiStatusResponse;
 }
 
 export interface DiscoverOptions {
@@ -136,16 +138,18 @@ export interface DiscoverOptions {
    * case.
    */
   readonly candidates?: readonly (string | URL)[];
+  /** Properties to read on the principal besides its own, in the same request. */
+  readonly properties?: readonly XmlName[];
   readonly signal?: AbortSignal;
 }
 
 /** The whole of discovery: principal, home sets, collections. */
 export async function discover(transport: DavTransport, options: DiscoverOptions = {}): Promise<Discovery> {
   const principalUrl = await findPrincipal(transport, options);
-  const principal = await readPrincipal(transport, principalUrl, options.signal);
+  const { principal, response } = await askPrincipal(transport, principalUrl, options.properties ?? [], options.signal);
   const homes = uniqueUrls([...principal.calendarHomes, ...principal.addressbookHomes]);
   const collections = await listCollections(transport, homes, options.signal);
-  return { principal, collections };
+  return { principal, collections, properties: response };
 }
 
 /**
@@ -207,10 +211,19 @@ export async function findPrincipal(transport: DavTransport, options: DiscoverOp
 
 /** Reads the principal's home sets and addresses (3.3 step 3). */
 export async function readPrincipal(transport: DavTransport, url: URL, signal?: AbortSignal): Promise<Principal> {
+  return (await askPrincipal(transport, url, [], signal)).principal;
+}
+
+async function askPrincipal(
+  transport: DavTransport,
+  url: URL,
+  others: readonly XmlName[],
+  signal: AbortSignal | undefined,
+): Promise<{ readonly principal: Principal; readonly response: MultiStatusResponse }> {
   const status = await transport.propfind(
     url,
     '0',
-    [PROPERTY.calendarHomeSet, PROPERTY.addressbookHomeSet, PROPERTY.displayName, PROPERTY.calendarUserAddressSet, PROPERTY.principalUrl],
+    [PROPERTY.calendarHomeSet, PROPERTY.addressbookHomeSet, PROPERTY.displayName, PROPERTY.calendarUserAddressSet, PROPERTY.principalUrl, ...others],
     withSignal(signal),
   );
   const response = status.responses.find((r) => sameResource(r.url, url)) ?? status.responses[0];
@@ -227,12 +240,15 @@ export async function readPrincipal(transport: DavTransport, url: URL, signal?: 
   };
   const addresses = response.prop(PROPERTY.calendarUserAddressSet);
   return {
-    url: principal,
-    displayName: nonEmpty(response.text(PROPERTY.displayName)),
-    calendarHomes: homes(PROPERTY.calendarHomeSet),
-    addressbookHomes: homes(PROPERTY.addressbookHomeSet),
-    calendarUserAddresses:
-      addresses === undefined ? [] : childrenNamed(addresses, D('href')).map((href) => textOf(href).trim()).filter((href) => href !== ''),
+    principal: {
+      url: principal,
+      displayName: nonEmpty(response.text(PROPERTY.displayName)),
+      calendarHomes: homes(PROPERTY.calendarHomeSet),
+      addressbookHomes: homes(PROPERTY.addressbookHomeSet),
+      calendarUserAddresses:
+        addresses === undefined ? [] : childrenNamed(addresses, D('href')).map((href) => textOf(href).trim()).filter((href) => href !== ''),
+    },
+    response,
   };
 }
 

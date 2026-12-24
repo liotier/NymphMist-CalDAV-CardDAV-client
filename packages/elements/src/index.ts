@@ -52,6 +52,7 @@ export { NmContactView } from './nm-contact-view.js';
 export { NmContacts } from './nm-contacts.js';
 export { checkSize, type ImportReader, readOnPage } from './import-reader.js';
 export { NmImportDialog } from './nm-import-dialog.js';
+export { NmPreferences } from './nm-preferences.js';
 export { NmSignIn, PROGRESS_DELAY_MS } from './nm-sign-in.js';
 export { NmSourceLink } from './nm-source-link.js';
 export { NmSyncStatus } from './nm-sync-status.js';

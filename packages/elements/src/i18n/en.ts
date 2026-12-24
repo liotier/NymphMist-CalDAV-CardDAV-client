@@ -21,6 +21,7 @@ export const en = {
   'shell.sections': 'Sections',
   'shell.section.calendar': 'Calendar',
   'shell.section.contacts': 'Contacts',
+  'shell.preferences': 'Preferences…',
   'shell.forget': 'Forget data on this browser',
   'shell.forget.hint': 'Erases the calendars and contacts kept on this browser, and signs out every tab of this application. Advisable on a shared computer.',
   'shell.forget.done': 'The data kept on this browser was erased.',
@@ -302,6 +303,21 @@ one {{{$count} was not tried. Import the same file again to go on: what is alrea
 .match $count
 one {{Exported to {$file}, without {$count} item that cannot be read.}}
 * {{Exported to {$file}, without {$count} items that cannot be read.}}`,
+
+  'preferences.heading': 'Preferences',
+  'preferences.refresh': 'Refresh the calendars and contacts',
+  'preferences.refresh.every': `.input {$minutes :number}
+.match $minutes
+1 {{Every minute}}
+60 {{Every hour}}
+one {{Every {$minutes} minute}}
+* {{Every {$minutes} minutes}}`,
+  'preferences.refresh.never': 'Only when I ask',
+  'preferences.kept.server':
+    'Your server keeps these preferences, the display options of the calendar and of the contacts, and the choice of the collections shown: they follow you to any browser where you sign in.',
+  'preferences.kept.pending': 'The last changes could not be written to your server yet. This browser keeps them, and writes them there later.',
+  'preferences.kept.browser': 'Your server does not keep preferences. They stay on this browser, and are lost with its data.',
+  'preferences.close': 'Close',
 
   'sync.refresh': 'Refresh',
   'sync.progress': 'Refreshing…',
@@ -1051,6 +1067,7 @@ export const EN_EXAMPLES: Readonly<Partial<Record<MessageKey, Readonly<Record<st
   'alarm.after-start': { duration: '15 minutes' },
   'alarm.before-end': { duration: '15 minutes' },
   'alarm.after-end': { duration: '15 minutes' },
+  'preferences.refresh.every': { minutes: 5 },
   'recurrence.daily': { interval: 2 },
   'recurrence.weekly': { interval: 2 },
   'recurrence.weekly-on': { interval: 2, days: 'Monday, Friday' },

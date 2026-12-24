@@ -365,4 +365,20 @@ export {
   type SignInOptions,
   type SyncStatus,
 } from './session/session.js';
+export { PREFERENCE_PROPERTIES, PREFERENCES_NAMESPACE } from './session/preference-server.js';
+export {
+  APPLICATION_PREFERENCES,
+  changedTexts,
+  DEFAULT_APPLICATION_PREFERENCES,
+  DEFAULT_PREFERENCES,
+  preferenceTexts,
+  readApplicationPreferences,
+  readPreferenceTexts,
+  SETTING_NAMES,
+  settleTexts,
+  type ApplicationPreferences,
+  type Preferences,
+  type PreferenceTexts,
+  type SettingName,
+} from './session/preferences.js';
 export { readTabMessage, singleTab, webTabs, type TabCoordinator, type TabMessage } from './session/tabs.js';

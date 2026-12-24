@@ -10,7 +10,7 @@ import type { ContactKind, StructuredName } from './vcard.js';
 export type NameOrder = 'formatted' | 'given-first' | 'family-first';
 export type SortOrder = 'family' | 'given' | 'display';
 
-/** The user's choices for the contact list (5.2), kept locally until preferences live on the server (R-PROTO-50). */
+/** The user's choices for the contact list (5.2), which the server keeps with the other preferences (R-PROTO-50). */
 export interface ContactPreferences {
   /** FN as written, "Marie Salomea Curie", or "Curie, Marie Salomea". */
   readonly nameOrder: NameOrder;

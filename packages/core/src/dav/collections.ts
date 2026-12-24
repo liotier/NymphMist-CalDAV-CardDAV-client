@@ -15,6 +15,7 @@ import { type CollectionInfo, PROPERTY } from './discovery.js';
 import { DavError, kindForStatus } from './errors.js';
 import { hrefKey, sameResource } from './href.js';
 import { isSuccess, type MultiStatus, type MultiStatusResponse } from './multistatus.js';
+import { patchProperties, propertiesRefused } from './properties.js';
 import { calendarQueryBody } from './requests.js';
 import type { DavResponse, DavTransport } from './transport.js';
 import { childNamed, clark, NS, serialiseXml, xml, type XmlElementSpec, type XmlName } from './xml.js';
@@ -131,19 +132,6 @@ export async function createCollection(transport: DavTransport, kind: Collection
   }
 }
 
-/** The status of each property of a PROPPATCH response that did not succeed, by Clark name. */
-function refusedProperties(response: DavResponse, transport: DavTransport): Map<string, number> {
-  const refused = new Map<string, number>();
-  for (const entry of transport.multiStatus(response).responses) {
-    if (entry.status !== undefined && !isSuccess(entry.status)) refused.set('', entry.status);
-    for (const propstat of entry.propstats) {
-      if (isSuccess(propstat.status)) continue;
-      for (const element of propstat.properties) refused.set(clark({ ns: element.namespaceURI ?? '', name: element.localName ?? '' }), propstat.status);
-    }
-  }
-  return refused;
-}
-
 /**
  * Renames or recolours a collection (RFC 4918 section 9.2). PROPPATCH
  * is atomic: a 207 whose property statuses are not all successes changed
@@ -153,15 +141,9 @@ function refusedProperties(response: DavResponse, transport: DavTransport): Map<
  */
 export async function updateCollection(transport: DavTransport, kind: CollectionKind, url: URL, change: CollectionChange, options: RequestOptions = {}): Promise<CollectionWrite> {
   const set = properties(kind, change);
-  const remove = change.color === null ? [xml(COLOR[kind])] : [];
+  const remove = change.color === null ? [COLOR[kind]] : [];
   if (set.length === 0 && remove.length === 0) return { colorKept: true };
-  const body = xml(D('propertyupdate'), [
-    ...(set.length === 0 ? [] : [xml(D('set'), [xml(D('prop'), set)])]),
-    ...(remove.length === 0 ? [] : [xml(D('remove'), [xml(D('prop'), remove)])]),
-  ]);
-  const response = await transport.request({ method: 'PROPPATCH', url, body: serialiseXml(body), ...options });
-  if (response.status === 200 || response.status === 204) return { colorKept: true };
-  const refused = refusedProperties(response, transport);
+  const refused = await patchProperties(transport, url, set, remove, options);
   if (refused.size === 0) return { colorKept: true };
   const color = clark(COLOR[kind]);
   const colorRefused = refused.get(color);
@@ -170,8 +152,7 @@ export async function updateCollection(transport: DavTransport, kind: Collection
     if (change.displayName !== undefined) await updateCollection(transport, kind, url, { displayName: change.displayName }, options);
     return { colorKept: false };
   }
-  const [, status] = [...refused].find(([, code]) => code !== 424) ?? [...refused][0] ?? ['', 500];
-  throw new DavError(kindForStatus(status), `PROPPATCH answered ${String(status)} for a property`, { url: url.href, method: 'PROPPATCH', status });
+  throw propertiesRefused(refused, url);
 }
 
 /** What a collection holds: what deleting it would lose (R-PROTO-40, R-PROTO-42). */

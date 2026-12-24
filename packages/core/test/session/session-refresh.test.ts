@@ -350,6 +350,10 @@ describe('Collections shown (7.3)', () => {
 
     await s.setShown([WORK]);
     expect(signedIn(s.state).shown).toEqual(new Set([WORK]));
+    // This server keeps no preferences (R-PROTO-50), which session-preferences.test.ts is about.
+    await vi.waitFor(() => {
+      expect(signedIn(s.state).preferencesKept).toBe('browser');
+    });
     server.state.cards = { ann: '9' };
     server.state.events = { meeting: '2' };
     server.requests.length = 0;

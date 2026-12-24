@@ -617,7 +617,7 @@ describe.each(targets)('$label', (target) => {
     await dialogText(page, 'editor', 'Discard');
     await press(page, 'Keep editing');
     expect(await values(page, 'Title')).toEqual({ Title: 'Unfinished' });
-    await (await page.waitForSelector('nm-shell >>> .account button'))?.click();
+    await (await page.waitForSelector('nm-shell >>> .account .sign-out'))?.click();
     await dialogText(page, 'editor', 'Discard');
     await press(page, 'Keep editing');
     await contacts();

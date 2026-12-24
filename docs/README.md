@@ -48,6 +48,11 @@ Architecture Decision Records: one decision per file, with context, the decision
 | [0016](decisions/0016-vcard-version-negotiation.md) | vCard version asked of the server: 4.0 where advertised | Accepted |
 | [0017](decisions/0017-uid-of-new-vcards.md) | UID of new vCards: a bare UUID, declared as text in 4.0 | Accepted |
 | [0018](decisions/0018-own-recurrence-expansion.md) | Recurrence expanded by our own code, checked against an independent reference | Accepted |
+| [0019](decisions/0019-preferences-as-dead-properties.md) | Preferences: one dead property of the principal for each setting | Accepted |
+
+## Namespace (`ns/`)
+
+- [Properties](ns/index.md) - the preferences that NymphMist keeps on the server: the page at the address of their XML namespace.
 
 ## Research (`research/`)
 

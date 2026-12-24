@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { indexedDbCacheProvider, Session, webTabs } from '@nymphmist/core';
-import { type DayChangeDetail, domXmlParser, type MapLinks, Messages, type NmCalendar, type NmContacts, type NmImportDialog, SessionController } from '@nymphmist/elements';
+import { DEFAULT_APPLICATION_PREFERENCES, indexedDbCacheProvider, Session, webTabs } from '@nymphmist/core';
+import { type DayChangeDetail, domXmlParser, type MapLinks, Messages, type NmCalendar, type NmContacts, type NmImportDialog, type NmPreferences, SessionController } from '@nymphmist/elements';
 import { css, html, LitElement, nothing } from 'lit';
 import { type AppConfig, type ConfigLoad, DEFAULT_TITLE, loadConfig } from './config.js';
 import { tabCredentialStore } from './credential-store.js';
@@ -37,7 +37,7 @@ function sectionOf(hash: string): Section | undefined {
  *
  * The session keeps its data in IndexedDB and coordinates with the other
  * tabs (2.5, R-ARCH-8); the shell refreshes it on the triggers of
- * R-PROTO-20, asks for the password again over the current screen after a
+ * R-PROTO-20, at the interval that the user chose, asks for the password again over the current screen after a
  * 401 (R-SIGN-10), and offers to forget the data kept on this browser
  * (R-SIGN-11).
  *
@@ -176,7 +176,8 @@ export class NmShell extends LitElement {
   declare section: Section | undefined;
   readonly #messages = new Messages();
   readonly #session = new SessionController(this);
-  #stopTriggers: (() => void) | undefined;
+  /** The triggers that run, and the minutes between their refreshes. */
+  #triggers: { readonly minutes: number; readonly stop: () => void } | undefined;
   /** Where the user was in the calendar, to find it again after the contacts. */
   #day: Temporal.PlainDate | undefined;
   #maps: { readonly config: AppConfig; readonly links: MapLinks } | undefined;
@@ -195,15 +196,15 @@ export class NmShell extends LitElement {
     if (this.state.kind === 'starting') {
       void this.#start();
     } else {
-      this.#startTriggers();
+      this.#followTriggers();
     }
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     window.removeEventListener('hashchange', this.#addressChanged);
-    this.#stopTriggers?.();
-    this.#stopTriggers = undefined;
+    this.#triggers?.stop();
+    this.#triggers = undefined;
   }
 
   protected override willUpdate(): void {
@@ -219,6 +220,7 @@ export class NmShell extends LitElement {
       this.section = undefined;
       this.#day = undefined;
     }
+    this.#followTriggers();
   }
 
   protected override updated(): void {
@@ -252,16 +254,22 @@ export class NmShell extends LitElement {
       importLimits: load.config.importLimits,
     });
     this.state = { kind: 'ready', config: load.config };
-    this.#startTriggers();
     await this.session.resume();
   }
 
-  #startTriggers(): void {
-    const session = this.session;
-    if (session === undefined || this.#stopTriggers !== undefined) {
+  /** Refreshes at the interval that the user chose (R-PROTO-20); 0 is for whoever refreshes by hand. */
+  #followTriggers(): void {
+    const { session } = this;
+    const state = this.#session.state;
+    if (session === undefined || !this.isConnected) return;
+    const { refreshMinutes: minutes } = state?.status === 'signed-in' ? state.applicationPreferences : DEFAULT_APPLICATION_PREFERENCES;
+    if (this.#triggers?.minutes === minutes) return;
+    this.#triggers?.stop();
+    if (minutes === 0) {
+      this.#triggers = { minutes, stop: () => undefined };
       return;
     }
-    this.#stopTriggers = startRefreshTriggers(
+    const stop = startRefreshTriggers(
       {
         document,
         window,
@@ -272,7 +280,9 @@ export class NmShell extends LitElement {
         now: () => Date.now(),
       },
       () => void session.refresh(),
+      { intervalMs: minutes * 60_000 },
     );
+    this.#triggers = { minutes, stop };
   }
 
   #workspace(): boolean {
@@ -328,6 +338,7 @@ export class NmShell extends LitElement {
                 .locale=${this.state.config.defaults.locale ?? undefined}
                 .timeZone=${this.state.config.defaults.timeZone ?? undefined}
               ></nm-import-dialog>
+              <nm-preferences .session=${this.session} .messages=${t}></nm-preferences>
             `
           : html`
               <nm-sign-in .session=${this.session} .messages=${t}></nm-sign-in>
@@ -371,6 +382,10 @@ export class NmShell extends LitElement {
       <nm-collection-list .session=${this.session} .messages=${t} @nm-import-request=${this.#import}></nm-collection-list>
       <nm-contacts .session=${this.session} .messages=${t} .mapLinks=${this.#mapLinks(config)}></nm-contacts>
     `;
+  }
+
+  #showPreferences(): void {
+    this.renderRoot.querySelector<NmPreferences>('nm-preferences')?.show();
   }
 
   #import(): void {
@@ -422,7 +437,8 @@ export class NmShell extends LitElement {
         ${state.reauthentication !== undefined && this.dismissed
           ? html`<button type="button" @click=${this.#reopen}>${t.format('reauth.heading')}</button>`
           : nothing}
-        <button type="button" @click=${this.#signOut}>${t.format('shell.sign-out')}</button>
+        <button type="button" class="preferences" @click=${this.#showPreferences}>${t.format('shell.preferences')}</button>
+        <button type="button" class="sign-out" @click=${this.#signOut}>${t.format('shell.sign-out')}</button>
       </div>
     `;
   }

@@ -14,7 +14,7 @@
 import { hrefKey } from '../dav/href.js';
 import type { CollectionState, StoreChange, StoredObject, SyncStore } from './store.js';
 
-/** Local values that are not synchronised: first-run choices (7.3), until preferences live on the server (R-PROTO-50). */
+/** Local values: the copy of the user's preferences, which the server keeps where it can (R-PROTO-50). */
 export interface PreferenceStore {
   preference(key: string): Promise<unknown>;
   setPreference(key: string, value: unknown): Promise<void>;

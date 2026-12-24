@@ -27,10 +27,19 @@ export interface Interception {
   readonly connectTo?: string;
 }
 
+/** What stands in the list of methods for a change of preferences, which writes to the principal and to no collection (R-PROTO-50). */
+export const PREFERENCES = 'PROPPATCH of the preferences';
+
+const principals = new Set(referenceServer().accounts.map(({ principal }) => principal));
+
+function methodOf(request: HTTPRequest): string {
+  return request.method() === 'PROPPATCH' && principals.has(new URL(request.url()).pathname) ? PREFERENCES : request.method();
+}
+
 /** Records the methods of every request, and applies an interception. */
 export function prepare(methods: string[], interception: Interception = {}): (page: Page) => Promise<void> {
   return async (page) => {
-    page.on('request', (request) => methods.push(request.method()));
+    page.on('request', (request) => methods.push(methodOf(request)));
     if (interception.config === undefined && interception.dav === undefined && interception.connectTo === undefined) {
       return;
     }
