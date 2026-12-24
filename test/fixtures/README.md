@@ -8,6 +8,7 @@
 | `recurrence/` | Recurring events: the examples of RFC 5545 section 3.8.5.3 (`rfc5545-examples.ics`), and time zones, clock changes, EXDATE, RDATE and overrides (`cases.ics`). `expected.json` holds the occurrences that an independent implementation finds in them, in `corpus/` and in `seed/`, and those of rules drawn at random; `test/reference/occurrences.py` writes it, never a person | `packages/core/test/calendar/` (R-DATA-25), `test/integration/recurrence-reference.integration.test.ts` |
 | `recorded/` | Responses captured verbatim from Radicale through the reference proxy ([its README](recorded/README.md)) | replay tests of discovery and of the ctag fallback, `packages/core/test/sync/` |
 | `seed/` | Data written to the test servers at the start of each integration and end-to-end run ([its README](seed/README.md)) | `test/servers/` |
+| `thunderbird/` | Files exchanged with Thunderbird (below) | `packages/core/test/io/thunderbird.test.ts` (R-DATA-43) |
 
 Every `.ics` and `.vcf` file has CRLF line endings and is kept byte for byte (`.gitattributes`). Names, addresses, telephone numbers and identifiers are invented, and no test contacts any of them. An invented number may still belong to someone, so none of them should ever be dialled.
 
@@ -52,3 +53,7 @@ The objects in `corpus/` were written for this project. Each is modelled on what
 | `android-21.vcf` | Android | vCard 2.1: several cards, `X-ANDROID-CUSTOM`, base64 without indentation, a card without a name, one that names nobody, an `AGENT` |
 | `windows-1252.vcf` | older exports | accents, typographic quotes and a euro sign in Windows-1252 |
 | `broken.vcf` | - | two versions of one contact, missing FN, N and UID, a broken line, vCard 5.0, a file cut short |
+
+## Files that Thunderbird wrote
+
+`thunderbird/` holds the only files here that another program really wrote. `given.ics` and `given.vcf` are exports by NymphMist of the events and contacts of `corpus/`, `import/` and `recurrence/`; Thunderbird 153.9.0 ESR imported them on 2026-12-24, then exported them as `exported.ics` and `exported.vcf`, by the functions behind its menus. They show how it rewrites what it is given: defaults left out, lists cut into several properties, commas escaped in URIs, and what it does not keep.

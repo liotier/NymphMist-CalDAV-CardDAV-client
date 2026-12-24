@@ -174,12 +174,20 @@ describe('contentKey', () => {
 
   it('sees through what servers rewrite', () => {
     expect(key(card('a', 'A', 'X-ANDROID-CUSTOM:relation\\;Regina\\;14', 'TEL;type=home;type=PREF:1'))).toBe(key(card('a', 'A', 'TEL;TYPE=pref,home:1', 'X-ANDROID-CUSTOM:relation;Regina;14')));
-    expect(key(card('a', 'A', 'NOTE:a\\;b'))).not.toBe(key(card('a', 'A', 'NOTE:a;b')));
+    expect(key(card('a', 'A', 'ORG:a\\;b'))).not.toBe(key(card('a', 'A', 'ORG:a;b')));
+  });
+
+  it('sees through what Thunderbird rewrites when it exports a calendar or an address book', () => {
+    const alarm = (trigger: string): string[] => ['BEGIN:VALARM', 'ACTION:DISPLAY', trigger, 'END:VALARM'];
+    const ours = event('a', 'One, two', 'RRULE:FREQ=WEEKLY;UNTIL=20270127T133000Z;INTERVAL=1;BYDAY=WE;WKST=MO', 'CATEGORIES:Reading,Fun', 'EXDATE;TZID=Europe/Paris:20270402T080000,20270404T080000', ...alarm('TRIGGER;RELATED=START;VALUE=DURATION:-P1D'));
+    const theirs = event('a', 'One\\, two', 'CATEGORIES:Fun', 'CATEGORIES:Reading', 'EXDATE;TZID=Europe/Paris:20270404T080000', 'EXDATE;TZID=Europe/Paris:20270402T080000', 'RRULE:FREQ=WEEKLY;BYDAY=WE;UNTIL=20270127T133000Z', ...alarm('TRIGGER:-P1D'));
+    expect(key(calendar(theirs))).toBe(key(calendar(ours)));
+    expect(key(card('a', 'A', 'BDAY;VALUE=DATE:1980-02-29', 'GEO:geo:46.77\\,-71.28', 'TEL:tel:+33600000001'))).toBe(key(card('a', 'A', 'BDAY:1980-02-29', 'GEO:geo:46.77,-71.28', 'TEL;VALUE=uri:tel:+33600000001')));
   });
 
   it('tells real differences', () => {
     const base = calendar(event('a', 'A', 'LOCATION:Here'));
-    for (const other of [event('a', 'B', 'LOCATION:Here'), event('b', 'A', 'LOCATION:Here'), event('a', 'A'), event('a', 'A', 'LOCATION;LANGUAGE=en:Here'), event('a', 'A', 'LOCATION:Here', 'BEGIN:VALARM', 'TRIGGER:-PT5M', 'END:VALARM')]) {
+    for (const other of [event('a', 'B', 'LOCATION:Here'), event('b', 'A', 'LOCATION:Here'), event('a', 'A'), event('a', 'A', 'LOCATION;LANGUAGE=en:Here'), event('a', 'A', 'LOCATION:Here', 'BEGIN:VALARM', 'TRIGGER:-PT5M', 'END:VALARM'), event('a', 'A', 'LOCATION:Here', 'CATEGORIES:a')]) {
       expect(key(calendar(other))).not.toBe(key(base));
     }
   });
