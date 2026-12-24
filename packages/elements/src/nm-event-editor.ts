@@ -72,7 +72,7 @@ import { formStyles } from './form-styles.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
 import { LeaveGuard } from './leave-guard.js';
-import { type Notice, noticePanel, operate, type Operating } from './operation.js';
+import { type Notice, noticePanel, operate, type Operating, withoutChoicesOn } from './operation.js';
 import { SessionController } from './session-controller.js';
 import { zonesByArea } from './time-zones.js';
 
@@ -1024,7 +1024,7 @@ export class NmEventEditor extends LitElement implements Operating {
     const complete = conflicts.every(({ operation }) => choices.has(operation));
     return html`<dialog class="conflict" aria-labelledby="question-heading" aria-describedby="question-explanation" @cancel=${this.#backToEditing}>
       <h3 id="question-heading">${t.format('event-editor.conflict.heading')}</h3>
-      <p id="question-explanation">${t.format('conflict.explanation')}</p>
+      <p id="question-explanation">${t.format(edit.choices === undefined ? 'conflict.explanation' : 'conflict.again')}</p>
       ${conflicts.map((conflict) => {
         const { operation, field, mine, several } = conflict;
         const said = (side: 'mine' | 'theirs') => conflictText(conflict, side, draft.time, t, formats, this.timeZone ?? browserTimeZone());
@@ -1121,8 +1121,8 @@ export class NmEventEditor extends LitElement implements Operating {
         return;
       }
       case 'conflict':
-        // Choices made on an earlier version hold where that field did not change again.
-        this.question = { kind: 'conflict', edit, theirs: outcome.theirs, conflicts: outcome.conflicts, choices: edit.choices ?? new Map() };
+        // A choice that no longer holds is a conflict again, to be made anew: the user has not seen that value yet.
+        this.question = { kind: 'conflict', edit, theirs: outcome.theirs, conflicts: outcome.conflicts, choices: withoutChoicesOn(outcome.conflicts, edit.choices) };
         return;
       case 'drops':
         this.question = { kind: 'drops', edit, theirs: outcome.theirs, count: outcome.count };

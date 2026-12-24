@@ -356,6 +356,8 @@ function resolve(
   const pairs = matchItems(base.alarms, theirs.alarms, sameAlarm);
   operations.forEach((operation, n) => {
     const choice = choices.get(n);
+    // Given up, whatever the other version says by now.
+    if (choice === 'theirs') return;
     if (operation.kind === 'category') {
       resolved.push(operation);
       return;
@@ -386,7 +388,7 @@ function resolve(
       resolved.push(current === undefined ? add : { ...operation, ordinal: current.origin, before: current });
     } else if (choice === 'both') {
       if (after !== undefined) resolved.push(add);
-    } else if (choice === undefined) {
+    } else {
       conflicts.push({ operation: n, field: 'alarms', base: before, mine: after, theirs: current, several: true });
     }
   });

@@ -24,6 +24,7 @@ import {
   recreateVersion,
   SAVE_ATTEMPTS,
   saveVersion,
+  standingChoices,
   type DeleteOptions,
   type MoveOptions,
   type MoveOutcome,
@@ -31,7 +32,7 @@ import {
 } from '../dav/writes.js';
 import { parseComponent, serialise } from '../model/content-line.js';
 import type { StoredObject } from '../sync/store.js';
-import type { EventDraft, EventOperation } from './draft.js';
+import { sameAlarm, sameValue, type EventDraft, type EventOperation } from './draft.js';
 import {
   deleteEvent,
   endsBefore,
@@ -67,7 +68,7 @@ export interface EventEdit {
 
 /** Why nothing was written; `theirs` is the version that the answer is about. */
 export type EventRefusal =
-  /** The user must choose (R-UX-4). */
+  /** The user must choose, for the first time or again (R-UX-4). */
   | { readonly status: 'conflict'; readonly conflicts: readonly EventConflict[] }
   /** The occurrence, or the event in the object, is not there any more (R-UX-5). */
   | { readonly status: 'gone' }
@@ -101,11 +102,29 @@ type AppliedEdit =
   | { readonly status: 'unchanged' }
   | { readonly status: 'refused'; readonly refusal: EventRefusal };
 
+/** Whether two conflicts of one operation show the same value of the other version. */
+function sameTheirs(a: EventConflict, b: EventConflict): boolean {
+  if (a.field === 'alarms' && b.field === 'alarms' && a.theirs !== undefined && b.theirs !== undefined) return sameAlarm(a.theirs, b.theirs);
+  return sameValue(a.theirs, b.theirs);
+}
+
+/** The user's choices, as far as they hold on `target` (R-UX-4). */
+function choicesOn({ base, theirs, choices, ...edit }: EventEdit, target: StoredObject, write: EventWrite): ReadonlyMap<number, EventChoice> {
+  if (choices === undefined || choices.size === 0) return new Map();
+  if (theirs?.text === target.text) return choices;
+  const from = parseComponent(base.text);
+  const conflicts = (version: StoredObject | undefined): readonly EventConflict[] => {
+    const replayed = version === undefined ? undefined : replayEvent(from, parseComponent(version.text), edit, write);
+    return replayed?.status === 'replayed' ? replayed.conflicts : [];
+  };
+  return standingChoices(choices, conflicts(theirs), conflicts(target), sameTheirs);
+}
+
 function applyEdit(edit: EventEdit, target: StoredObject, write: EventWrite): AppliedEdit {
   const base = parseComponent(edit.base.text);
   const calendar = target.text === edit.base.text ? base : parseComponent(target.text);
   if (isForeign(calendar)) return { status: 'refused', refusal: { status: 'foreign' } };
-  const replayed = replayEvent(base, calendar, edit, write, edit.choices);
+  const replayed = replayEvent(base, calendar, edit, write, choicesOn(edit, target, write));
   if (replayed.status === 'gone') return { status: 'refused', refusal: { status: 'gone' } };
   if (replayed.conflicts.length > 0) return { status: 'refused', refusal: { status: 'conflict', conflicts: replayed.conflicts } };
   if (replayed.dropped > (edit.mayDrop ?? 0)) return { status: 'refused', refusal: { status: 'drops', count: replayed.dropped } };

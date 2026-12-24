@@ -48,6 +48,7 @@ import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
 import { LeaveGuard } from './leave-guard.js';
 import { PROGRESS_DELAY_MS } from './nm-sign-in.js';
+import { withoutChoicesOn } from './operation.js';
 import { drawRegion, encodePhoto, initialCrop, loadPicture, MAX_ZOOM, moved, workingCopy, zoomed, zoomOf, type Crop, type Size } from './photo-editing.js';
 import { SessionController } from './session-controller.js';
 
@@ -89,6 +90,8 @@ type Phase =
       readonly theirs: StoredObject;
       readonly conflicts: readonly Conflict[];
       readonly choices: ReadonlyMap<number, Choice>;
+      /** The contact changed once more while the user was choosing. */
+      readonly again: boolean;
     }
   | { readonly kind: 'deleted'; readonly edit: ContactEdit };
 
@@ -910,7 +913,7 @@ export class NmContactEditor extends LitElement {
     };
     return html`<dialog aria-labelledby="conflict-heading" aria-describedby="conflict-explanation" @cancel=${this.#backToEditing}>
       <h3 id="conflict-heading">${t.format('conflict.heading')}</h3>
-      <p id="conflict-explanation">${t.format('conflict.explanation')}</p>
+      <p id="conflict-explanation">${t.format(phase.again ? 'conflict.again' : 'conflict.explanation')}</p>
       ${phase.conflicts.map((conflict) => {
         const name = `conflict-${String(conflict.operation)}`;
         const radio = (choice: Choice, text: string, value?: ItemValue) =>
@@ -1067,7 +1070,8 @@ export class NmContactEditor extends LitElement {
           this.#saved({ id: editing.id, merged: outcome.merged, stale: outcome.written.status === 'stale' });
           return;
         case 'conflict':
-          this.phase = { kind: 'conflict', edit, theirs: outcome.theirs, conflicts: outcome.conflicts, choices: new Map(choices ?? []) };
+          // A choice that no longer holds is a conflict again, to be made anew: the user has not seen that value yet.
+          this.phase = { kind: 'conflict', edit, theirs: outcome.theirs, conflicts: outcome.conflicts, choices: withoutChoicesOn(outcome.conflicts, choices), again: choices !== undefined };
           return;
         case 'deleted':
           this.phase = { kind: 'deleted', edit };

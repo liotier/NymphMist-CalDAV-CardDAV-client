@@ -596,6 +596,8 @@ export function replay(
     const property = upper(operation.property);
     const several = !SINGLE_PROPERTIES.has(property);
     const choice = choices.get(n);
+    // Given up, whatever the other version says by now.
+    if (choice === 'theirs') return;
     const conflict = (theirs: ItemValue | undefined): void => {
       conflicts.push({
         operation: n,
@@ -634,7 +636,7 @@ export function replay(
         } else if (choice === 'mine') {
           if (found === undefined) plan.add(property, operation.after);
           else plan.change(found, operation.after);
-        } else if (choice === 'both' && several) {
+        } else if (several) {
           plan.add(property, operation.after);
         }
         return;

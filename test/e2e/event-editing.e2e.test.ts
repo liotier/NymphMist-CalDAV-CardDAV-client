@@ -531,6 +531,14 @@ describe.each(targets)('$label', (target) => {
     await retype(page, 'Title', 'My review');
     await press(page, 'Save');
     await (await field(page, 'Yours: My review')).click();
+    // It changes once more before the choice is sent: the user has not seen that title, and is asked again.
+    await otherClient(REVIEW, 'SUMMARY:Board', 'SUMMARY:Board and staff');
+    await press(page, 'Save with these choices');
+    const again = await dialogText(page, 'editor', 'once more');
+    expect(again).toContain('Elsewhere: Board and staff');
+    expect(await page.evaluate(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot?.querySelector('nm-event-editor')?.shadowRoot?.querySelectorAll('dialog input:checked').length)).toBe(0);
+    expect((await onServer(REVIEW)).text).toContain('SUMMARY:Board and staff');
+    await (await field(page, 'Yours: My review')).click();
     await press(page, 'Save with these choices');
     await notice(page, 'The event was saved, with the changes someone else made meanwhile.');
     expect((await onServer(REVIEW)).text).toContain('SUMMARY:My review');

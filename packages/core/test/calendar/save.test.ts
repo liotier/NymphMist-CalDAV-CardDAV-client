@@ -106,6 +106,58 @@ describe('saveEvent', () => {
     expect(server.objects.get(PATH)?.text).toContain('SUMMARY:Mine');
   });
 
+  it('asks again when the field in question changed once more while the user chose (R-UX-4, R-UX-6)', async () => {
+    const { transport, base, server, requests } = setup();
+    server.put(PATH, DAILY.replace('Stand-up', 'Theirs'));
+    const mine = edit(base, all, { summary: 'Mine' });
+    const first = await saveEvent(transport, mine, write);
+    if (first.status !== 'conflict') throw new Error(first.status);
+    const chosen: EventEdit = { ...mine, theirs: first.theirs, choices: new Map([[0, 'mine']]) };
+    const later = DAILY.replace('Stand-up', 'Later still');
+    server.put(PATH, later);
+    const second = await saveEvent(transport, chosen, write);
+    expect(second).toMatchObject({ status: 'conflict', conflicts: [{ field: 'summary', mine: 'Mine', theirs: 'Later still' }] });
+    expect(server.objects.get(PATH)?.text).toBe(later);
+    if (second.status !== 'conflict') return;
+    // Another field changed: the choice holds, and that change is kept.
+    server.put(PATH, later.replace('Room 1', 'Room 2'));
+    expect(await saveEvent(transport, { ...chosen, theirs: second.theirs }, write)).toMatchObject({ status: 'saved', merged: true });
+    expect(server.objects.get(PATH)?.text).toContain('SUMMARY:Mine\r\nLOCATION:Room 2');
+    expect(requests().filter((request) => request.startsWith('PUT'))).toHaveLength(4);
+  });
+
+  it('gives up a field for good where the user chose theirs, whatever becomes of it (R-UX-4)', async () => {
+    const { transport, base, server } = setup();
+    server.put(PATH, DAILY.replace('Stand-up', 'Theirs').replace('Room 1', 'Room 2'));
+    const mine = edit(base, all, { summary: 'Mine', location: 'Room 3' });
+    const first = await saveEvent(transport, mine, write);
+    expect(first).toMatchObject({ status: 'conflict', conflicts: [{ field: 'summary' }, { field: 'location' }] });
+    if (first.status !== 'conflict') return;
+    const chosen: EventEdit = { ...mine, theirs: first.theirs, choices: new Map([[0, 'theirs'], [1, 'mine']]) };
+    // The title goes back to what it was, which "Mine" would then replace without anyone seeing.
+    server.put(PATH, DAILY.replace('Room 1', 'Room 2'));
+    expect(await saveEvent(transport, chosen, write)).toMatchObject({ status: 'saved' });
+    expect(server.objects.get(PATH)?.text).toContain('SUMMARY:Stand-up\r\nLOCATION:Room 3');
+  });
+
+  it('keeps a choice about an alarm that only changed its place, not its time (R-UX-4)', async () => {
+    const alarm = (trigger: string): string => ['BEGIN:VALARM', 'ACTION:DISPLAY', `TRIGGER:${trigger}`, 'DESCRIPTION:D', 'END:VALARM', ''].join('\r\n');
+    const holding = (...triggers: string[]): string => DAILY.replace('END:VEVENT', `${triggers.map(alarm).join('')}END:VEVENT`);
+    const { transport, base, server } = setup(holding('-PT15M'));
+    server.put(PATH, holding('-PT30M'));
+    const [held] = openDraft(parseComponent(base.text), all, write)?.alarms ?? [];
+    if (held === undefined) throw new Error('No alarm');
+    const mine = edit(base, all, { alarms: [{ ...held, trigger: { kind: 'relative', to: 'start', offset: { days: 0, seconds: -300 } } }] });
+    const first = await saveEvent(transport, mine, write);
+    if (first.status !== 'conflict') throw new Error(first.status);
+    const chosen: EventEdit = { ...mine, theirs: first.theirs, choices: new Map([[0, 'mine']]) };
+    server.put(PATH, holding('-PT30M', '-P1D'));
+    expect(await saveEvent(transport, chosen, write)).toMatchObject({ status: 'saved' });
+    expect(server.objects.get(PATH)?.text.match(/TRIGGER.*/gu)).toEqual(['TRIGGER:-PT5M', 'TRIGGER:-P1D']);
+    server.put(PATH, holding('-PT45M'));
+    expect(await saveEvent(transport, chosen, write)).toMatchObject({ status: 'conflict', conflicts: [{ field: 'alarms', theirs: { trigger: { offset: { seconds: -2700 } } } }] });
+  });
+
   it('says that the event was deleted, and re-creates it when asked (R-UX-5)', async () => {
     const { transport, base, server, starts } = setup();
     server.remove(PATH);
@@ -264,6 +316,18 @@ describe('an occurrence and those that follow, in two objects (R-DATA-25)', () =
     expect(await saveEvent(transport, review(base), write)).toMatchObject({ status });
     expect(server.objects.has(TAIL)).toBe(false);
     expect(server.objects.get(PATH)?.text).toBe(text);
+  });
+
+  it('follow no choice made on a value that has changed since (R-UX-4)', async () => {
+    const { transport, base, server } = setup();
+    server.put(PATH, DAILY.replace('Stand-up', 'Theirs'));
+    const first = await saveEvent(transport, review(base), write);
+    if (first.status !== 'conflict') throw new Error(first.status);
+    const later = DAILY.replace('Stand-up', 'Later still');
+    server.put(PATH, later);
+    expect(await saveEvent(transport, { ...review(base), theirs: first.theirs, choices: new Map([[0, 'mine']]) }, write)).toMatchObject({ status: 'conflict', conflicts: [{ theirs: 'Later still' }] });
+    expect(server.objects.get(PATH)?.text).toBe(later);
+    expect(server.objects.has(TAIL)).toBe(false);
   });
 
   it('tell when the half could not be taken back', async () => {

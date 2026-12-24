@@ -643,6 +643,7 @@ one {{It leaves the group {$groups}, which belongs to {$book}.}}
 
   'conflict.heading': 'Someone else changed this contact',
   'conflict.explanation': 'These fields were changed both here and elsewhere since you started. Choose what to keep for each.',
+  'conflict.again': 'Someone changed these fields once more while you were choosing. Nothing was saved yet: choose again.',
   'conflict.kept': `.input {$count :number}
 .match $count
 0 {{The changes made elsewhere to other fields are kept.}}

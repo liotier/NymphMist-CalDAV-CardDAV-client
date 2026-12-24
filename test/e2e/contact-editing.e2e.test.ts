@@ -414,15 +414,26 @@ describe.each(targets)('$label', (target) => {
     expect(text).toContain('Someone else changed this contact');
     expect(text).toContain('Yours: +33 6 00 00 00 12 (mobile)');
     expect(text).toContain('Elsewhere: +33 6 00 00 00 22 (mobile)');
-    const save = await button(page, 'Save with these choices');
-    expect(await save.evaluate((b) => b.disabled)).toBe(true);
-    const mine = await page.waitForFunction(() => {
-      const editor = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot?.querySelector('nm-contact-editor')?.shadowRoot;
-      return [...(editor?.querySelectorAll('dialog label') ?? [])].find((label) => label.textContent.includes('Yours:'))?.querySelector('input') ?? false;
-    });
-    await (mine as ElementHandle<HTMLInputElement>).click();
-    await page.waitForFunction((b) => !b.disabled, {}, save);
-    await save.click();
+    const chooseMine = async (): Promise<void> => {
+      const save = await button(page, 'Save with these choices');
+      expect(await save.evaluate((b) => b.disabled)).toBe(true);
+      const mine = await page.waitForFunction(() => {
+        const editor = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot?.querySelector('nm-contact-editor')?.shadowRoot;
+        return [...(editor?.querySelectorAll('dialog label') ?? [])].find((label) => label.textContent.includes('Yours:'))?.querySelector('input') ?? false;
+      });
+      await (mine as ElementHandle<HTMLInputElement>).click();
+      await page.waitForFunction((b) => !b.disabled, {}, save);
+      await save.click();
+    };
+    // It changes once more before the choice is sent: the user has not seen that number, and is asked again.
+    await otherClient(HENRI, 'TEL;TYPE=CELL:+33 6 00 00 00 22', 'TEL;TYPE=CELL:+33 6 00 00 00 32');
+    await chooseMine();
+    await page.waitForFunction(() =>
+      document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot?.querySelector('nm-contact-editor')?.shadowRoot?.querySelector('dialog')?.textContent.includes('once more'),
+    );
+    expect(await dialogText(page)).toContain('Elsewhere: +33 6 00 00 00 32 (mobile)');
+    expect((await onServer(HENRI)).text).toContain('+33 6 00 00 00 32');
+    await chooseMine();
     await notice(page, 'Saved. Changes made elsewhere meanwhile were merged with yours.');
 
     const lines = (await onServer(HENRI)).text.split('\r\n');

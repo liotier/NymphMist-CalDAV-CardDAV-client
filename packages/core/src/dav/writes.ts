@@ -54,6 +54,33 @@ export interface VersionEdit<Refusal> {
   readonly apply: (target: StoredObject, merged: boolean) => Applied<Refusal>;
 }
 
+/**
+ * The user's choices that still hold on a version newer than the one they
+ * were made on (R-UX-4). "theirs" gives up the user's own change, whatever
+ * the other version becomes. "mine" and "both" were said of a value that the
+ * user saw: where another has taken its place, they fall, and the user is
+ * asked again, else a value nobody chose against would go (R-UX-6).
+ *
+ * @param seen the conflicts of the version that the choices were made on
+ * @param now those of the newer version
+ * @param same whether two conflicts of one operation show the same other value
+ */
+export function standingChoices<Choice extends string, Conflict extends { readonly operation: number }>(
+  choices: ReadonlyMap<number, Choice>,
+  seen: readonly Conflict[],
+  now: readonly Conflict[],
+  same: (a: Conflict, b: Conflict) => boolean,
+): ReadonlyMap<number, Choice> {
+  const known = new Map(seen.map((conflict) => [conflict.operation, conflict]));
+  const fallen = new Set(
+    now.flatMap((conflict) => {
+      const before = known.get(conflict.operation);
+      return before !== undefined && same(before, conflict) ? [] : [conflict.operation];
+    }),
+  );
+  return new Map([...choices].filter(([operation, choice]) => choice === 'theirs' || !fallen.has(operation)));
+}
+
 export function isPreconditionFailed(error: unknown): boolean {
   return error instanceof DavError && error.kind === 'precondition-failed';
 }

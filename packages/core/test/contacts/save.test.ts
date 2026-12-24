@@ -128,6 +128,32 @@ describe('saveContact (R-PROTO-31, R-UX-2 to R-UX-6)', () => {
     expect(object.text).toContain('+44 20 0000 0003');
   });
 
+  it('asks again when the field in question changed once more while the user chose (R-UX-4, R-UX-6)', async () => {
+    const { server, transport, base } = setup();
+    server.put(PATH, CARD.replace('NOTE:Analyst', 'NOTE:Poet'));
+    const mine = edit(base, note('Mathematician'));
+    const first = await saveContact(transport, mine, WRITE);
+    if (first.status !== 'conflict') throw new Error(first.status);
+    const later = CARD.replace('NOTE:Analyst', 'NOTE:Translator');
+    server.put(PATH, later);
+    const chosen = { ...mine, choices: new Map([[0, 'mine' as const]]) };
+    const second = await saveContact(transport, { ...chosen, theirs: first.theirs }, WRITE);
+    expect(second).toMatchObject({ status: 'conflict', conflicts: [{ property: 'NOTE', theirs: { parts: [['Translator']] } }] });
+    expect(server.objects.get(PATH)?.text).toBe(later);
+    if (second.status !== 'conflict') return;
+    expect(saved(await saveContact(transport, { ...chosen, theirs: second.theirs }, WRITE)).object.text).toContain('NOTE:Mathematician');
+  });
+
+  it('asks again when the item in question was removed while the user chose (R-UX-4)', async () => {
+    const { server, transport, base } = setup();
+    server.put(PATH, CARD.replace('+44 20 0000 0001', '+44 20 0000 0007'));
+    const mine = edit(base, phone('+44 20 0000 0009'));
+    const first = await saveContact(transport, mine, WRITE);
+    if (first.status !== 'conflict') throw new Error(first.status);
+    server.put(PATH, CARD.replace(/^TEL.*0001\r\n/mu, ''));
+    expect(await saveContact(transport, { ...mine, theirs: first.theirs, choices: new Map([[0, 'both']]) }, WRITE)).toMatchObject({ status: 'conflict', conflicts: [{ property: 'TEL', theirs: undefined }] });
+  });
+
   it('reports new conflicts when the newer version contradicts another operation', async () => {
     const { server, transport, base } = setup();
     server.put(PATH, CARD.replace('NOTE:Analyst', 'NOTE:Poet'));

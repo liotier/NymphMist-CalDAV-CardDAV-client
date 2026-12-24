@@ -16,6 +16,7 @@ import {
   recreateVersion,
   SAVE_ATTEMPTS,
   saveVersion,
+  standingChoices,
   type DeleteOutcome,
   type MoveOptions,
   type MoveOutcome,
@@ -31,6 +32,7 @@ import {
   editOperations,
   newContact,
   replay,
+  sameItem,
   stamp,
   type Choice,
   type Conflict,
@@ -74,6 +76,15 @@ export type SaveOutcome =
 
 export type SaveOptions = WriteOptions;
 
+/** The user's choices, as far as they hold on `target` (R-UX-4). */
+function choicesOn({ base, operations, choices, theirs }: ContactEdit, target: StoredObject): ReadonlyMap<number, Choice> {
+  if (choices === undefined || choices.size === 0) return new Map();
+  if (theirs?.text === target.text) return choices;
+  const from = parseComponent(base.text);
+  const conflicts = (version: StoredObject | undefined): readonly Conflict[] => (version === undefined ? [] : replay(from, parseComponent(version.text), operations).conflicts);
+  return standingChoices(choices, conflicts(theirs), conflicts(target), (a, b) => (a.theirs === undefined || b.theirs === undefined ? a.theirs === b.theirs : sameItem(a.theirs, b.theirs)));
+}
+
 function versionEdit(edit: ContactEdit, write: WriteStamp): VersionEdit<readonly Conflict[]> {
   const base = parseComponent(edit.base.text);
   return {
@@ -82,7 +93,7 @@ function versionEdit(edit: ContactEdit, write: WriteStamp): VersionEdit<readonly
     theirs: edit.theirs,
     apply(target, merged) {
       if (!merged) return { status: 'write', text: serialise(editContact(base, edit.operations, write)) };
-      const { card, conflicts, changed } = replay(base, parseComponent(target.text), edit.operations, edit.choices);
+      const { card, conflicts, changed } = replay(base, parseComponent(target.text), edit.operations, choicesOn(edit, target));
       if (conflicts.length > 0) return { status: 'refused', refusal: conflicts };
       return changed ? { status: 'write', text: serialise(stamp(card, write)) } : { status: 'unchanged' };
     },

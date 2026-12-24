@@ -81,3 +81,9 @@ export function noticePanel(t: Messages, { notice, working }: Operating): Templa
     ${progress}
   </div>`;
 }
+
+/** The choices made so far without those on `conflicts`, which are to be made, or made anew (R-UX-4). */
+export function withoutChoicesOn<Choice>(conflicts: readonly { readonly operation: number }[], choices: ReadonlyMap<number, Choice> = new Map()): ReadonlyMap<number, Choice> {
+  const open = new Set(conflicts.map(({ operation }) => operation));
+  return new Map([...choices].filter(([operation]) => !open.has(operation)));
+}

@@ -6,7 +6,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { eventOperations, wallClockIn, type DraftTime, type EventDraft } from '../../src/calendar/draft.js';
+import { eventOperations, wallClockIn, type DraftTime, type EventDraft, type SingleField } from '../../src/calendar/draft.js';
 import { deleteEvent, editScopes, newEvent, openDraft, replayEvent, type EventChoice, type EventTarget, type EventWrite } from '../../src/calendar/edit.js';
 import type { RepeatPattern } from '../../src/calendar/pattern.js';
 import { occurrencesOf, readEvents, type EventSeries } from '../../src/calendar/series.js';
@@ -232,22 +232,127 @@ describe('an event that does not repeat', () => {
 describe('the corpus (R-DATA-3)', () => {
   const files = readdirSync(new URL('corpus/', FIXTURES)).filter((file) => file.endsWith('.ics')).sort();
 
-  it.each(files)('%s: every line outside the edited fields is unchanged', (file) => {
-    const text = readFileSync(new URL(`corpus/${file}`, FIXTURES), 'utf8');
-    const events = text.replaceAll(/\r?\n/gu, '\r\n');
-    for (const { uid, master } of seriesOf(events)) {
-      if (master === undefined) continue;
-      const target: EventTarget = { uid, original: undefined, scope: 'all' };
-      const draft = draftOf(events, target);
+  const read = (file: string): string => readFileSync(new URL(`corpus/${file}`, FIXTURES), 'utf8').replaceAll(/\r?\n/gu, '\r\n');
+
+  /** A content line as written, folds included, after the components that hold it: `VCALENDAR/VEVENT/VALARM/TRIGGER:...`. */
+  function contentLines(text: string): string[] {
+    const path: string[] = [];
+    return text.split(/\r\n(?![ \t])/u).map((line) => {
+      const [, keyword, name] = /^(BEGIN|END):(.*)$/u.exec(line) ?? [];
+      if (keyword === 'BEGIN' && name !== undefined) path.push(name);
+      const placed = `${path.join('/')}/${line}`;
+      if (keyword === 'END') path.pop();
+      return placed;
+    });
+  }
+  const nameOf = (line: string): string => /^[^:;]*/u.exec(line)?.[0] ?? '';
+  /** What every write maintains (R-DATA-9), but the revision number. */
+  const MAINTAINED = ['VCALENDAR/PRODID', 'VCALENDAR/VEVENT/DTSTAMP', 'VCALENDAR/VEVENT/LAST-MODIFIED'];
+
+  /** The lines of a version, in order, without those of the named properties. */
+  function others(text: string, names: readonly string[]): string[] {
+    const left = new Set([...MAINTAINED, ...names.map((name) => `VCALENDAR/VEVENT/${name}`)]);
+    return contentLines(text).filter((line) => !left.has(nameOf(line)));
+  }
+
+  /**
+   * A change of each field that holds one value, with the properties that it
+   * may touch: its own, those that repeat it (R-DATA-28), and SEQUENCE where
+   * the change makes a revision (R-DATA-9).
+   */
+  const CHANGES: { readonly [Field in Exclude<SingleField, 'participation' | 'repeat'>]: { readonly value: (draft: EventDraft) => EventDraft[Field]; readonly names: readonly string[] } } = {
+    summary: { value: () => 'Edited; by, the\\test', names: ['SUMMARY'] },
+    location: { value: () => 'Room 9, "second" floor', names: ['LOCATION', 'X-APPLE-STRUCTURED-LOCATION', 'GEO'] },
+    description: { value: () => `Two lines,\nthe second ${'long '.repeat(40)}`.trim(), names: ['DESCRIPTION', 'X-ALT-DESC'] },
+    url: { value: () => 'https://example.org/edited', names: ['URL'] },
+    conference: { value: () => 'https://meet.example.org/edited', names: ['CONFERENCE'] },
+    color: { value: () => 'tomato', names: ['COLOR'] },
+    classification: { value: () => 'CONFIDENTIAL', names: ['CLASS'] },
+    transparent: { value: ({ transparent }) => !transparent, names: ['TRANSP', 'X-MICROSOFT-CDO-BUSYSTATUS', 'X-MICROSOFT-CDO-INTENDEDSTATUS'] },
+    status: { value: () => 'TENTATIVE', names: ['STATUS', 'SEQUENCE'] },
+    // A quarter of an hour later, or for whole days one day more.
+    time: {
+      value: ({ time: { start, end, ...rest } }) => (rest.allDay ? { ...rest, start, end: end.add({ days: 1 }) } : { ...rest, start: start.add({ minutes: 15 }), end: end.add({ minutes: 15 }) }),
+      names: ['DTSTART', 'DTEND', 'DURATION', 'RECURRENCE-ID', 'EXDATE', 'RDATE', 'RRULE', 'SEQUENCE'],
+    },
+  };
+  const FIELDS = Object.keys(CHANGES) as (keyof typeof CHANGES)[];
+  const changed = (draft: EventDraft, fields: readonly (keyof typeof CHANGES)[]): Partial<EventDraft> => Object.fromEntries(fields.map((field) => [field, CHANGES[field].value(draft)]));
+
+  const targets = (text: string): EventTarget[] => seriesOf(text).flatMap(({ uid, master }) => (master === undefined ? [] : [{ uid, original: undefined, scope: 'all' } as const]));
+  const withEvent = files.filter((file) => targets(read(file)).length > 0);
+
+  it('holds events of every kind', () => {
+    expect(withEvent).toHaveLength(files.length - 2);
+  });
+
+  it.each(withEvent)('%s: each field in turn, then all of them; every other line stays, in its place', (file) => {
+    const text = read(file);
+    for (const target of targets(text)) {
+      const draft = draftOf(text, target);
       // A draft written back as it is changes nothing.
-      expect(eventOperations(draft, draftOf(events, target))).toEqual([]);
-      const summary = changes(events, edit(events, target, { summary: 'Edited by the test' }).text);
-      // The parameters of the property stay.
-      expect(summary.filter((line) => line.startsWith('+')).every((line) => /^\+SUMMARY(?:;.*)?:Edited by the test$/u.test(line)), summary.join('\n')).toBe(true);
-      const removed = summary.filter((line) => line.startsWith('-'));
-      expect(removed.every((line) => /^-(?:SUMMARY|[ \t])/u.test(line)), removed.join('\n')).toBe(true);
-      const url = changes(events, edit(events, target, { url: 'https://example.org/edited' }).text);
-      expect(url.every((line) => /^[-+](?:URL|[ \t])/u.test(line)), url.join('\n')).toBe(true);
+      expect(eventOperations(draft, draftOf(text, target))).toEqual([]);
+      for (const fields of [...FIELDS.map((field) => [field]), FIELDS]) {
+        const change = changed(draft, fields);
+        const edited = edit(text, target, change).text;
+        const names = fields.flatMap((field) => CHANGES[field].names);
+        expect(others(edited, names), fields.join()).toEqual(others(text, names));
+        expect(draftOf(edited, target), fields.join()).toMatchObject(change);
+      }
+    }
+  });
+
+  it.each(withEvent)('%s: categories and alarms added, changed and removed; every other line stays, in its place', (file) => {
+    const text = read(file);
+    for (const target of targets(text)) {
+      const draft = draftOf(text, target);
+      const later = { kind: 'relative', to: 'start', offset: { days: 0, seconds: -7200 } } as const;
+
+      const added = edit(text, target, { categories: [...draft.categories, 'Edited'], alarms: [...draft.alarms, { origin: undefined, action: 'DISPLAY', trigger: later }] }).text;
+      const alarm = ['BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT2H', 'DESCRIPTION:Reminder', 'END:VALARM'].join('\r\n');
+      expect(others(added.replaceAll(`${alarm}\r\n`, ''), ['CATEGORIES'])).toEqual(others(text, ['CATEGORIES']));
+      expect(draftOf(added, target)).toMatchObject({ categories: [...draft.categories, 'Edited'], alarms: [...draft.alarms, { trigger: later }] });
+      // Removed again, what was there is there still, to the byte.
+      const again = draftOf(added, target);
+      const back = edit(added, target, { categories: draft.categories, alarms: again.alarms.slice(0, -1) }).text;
+      expect(others(back, [])).toEqual(others(text, []));
+
+      if (draft.alarms.length > 0) {
+        const moved = edit(text, target, { alarms: draft.alarms.map((item) => ({ ...item, trigger: later })) }).text;
+        const triggers = ['VALARM/TRIGGER'];
+        expect(others(moved, triggers)).toEqual(others(text, triggers));
+        expect(draftOf(moved, target).alarms.map(({ trigger }) => trigger)).toEqual(draft.alarms.map(() => later));
+      }
+      const bare = edit(text, target, { categories: [], alarms: [] }).text;
+      const kept = others(text, ['CATEGORIES']).filter((line) => !line.startsWith('VCALENDAR/VEVENT/VALARM/'));
+      expect(others(bare, ['CATEGORIES'])).toEqual(kept);
+      expect(draftOf(bare, target)).toMatchObject({ categories: [], alarms: [] });
+    }
+  });
+
+  it.each(withEvent)('%s: one occurrence of it; nothing of the rest changes', (file) => {
+    // An event that does not repeat is made to, so that every dialect goes through it.
+    const text = read(file);
+    const repeats = /^RRULE/mu.test(withoutZones(text));
+    for (const target of targets(text)) {
+      const series = repeats ? text : edit(text, target, ({ time }) => ({ repeat: weekly([time.start.dayOfWeek - 1]) })).text;
+      const [found] = seriesOf(series).filter(({ uid }) => uid === target.uid);
+      const original = found === undefined ? undefined : occurrencesOf(found, { from: found.master?.start.wall ?? 0, to: (found.master?.start.wall ?? 0) + 400 * 86400, display: PARIS }).occurrences.find(({ version }) => version.recurrenceId === undefined)?.original;
+      if (original === undefined) throw new Error('No occurrence to edit');
+      const one: EventTarget = { uid: target.uid, original, scope: 'this' };
+      const change = changed(draftOf(series, one), FIELDS);
+      const edited = edit(series, one, change).text;
+      expect(draftOf(edited, one)).toMatchObject(change);
+      // One more event, at the end; the others are as they were, DTSTAMP included.
+      const events = (value: string): string[] => value.match(/BEGIN:VEVENT\r\n[\s\S]*?END:VEVENT\r\n/gu) ?? [];
+      const fresh = events(edited).at(-1) ?? '';
+      expect(events(edited).slice(0, -1)).toEqual(events(series));
+      const product = (value: string): string => value.replace(/^PRODID.*\r\n(?:[ \t].*\r\n)*/mu, '');
+      expect(product(edited.replace(fresh, ''))).toBe(product(series));
+      // What the new event does not say anew, it says as its master does.
+      const names = [...FIELDS.flatMap((field) => CHANGES[field].names), 'RRULE', 'EXDATE', 'RDATE', 'RECURRENCE-ID', 'SEQUENCE'];
+      const wrap = (event: string): string => `BEGIN:VCALENDAR\r\n${event}`;
+      expect(others(wrap(fresh), names)).toEqual(others(wrap(events(series)[found?.master?.index ?? 0] ?? ''), names));
     }
   });
 });
@@ -296,6 +401,14 @@ describe('one occurrence (R-DATA-25)', () => {
 });
 
 describe('all occurrences (R-DATA-25)', () => {
+  it('leaves alone an override that never had the category removed from the others', () => {
+    const tagged = WEEKLY.replace('SUMMARY:Meeting', 'CATEGORIES:A\r\nSUMMARY:Meeting');
+    const { text } = edit(tagged, all, { categories: [] });
+    expect(changes(tagged, text)).toEqual(['-CATEGORIES:A']);
+    // Only the master was written: the others keep their DTSTAMP.
+    expect(text.match(/^DTSTAMP:.*/gmu)).toEqual(['DTSTAMP:20270102T030405Z', 'DTSTAMP:20260101T000000Z', 'DTSTAMP:20260101T000000Z']);
+  });
+
   it('changes the overrides where they said the same as the master, and only there', () => {
     const { text } = edit(WEEKLY, all, { summary: 'Assembly', location: 'Room 9' });
     expect(changes(WEEKLY, text)).toEqual(['-SUMMARY:Meeting', '-LOCATION:Room 1', '-SUMMARY:Meeting', '-LOCATION:Room 1', '-LOCATION:Room 1', '+SUMMARY:Assembly', '+LOCATION:Room 9', '+SUMMARY:Assembly', '+LOCATION:Room 9', '+LOCATION:Room 9']);
@@ -462,6 +575,63 @@ describe('merging into a newer version (R-UX-2 to R-UX-4)', () => {
     expect(merge(base, theirs, all, first)).toMatchObject({ conflicts: [{ field: 'alarms', theirs: undefined, several: true }] });
     const both = merge(base, theirs, all, first, new Map([[0, 'both']]));
     expect(both.status === 'replayed' && serialise(both.calendar).match(/TRIGGER.*/gu)).toEqual(['TRIGGER:-PT1H', 'TRIGGER:-PT5M']);
+  });
+
+  describe('the items of lists (9.3)', () => {
+    const alarm = (trigger: string): string => ['BEGIN:VALARM', 'ACTION:DISPLAY', `TRIGGER:${trigger}`, 'DESCRIPTION:D', 'END:VALARM', ''].join('\r\n');
+    const event = (categories: string, ...triggers: string[]): string => SINGLE.replace('X-KEEP', `${categories === '' ? '' : `CATEGORIES:${categories}\r\n`}${triggers.map(alarm).join('')}X-KEEP`);
+    const minutes = (count: number): EventDraft['alarms'][number]['trigger'] => ({ kind: 'relative', to: 'start', offset: { days: 0, seconds: -60 * count } });
+    const fresh = (count: number): EventDraft['alarms'][number] => ({ origin: undefined, action: 'DISPLAY', trigger: minutes(count) });
+    const triggers = (text: string): string[] => text.match(/(?<=^TRIGGER:).*/gmu) ?? [];
+    const outcome = (base: string, theirs: string, change: Partial<EventDraft>, choice?: EventChoice): { readonly text: string; readonly changed: boolean; readonly conflicts: readonly unknown[] } => {
+      const result = merge(base, theirs, all, change, choice === undefined ? undefined : new Map([[0, choice]]));
+      if (result.status !== 'replayed') throw new Error(result.status);
+      return { text: serialise(result.calendar), changed: result.changed, conflicts: result.conflicts };
+    };
+
+    it.each([
+      ['different categories added on both sides are both kept', 'A', 'A,B', ['A', 'C'], 'A,B,C'],
+      ['the same category added on both sides is there once', 'A', 'A,B', ['A', 'B'], 'A,B'],
+      ['a category removed here goes, and one added there stays', 'A,B', 'A,B,C', ['A'], 'A,C'],
+      ['a category removed there stays away when another is added here', 'A,B', 'A', ['A', 'B', 'C'], 'A,C'],
+      ['a category removed on both sides is no conflict', 'A,B', 'A', ['A'], 'A'],
+    ])('%s', (_, base, theirs, mine, wanted) => {
+      const { text, changed, conflicts } = outcome(event(base), event(theirs), { categories: mine });
+      expect(conflicts).toEqual([]);
+      expect(/^CATEGORIES:(.*)$/mu.exec(text)?.[1]?.trim()).toBe(wanted);
+      expect(changed).toBe(wanted !== theirs);
+    });
+
+    it('different alarms added on both sides are both kept, the same one is there once', () => {
+      const base = event('', '-PT15M');
+      const theirs = event('', '-PT15M', '-PT1H');
+      const kept = draftOf(base).alarms;
+      expect(outcome(base, theirs, { alarms: [...kept, fresh(120)] })).toMatchObject({ conflicts: [], changed: true });
+      expect(triggers(outcome(base, theirs, { alarms: [...kept, fresh(120)] }).text)).toEqual(['-PT15M', '-PT1H', '-PT2H']);
+      expect(outcome(base, theirs, { alarms: [...kept, fresh(60)] })).toMatchObject({ conflicts: [], changed: false });
+    });
+
+    it('an alarm changed on both sides is a conflict, unless to the same', () => {
+      const base = event('', '-PT15M');
+      const theirs = event('', '-PT30M');
+      const mine = (count: number): Partial<EventDraft> => ({ alarms: draftOf(base).alarms.map((item) => ({ ...item, trigger: minutes(count) })) });
+      expect(outcome(base, theirs, mine(30))).toMatchObject({ conflicts: [], changed: false });
+      const asked = outcome(base, theirs, mine(5));
+      expect(asked).toMatchObject({ changed: false, conflicts: [{ operation: 0, field: 'alarms', several: true, base: { trigger: minutes(15) }, mine: { trigger: minutes(5) }, theirs: { trigger: minutes(30) } }] });
+      expect(asked.text).toBe(theirs);
+      expect(triggers(outcome(base, theirs, mine(5), 'mine').text)).toEqual(['-PT5M']);
+      expect(outcome(base, theirs, mine(5), 'theirs')).toMatchObject({ conflicts: [], changed: false });
+      expect(triggers(outcome(base, theirs, mine(5), 'both').text)).toEqual(['-PT30M', '-PT5M']);
+    });
+
+    it('an alarm removed here and changed there is a conflict; removed on both sides, it is none', () => {
+      const base = event('', '-PT15M');
+      const theirs = event('', '-PT30M');
+      expect(outcome(base, theirs, { alarms: [] })).toMatchObject({ changed: false, conflicts: [{ field: 'alarms', mine: undefined, theirs: { trigger: minutes(30) } }] });
+      expect(triggers(outcome(base, theirs, { alarms: [] }, 'mine').text)).toEqual([]);
+      for (const choice of ['theirs', 'both'] as const) expect(outcome(base, theirs, { alarms: [] }, choice)).toMatchObject({ conflicts: [], changed: false, text: theirs });
+      expect(outcome(base, event(''), { alarms: [] })).toMatchObject({ conflicts: [], changed: false });
+    });
   });
 });
 

@@ -207,6 +207,8 @@ export function setCategory(event: Component, category: string, present: boolean
   const holds = (value: string): boolean => decodeText(value).trim() === category.trim();
   const lists = findProperties(event, 'CATEGORIES');
   if (!present) {
+    // The same event, not a copy: what is not changed is not written (R-DATA-1).
+    if (!lists.some((list) => names(list).some(holds))) return event;
     return {
       ...event,
       children: event.children.flatMap((child) => {
