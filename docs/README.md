@@ -39,11 +39,12 @@ Architecture Decision Records: one decision per file, with context, the decision
 | [0010](decisions/0010-end-to-end-test-tooling.md) | End-to-end tests: puppeteer-core over WebDriver BiDi on stock browsers; server matrix installed natively | Accepted, amended in M0b |
 | [0011](decisions/0011-single-account-per-session.md) | One account per session | Accepted |
 | [0012](decisions/0012-licence.md) | AGPL-3.0-or-later, attribution of borrowed code | Accepted |
-| [0013](decisions/0013-content-line-model.md) | Lossless content-line model; ical.js for values and recurrence | Accepted |
+| [0013](decisions/0013-content-line-model.md) | Lossless content-line model; ical.js for values and recurrence | Accepted, ical.js superseded by 0018 |
 | [0014](decisions/0014-credentials-for-the-tab-lifetime.md) | Credentials kept for the lifetime of the tab | Accepted |
 | [0015](decisions/0015-messageformat-2-catalogues.md) | Message catalogues in Unicode MessageFormat 2 | Accepted |
 | [0016](decisions/0016-vcard-version-negotiation.md) | vCard version asked of the server: 4.0 where advertised | Accepted |
 | [0017](decisions/0017-uid-of-new-vcards.md) | UID of new vCards: a bare UUID, declared as text in 4.0 | Accepted |
+| [0018](decisions/0018-own-recurrence-expansion.md) | Recurrence expanded by our own code, checked against an independent reference | Accepted |
 
 ## Research (`research/`)
 
@@ -54,3 +55,4 @@ What we learned before writing the specification, kept so that nobody has to lea
 - [Radicale notes](research/radicale.md) - the reference server's capabilities, by version.
 - [Baïkal notes](research/baikal.md) - the second server of the test matrix: installation without its installer, mount point, behaviour verified in M0b.
 - [ical.js round-trip experiment](research/icaljs-round-trip.md) - what ical.js changes in untouched objects, and why the core keeps its own content-line model.
+- [Recurrence engines compared](research/recurrence-engines.md) - ical.js, rrule, rrule-temporal and our own on 3,000 rules, and why the core expands recurrence itself.

@@ -251,6 +251,23 @@ export {
   type ContactRow,
 } from './contacts/directory.js';
 
+// Calendars, read (5.1, R-DATA-20 to R-DATA-32).
+export { RuleError, parseRule, type Frequency, type RecurrenceRule, type RuleDay } from './calendar/rule.js';
+export { type DurationValue, type TimeValue } from './calendar/values.js';
+export { platformZone, ZoneNames, type Zone } from './calendar/zones.js';
+export { type EventIssue, type EventStatus, type EventSummary } from './calendar/series.js';
+export {
+  readDetails,
+  readRecurrence,
+  type EventAlarm,
+  type EventAttachment,
+  type EventDetails,
+  type EventLink,
+  type EventRecurrence,
+  type Participant,
+} from './calendar/details.js';
+export { EventDirectory, eventEntryOf, type EventEntry, type EventQuery, type Occurrence } from './calendar/directory.js';
+
 // Session and coordination between tabs (R-ARCH-3, R-ARCH-5, R-ARCH-8).
 export {
   isSelectable,
@@ -263,6 +280,7 @@ export {
   type ContactRecord,
   type EditRefusal,
   type EditStart,
+  type EventRecord,
   type CredentialStore,
   type MembershipOutcome,
   type AddressBookDeletion,

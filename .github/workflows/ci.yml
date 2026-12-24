@@ -46,6 +46,7 @@ jobs:
     env:
       NM_REQUIRE_BAIKAL: '1'
       NM_REQUIRE_CADDY: '1'
+      NM_REQUIRE_REFERENCE: '1'
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

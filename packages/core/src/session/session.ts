@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
+import { readDetails, readRecurrence, type EventDetails, type EventRecurrence } from '../calendar/details.js';
+import { EventDirectory, type Occurrence } from '../calendar/directory.js';
 import { ContactDirectory, type ContactEntry } from '../contacts/directory.js';
 import { draftItems, type DraftItem } from '../contacts/edit.js';
 import { cardModels, groupKey, newGroupCard, withCategory, withMember, type GroupModel } from '../contacts/groups.js';
@@ -34,7 +36,7 @@ import { hrefKey } from '../dav/href.js';
 import { DavTransport, type Credentials } from '../dav/transport.js';
 import type { XmlParser } from '../dav/xml.js';
 import { createObject, writtenUrl, type Written } from '../dav/objects.js';
-import { firstProperty } from '../model/edit.js';
+import { findComponents, firstProperty } from '../model/edit.js';
 import { parseComponent, serialise } from '../model/content-line.js';
 import { sanitiseInput } from '../model/text.js';
 import { productId } from '../product.js';
@@ -117,6 +119,8 @@ export interface SignedIn {
   readonly reauthentication: Reauthentication | undefined;
   /** The contacts of the cache are in `Session.contacts`; until then, the contact list is loading. */
   readonly contactsLoaded: boolean;
+  /** The events of the cache are in `Session.events`; until then, the calendar is loading. */
+  readonly eventsLoaded: boolean;
   readonly contactPreferences: ContactPreferences;
 }
 
@@ -125,6 +129,16 @@ export interface ContactRecord {
   readonly entry: ContactEntry;
   /** `undefined` when the resource is not a readable vCard. */
   readonly contact: Contact | undefined;
+}
+
+/** An occurrence's event read from the cache for display (5.1). */
+export interface EventRecord {
+  readonly occurrence: Occurrence;
+  readonly details: EventDetails;
+  /** How the event repeats, as its master says, for an override too; `undefined` when it does not. */
+  readonly recurrence: EventRecurrence | undefined;
+  /** It may be edited: its calendar can be written, and it holds nothing but events (5.4, R-DATA-23). */
+  readonly writable: boolean;
 }
 
 /** A contact as an editor starts from (M4): the version in the cache, and its editable items. */
@@ -217,7 +231,9 @@ interface Account {
   generation: number;
   /** The contacts of the shown address books (5.2). */
   readonly directory: ContactDirectory;
-  /** Runs refreshes and loads of the directory one after the other, so that a load never undoes a refresh's changes. */
+  /** The events of the shown calendars (5.1). */
+  readonly events: EventDirectory;
+  /** Runs refreshes and loads of the directories one after the other, so that a load never undoes a refresh's changes. */
   queue: Promise<void>;
   /** When synchronisation progress was last published. */
   published: number;
@@ -269,6 +285,40 @@ export class Session {
    */
   get contacts(): ContactDirectory | undefined {
     return this.#account?.directory;
+  }
+
+  /**
+   * The events of the shown calendars (5.1), `undefined` when signed out. It
+   * changes as `contacts` does.
+   */
+  get events(): EventDirectory | undefined {
+    return this.#account?.events;
+  }
+
+  /**
+   * Reads the event of an occurrence from the cache, in full, for display;
+   * `undefined` if it is no longer there, or no longer as it was when the
+   * occurrence was computed.
+   */
+  async event(occurrence: Occurrence): Promise<EventRecord | undefined> {
+    const account = this.#account;
+    const entry = account?.events.get(occurrence.collection, occurrence.resource);
+    if (account === undefined || entry === undefined || entry.etag !== occurrence.etag) return undefined;
+    const object = await account.cache.object(occurrence.collection, occurrence.resource);
+    if (object === undefined || object.etag !== occurrence.etag) return undefined;
+    const versions = findComponents(parseComponent(object.text), 'VEVENT');
+    const event = versions[occurrence.index];
+    if (event === undefined) return undefined;
+    const uid = firstProperty(event, 'UID')?.value;
+    const master = versions.find((other) => firstProperty(other, 'UID')?.value === uid && firstProperty(other, 'RECURRENCE-ID') === undefined);
+    const state = this.#state;
+    const calendar = state.status === 'signed-in' ? state.collections.find((c) => hrefKey(c.url) === occurrence.collection) : undefined;
+    return {
+      occurrence,
+      details: readDetails(event),
+      recurrence: master === undefined ? undefined : readRecurrence(master),
+      writable: calendar !== undefined && !calendar.readOnly && !entry.foreign,
+    };
   }
 
   /** Reads a listed contact from the cache, in full, for display; `undefined` if it is no longer there. */
@@ -781,6 +831,7 @@ export class Session {
         refreshing: undefined,
         generation: 0,
         directory: new ContactDirectory(),
+        events: new EventDirectory(),
         queue: Promise.resolve(),
         published: 0,
       };
@@ -795,9 +846,10 @@ export class Session {
         revision: 0,
         reauthentication: undefined,
         contactsLoaded: false,
+        eventsLoaded: false,
         contactPreferences,
       });
-      void this.#serial(account, () => this.#loadDirectory(account, 'all'));
+      void this.#serial(account, () => this.#loadDirectories(account, 'all'));
       void this.refresh();
     } catch (error) {
       if (attempt.signal.aborted) {
@@ -873,12 +925,12 @@ export class Session {
       return;
     }
     this.#tabs.announce({ type: 'changed', cache: account.cache.name });
-    // Hidden address books leave the list at once; those shown again come
+    // Hidden collections leave the views at once; those shown again come
     // back from the cache before the refresh brings them up to date.
     if (this.#dropHidden(account)) {
       this.#update(account, (state) => ({ ...state, revision: state.revision + 1 }));
     }
-    void this.#serial(account, () => this.#loadDirectory(account, 'missing'));
+    void this.#serial(account, () => this.#loadDirectories(account, 'missing'));
     // A refresh in progress used the former choice: it runs again.
     account.generation += 1;
     await this.refresh();
@@ -981,6 +1033,7 @@ export class Session {
     }
     for (const forgotten of result.forgotten) {
       account.directory.drop(forgotten);
+      account.events.drop(forgotten);
     }
     const changed =
       result.forgotten.length > 0 || result.results.some((sync) => sync.fetched > 0 || sync.removed > 0 || sync.tokenReset);
@@ -990,8 +1043,8 @@ export class Session {
       sync: { running: false, lastSuccess: new Date(), error: undefined },
       revision: changed ? state.revision + 1 : state.revision,
     }));
-    // Address books that the listing no longer shows (removed, or no longer
-    // an address book) leave the directory.
+    // Collections that the listing no longer shows (removed, or of another
+    // kind now) leave their directory.
     if (this.#dropHidden(account) && !changed) {
       this.#update(account, (state) => ({ ...state, revision: state.revision + 1 }));
     }
@@ -1003,10 +1056,11 @@ export class Session {
   /** A change written by the refresh: the directory follows, and progress is published now and then (9.4). */
   #synchronised(account: Account, collection: CollectionInfo, change: StoreChange): void {
     const state = this.#state;
-    if (this.#account !== account || state.status !== 'signed-in' || collection.kind !== 'addressbook' || !isShown(state.shown, collection)) {
+    if (this.#account !== account || state.status !== 'signed-in' || !isShown(state.shown, collection)) {
       return;
     }
-    if (!account.directory.apply(hrefKey(collection.url), change)) {
+    const directory = collection.kind === 'addressbook' ? account.directory : account.events;
+    if (!directory.apply(hrefKey(collection.url), change)) {
       return;
     }
     const now = (this.#options.now ?? Date.now)();
@@ -1016,54 +1070,62 @@ export class Session {
     }
   }
 
-  /** The keys of the address books the directory should hold: those shown, as last listed. */
-  #wantedAddressBooks(): Set<string> {
+  /** The keys of the collections a directory should hold: those of its kind that are shown, as last listed. */
+  #wanted(kind: CollectionInfo['kind']): Set<string> {
     const state = this.#state;
     if (state.status !== 'signed-in') {
       return new Set();
     }
-    return new Set(state.collections.filter((c) => c.kind === 'addressbook' && isShown(state.shown, c)).map((c) => hrefKey(c.url)));
+    return new Set(state.collections.filter((c) => c.kind === kind && isShown(state.shown, c)).map((c) => hrefKey(c.url)));
   }
 
-  /** Drops from the directory the address books no longer shown; returns whether any was. */
+  /** Drops from the directories the collections no longer shown; returns whether any was. */
   #dropHidden(account: Account): boolean {
-    const wanted = this.#wantedAddressBooks();
     let dropped = false;
-    for (const key of account.directory.collections()) {
-      if (!wanted.has(key)) {
-        dropped = account.directory.drop(key) || dropped;
+    for (const [kind, directory] of [['calendar', account.events], ['addressbook', account.directory]] as const) {
+      const wanted = this.#wanted(kind);
+      for (const key of directory.collections()) {
+        if (!wanted.has(key)) {
+          dropped = directory.drop(key) || dropped;
+        }
       }
     }
     return dropped;
   }
 
   /**
-   * Loads the directory from the cache: every shown address book, or only
-   * those it does not hold yet. Runs in the account's queue, never during a
-   * refresh. A cache that cannot be read leaves the directory as it is: the
-   * next refresh fills it.
+   * Loads the directories from the cache: every shown collection, or only
+   * those they do not hold yet; the calendars first, which are smaller. Runs
+   * in the account's queue, never during a refresh. A cache that cannot be
+   * read leaves a directory as it is: the next refresh fills it.
    */
-  async #loadDirectory(account: Account, which: 'all' | 'missing'): Promise<void> {
-    let changed = this.#dropHidden(account);
-    for (const key of this.#wantedAddressBooks()) {
+  async #loadDirectories(account: Account, which: 'all' | 'missing'): Promise<void> {
+    if (this.#dropHidden(account)) this.#update(account, (state) => ({ ...state, revision: state.revision + 1 }));
+    await this.#loadDirectory(account, 'calendar', which);
+    await this.#loadDirectory(account, 'addressbook', which);
+  }
+
+  async #loadDirectory(account: Account, kind: CollectionInfo['kind'], which: 'all' | 'missing'): Promise<void> {
+    const directory = kind === 'calendar' ? account.events : account.directory;
+    let changed = false;
+    for (const key of this.#wanted(kind)) {
       if (account.ended.signal.aborted) {
         return;
       }
-      if (which === 'missing' && account.directory.has(key)) {
+      if (which === 'missing' && directory.has(key)) {
         continue;
       }
       try {
         const objects = await account.cache.objects(key);
-        if (this.#wantedAddressBooks().has(key)) {
-          changed = account.directory.replace(key, objects) || changed;
+        if (this.#wanted(kind).has(key)) {
+          changed = directory.replace(key, objects) || changed;
         }
       } catch {
         // Unreadable cache: the refresh will bring the data.
       }
     }
-    this.#update(account, (state) =>
-      changed || !state.contactsLoaded ? { ...state, contactsLoaded: true, revision: changed ? state.revision + 1 : state.revision } : state,
-    );
+    const loaded = kind === 'calendar' ? 'eventsLoaded' : 'contactsLoaded';
+    this.#update(account, (state) => (changed || !state[loaded] ? { ...state, [loaded]: true, revision: changed ? state.revision + 1 : state.revision } : state));
   }
 
   /** Runs `task` after the account's previous tasks, whatever their outcome. */
@@ -1095,7 +1157,7 @@ export class Session {
       contactPreferences: stored === undefined ? state.contactPreferences : readContactPreferences(stored),
       revision: state.revision + 1,
     }));
-    await this.#serial(account, () => this.#loadDirectory(account, 'all'));
+    await this.#serial(account, () => this.#loadDirectories(account, 'all'));
   }
 
   async #openCache(username: string): Promise<AccountCache> {

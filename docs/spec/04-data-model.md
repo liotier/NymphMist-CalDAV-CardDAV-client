@@ -3,7 +3,7 @@
 ## 4.1 Formats
 
 - On the wire, objects are **iCalendar** ([RFC 5545](https://www.rfc-editor.org/rfc/rfc5545)) and **vCard** ([RFC 6350](https://www.rfc-editor.org/rfc/rfc6350) version 4.0, [RFC 2426](https://www.rfc-editor.org/rfc/rfc2426) version 3.0) text. They are not XML: only the WebDAV envelope (PROPFIND, REPORT, multistatus) is XML. XML forms of the data exist (xCal [RFC 6321](https://www.rfc-editor.org/rfc/rfc6321), xCard [RFC 6351](https://www.rfc-editor.org/rfc/rfc6351)) but servers rarely offer them; we do not use them.
-- Inside the core, each object is held as a **lossless tree of content lines** ([ADR 0013](../decisions/0013-content-line-model.md)): components, and for each property its group, name, parameters and value as received, with the original lines. [ical.js](https://github.com/kewisch/ical.js) interprets values where interpretation is hard: recurrence rules and their expansion, time arithmetic, time zones known only from a VTIMEZONE. The JSON forms jCal ([RFC 7265](https://www.rfc-editor.org/rfc/rfc7265)) and jCard ([RFC 7095](https://www.rfc-editor.org/rfc/rfc7095)) are not the internal representation; they may be produced for a host application or a future JMAP transport.
+- Inside the core, each object is held as a **lossless tree of content lines** ([ADR 0013](../decisions/0013-content-line-model.md)): components, and for each property its group, name, parameters and value as received, with the original lines. The core reads the values itself, recurrence rules and embedded time zones included ([ADR 0018](../decisions/0018-own-recurrence-expansion.md)). The JSON forms jCal ([RFC 7265](https://www.rfc-editor.org/rfc/rfc7265)) and jCard ([RFC 7095](https://www.rfc-editor.org/rfc/rfc7095)) are not the internal representation; they may be produced for a host application or a future JMAP transport.
 - Editing screens work on **view models** derived from the parsed tree (an `EventDraft`, a `ContactDraft`). [JSCalendar](https://www.rfc-editor.org/rfc/rfc8984) and [JSContact](https://www.rfc-editor.org/rfc/rfc9553) inform the shape of these view models, but they are never the stored format: conversion to and from them is not lossless enough.
 
 ## 4.2 Round-trip rules
@@ -35,7 +35,15 @@
 - **R-DATA-22** No resource containing a VTODO or VJOURNAL is ever written or deleted by NymphMist, except as part of deleting a whole collection after the confirmation required by R-PROTO-40.
 - **R-DATA-23** An event whose resource also contains non-VEVENT components (non-conformant, R-DATA-20) is displayed read-only: by R-DATA-22 it can be neither edited, moved nor deleted.
 - **R-DATA-24 Time values.** DATE (all-day), floating DATE-TIME, UTC DATE-TIME and DATE-TIME with TZID are all supported. Floating times are displayed in the viewer's zone and stay floating when edited. An edited event keeps its TZID unless the user changes it.
-- **R-DATA-25 Recurrence.** RRULE, RDATE, EXDATE and overrides (`RECURRENCE-ID`) are expanded with ical.js. Editing scopes:
+- **R-DATA-25 Recurrence.** RRULE, RDATE, EXDATE and overrides (`RECURRENCE-ID`) are expanded by the core ([ADR 0018](../decisions/0018-own-recurrence-expansion.md)). Where RFC 5545 leaves room, or objects break it:
+  - DTSTART is always the first occurrence and counts in COUNT, even when the rule does not match it;
+  - DTEND gives every occurrence the same exact duration, DURATION a nominal one ([section 3.8.5.3](https://www.rfc-editor.org/rfc/rfc5545#section-3.8.5.3)): across a change of offset, an event of one day by DURATION lasts 23 or 25 hours;
+  - a time that a clock change skips is read with the offset before the change, and one that occurs twice is the first ([section 3.3.5](https://www.rfc-editor.org/rfc/rfc5545#section-3.3.5)); two occurrences that fall on one instant are shown once;
+  - UNTIL or EXDATE given as a date, for an event with a time, covers that whole day;
+  - `RANGE=THISANDFUTURE` is honoured on reading, several RRULEs are united, EXRULE, removed by RFC 5545, is ignored, and an override without its master is shown;
+  - a rule that cannot be read leaves the first occurrence, with a visible warning.
+
+  Editing scopes:
   - *this occurrence*: create or update an override; deleting adds an EXDATE (and removes the override);
   - *this and following*: split the series - end the original with `UNTIL` (in UTC when DTSTART has a TZID, as RFC 5545 requires) and create a new series with a new UID, moving later overrides to it; a COUNT is divided between the two series, and RDATE and EXDATE values are distributed on either side of the split; `RANGE=THISANDFUTURE` is not used, server support being poor;
   - *all occurrences*: edit the master; when the start time moves, shift override `RECURRENCE-ID`s consistently.
@@ -46,7 +54,7 @@
 
 ## 4.5 Time zones
 
-- **R-DATA-30 TZID resolution order** ([ADR 0009](../decisions/0009-time-zone-data.md)): an IANA name known to the platform; a Windows name mapped through CLDR's [windowsZones](https://github.com/unicode-org/cldr/blob/main/common/supplemental/windowsZones.xml); a legacy prefixed name (`/mozilla.org/.../Europe/Paris`, `/citadel.org/...`) reduced to its IANA suffix - these three are interpreted with the platform's time-zone database; otherwise the VTIMEZONE in the object, interpreted through ical.js; otherwise floating, with a visible warning.
+- **R-DATA-30 TZID resolution order** ([ADR 0009](../decisions/0009-time-zone-data.md)): an IANA name known to the platform; a Windows name mapped through CLDR's [windowsZones](https://github.com/unicode-org/cldr/blob/main/common/supplemental/windowsZones.xml); a legacy prefixed name (`/mozilla.org/.../Europe/Paris`, `/citadel.org/...`) reduced to its IANA suffix - these three are interpreted with the platform's time-zone database; otherwise the VTIMEZONE in the object; otherwise floating, with a visible warning.
 - **R-DATA-31** Objects we write include a VTIMEZONE for each TZID they reference ([RFC 5545 section 3.6.5](https://www.rfc-editor.org/rfc/rfc5545#section-3.6.5)), so that clients without time-zone-by-reference support interpret them correctly. Existing VTIMEZONE components are kept as received; when an edit introduces a TZID, its VTIMEZONE is generated at runtime from the platform's time-zone database ([ADR 0009](../decisions/0009-time-zone-data.md)).
 - **R-DATA-32** Display conversions use the platform's time-zone database through Temporal (R-QA-1). The default display zone is the browser's (`Intl.DateTimeFormat().resolvedOptions().timeZone`), overridable in preferences.
 

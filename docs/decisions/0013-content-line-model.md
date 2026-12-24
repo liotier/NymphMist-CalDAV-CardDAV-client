@@ -1,6 +1,6 @@
 # 0013 - Lossless content-line model; ical.js for values and recurrence
 
-- Status: Accepted
+- Status: Accepted; what it gives to ical.js is superseded by [0018](0018-own-recurrence-expansion.md)
 - Date: 2026-12-14
 - Supersedes: [0004](0004-icaljs-and-jcal-jcard.md)
 

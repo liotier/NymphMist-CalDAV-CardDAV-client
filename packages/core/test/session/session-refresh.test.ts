@@ -649,3 +649,67 @@ describe('Contacts of the shown address books (5.2)', () => {
     await third.session.refresh();
   });
 });
+
+describe('Events of the shown calendars (5.1)', () => {
+  const december = (s: Session) =>
+    s.events?.occurrences({ from: Temporal.PlainDate.from('2026-12-01'), to: Temporal.PlainDate.from('2027-01-01'), timeZone: 'UTC' }) ?? [];
+  const listed = (s: Session): string[] => december(s).map(({ summary, start }) => `${summary} ${start.toString()}`);
+
+  it('fills the directory from the refresh, and reads an event in full from the cache, without a write (R-PROTO-21)', async () => {
+    const server = world();
+    Object.assign(server.state.events, { lunch: '1', meeting: '1' });
+    const { session: s } = session(server.fetch);
+    expect(s.events).toBeUndefined();
+    expect(signedIn(await s.signIn(ALICE())).eventsLoaded).toBe(false);
+    await s.refresh();
+    expect(signedIn(s.state).eventsLoaded).toBe(true);
+    expect(listed(s)).toEqual(['lunch 1 2026-12-15T09:00:00', 'meeting 1 2026-12-15T09:00:00']);
+    expect(s.events?.collections()).toEqual([WORK]);
+
+    const [lunch] = december(s);
+    if (lunch === undefined) throw new Error('No occurrence');
+    const record = await s.event(lunch);
+    expect(record).toMatchObject({ details: { summary: 'lunch 1' }, recurrence: undefined, writable: true });
+
+    delete server.state.events['meeting'];
+    server.state.events['lunch'] = '2';
+    await s.refresh();
+    expect(listed(s)).toEqual(['lunch 2 2026-12-15T09:00:00']);
+    // The occurrence held by a view is that of the former event.
+    expect(await s.event(lunch)).toBeUndefined();
+    expect(server.requests.filter((request) => WRITES.has(request.method))).toEqual([]);
+    s.signOut();
+    expect(s.events).toBeUndefined();
+  });
+
+  it('loads the events kept in the cache before the first refresh fetches anything', async () => {
+    const server = world();
+    Object.assign(server.state.events, { lunch: '1' });
+    const cache = memoryCacheProvider();
+    const first = session(server.fetch, { cache });
+    await first.session.signIn(ALICE());
+    await first.session.refresh();
+    first.session.signOut();
+
+    const { session: s } = session(server.fetch, { cache });
+    await s.signIn(ALICE());
+    server.requests.length = 0;
+    await s.refresh();
+    expect(listed(s)).toEqual(['lunch 1 2026-12-15T09:00:00']);
+    expect(described(server.requests).some((line) => line.startsWith('REPORT'))).toBe(false);
+  });
+
+  it('drops a hidden calendar, and brings it back from the cache when shown again (7.3)', async () => {
+    const server = world();
+    Object.assign(server.state.events, { lunch: '1' });
+    const { session: s } = session(server.fetch);
+    await s.signIn(ALICE());
+    await s.refresh();
+    await s.setShown([CONTACTS]);
+    expect(listed(s)).toEqual([]);
+    server.requests.length = 0;
+    await s.setShown([WORK, CONTACTS]);
+    expect(listed(s)).toHaveLength(1);
+    expect(described(server.requests).some((line) => line.startsWith('REPORT /dav/alice/work/'))).toBe(false);
+  });
+});

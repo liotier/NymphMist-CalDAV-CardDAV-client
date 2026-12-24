@@ -6,7 +6,7 @@ NymphMist is a client and nothing else. It brings no server, no mail, no notes, 
 
 ## Status
 
-Early implementation. The specification, the architecture decisions and the research behind them are in [`docs/`](docs/README.md); work proceeds milestone by milestone ([`docs/spec/10-milestones.md`](docs/spec/10-milestones.md)). Milestones M0a (tooling, continuous integration, the strict Content Security Policy), M0b (the reference nginx configuration, tested in front of Radicale and Baïkal), M1 (the headless core: lossless iCalendar and vCard model, WebDAV transport, discovery and synchronisation) and M2 (sign-in with diagnostics, the IndexedDB cache shared by tabs, refresh, the choice of collections) are done: the application signs in and lists the calendars and address books it finds, but shows no contact or event yet.
+Early implementation. The specification, the architecture decisions and the research behind them are in [`docs/`](docs/README.md); work proceeds milestone by milestone ([`docs/spec/10-milestones.md`](docs/spec/10-milestones.md)). Milestones M0a (tooling, continuous integration, the strict Content Security Policy), M0b (the reference nginx configuration, tested in front of Radicale and Baïkal), M1 (the headless core: lossless iCalendar and vCard model, WebDAV transport, discovery and synchronisation), M2 (sign-in with diagnostics, the IndexedDB cache shared by tabs, refresh, the choice of collections), M3 (contacts, read-only) and M4 (contact editing: photos, groups, address books, conflicts) are done. M5 (calendars, read-only) is in progress: the application lists the calendars, but shows no event yet.
 
 ## Development
 
@@ -19,8 +19,8 @@ Node.js 22.13 or later. The integration and end-to-end tests also need nginx and
 | `npm run typecheck` | TypeScript in strict mode, per package |
 | `npm test` | Unit tests (Vitest, Node.js) |
 | `npm run browsers` | Download the stock browsers of the test matrix (Firefox, Firefox ESR, Chrome for Testing) into `.cache/browsers`; `npm run browsers -- firefox@esr` for one |
-| `npm run servers:install` | Install the DAV servers of the test matrix into `.cache/servers`: Radicale from hash-pinned wheels, Baïkal from its pinned release; `npm run servers:install -- radicale` for one |
-| `npm run test:integration` | Build the application, start Radicale (and Baïkal if installed) behind nginx with the reference configuration, seed them, and test the proxy and the servers; `NM_REQUIRE_BAIKAL=1` makes Baïkal mandatory and `NM_REQUIRE_CADDY=1` Caddy (`NM_CADDY` names its executable), `NM_KEEP_STACK=1` keeps the run's configuration and logs; `NM_RECORD=1` re-records the Radicale responses of `test/fixtures/recorded/` |
+| `npm run servers:install` | Install the DAV servers of the test matrix into `.cache/servers`: Radicale from hash-pinned wheels, Baïkal from its pinned release; with them, the reference implementation for recurrences; `npm run servers:install -- radicale` for one |
+| `npm run test:integration` | Build the application, start Radicale (and Baïkal if installed) behind nginx with the reference configuration, seed them, and test the proxy and the servers; `NM_REQUIRE_BAIKAL=1` makes Baïkal mandatory, `NM_REQUIRE_CADDY=1` Caddy (`NM_CADDY` names its executable) and `NM_REQUIRE_REFERENCE=1` the reference for recurrences, `NM_KEEP_STACK=1` keeps the run's configuration and logs; `NM_RECORD=1` re-records the Radicale responses of `test/fixtures/recorded/` |
 | `npm run test:e2e` | Build the application, serve it through the same stack and test it in every installed browser; `NM_BROWSERS=firefox` narrows the set |
 | `npm run build` | Build the static application into `apps/web/dist` |
 | `npm run licences` | Check that runtime dependencies carry licences compatible with the AGPL |

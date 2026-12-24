@@ -1,6 +1,6 @@
 # 0009 - Time-zone model and data source
 
-- Status: Accepted (decided by the owner on 2026-12-14; validation in M5 and M6)
+- Status: Accepted (decided by the owner on 2026-12-14; validation in M5 and M6); amended by [0018](0018-own-recurrence-expansion.md): embedded definitions are read by our own code, no longer through ical.js
 - Date: 2026-12-14
 
 ## Context
@@ -21,9 +21,9 @@ Two questions follow:
 
 ## Decision
 
-1. **Governing definition.** A TZID that names an IANA zone known to the platform - directly, through CLDR's Windows mapping, or after stripping a legacy prefix - is interpreted with the platform's database through Temporal. The VTIMEZONE embedded in the object is used only for a TZID the platform does not know (for example Outlook's "Customized Time Zone"), through ical.js. Embedded definitions are often reduced to the rules in force when the object was written, while the platform has the full history and the current rules. This reverses the earlier assumption that historical accuracy comes from embedded definitions.
+1. **Governing definition.** A TZID that names an IANA zone known to the platform - directly, through CLDR's Windows mapping, or after stripping a legacy prefix - is interpreted with the platform's database through Temporal. The VTIMEZONE embedded in the object is used only for a TZID the platform does not know (for example Outlook's "Customized Time Zone"). Embedded definitions are often reduced to the rules in force when the object was written, while the platform has the full history and the current rules. This reverses the earlier assumption that historical accuracy comes from embedded definitions.
 2. **VTIMEZONE for writing** is generated at runtime from the platform's transitions (`getTimeZoneTransition`). The yearly rule observed over recent years is expressed as RRULE-based STANDARD and DAYLIGHT observances; zones without daylight saving get a single STANDARD observance. No time-zone data is shipped.
-3. **Windows names**: CLDR [windowsZones.xml](https://github.com/unicode-org/cldr/blob/main/common/supplemental/windowsZones.xml) (Unicode licence), converted at build time into a small table and refreshed by the automated dependency process.
+3. **Windows names**: CLDR [windowsZones.xml](https://github.com/unicode-org/cldr/blob/main/common/supplemental/windowsZones.xml) (Unicode licence), converted into a small table by `scripts/generate-windows-zones.mjs` from the [cldr-core](https://www.npmjs.com/package/cldr-core) package, a development dependency; a unit test fails when an update of the package changes the table.
 4. Existing VTIMEZONE components are never modified or removed (R-DATA-1). A generated one is added only when an edit introduces a TZID that the object did not reference.
 
 ## Consequences

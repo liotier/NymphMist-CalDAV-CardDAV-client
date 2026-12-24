@@ -3,6 +3,7 @@
   "compilerOptions": {
     "lib": [
       "ES2024",
+      "ESNext.Temporal",
       "WebWorker"
     ],
     "types": []

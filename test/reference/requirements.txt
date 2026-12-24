@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 NymphMist contributors
+#
+# The independent reference for recurrences (9.3), with its dependencies
+# pinned by hash. Regenerate: pip download recurring-ical-events==<version>
+# -d <dir>, then pip hash. typing_extensions is needed by Python before 3.13.
+icalendar==7.3.3 --hash=sha256:8bc797aab033668a20228951b8106f01cdc5f4ceb44f48df9f3a303c5ad4a278
+python-dateutil==4.0.0 --hash=sha256:a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c
+recurring-ical-events==3.10.3 --hash=sha256:5f6cb2d464004ba990daae725e7557f6a81c0efdc7108171ca580541c57133f1
+tzdata==2026.6 --hash=sha256:0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec
+typing_extensions==4.16.0 ; python_version < "3.13" --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8
+x_wr_timezone==3.0.0 --hash=sha256:f3a81e02747520d2a02268be32db9757d8ee1c23433dc1b56e58f57aa1257e50

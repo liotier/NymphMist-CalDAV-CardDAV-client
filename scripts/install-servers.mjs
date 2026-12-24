@@ -6,10 +6,12 @@
 // - Radicale in a Python virtual environment, from wheels pinned by hash
 //   (test/servers/radicale/requirements.txt);
 // - Baïkal from its release archive (test/servers/baikal/release.json),
-//   checked against its pinned SHA-256. It needs PHP at run time.
+//   checked against its pinned SHA-256. It needs PHP at run time;
+// - the reference for recurrences, no server but installed like Radicale
+//   (test/reference/requirements.txt).
 //
-// Usage: node scripts/install-servers.mjs [radicale] [baikal]
-// Without arguments, both; a failed Baïkal download is then a warning
+// Usage: node scripts/install-servers.mjs [radicale] [baikal] [reference]
+// Without arguments, all; a failed Baïkal download is then a warning
 // unless NM_REQUIRE_BAIKAL=1.
 
 import { execFileSync } from 'node:child_process';
@@ -23,17 +25,33 @@ const REPOSITORY = fileURLToPath(new URL('..', import.meta.url));
 const SERVERS = join(REPOSITORY, '.cache', 'servers');
 const RADICALE = join(SERVERS, 'radicale');
 const BAIKAL = join(SERVERS, 'baikal');
+const REFERENCE = join(SERVERS, 'reference');
 
-function installRadicale() {
+/**
+ * A Python virtual environment with the wheels of a requirements file, pinned by hash.
+ *
+ * @param {string} directory
+ * @param {string} requirements
+ */
+function installWheels(directory, requirements) {
   const python = process.env['NM_PYTHON'] ?? 'python3';
-  if (!existsSync(join(RADICALE, 'bin', 'python'))) {
-    execFileSync(python, ['-m', 'venv', RADICALE], { stdio: 'inherit' });
+  if (!existsSync(join(directory, 'bin', 'python'))) {
+    execFileSync(python, ['-m', 'venv', directory], { stdio: 'inherit' });
   }
   execFileSync(
-    join(RADICALE, 'bin', 'python'),
-    ['-m', 'pip', 'install', '--quiet', '--disable-pip-version-check', '--only-binary', ':all:', '--require-hashes', '-r', join(REPOSITORY, 'test', 'servers', 'radicale', 'requirements.txt')],
+    join(directory, 'bin', 'python'),
+    ['-m', 'pip', 'install', '--quiet', '--disable-pip-version-check', '--only-binary', ':all:', '--require-hashes', '-r', requirements],
     { stdio: 'inherit' },
   );
+}
+
+function installReference() {
+  installWheels(REFERENCE, join(REPOSITORY, 'test', 'reference', 'requirements.txt'));
+  console.log(`Reference for recurrences in ${REFERENCE}`);
+}
+
+function installRadicale() {
+  installWheels(RADICALE, join(REPOSITORY, 'test', 'servers', 'radicale', 'requirements.txt'));
   const version = execFileSync(join(RADICALE, 'bin', 'python'), ['-c', 'import radicale; print(radicale.VERSION)'], { encoding: 'utf8' }).trim();
   console.log(`Radicale ${version} in ${RADICALE}`);
 }
@@ -85,13 +103,14 @@ async function installBaikal() {
 const wanted = process.argv.slice(2);
 const all = wanted.length === 0;
 for (const name of wanted) {
-  if (name !== 'radicale' && name !== 'baikal') {
-    console.error(`Unknown server "${name}": expected radicale or baikal.`);
+  if (name !== 'radicale' && name !== 'baikal' && name !== 'reference') {
+    console.error(`Unknown server "${name}": expected radicale, baikal or reference.`);
     process.exit(2);
   }
 }
 
 if (all || wanted.includes('radicale')) installRadicale();
+if (all || wanted.includes('reference')) installReference();
 if (all || wanted.includes('baikal')) {
   try {
     await installBaikal();

@@ -48,6 +48,7 @@ The [InfCloud study](../research/infcloud-study.md) found, among others: event t
 - **R-SEC-21** No automatic fetching of URLs found in data (photos by URI, attachments, images): they are shown as links, or fetched only on explicit request and only from the same origin or through the feed fetcher.
 - **R-SEC-22** No regular expression with super-linear backtracking on untrusted input, enforced by a lint rule (for instance `eslint-plugin-regexp`'s `no-super-linear-backtracking`).
 - **R-SEC-23** XML is parsed with the platform parser, which resolves no external entities; requests are built per R-PROTO-2. A response whose prolog carries a document type declaration is refused before it reaches the parser: WebDAV responses never carry one, and refusing it rules out entity expansion whatever the parser's own defences.
+- **R-SEC-24** The expansion of a recurrence rule is bounded in work and in occurrences (`MAX_WORK`, `MAX_OCCURRENCES` in `packages/core/src/calendar/expand.ts`): a rule that matches nothing, or recurs every second, never blocks a view. A view that reaches a bound shows what was found and says that the event has more occurrences.
 
 ### Reverse proxy and feed fetcher
 

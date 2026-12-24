@@ -11,7 +11,7 @@ Surveyed on 2026-12-14. Licences are those stated by the projects at that date; 
 
 | Library | Licence | Role for NymphMist |
 |---|---|---|
-| [ical.js](https://github.com/kewisch/ical.js) | MPL-2.0 | Adopted ([ADR 0004](../decisions/0004-icaljs-and-jcal-jcard.md)): iCalendar, vCard, recurrence. ES module; Thunderbird moved to its ES module build ([bug 1824264](https://bugzilla.mozilla.org/show_bug.cgi?id=1824264)). |
+| [ical.js](https://github.com/kewisch/ical.js) | MPL-2.0 | Adopted at first ([ADR 0004](../decisions/0004-icaljs-and-jcal-jcard.md)), then not used: it does not write back what it read ([ADR 0013](../decisions/0013-content-line-model.md)), and expands some recurrence rules wrongly ([ADR 0018](../decisions/0018-own-recurrence-expansion.md)). ES module; Thunderbird moved to its ES module build ([bug 1824264](https://bugzilla.mozilla.org/show_bug.cgi?id=1824264)). |
 | [Lit](https://lit.dev/) | BSD-3-Clause | Adopted ([ADR 0003](../decisions/0003-lit.md)). |
 | [cdav-library](https://github.com/nextcloud/cdav-library) (Nextcloud) | AGPL-3.0-or-later | Source to borrow from for the DAV layer. Only runtime dependency `@nextcloud/axios`; README does not claim use outside Nextcloud. |
 | [calendar-js](https://github.com/nextcloud-libraries/calendar-js) (Nextcloud) | AGPL-3.0-or-later | Source to borrow from for editing on top of ical.js; README: "developed solely for the purpose of using it in the Nextcloud calendar app". |
