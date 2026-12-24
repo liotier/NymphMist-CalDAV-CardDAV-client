@@ -19,7 +19,7 @@
     "lint": "eslint . && node scripts/check-spdx.mjs",
     "test": "vitest run --project unit",
     "test:integration": "npm run build && vitest run --project integration",
-    "test:e2e": "npm run build && vitest run --project e2e",
+    "test:e2e": "npm run build && vitest run --project e2e --silent=false",
     "browsers": "node scripts/install-browsers.mjs",
     "servers:install": "node scripts/install-servers.mjs",
     "licences": "node scripts/check-licences.mjs"
