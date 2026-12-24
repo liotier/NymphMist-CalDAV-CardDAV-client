@@ -538,6 +538,8 @@ function writtenBy(world: World, key: BookKey, label: string, client: string): R
   const card = world.now[key].find((c) => c.label === label);
   const text = `${label} was last written by ${client}, says the server's log`;
   if (card === undefined) return fail(`${text} - the card is missing`);
+  // The seed itself writes: a log without any write was not read.
+  if (world.log.length === 0) return note(`${label}: the server's log could not be read, so the client that wrote it is not checked`);
   const last = world.log.filter((write) => write.path === decodeURIComponent(card.href) && write.status < 300).at(-1);
   if (last === undefined) return fail(`${text} - expected, but the log shows no write of it`);
   return check(last.client.startsWith(`${client}/`), `${text} (${last.client})`, `${text} - expected, found ${last.client}`);

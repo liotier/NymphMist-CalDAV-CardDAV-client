@@ -230,8 +230,9 @@ up() {
 
 check() {
 	local status=0
-	# Who wrote what, for the checks that depend on it.
-	compose logs --no-color --no-log-prefix radicale 2>/dev/null | grep -F ' PUT re' >"$state/writes.log" || true
+	# Who wrote what, for the checks that depend on it. Radicale logs on its
+	# standard error, which "docker logs" keeps apart.
+	docker logs "$(compose ps -q radicale)" 2>&1 | grep -F 'PUT re' >"$state/writes.log" || true
 	tool m4.ts check "$1" || status=$?
 	case ${1^^} in
 	D1 | D2 | D3 | T2 | C2) if [ "$status" -lt 2 ]; then tool nymphmist.ts read "${1^^}" || status=$?; fi ;;
