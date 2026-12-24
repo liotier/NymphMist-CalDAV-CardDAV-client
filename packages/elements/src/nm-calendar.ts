@@ -528,7 +528,7 @@ export class NmCalendar extends LitElement {
   #dialog(t: Messages, { formats, hourCycle, timeZone }: Display) {
     const opened = this.opened;
     if (opened === undefined) return nothing;
-    return html`<dialog closedby="any" aria-label=${opened.summary === '' ? t.format('calendar.untitled') : opened.summary} @close=${this.#closed}>
+    return html`<dialog closedby="any" aria-label=${opened.summary === '' ? t.format('calendar.untitled') : opened.summary} @cancel=${this.#close} @close=${this.#closed}>
       <div class="close"><button type="button" autofocus @click=${this.#close}>${t.format('event-view.close')}</button></div>
       <nm-event-view
         .session=${this.session}
@@ -589,12 +589,19 @@ export class NmCalendar extends LitElement {
     this.opened = this.#occurrences.find((occurrence) => occurrence.id === event.detail.id);
   }
 
+  /**
+   * Closes the event at once: a dialog says that it closed in a later task,
+   * when another entry may have been opened, or the view drawn again.
+   * `close()` comes first: it gives the focus back, which removal does not.
+   */
   #close(): void {
     this.renderRoot.querySelector('dialog')?.close();
+    this.opened = undefined;
   }
 
-  #closed(): void {
-    this.opened = undefined;
+  /** Closed otherwise than by the user: that of an earlier event says nothing of the one now open. */
+  #closed(event: Event): void {
+    if (!(event.currentTarget as HTMLDialogElement).open) this.opened = undefined;
   }
 
   // ----- Display options -----

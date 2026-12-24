@@ -319,6 +319,45 @@ describe.each(targets)('$label', (target) => {
     expect(errors).toEqual([]);
   });
 
+  it('opens another event, or none, in the time a dialog takes to say that it closed', async () => {
+    const { page } = await start();
+    await goTo(page, '2026-12-30');
+    // A dialog closes at once and says so in a later task (HTML, "close the dialog"); all of this happens before.
+    const after = async (close: 'escape' | 'button', then: 'open' | 'redraw', name = '') => {
+      await openEvent(page, 'Hostile fields');
+      return page.evaluate(
+        async (way, what, wanted) => {
+          const calendar = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar');
+          const root = calendar?.shadowRoot;
+          const dialog = root?.querySelector('dialog');
+          if (calendar == null || root == null || dialog == null) throw new Error('No event open.');
+          if (way === 'escape') dialog.requestClose();
+          else dialog.querySelector('button')?.click();
+          if (what === 'redraw') {
+            (calendar as unknown as { requestUpdate: () => void }).requestUpdate();
+          } else {
+            const entries = [...(root.querySelector('.view')?.shadowRoot?.querySelectorAll<HTMLElement>('.entry') ?? [])];
+            entries.find((entry) => (entry.getAttribute('aria-label') ?? entry.textContent).includes(wanted))?.click();
+          }
+          await new Promise((resolve) => {
+            setTimeout(resolve, 200);
+          });
+          return root.querySelector('dialog[open] nm-event-view')?.shadowRoot?.querySelector('h2')?.textContent ?? 'nothing open';
+        },
+        close,
+        then,
+        name,
+      );
+    };
+    for (const close of ['escape', 'button'] as const) {
+      expect(await after(close, 'open', '<script>')).toContain('<script>');
+      await page.keyboard.press('Escape');
+      expect(await after(close, 'open', 'Hostile fields')).toContain('Hostile fields');
+      await page.keyboard.press('Escape');
+      expect(await after(close, 'redraw')).toBe('nothing open');
+    }
+  });
+
   it('renders hostile events inert, and loads nothing they name (R-SEC-1, R-SEC-3, R-SEC-21)', async () => {
     const { page, errors, requested } = await calendar();
     let dialogs = 0;
