@@ -145,6 +145,11 @@ Compare the web server's configuration with that of this directory too: a new ve
 
 ## Other setups
 
-- **Application and DAV server on different origins**: possible, with CORS on the DAV server and the DAV origin added to the Content Security Policy; the costs are listed in the specification, [8.3](../docs/spec/08-deployment.md#83-alternative-cross-origin-with-cors).
+- **Application and DAV server on different origins**: possible; the costs are listed in the specification, [8.3](../docs/spec/08-deployment.md#83-alternative-cross-origin-with-cors). Three places must agree:
+  - `config.json`: `"dav": { "mode": "pinned", "base": "https://dav.example.org/" }`, or, to let users name the server at sign-in, `"dav": { "mode": "open", "servers": ["https://dav.example.org"] }`;
+  - the Content Security Policy of the application: `connect-src 'self' https://dav.example.org`, in place of `connect-src 'self'`;
+  - the DAV host, which must send CORS headers: with nginx, the files `nymphmist-cors-http.conf` and `nymphmist-cors.conf` ([`nginx/`](nginx/README.md)).
+
+  When one is missing, the sign-in form says which: "refuses requests from this application" is CORS, "is not set up to reach this server" is the policy.
 - **Containers**: [`compose/`](compose/README.md) builds the application into a Caddy image and runs it beside Radicale's own image; no NymphMist image is published ([8.6](../docs/spec/08-deployment.md#86-compose-stack)).
 - **Other web servers**: any server that can do what the principles above say will do. The tests in `test/integration/proxy.integration.test.ts` describe what the result must be.

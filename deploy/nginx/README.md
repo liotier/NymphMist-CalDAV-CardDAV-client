@@ -9,12 +9,14 @@ These files are included unchanged by the integration and end-to-end tests (`tes
 | `nymphmist-http.conf` | `http` | `Cache-Control` per path: hashed assets immutable, other application files revalidated, DAV responses left to Radicale |
 | `nymphmist-headers.conf` | `server` | Content Security Policy with Trusted Types, Permissions-Policy, HSTS, `nosniff`, `no-referrer`, COOP, on every response |
 | `nymphmist-dav.conf` | `server` | `/.well-known/caldav` and `/.well-known/carddav` redirected to `/dav/`; `/dav/` proxied to the upstream `nymphmist_dav`, with `X-Script-Name` and without `WWW-Authenticate` |
+| `nymphmist-cors-http.conf` | `http` | Only when the application and the DAV server have different origins: the sites that may use the DAV server |
+| `nymphmist-cors.conf` | `server` of the DAV host | Likewise: the CORS headers for these sites ([8.3](../../docs/spec/08-deployment.md#83-alternative-cross-origin-with-cors)) |
 | `nymphmist.conf` | `http` (`conf.d/`) | Example site: the application's host, Radicale's own host for native clients, TLS, redirection from HTTP |
 
 ## Installation
 
 1. Build and configure the application as described in [`../README.md`](../README.md) (steps 1 and 2), into `/srv/nymphmist/`.
-2. Copy the three snippets to `/etc/nginx/snippets/nymphmist/`.
+2. Copy `nymphmist-http.conf`, `nymphmist-headers.conf` and `nymphmist-dav.conf` to `/etc/nginx/snippets/nymphmist/`.
 3. Copy `nymphmist.conf` to `/etc/nginx/conf.d/`, then replace the host names, the certificate paths, the application folder and Radicale's address. The certificates come from your usual source, for example [Certbot](https://certbot.eff.org/).
 4. Check the configuration, then reload nginx:
 

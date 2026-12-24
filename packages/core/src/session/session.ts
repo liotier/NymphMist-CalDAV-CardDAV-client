@@ -49,6 +49,7 @@ import {
 import { discover, readPrincipal, vcardAccept, vcardVersion, type CollectionInfo, type Principal } from '../dav/discovery.js';
 import { asDavError, DavError } from '../dav/errors.js';
 import { hrefKey } from '../dav/href.js';
+import { type AllowedServers, readServer } from '../dav/server.js';
 import { DavTransport, type Credentials } from '../dav/transport.js';
 import type { XmlParser } from '../dav/xml.js';
 import { createObject, writtenUrl, type Written } from '../dav/objects.js';
@@ -86,14 +87,23 @@ import { singleTab, type TabCoordinator, type TabMessage } from './tabs.js';
  * tests. Injected, because the core touches no storage itself (R-ARCH-1).
  */
 export interface CredentialStore {
-  load(): Credentials | undefined;
-  save(credentials: Credentials): void;
+  load(): KeptCredentials | undefined;
+  save(credentials: KeptCredentials): void;
   clear(): void;
 }
 
+/** Credentials, and in open mode where they belong. */
+export interface KeptCredentials extends Credentials {
+  /** The address of the principal, from which a reload starts again (7.2). */
+  readonly server?: string;
+}
+
+/** One of `base` and `servers` is given (7.2). */
 export interface SessionOptions {
-  /** The DAV base; credentials go to its origin only (R-SEC-12). */
-  readonly base: string | URL;
+  /** Pinned mode: the DAV base; credentials go to its origin only (R-SEC-12). */
+  readonly base?: string | URL;
+  /** Open mode: the servers that the user may name at sign-in; credentials go to that one only. */
+  readonly servers?: AllowedServers;
   readonly fetch: typeof fetch;
   readonly xml: XmlParser;
   readonly credentialStore?: CredentialStore;
@@ -117,6 +127,8 @@ export interface SignInOptions {
    * base fails (7.2, "advanced"). It must be on the base's origin.
    */
   readonly start?: string | URL;
+  /** Open mode: the server, as the user typed it (`readServer`). */
+  readonly server?: string;
 }
 
 /** The last refresh of a signed-in session (R-ARCH-5). */
@@ -349,7 +361,9 @@ function written(result: Written, known: StoredObject): StoreChange {
  * only; it is never part of a published state (R-EMB-7).
  */
 export class Session {
-  readonly base: URL;
+  /** The servers that the user may name at sign-in, in open mode (7.2); `undefined` in pinned mode. */
+  readonly servers: AllowedServers | undefined;
+  #base: URL | undefined;
   readonly #options: SessionOptions;
   readonly #cache: CacheProvider;
   readonly #tabs: TabCoordinator;
@@ -361,10 +375,20 @@ export class Session {
 
   constructor(options: SessionOptions) {
     // Validates the base once (HTTPS or loopback, no credentials in the URL).
-    this.base = new DavTransport({ base: options.base, fetch: options.fetch, xml: options.xml }).base;
+    this.#base = options.base === undefined ? undefined : new DavTransport({ base: options.base, fetch: options.fetch, xml: options.xml }).base;
+    this.servers = options.servers;
+    if ((this.#base === undefined) === (this.servers === undefined)) throw new TypeError('A session has either a base or a choice of servers');
     this.#options = options;
     this.#cache = options.cache ?? memoryCacheProvider();
     this.#tabs = options.tabs ?? singleTab();
+  }
+
+  /**
+   * The DAV base. In open mode, the principal of the account signed in, or
+   * of the last one, and `undefined` before.
+   */
+  get base(): URL | undefined {
+    return this.#base;
   }
 
   get state(): SessionState {
@@ -931,7 +955,7 @@ export class Session {
    */
   schedules(): Promise<boolean | undefined> {
     const account = this.#signedInAccount();
-    account.schedules ??= autoSchedules(account.transport, this.#ownCalendar() ?? this.base, { signal: account.ended.signal }).catch(() => {
+    account.schedules ??= autoSchedules(account.transport, this.#ownCalendar() ?? account.transport.base, { signal: account.ended.signal }).catch(() => {
       // Asked again next time.
       account.schedules = undefined;
       return undefined;
@@ -1285,21 +1309,27 @@ export class Session {
     this.#set({ status: 'signing-in', username: credentials.username });
 
     try {
-      const transport = this.#transport(credentials);
-      const start = options.start === undefined ? undefined : [transport.resolve(options.start)];
+      const from = this.#startingPoints(options);
+      let transport = this.#transport(from.base, credentials);
+      const start = from.candidates?.map((candidate) => transport.resolve(candidate));
       const discovery = await discover(transport, {
         signal: attempt.signal,
         properties: PREFERENCE_PROPERTIES,
         ...(start === undefined ? {} : { candidates: start }),
       });
-      const cache = await this.#openCache(credentials.username);
+      if (this.servers !== undefined) {
+        // One account, one base (2.5), however the user named the server.
+        transport = this.#transport(discovery.principal.url, credentials);
+      }
+      const cache = await this.#openCache(transport.base, credentials.username);
       const { preferences, unkept } = await this.#settlePreferences(cache, discovery.principal.url, preferencesOf(discovery.properties));
       const dismissedReminders = readDismissed(await cache.preference(DISMISSED_REMINDERS));
       if (attempt.signal.aborted) {
         cache.close();
         return this.#state;
       }
-      this.#options.credentialStore?.save(credentials);
+      this.#base = transport.base;
+      this.#keepCredentials(credentials, discovery.principal.url);
       const account: Account = {
         transport,
         cache,
@@ -1362,8 +1392,31 @@ export class Session {
    * none.
    */
   async resume(): Promise<SessionState | undefined> {
-    const credentials = this.#options.credentialStore?.load();
-    return credentials === undefined ? undefined : this.signIn(credentials);
+    const kept = this.#options.credentialStore?.load();
+    if (kept === undefined) return undefined;
+    const { username, password, server } = kept;
+    if (this.servers === undefined) return this.signIn({ username, password });
+    if (server === undefined || !readServer(server, this.servers).ok) {
+      // Kept in another mode, or for a server that is no longer allowed.
+      this.#options.credentialStore?.clear();
+      return undefined;
+    }
+    return this.signIn({ username, password }, { server });
+  }
+
+  /** Where discovery starts (3.3 step 1): the base alone, or the addresses of the server that the user named (7.2). */
+  #startingPoints(options: SignInOptions): { readonly base: string | URL; readonly candidates: readonly (string | URL)[] | undefined } {
+    if (this.servers === undefined) {
+      if (this.#base === undefined) throw new TypeError('No DAV base');
+      return { base: this.#base, candidates: options.start === undefined ? undefined : [options.start] };
+    }
+    const server = readServer(options.server ?? '', this.servers);
+    if (!server.ok) throw new DavError('refused', `The address of the server is refused (${server.problem})`);
+    return { base: server.origin, candidates: server.candidates };
+  }
+
+  #keepCredentials({ username, password }: Credentials, principal: URL): void {
+    this.#options.credentialStore?.save(this.servers === undefined ? { username, password } : { username, password, server: principal.href });
   }
 
   /** Forgets the credentials, in memory and in the store (R-SIGN-11, R-SEC-10); the cache stays. */
@@ -1437,7 +1490,7 @@ export class Session {
       return this.#state;
     }
     const credentials = { username: state.username, password };
-    const transport = this.#transport(credentials);
+    const transport = this.#transport(account.transport.base, credentials);
     this.#update(account, (current) => ({ ...current, reauthentication: { status: 'checking' } }));
     try {
       await readPrincipal(transport, state.principal.url, account.ended.signal);
@@ -1445,7 +1498,7 @@ export class Session {
         return this.#state;
       }
       account.transport = transport;
-      this.#options.credentialStore?.save(credentials);
+      this.#keepCredentials(credentials, state.principal.url);
       this.#update(account, (current) => ({ ...current, reauthentication: undefined, sync: { ...current.sync, error: undefined } }));
       void this.refresh();
     } catch (error) {
@@ -1659,19 +1712,19 @@ export class Session {
     await this.#serial(account, () => this.#loadDirectories(account, 'all'));
   }
 
-  async #openCache(username: string): Promise<AccountCache> {
+  async #openCache(base: URL, username: string): Promise<AccountCache> {
     try {
-      return await this.#cache.open(this.base, username);
+      return await this.#cache.open(base, username);
     } catch {
       // IndexedDB may be unavailable or hold a newer schema than this
       // version knows: the session works without keeping anything (R-ARCH-7).
-      return new MemoryCache(databaseName(this.base, username));
+      return new MemoryCache(databaseName(base, username));
     }
   }
 
-  #transport(credentials: Credentials): DavTransport {
+  #transport(base: string | URL, credentials: Credentials): DavTransport {
     return new DavTransport({
-      base: this.base,
+      base,
       credentials,
       fetch: this.#options.fetch,
       xml: this.#options.xml,

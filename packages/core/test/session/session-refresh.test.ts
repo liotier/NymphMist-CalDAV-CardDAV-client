@@ -176,7 +176,7 @@ describe('Session refresh (R-PROTO-20, R-PROTO-22, R-ARCH-5)', () => {
     expect(state.sync).toEqual({ running: false, lastSuccess: expect.any(Date) as Date, error: undefined });
     expect(state.revision).toBe(1);
     expect(described(server.requests).filter((line) => line === 'PROPFIND /dav/alice/ 1')).toHaveLength(1);
-    const stored = await (await cache.open(s.base, 'alice')).objects(CONTACTS);
+    const stored = await (await cache.open(new URL(BASE), 'alice')).objects(CONTACTS);
     expect([...stored.values()].map((object) => object.text.split(/\r?\n/u)[3])).toEqual(['FN:ann 1', 'FN:bob 1']);
   });
 
@@ -363,7 +363,7 @@ describe('Collections shown (7.3)', () => {
 
     const again = session(server.fetch, { cache });
     expect(signedIn(await again.session.signIn(ALICE())).shown).toEqual(new Set([WORK]));
-    const stored = await cache.open(again.session.base, 'alice');
+    const stored = await cache.open(new URL(BASE), 'alice');
     expect(await stored.preference(SHOWN_COLLECTIONS)).toEqual([WORK]);
     await again.session.refresh();
   });
@@ -425,7 +425,7 @@ describe('Tabs (R-ARCH-8)', () => {
     await vi.waitFor(() => {
       expect(signedIn(two.session.state).revision).toBe(before + 1);
     });
-    expect(tabs.announced).toContainEqual({ type: 'changed', cache: (await cache.open(one.session.base, 'alice')).name });
+    expect(tabs.announced).toContainEqual({ type: 'changed', cache: (await cache.open(new URL(BASE), 'alice')).name });
   });
 
   it('follows the choice of collections made in another tab', async () => {
@@ -469,7 +469,7 @@ describe('Tabs (R-ARCH-8)', () => {
       expect(two.session.state.status).toBe('signed-out');
     });
     expect(credentials.value).toBeUndefined();
-    const reopened = await cache.open(two.session.base, 'alice');
+    const reopened = await cache.open(new URL(BASE), 'alice');
     expect(await reopened.collections()).toEqual([]);
     reopened.close();
   });
@@ -644,7 +644,7 @@ describe('Contacts of the shown address books (5.2)', () => {
     await one.session.setContactPreferences({ sortBy: 'given', groupByCompany: true });
     const expected = { ...DEFAULT_CONTACT_PREFERENCES, sortBy: 'given', groupByCompany: true };
     expect(signedIn(one.session.state).contactPreferences).toEqual(expected);
-    expect(await (await cache.open(one.session.base, 'alice')).preference(CONTACT_PREFERENCES)).toEqual(expected);
+    expect(await (await cache.open(new URL(BASE), 'alice')).preference(CONTACT_PREFERENCES)).toEqual(expected);
     await vi.waitFor(() => {
       expect(signedIn(two.session.state).contactPreferences).toEqual(expected);
     });

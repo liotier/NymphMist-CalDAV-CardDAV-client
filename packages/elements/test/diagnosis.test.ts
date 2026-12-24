@@ -21,6 +21,7 @@ describe('diagnose (7.4, R-SIGN-1)', () => {
     ['unexpected-response', 'The server answered unexpectedly.'],
     ['unexpected-status', 'The server answered unexpectedly.'],
     ['timeout', 'The server did not answer in time.'],
+    ['moved', 'The server sends this application to another address.'],
     ['server-error', 'The server failed while answering.'],
     ['too-large', 'Something unexpected went wrong.'],
   ])('tells the user what %s means', (kind, message) => {
@@ -29,6 +30,20 @@ describe('diagnose (7.4, R-SIGN-1)', () => {
     expect(t.format(diagnosis.message)).toBe(message);
     expect(t.format(diagnosis.advice)).not.toBe('');
     expect(t.format(diagnosis.explanation)).not.toBe('');
+  });
+
+  it('does not send the user to the administrator of this site about a server they named (7.2)', () => {
+    const t = new Messages();
+    const advice = (kind: DavErrorKind) => t.format(diagnose(new DavError(kind, ''), { open: true }).advice);
+    expect(advice('cors')).toBe('The administrator of that server has to allow it.');
+    expect(advice('network')).toBe('Check the address and your network connection, then try again.');
+    expect(advice('no-service')).toContain('type the whole address of your account');
+    expect(advice('unauthorized')).toBe('Check them and try again.');
+  });
+
+  it('names the policy of the page when it blocked the request (8.3)', () => {
+    expect(diagnose(new DavError('network', ''), { blocked: true }).message).toBe('diagnosis.policy');
+    expect(diagnose(new DavError('unauthorized', ''), { blocked: true }).message).toBe('diagnosis.unauthorized');
   });
 
   it('lists the technical facts for an administrator: request, status, content type, error', () => {

@@ -7,11 +7,13 @@ In the reference deployment (same origin, pinned DAV base), signing in means typ
 ## 7.2 Modes
 
 - **Pinned (default, recommended).** `config.json` names the DAV base, normally a path of the application's own origin (`/dav/`). The sign-in form has two fields.
-- **Open.** The administrator allows users to enter a server (`config.json` lists allowed origins, or allows any). The form adds a "server or e-mail address" field:
-  - an e-mail address gives a domain; a URL gives an origin and a path;
-  - candidates and steps follow [protocol](03-protocol.md) 3.3;
-  - every candidate on another origin requires that server to send CORS headers ([deployment](08-deployment.md) 8.3), and the application's `connect-src` policy must allow it - which is why open mode weakens R-SEC-4 and is not the default.
-- **Advanced (both modes).** A disclosure lets the user type a full principal or collection URL when discovery fails.
+- **Open** (M8d). The administrator allows users to enter a server (`config.json` lists allowed origins, or allows any). The form adds a "server or e-mail address" field:
+  - an e-mail address gives a domain; a URL gives an origin and a path; without a scheme, HTTPS is meant. The form names the servers allowed, fills in the only one, and takes an e-mail address as user name too while there is none;
+  - candidates and steps follow [protocol](03-protocol.md) 3.3. An e-mail address helps only where its domain itself answers: a browser cannot read the DNS records of [RFC 6764](https://www.rfc-editor.org/rfc/rfc6764) that would name another host;
+  - every candidate on another origin requires that server to send CORS headers ([deployment](08-deployment.md) 8.3), and the application's `connect-src` policy must allow it - which is why open mode weakens R-SEC-4 and is not the default;
+  - when the server redirects to another one, the form names it and says that the password was not sent there; "Continue" tries it, if the administrator allows it (R-SEC-12). Few sites get that far: after such a redirect a browser gives its origin as `null` ([Fetch, redirect-tainted origin](https://fetch.spec.whatwg.org/#concept-request-tainted-origin)), which only a server open to every site accepts. The others look like a server without CORS, and their address has to be typed;
+  - once signed in, the account is known by the address of its principal, however the server was named: a reload starts from it, and the local cache (2.5) belongs to it.
+- **Advanced (pinned mode).** A disclosure lets the user type a full principal or collection URL when discovery fails. In open mode the field for the server takes such an address.
 
 ## 7.3 First run
 
@@ -29,12 +31,14 @@ A browser reports a CORS refusal, a TLS failure, a DNS failure and a refused con
 | 403 on discovery | Account not allowed to use this server | Server permissions |
 | `TypeError`, `no-cors` probe succeeds | Server reachable but refuses requests from this application | CORS headers required (8.3) |
 | `TypeError`, probe fails | Server unreachable | Network, DNS or certificate problem |
+| `TypeError`, and the browser reports a violation of `connect-src` | The application is not set up to reach this server | The policy must name the DAV origin (8.3) |
+| An answer from another origin, after a redirect | Pinned mode: the server sends the application elsewhere; open mode: 7.2 | The DAV base must be the address that answers |
 | 404 / 405 on every candidate, or 207 without principal | No calendar or contact service found at this address | Try the advanced URL field |
 | Home sets empty | No calendars or address books yet | Offer to create them |
 | Response is not XML or not a multistatus | The server answered unexpectedly | Raw status and content type |
 
 - **R-SIGN-1** Every error message says what happened, in the user's language, and what can be done; technical detail is available behind a disclosure.
-- **R-SIGN-2** Wrong credentials never trigger a native browser authentication dialog (R-SEC-30 in the reference deployment; in open mode this depends on the server).
+- **R-SIGN-2** Wrong credentials never trigger a native browser authentication dialog (R-SEC-30 in the reference deployment). A browser shows none for a request of a page to another origin ([Fetch, HTTP-network-or-cache fetch](https://fetch.spec.whatwg.org/#concept-http-network-or-cache-fetch), status 401), whatever that server sends.
 
 ## 7.5 Session
 
@@ -62,8 +66,9 @@ A browser reports a CORS refusal, a TLS failure, a DNS failure and a refused con
 
 | Setting | Required | Meaning |
 |---|---|---|
-| `dav.mode` | yes | `pinned`; `open` is refused until open mode exists (M8) |
-| `dav.base` | yes | The DAV base: a path of the application's origin, or an absolute URL (8.3). Resolved against the location of `config.json`; a missing final slash is added. HTTPS, or plain HTTP to a loopback host only (R-SEC-23) |
+| `dav.mode` | yes | `pinned` or `open` (7.2) |
+| `dav.servers` | in open mode | The servers that users may name: `"any"`, or a list of origins, such as `["https://dav.example.org"]`, without a path. HTTPS, or plain HTTP to a loopback host only. The page's policy must allow them too (8.3) |
+| `dav.base` | in pinned mode | The DAV base: a path of the application's origin, or an absolute URL (8.3). Resolved against the location of `config.json`; a missing final slash is added. HTTPS, or plain HTTP to a loopback host only (R-SEC-23) |
 | `feedFetcher` | no | `null` until the feed fetcher exists (M9, 8.4) |
 | `sourceUrl` | yes | An http or https URL, resolved like `dav.base` (R-SIGN-21) |
 | `branding.title` | no | The heading of the application; "NymphMist" by default |

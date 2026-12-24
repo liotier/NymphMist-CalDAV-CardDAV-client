@@ -84,14 +84,18 @@ For a SabreDAV-based server such as Baïkal, the proxy passes the path unchanged
 
 When the application cannot share an origin with the DAV server, the DAV server (or its proxy) must answer CORS:
 
-- `Access-Control-Allow-Origin: https://nymphmist.example.org` (an explicit origin; `*` is incompatible with credentials);
-- `Access-Control-Allow-Credentials: true`;
+- `Access-Control-Allow-Origin: https://nymphmist.example.org` on every response, refusals included. Name the origin rather than `*`: a server that trusts the network it is called from would answer any site;
 - `Access-Control-Allow-Methods: GET, PUT, DELETE, PROPFIND, PROPPATCH, REPORT, MOVE, MKCOL, MKCALENDAR, OPTIONS`;
-- `Access-Control-Allow-Headers: Authorization, Content-Type, Depth, If-Match, If-None-Match, Prefer, Destination, Overwrite`;
+- `Access-Control-Allow-Headers: Authorization, Content-Type, Depth, If-Match, If-None-Match, Prefer, Destination, Overwrite, Schedule-Reply`;
 - `Access-Control-Expose-Headers: ETag, Preference-Applied, Location, DAV`;
-- preflight `OPTIONS` requests answered 2xx without authentication (Radicale does, verified in M0b).
+- preflight `OPTIONS` requests answered 2xx without authentication (Radicale does, verified in M0b);
+- optionally `Access-Control-Max-Age: 7200`, so that the browser asks once every two hours rather than every few seconds.
 
-Radicale can send static headers through its `[headers]` configuration section; nginx can add them on the DAV host. Costs compared with same origin: `connect-src` must name the DAV origin; most requests need a preflight; whether wrong credentials raise a browser dialog depends on the DAV server. A DAV server on a private address (an intranet server reached from an application served on a public address) is also subject to Chromium's Local Network Access permission ([Chrome for Developers](https://developer.chrome.com/blog/local-network-access)): until the user grants it, requests fail as if the server were unreachable, and the diagnostics of 7.4 cannot tell the difference. Same origin avoids the question.
+`Access-Control-Allow-Credentials` is not needed: the application sets the `Authorization` header itself and asks for no cookie of another origin (`credentials: "same-origin"`), so its requests are not "with credentials" in the sense of the [CORS check](https://fetch.spec.whatwg.org/#cors-check). (Corrected in M8d, where browsers were tested without it; `Schedule-Reply`, which declining an invitation uses, was missing from the list.)
+
+The application's own policy (R-SEC-4) must name the DAV origin: `connect-src 'self' https://dav.example.org`, or `connect-src 'self' https:` when open mode allows any server (7.2). The second lets a script that got past the other defences send data to any host, which the first does not.
+
+Two files of [`deploy/nginx/`](../../deploy/nginx/) add these headers on the DAV host for the sites that they name, tested with both browsers since M8d: `nymphmist-cors-http.conf` (`http` context, where the sites are named) and `nymphmist-cors.conf` (`server` context). Radicale can also send static headers through its `[headers]` configuration section. Costs compared with same origin: `connect-src` must name the DAV origin; most requests need a preflight. A DAV server on a private address (an intranet server reached from an application served on a public address) is also subject to Chromium's Local Network Access permission ([Chrome for Developers](https://developer.chrome.com/blog/local-network-access)): until the user grants it, requests fail as if the server were unreachable, and the diagnostics of 7.4 cannot tell the difference. Same origin avoids the question.
 
 ## 8.4 Feed fetcher (optional, M9)
 

@@ -246,7 +246,7 @@ export class NmShell extends LitElement {
       return;
     }
     this.session = new Session({
-      base: load.config.dav.base,
+      ...(load.config.dav.mode === 'open' ? { servers: load.config.dav.servers } : { base: load.config.dav.base }),
       fetch: (input, init) => fetch(input, init),
       xml: domXmlParser,
       credentialStore: tabCredentialStore(sessionStorage),
@@ -461,7 +461,13 @@ export class NmShell extends LitElement {
     const t = this.#messages;
     return html`
       <div class="account">
-        <span>${t.format('shell.signed-in-as', { user: state.username })}</span>
+        <span
+          >${
+            this.session?.servers === undefined
+              ? t.format('shell.signed-in-as', { user: state.username })
+              : t.format('shell.signed-in-as-on', { user: state.username, server: state.principal.url.host })
+          }</span
+        >
         ${state.reauthentication !== undefined && this.dismissed
           ? html`<button type="button" @click=${this.#reopen}>${t.format('reauth.heading')}</button>`
           : nothing}

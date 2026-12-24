@@ -3,7 +3,7 @@
 
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { type ConfigProblem, DEFAULT_MAPS, DEFAULT_TITLE, loadConfig, parseConfig } from '../src/config.js';
+import { type ConfigProblem, type ConfigResult, DEFAULT_MAPS, DEFAULT_TITLE, loadConfig, parseConfig } from '../src/config.js';
 
 const LOCATION = new URL('https://calendar.example/app/config.json');
 const SOURCE = 'https://github.com/liotier/NymphMist-CalDAV-CardDAV-client';
@@ -14,13 +14,18 @@ function problemsOf(value: unknown): readonly ConfigProblem[] {
   return result.ok ? [] : result.problems;
 }
 
+/** The base of a valid pinned configuration. */
+function baseOf(result: ConfigResult): string | undefined {
+  return result.ok && result.config.dav.mode === 'pinned' ? result.config.dav.base.href : undefined;
+}
+
 describe('parseConfig (7.6)', () => {
   it('accepts the configuration shipped with the application', () => {
     const shipped: unknown = JSON.parse(readFileSync(new URL('../public/config.json', import.meta.url), 'utf8'));
     const result = parseConfig(shipped, LOCATION);
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.config.dav.base.href).toBe('https://calendar.example/dav/');
+      expect(baseOf(result)).toBe('https://calendar.example/dav/');
       expect(result.config.sourceUrl.href).toBe(SOURCE);
     }
   });
@@ -96,13 +101,22 @@ describe('parseConfig (7.6)', () => {
 
   it('resolves relative URLs against the location of the file, and adds the trailing slash of the base', () => {
     const result = parseConfig({ dav: { mode: 'pinned', base: 'dav?x#y' }, sourceUrl: 'source.tar.gz' }, LOCATION);
-    expect(result.ok && result.config.dav.base.href).toBe('https://calendar.example/app/dav/');
+    expect(baseOf(result)).toBe('https://calendar.example/app/dav/');
     expect(result.ok && result.config.sourceUrl.href).toBe('https://calendar.example/app/source.tar.gz');
   });
 
   it('accepts a base on another origin, which needs CORS and a wider connect-src (8.3)', () => {
     const result = parseConfig({ ...MINIMAL, dav: { mode: 'pinned', base: 'https://dav.example/' } }, LOCATION);
-    expect(result.ok && result.config.dav.base.href).toBe('https://dav.example/');
+    expect(baseOf(result)).toBe('https://dav.example/');
+  });
+
+  it('reads the servers of open mode as origins, or any (7.2)', () => {
+    const servers = (value: unknown) => {
+      const result = parseConfig({ ...MINIMAL, dav: { mode: 'open', servers: value } }, LOCATION);
+      return result.ok && result.config.dav.mode === 'open' ? result.config.dav.servers : undefined;
+    };
+    expect(servers('any')).toBe('any');
+    expect(servers(['https://DAV.example/', 'https://dav.example:8443', 'http://localhost:5232'])).toEqual(['https://dav.example', 'https://dav.example:8443', 'http://localhost:5232']);
   });
 
   it('keeps the branding title and the defaults, canonicalising the locale', () => {
@@ -131,7 +145,23 @@ describe('parseConfig (7.6)', () => {
     ['a null dav', { ...MINIMAL, dav: null }, [{ path: 'dav', code: 'missing' }]],
     ['a null source URL', { ...MINIMAL, sourceUrl: null }, [{ path: 'sourceUrl', code: 'missing' }]],
     ['an unknown mode', { ...MINIMAL, dav: { mode: 'pinnned', base: '/dav/' } }, [{ path: 'dav.mode', code: 'mode' }]],
-    ['open mode, not yet implemented', { ...MINIMAL, dav: { mode: 'open', base: '/dav/' } }, [{ path: 'dav.mode', code: 'not-yet-supported' }]],
+    ['open mode without its servers', { ...MINIMAL, dav: { mode: 'open' } }, [{ path: 'dav.servers', code: 'missing' }]],
+    ['a base in open mode', { ...MINIMAL, dav: { mode: 'open', servers: 'any', base: '/dav/' } }, [{ path: 'dav.base', code: 'unknown' }]],
+    ['servers in pinned mode', { ...MINIMAL, dav: { mode: 'pinned', base: '/dav/', servers: 'any' } }, [{ path: 'dav.servers', code: 'unknown' }]],
+    ['no server at all', { ...MINIMAL, dav: { mode: 'open', servers: [] } }, [{ path: 'dav.servers', code: 'servers' }]],
+    ['one server out of its list', { ...MINIMAL, dav: { mode: 'open', servers: 'https://dav.example' } }, [{ path: 'dav.servers', code: 'servers' }]],
+    [
+      'servers that are not origins',
+      { ...MINIMAL, dav: { mode: 'open', servers: ['https://dav.example', 'https://dav.example/dav/', 'dav.example', 7, 'http://dav.example', 'https://a:b@dav.example', 'null:'] } },
+      [
+        { path: 'dav.servers[1]', code: 'not-origin' },
+        { path: 'dav.servers[2]', code: 'not-origin' },
+        { path: 'dav.servers[3]', code: 'not-origin' },
+        { path: 'dav.servers[4]', code: 'insecure' },
+        { path: 'dav.servers[5]', code: 'not-origin' },
+        { path: 'dav.servers[6]', code: 'not-origin' },
+      ],
+    ],
     ['no base', { ...MINIMAL, dav: { mode: 'pinned' } }, [{ path: 'dav.base', code: 'missing' }]],
     ['a numeric base', { ...MINIMAL, dav: { mode: 'pinned', base: 5232 } }, [{ path: 'dav.base', code: 'not-string' }]],
     ['an empty base', { ...MINIMAL, dav: { mode: 'pinned', base: ' ' } }, [{ path: 'dav.base', code: 'empty' }]],
@@ -152,11 +182,11 @@ describe('parseConfig (7.6)', () => {
   });
 
   it('reports every problem at once', () => {
-    expect(problemsOf({ dav: { mode: 'open', base: 'http://x.example/' }, sourceUrl: 7, extra: true })).toEqual([
+    expect(problemsOf({ dav: { mode: 'closed', base: '/dav/' }, sourceUrl: 7, defaults: { locale: 'not a tag' }, extra: true })).toEqual([
       { path: 'extra', code: 'unknown' },
-      { path: 'dav.mode', code: 'not-yet-supported' },
-      { path: 'dav.base', code: 'insecure' },
+      { path: 'dav.mode', code: 'mode' },
       { path: 'sourceUrl', code: 'not-string' },
+      { path: 'defaults.locale', code: 'locale' },
     ]);
   });
 

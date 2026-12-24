@@ -37,6 +37,8 @@ export type DavErrorKind =
   | 'cors'
   /** Network, DNS or certificate failure: a browser cannot tell them apart. */
   | 'network'
+  /** The server redirected the request to another origin, `url`, where credentials do not follow (R-SEC-12). */
+  | 'moved'
   /** The request would leave the DAV origin or use plain HTTP (R-PROTO-6, R-SEC-12). */
   | 'refused';
 

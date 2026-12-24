@@ -171,6 +171,15 @@ export class DavTransport {
       throw await this.#failure(error, request.signal, timeout, url, detail);
     }
 
+    // Browsers follow a redirect to another origin, without the credentials
+    // (https://fetch.spec.whatwg.org/#http-redirect-fetch): what answers there
+    // is not the server that was asked, and is not used (R-SEC-12).
+    const answered = URL.parse(response.url) ?? url;
+    if (answered.origin !== url.origin) {
+      await response.body?.cancel();
+      throw new DavError('moved', 'The server redirected the request to another origin', { ...detail, url: answered.href, status: response.status });
+    }
+
     const contentType = response.headers.get('Content-Type');
     let text: string;
     try {
@@ -182,7 +191,6 @@ export class DavTransport {
       throw await this.#failure(error, request.signal, timeout, undefined, detail);
     }
 
-    const answered = URL.parse(response.url) ?? url;
     return {
       method: request.method,
       requestUrl: url,

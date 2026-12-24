@@ -80,7 +80,8 @@ describe.each(targets)('$label', (target) => {
       [
         `The configuration file ${applicationUrl}config.json has errors:`,
         'sourceURL: unknown setting; check its spelling.',
-        'dav.mode: not supported by this version of the application.',
+        'dav.base: unknown setting; check its spelling.',
+        'dav.servers: this setting is required.',
         'sourceUrl: this setting is required.',
       ],
     ],

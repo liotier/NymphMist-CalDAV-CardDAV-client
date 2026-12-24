@@ -153,8 +153,8 @@ export async function discover(transport: DavTransport, options: DiscoverOptions
 }
 
 /**
- * Finds the principal (3.3 steps 1 and 2). A 401 or 403 stops at once; a
- * 404, 405, unusable answer or 207 without principal tries the next
+ * Finds the principal (3.3 steps 1 and 2). A 401 or 403, or a redirect to
+ * another origin, stops at once; a 404, 405, unusable answer or 207 without principal tries the next
  * candidate. When every candidate fails, the error is "no service" if a
  * server said so (404, 405, 207 without principal); otherwise the last
  * unusable answer, such as an HTML page where a multistatus was expected (a
@@ -185,6 +185,7 @@ export async function findPrincipal(transport: DavTransport, options: DiscoverOp
         case 'forbidden':
         case 'aborted':
         case 'refused':
+        case 'moved':
           throw error;
         case 'network':
         case 'cors':

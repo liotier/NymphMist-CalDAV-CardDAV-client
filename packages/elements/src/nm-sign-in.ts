@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import type { DavError, Session, SessionState } from '@nymphmist/core';
+import { type DavError, isAllowed, readServer, type Session, type SessionState } from '@nymphmist/core';
 import { css, html, LitElement, nothing } from 'lit';
 import { diagnose, technicalDetail } from './diagnosis.js';
 import type { MessageKey } from './i18n/en.js';
@@ -12,8 +12,9 @@ import { SessionController } from './session-controller.js';
 export const PROGRESS_DELAY_MS = 300;
 
 /**
- * The sign-in form of pinned mode (7.2): a user name, a password, and an
- * advanced field for the address of the account. It signs in through the
+ * The sign-in form (7.2): a user name, a password, and, in pinned mode, an
+ * advanced field for the address of the account; in open mode, a field for
+ * the server. It signs in through the
  * session it is given, so that the password never leaves it in an event
  * (R-EMB-7), and shows the diagnosis of a failure (7.4, R-SIGN-1).
  *
@@ -34,6 +35,7 @@ export class NmSignIn extends LitElement {
     messages: { attribute: false },
     reauthenticate: { type: Boolean },
     problem: { state: true },
+    blocked: { state: true },
     slow: { state: true },
   };
 
@@ -73,6 +75,8 @@ export class NmSignIn extends LitElement {
   declare reauthenticate: boolean;
   /** A problem found before any request: a colon in the user name, a foreign address. */
   declare problem: { readonly key: MessageKey; readonly origin?: string } | undefined;
+  /** The page's policy blocked a request of the last attempt (8.3). */
+  declare blocked: boolean;
   declare slow: boolean;
 
   readonly #state = new SessionController(this);
@@ -83,16 +87,28 @@ export class NmSignIn extends LitElement {
     super();
     this.reauthenticate = false;
     this.slow = false;
+    this.blocked = false;
   }
 
   get #t(): Messages {
     return this.messages ?? (this.#english ??= new Messages());
   }
 
+  override connectedCallback(): void {
+    super.connectedCallback();
+    document.addEventListener('securitypolicyviolation', this.#violation);
+  }
+
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    document.removeEventListener('securitypolicyviolation', this.#violation);
     clearTimeout(this.#slowTimer);
   }
+
+  /** Browsers report a request blocked by the page's policy as any failure, and here as what it is. */
+  readonly #violation = (event: SecurityPolicyViolationEvent): void => {
+    if (event.effectiveDirective === 'connect-src') this.blocked = true;
+  };
 
   override render() {
     const t = this.#t;
@@ -104,6 +120,7 @@ export class NmSignIn extends LitElement {
     return html`
       <form part="form" @submit=${this.#submit} aria-busy=${busy ? 'true' : 'false'}>
         <h2>${t.format('sign-in.heading')}</h2>
+        ${this.#renderServer(t)}
         <label
           >${t.format('sign-in.username')}
           <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required />
@@ -112,19 +129,83 @@ export class NmSignIn extends LitElement {
           >${t.format('sign-in.password')}
           <input name="password" type="password" autocomplete="current-password" required />
         </label>
-        <details>
-          <summary>${t.format('sign-in.advanced')}</summary>
-          <label
-            >${t.format('sign-in.start-url')}
-            <input name="start" autocapitalize="none" spellcheck="false" inputmode="url" aria-describedby="start-hint" />
-          </label>
-          <p class="hint" id="start-hint">${t.format('sign-in.start-url.hint')}</p>
-        </details>
+        ${
+          this.session?.servers === undefined
+            ? html`<details>
+                <summary>${t.format('sign-in.advanced')}</summary>
+                <label
+                  >${t.format('sign-in.start-url')}
+                  <input name="start" autocapitalize="none" spellcheck="false" inputmode="url" aria-describedby="start-hint" />
+                </label>
+                <p class="hint" id="start-hint">${t.format('sign-in.start-url.hint')}</p>
+              </details>`
+            : nothing
+        }
         <button type="submit" ?disabled=${busy}>${t.format('sign-in.submit')}</button>
         ${busy && this.slow ? html`<p role="status">${t.format('sign-in.progress')}</p>` : nothing}
         ${this.#renderFailure(state?.status === 'failed' ? state.error : undefined)}
       </form>
     `;
+  }
+
+  /** Open mode (7.2): the server, or an e-mail address whose domain is the server. */
+  #renderServer(t: Messages) {
+    const servers = this.session?.servers;
+    if (servers === undefined) return nothing;
+    const listed = servers === 'any' ? [] : servers;
+    return html`
+      <label
+        >${t.format('sign-in.server')}
+        <input
+          name="server"
+          autocapitalize="none"
+          spellcheck="false"
+          required
+          value=${listed.length === 1 ? listed.join('') : ''}
+          aria-describedby="server-hint"
+          @change=${this.#serverTyped}
+        />
+      </label>
+      <p class="hint" id="server-hint">
+        ${listed.length === 0 ? t.format('sign-in.server.hint') : t.format('sign-in.server.hint.listed', { servers: new Intl.ListFormat(t.locale, { type: 'unit' }).format(listed) })}
+      </p>
+    `;
+  }
+
+  /** An e-mail address is often the user name too. */
+  #serverTyped(event: Event): void {
+    const field = event.currentTarget;
+    const username = this.renderRoot.querySelector<HTMLInputElement>('input[name="username"]');
+    if (field instanceof HTMLInputElement && username?.value === '' && field.value.includes('@') && !field.value.includes('/')) {
+      username.value = field.value.trim();
+    }
+  }
+
+  /**
+   * The server redirected discovery to another origin: the user, who alone
+   * may know it, says whether the password goes there (R-SEC-12).
+   */
+  #renderMoved(t: Messages, to: URL) {
+    const servers = this.session?.servers;
+    if (servers === undefined || !isAllowed(to, servers)) {
+      return html`<div role="alert"><p>${t.format('sign-in.server.moved', { server: to.origin })}</p><p>${t.format('sign-in.server.not-allowed')}</p></div>`;
+    }
+    return html`
+      <div role="alert">
+        <p>${t.format('sign-in.server.moved', { server: to.origin })}</p>
+        <p>${t.format('sign-in.server.moved.advice')}</p>
+      </div>
+      <button type="button" class="continue" @click=${() => {
+        this.#continueWith(to);
+      }}>${t.format('sign-in.server.moved.continue', { server: to.origin })}</button>
+    `;
+  }
+
+  #continueWith(server: URL): void {
+    const field = this.renderRoot.querySelector<HTMLInputElement>('input[name="server"]');
+    if (field === null) return;
+    field.value = server.href;
+    field.form?.requestSubmit();
   }
 
   #renderReauthentication(t: Messages, state: SessionState | undefined) {
@@ -160,7 +241,10 @@ export class NmSignIn extends LitElement {
     if (error === undefined) {
       return nothing;
     }
-    const diagnosis = diagnose(error);
+    const open = this.session?.servers !== undefined;
+    const elsewhere = open && error.kind === 'moved' && error.url !== undefined ? URL.parse(error.url) : null;
+    if (elsewhere !== null) return this.#renderMoved(t, elsewhere);
+    const diagnosis = diagnose(error, { open, blocked: this.blocked });
     return html`
       <div role="alert">
         <p>${t.format(diagnosis.message)}</p>
@@ -186,6 +270,7 @@ export class NmSignIn extends LitElement {
     const data = new FormData(form);
     const password = field(data, 'password');
     this.problem = undefined;
+    this.blocked = false;
     if (this.reauthenticate) {
       const state = await this.#whileSlow(() => session.reauthenticate(password));
       if (state.status === 'signed-in' && state.reauthentication === undefined) {
@@ -204,16 +289,25 @@ export class NmSignIn extends LitElement {
       this.problem = { key: 'sign-in.colon' };
       return;
     }
-    let start: URL | undefined;
-    if (startText !== '') {
-      start = URL.parse(startText, session.base) ?? undefined;
+    const options: { start?: URL; server?: string } = {};
+    if (session.servers !== undefined) {
+      const server = field(data, 'server');
+      const address = readServer(server, session.servers);
+      if (!address.ok) {
+        this.problem = { key: `sign-in.server.${address.problem}` };
+        return;
+      }
+      options.server = server;
+    } else if (startText !== '' && session.base !== undefined) {
+      const start = URL.parse(startText, session.base);
       if (start?.origin !== session.base.origin) {
         this.problem = { key: 'sign-in.start-url.invalid', origin: session.base.origin };
         return;
       }
+      options.start = start;
     }
 
-    const state = await this.#whileSlow(() => session.signIn({ username, password }, start === undefined ? {} : { start }));
+    const state = await this.#whileSlow(() => session.signIn({ username, password }, options));
     if (state.status === 'signed-in') {
       this.#signedIn();
     } else if (state.status === 'failed' && state.error.kind === 'unauthorized') {

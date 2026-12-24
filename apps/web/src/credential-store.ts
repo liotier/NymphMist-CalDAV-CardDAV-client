@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import type { Credentials, CredentialStore } from '@nymphmist/core';
+import type { CredentialStore, KeptCredentials } from '@nymphmist/core';
 
 const KEY = 'nymphmist.credentials';
 
@@ -16,7 +16,7 @@ export function tabCredentialStore(storage: Storage): CredentialStore {
       try {
         const value: unknown = JSON.parse(storage.getItem(KEY) ?? 'null');
         if (isCredentials(value)) {
-          return { username: value.username, password: value.password };
+          return kept(value);
         }
       } catch {
         // Unreadable: forgotten below.
@@ -26,7 +26,7 @@ export function tabCredentialStore(storage: Storage): CredentialStore {
     },
     save(credentials) {
       try {
-        storage.setItem(KEY, JSON.stringify({ username: credentials.username, password: credentials.password }));
+        storage.setItem(KEY, JSON.stringify(kept(credentials)));
       } catch {
         // Memory only for this tab.
       }
@@ -41,10 +41,15 @@ export function tabCredentialStore(storage: Storage): CredentialStore {
   };
 }
 
-function isCredentials(value: unknown): value is Credentials {
+/** What is kept, and nothing else that an object may carry. */
+function kept({ username, password, server }: KeptCredentials): KeptCredentials {
+  return server === undefined ? { username, password } : { username, password, server };
+}
+
+function isCredentials(value: unknown): value is KeptCredentials {
   if (typeof value !== 'object' || value === null) {
     return false;
   }
   const record = value as Record<string, unknown>;
-  return typeof record['username'] === 'string' && typeof record['password'] === 'string';
+  return typeof record['username'] === 'string' && typeof record['password'] === 'string' && ['string', 'undefined'].includes(typeof record['server']);
 }

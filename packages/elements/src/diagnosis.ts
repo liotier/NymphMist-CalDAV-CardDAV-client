@@ -16,7 +16,7 @@ export interface Diagnosis {
   readonly explanation: MessageKey;
 }
 
-type Topic = 'unauthorized' | 'forbidden' | 'cors' | 'network' | 'timeout' | 'no-service' | 'unexpected' | 'server-error' | 'refused' | 'other';
+type Topic = 'unauthorized' | 'forbidden' | 'cors' | 'network' | 'timeout' | 'no-service' | 'unexpected' | 'server-error' | 'refused' | 'moved' | 'policy' | 'other';
 
 function topicOf(error: DavError): Topic {
   switch (error.kind) {
@@ -28,6 +28,7 @@ function topicOf(error: DavError): Topic {
     case 'no-service':
     case 'server-error':
     case 'refused':
+    case 'moved':
       return error.kind;
     case 'not-found':
     case 'not-supported':
@@ -40,12 +41,20 @@ function topicOf(error: DavError): Topic {
   }
 }
 
+/** What a browser knows, or the form, that the core does not. */
+export interface Circumstances {
+  /** The user named the server (open mode, 7.2): the administrator of this site can do nothing about it. */
+  readonly open?: boolean;
+  /** The page's policy blocked a request (`connect-src`, 8.3), which the core sees as a network failure. */
+  readonly blocked?: boolean;
+}
+
 /** The diagnosis of a failed sign-in, one per row of the table of 7.4. */
-export function diagnose(error: DavError): Diagnosis {
-  const topic = topicOf(error);
+export function diagnose(error: DavError, { open = false, blocked = false }: Circumstances = {}): Diagnosis {
+  const topic = blocked && error.kind === 'network' ? 'policy' : topicOf(error);
   return {
     message: `diagnosis.${topic}`,
-    advice: `diagnosis.${topic}.advice`,
+    advice: open && (topic === 'cors' || topic === 'network' || topic === 'no-service') ? `diagnosis.${topic}.advice.open` : `diagnosis.${topic}.advice`,
     // A wrong password needs no explanation for an administrator.
     explanation: topic === 'unauthorized' ? 'diagnosis.unauthorized.advice' : `diagnosis.${topic}.explanation`,
   };

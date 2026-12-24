@@ -38,6 +38,14 @@ describe('tabCredentialStore (R-SEC-10, ADR 0014)', () => {
     expect(reloaded.load()).toEqual({ username: 'alice', password: 'p' });
     reloaded.clear();
     expect(reloaded.load()).toBeUndefined();
+  });
+
+  it('keeps with them the server that they belong to, in open mode (7.2)', () => {
+    const storage = new MemoryStorage();
+    tabCredentialStore(storage).save({ username: 'alice', password: 'p', server: 'https://dav.example/alice/' });
+    expect(tabCredentialStore(storage).load()).toEqual({ username: 'alice', password: 'p', server: 'https://dav.example/alice/' });
+    storage.setItem('nymphmist.credentials', JSON.stringify({ username: 'alice', password: 'p', server: 7 }));
+    expect(tabCredentialStore(storage).load()).toBeUndefined();
     expect(storage.length).toBe(0);
   });
 

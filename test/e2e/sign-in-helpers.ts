@@ -92,7 +92,7 @@ export async function typeCredentials(page: Page, username: string, password: st
 }
 
 /** Fills the form, the advanced field included, and submits it. */
-export async function submitForm(page: Page, values: { username: string; password: string; start?: string }): Promise<void> {
+export async function submitForm(page: Page, values: { username: string; password: string; start?: string; server?: string }): Promise<void> {
   await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-sign-in:not([reauthenticate])')?.shadowRoot?.querySelector('form') != null);
   await page.evaluate((v) => {
     const form = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-sign-in:not([reauthenticate])')?.shadowRoot?.querySelector('form');

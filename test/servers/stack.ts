@@ -67,8 +67,14 @@ export interface CaddyFront extends DavServer {
   readonly nativeOrigin: string;
 }
 
+/** Radicale on an origin of its own, which answers CORS to the application served by nginx in front of Radicale (8.3). */
+export interface CorsServer {
+  readonly origin: string;
+}
+
 export interface StackInfo {
   readonly servers: readonly DavServer[];
+  readonly cors: CorsServer;
   /** Present when Caddy is installed. */
   readonly caddy: CaddyFront | undefined;
 }
@@ -300,7 +306,7 @@ const quote = (path: string): string => JSON.stringify(path);
  * production site is only what a test run needs (ports, temporary paths,
  * plain HTTP on the loopback interface).
  */
-function nginxConfig(directory: string, sites: readonly NginxSite[]): string {
+function nginxConfig(directory: string, sites: readonly NginxSite[], corsPort: number, corsMaps: string): string {
   const temporary = (name: string): string => quote(join(directory, 'nginx', name));
   const servers = sites
     .map(
@@ -351,16 +357,34 @@ http {
     charset utf-8;
 
     include ${quote(join(DEPLOY, 'nymphmist-http.conf'))};
+    include ${quote(corsMaps)};
 ${servers}
+
+    # The host of the DAV server in the example site, with CORS (8.3).
+    server {
+        listen 127.0.0.1:${String(corsPort)};
+        server_name localhost;
+        include ${quote(join(DEPLOY, 'nymphmist-cors.conf'))};
+        location / {
+            proxy_pass         http://nymphmist_dav;
+            proxy_set_header   X-Script-Name "";
+            proxy_set_header   Host $host;
+        }
+    }
 }
 `;
 }
 
-async function startNginx(directory: string, sites: readonly NginxSite[]): Promise<Service> {
+async function startNginx(directory: string, sites: readonly NginxSite[], corsPort: number): Promise<Service> {
   const nginx = await findNginx();
   await mkdir(join(directory, 'nginx'));
+  // The reference file, with the origin of this run's application.
+  const reference = await readFile(join(DEPLOY, 'nymphmist-cors-http.conf'), 'utf8');
+  if (!reference.includes('"https://nymphmist.example.org"')) throw new Error('deploy/nginx/nymphmist-cors-http.conf no longer names its example origin.');
+  const corsMaps = join(directory, 'nginx', 'cors-http.conf');
+  await writeFile(corsMaps, reference.replace('"https://nymphmist.example.org"', `"http://127.0.0.1:${String(sites[0]?.port)}"`));
   const config = join(directory, 'nginx.conf');
-  await writeFile(config, nginxConfig(directory, sites));
+  await writeFile(config, nginxConfig(directory, sites, corsPort, corsMaps));
   const errorLog = join(directory, 'nginx-error.log');
   const service = await startService('nginx', nginx, ['-p', directory, '-c', config, '-e', errorLog], { directory });
   for (const site of sites) {
@@ -478,7 +502,8 @@ export async function startStack(): Promise<Stack> {
       console.warn(`Baïkal skipped: ${missing}.`);
     }
 
-    services.push(await startNginx(directory, sites));
+    const corsPort = await freePort();
+    services.push(await startNginx(directory, sites, corsPort));
     const servers: DavServer[] = pending.map((server, index) => ({ ...server, origin: `http://127.0.0.1:${String(sites[index]?.port)}` }));
 
     let caddy: CaddyFront | undefined;
@@ -506,7 +531,7 @@ export async function startStack(): Promise<Stack> {
         });
       }
     }
-    return { info: { servers, caddy }, stop };
+    return { info: { servers, caddy, cors: { origin: `http://127.0.0.1:${String(corsPort)}` } }, stop };
   } catch (error) {
     await stop();
     throw error;

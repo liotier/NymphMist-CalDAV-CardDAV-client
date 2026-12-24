@@ -94,6 +94,7 @@ export {
   type RequestHeaders,
   type TransportOptions,
 } from './dav/transport.js';
+export { type AllowedServers, isAllowed, readServer, type ServerAddress, type ServerProblem } from './dav/server.js';
 export {
   attributeOf,
   childElements,
@@ -356,6 +357,7 @@ export {
   type EventChangeStart,
   type EventRecord,
   type CredentialStore,
+  type KeptCredentials,
   type MembershipOutcome,
   type CollectionDeletion,
   type Reauthentication,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { DEFAULT_IMPORT_LIMITS, type ImportLimits, isSecureOrigin } from '@nymphmist/core';
+import { type AllowedServers, DEFAULT_IMPORT_LIMITS, type ImportLimits, isSecureOrigin } from '@nymphmist/core';
 
 /**
  * The deployment configuration, `config.json`, served next to `index.html`
@@ -11,11 +11,17 @@ import { DEFAULT_IMPORT_LIMITS, type ImportLimits, isSecureOrigin } from '@nymph
  * never silently ignored.
  */
 export interface AppConfig {
-  readonly dav: {
-    readonly mode: 'pinned';
-    /** The DAV base, absolute, with a trailing slash. */
-    readonly base: URL;
-  };
+  readonly dav:
+    | {
+        readonly mode: 'pinned';
+        /** The DAV base, absolute, with a trailing slash. */
+        readonly base: URL;
+      }
+    | {
+        readonly mode: 'open';
+        /** The servers that users may sign in to (7.2). */
+        readonly servers: AllowedServers;
+      };
   /** The source of the deployed version (R-SIGN-21). */
   readonly sourceUrl: URL;
   readonly branding: { readonly title: string };
@@ -61,6 +67,8 @@ export type ConfigProblemCode =
   | 'insecure'
   | 'credentials'
   | 'mode'
+  | 'servers'
+  | 'not-origin'
   | 'not-yet-supported'
   | 'locale'
   | 'time-zone'
@@ -95,24 +103,26 @@ export function parseConfig(value: unknown, location: URL): ConfigResult {
   let dav: AppConfig['dav'] | undefined;
   const davObject = check.required(root, '', 'dav') ? check.object(root['dav'], 'dav') : undefined;
   if (davObject !== undefined) {
-    check.allowOnly(davObject, 'dav', ['mode', 'base']);
     const mode = check.required(davObject, 'dav', 'mode') ? check.string(davObject, 'dav', 'mode') : undefined;
-    const base = check.url(davObject, 'dav', 'base');
     if (mode === 'open') {
-      // Open mode arrives with CORS support (7.2, 8.3, M8).
-      check.report('dav.mode', 'not-yet-supported');
+      check.allowOnly(davObject, 'dav', ['mode', 'servers']);
+      const servers = parseServers(check, davObject);
+      if (servers !== undefined) dav = { mode, servers };
     } else if (mode !== undefined && mode !== 'pinned') {
       check.report('dav.mode', 'mode');
-    }
-    if (base !== undefined && !isSecureOrigin(base)) {
-      check.report('dav.base', 'insecure');
-    } else if (base !== undefined && mode === 'pinned') {
-      if (!base.pathname.endsWith('/')) {
-        base.pathname += '/';
+    } else {
+      check.allowOnly(davObject, 'dav', ['mode', 'base']);
+      const base = check.url(davObject, 'dav', 'base');
+      if (base !== undefined && !isSecureOrigin(base)) {
+        check.report('dav.base', 'insecure');
+      } else if (base !== undefined && mode === 'pinned') {
+        if (!base.pathname.endsWith('/')) {
+          base.pathname += '/';
+        }
+        base.search = '';
+        base.hash = '';
+        dav = { mode, base };
       }
-      base.search = '';
-      base.hash = '';
-      dav = { mode, base };
     }
   }
 
@@ -162,6 +172,27 @@ export function parseConfig(value: unknown, location: URL): ConfigResult {
     return { ok: false, problems: check.problems };
   }
   return { ok: true, config: { dav, sourceUrl, branding: { title }, defaults: { locale, timeZone }, maps, importLimits } };
+}
+
+/** The servers of open mode (7.2): "any", or the origins allowed, at least one. */
+function parseServers(check: Checker, dav: JsonObject): AllowedServers | undefined {
+  if (!check.required(dav, 'dav', 'servers')) return undefined;
+  const value: unknown = dav['servers'];
+  if (value === 'any') return value;
+  if (!Array.isArray(value) || value.length === 0) {
+    check.report('dav.servers', 'servers');
+    return undefined;
+  }
+  const origins = value.map((entry: unknown, index) => {
+    const url = typeof entry === 'string' ? URL.parse(entry.trim()) : null;
+    const secure = url !== null && isSecureOrigin(url);
+    if (url === null || !secure || url.href !== `${url.origin}/`) {
+      check.report(`dav.servers[${String(index)}]`, url !== null && !secure && url.protocol === 'http:' ? 'insecure' : 'not-origin');
+      return undefined;
+    }
+    return url.origin;
+  });
+  return origins.filter((origin) => origin !== undefined);
 }
 
 /**
