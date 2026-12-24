@@ -189,7 +189,7 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
     const page = await open('view=month&day=2027-03-04');
     await enter(page);
     await press(page, 'Tab', 'Enter');
-    expect(await page.$eval('output', (output) => output.textContent)).toBe('conference');
+    expect(await page.$eval('output.opened', (output) => output.textContent)).toBe('conference');
     await enter(page);
     await press(page, 'Enter');
     await page.waitForFunction(() => document.querySelector('.view')?.localName === 'calendar-days');
@@ -225,7 +225,8 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
     await press(page, 'Tab', 'Tab', 'Tab');
     await expect.poll(preview).toMatchObject({ near: true });
     const shown = await preview();
-    expect(shown?.lines).toHaveLength(4);
+    // Its title, dates, place and calendar, then the keys that move it.
+    expect(shown?.lines).toHaveLength(5);
     expect(shown?.lines[0]).toBe('Lunch');
     await press(page, 'Escape');
     await expect.poll(preview).toBeNull();
@@ -332,6 +333,229 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
     await press(page, 'Home');
     expect((await focus(page)).entry).toBe('conference');
     await page.close();
+  });
+
+  describe('moving entries', () => {
+    interface Spot {
+      readonly x: number;
+      readonly y: number;
+    }
+    /** A point of an element of the view, given as fractions of its size. */
+    const spot = async (page: Page, selector: string, x = 0.5, y = 0.5): Promise<Spot> => {
+      const found = await page.evaluate(
+        (s, fx, fy) => {
+          const box = document.querySelector('.view')?.shadowRoot?.querySelector(s)?.getBoundingClientRect();
+          return box === undefined ? null : { x: box.left + box.width * fx, y: box.top + box.height * fy };
+        },
+        selector,
+        x,
+        y,
+      );
+      if (found === null) throw new Error(`Nothing matches ${selector}.`);
+      return found;
+    };
+    /** A time of a day of the time grid. */
+    const at = (page: Page, day: string, hour: number) => spot(page, `.hours [data-cell="${day}"]`, 0.5, hour / 24);
+    const drag = async (page: Page, from: Spot, to: Spot, during?: () => Promise<void>) => {
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps: 5 });
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+      await during?.();
+      await page.mouse.up();
+    };
+    const said = (page: Page) =>
+      page.evaluate(() => ({
+        moved: document.querySelector('output.moved')?.textContent,
+        opened: document.querySelector('output.opened')?.textContent,
+      }));
+    const state = (page: Page) =>
+      page.evaluate(() => {
+        const root = document.querySelector('.view')?.shadowRoot;
+        return {
+          ghosts: [...(root?.querySelectorAll('.ghost') ?? [])].map((ghost) => ghost.textContent.trim().replaceAll(/\s+/gu, ' ')),
+          leaving: [...(root?.querySelectorAll<HTMLElement>('.entry.moving') ?? [])].map((entry) => entry.dataset['entry']),
+          live: root?.querySelector('[role="status"]')?.textContent,
+        };
+      });
+    const focusOn = (page: Page, id: string) =>
+      page.evaluate((entry) => {
+        document.querySelector('.view')?.shadowRoot?.querySelector<HTMLElement>(`[data-entry="${entry}"]`)?.focus();
+      }, id);
+
+    it('drags an entry to another day and time, and shows where it goes', async () => {
+      const page = await open('view=week&day=2027-03-04');
+      const from = await at(page, '2027-03-04', 12.5);
+      const to = await at(page, '2027-03-05', 14.52);
+      // Its left half: other entries overlap the right one.
+      await drag(page, { ...from, x: from.x - 30 }, to, async () => {
+        expect(await state(page)).toEqual({ ghosts: ['Lunch 14:00–15:30 Bistro'], leaving: ['lunch'], live: '' });
+        expect(await accessibilityProblems(page)).toEqual([]);
+      });
+      // The release of the button is no click.
+      await expect.poll(() => said(page)).toEqual({ moved: 'lunch 2027-03-05T14:00/2027-03-05T15:30', opened: '' });
+      expect(await state(page)).toEqual({ ghosts: [], leaving: [], live: '' });
+      const clicked = await spot(page, '[data-entry="lunch"]');
+      await page.mouse.click(clicked.x, clicked.y);
+      await expect.poll(async () => (await said(page)).opened).toBe('lunch');
+      expect(await violations(page)).toEqual([]);
+      expect(errors).toEqual([]);
+      await page.close();
+    });
+
+    it('drags the ends of an entry among the hours', async () => {
+      const page = await open('view=day&day=2027-03-04');
+      await drag(page, await spot(page, '[data-entry="lunch"] .grip.end'), await at(page, '2027-03-04', 14.95));
+      await expect.poll(async () => (await said(page)).moved).toBe('lunch 2027-03-04T12:00/2027-03-04T15:00');
+      await drag(page, await spot(page, '[data-entry="lunch"] .grip.start'), await at(page, '2027-03-04', 11.25));
+      await expect.poll(async () => (await said(page)).moved).toMatch(/, lunch 2027-03-04T11:15\/2027-03-04T15:00$/u);
+      await page.close();
+    });
+
+    it('drags an entry between the hours and the whole days', async () => {
+      const page = await open('view=week&day=2027-03-04');
+      const lunch = await at(page, '2027-03-04', 12.5);
+      await drag(page, { ...lunch, x: lunch.x - 30 }, await spot(page, '.long [data-cell="2027-03-06"]'));
+      await expect.poll(async () => (await said(page)).moved).toBe('lunch 2027-03-06T00:00/2027-03-07T00:00 whole days');
+      await drag(page, await spot(page, '.long [data-entry="conference"]'), await at(page, '2027-03-03', 9.1));
+      await expect.poll(async () => (await said(page)).moved).toMatch(/, conference 2027-03-03T09:00\/2027-03-03T10:00$/u);
+      await page.close();
+    });
+
+    it('drags an entry of a month to another day, and the ends of those of several', async () => {
+      const page = await open('view=month&day=2027-03-20');
+      await resize(page, '60rem');
+      await expect.poll(() => entries(page)).toContain('visit');
+      await drag(page, await spot(page, '[data-entry="lunch"]'), await spot(page, '[data-cell="2027-03-17"]', 0.5, 0.9), async () => {
+        expect(await state(page)).toMatchObject({ ghosts: ['12:00 Lunch'], leaving: ['lunch'] });
+      });
+      await expect.poll(async () => (await said(page)).moved).toBe('lunch 2027-03-17T12:00/2027-03-17T13:30');
+      await drag(page, await spot(page, '[data-entry="conference"] .grip.end'), await spot(page, '[data-cell="2027-03-09"]'), async () => {
+        // One mark for each week.
+        expect((await state(page)).ghosts).toEqual(['Conference', 'Conference']);
+      });
+      await expect.poll(async () => (await said(page)).moved).toMatch(/, conference 2027-03-02T00:00\/2027-03-10T00:00 whole days$/u);
+      await page.close();
+    });
+
+    it('gives up with Escape, and leaves alone an entry that may not be moved', async () => {
+      const page = await open('view=week&day=2027-03-04');
+      const lunch = await at(page, '2027-03-04', 12.5);
+      await drag(page, { ...lunch, x: lunch.x - 30 }, await at(page, '2027-03-05', 14), async () => {
+        await press(page, 'Escape');
+        expect((await state(page)).ghosts).toEqual([]);
+      });
+      await drag(page, await spot(page, '[data-entry="holiday"]'), await spot(page, '.long [data-cell="2027-03-06"]'), async () => {
+        expect((await state(page)).ghosts).toEqual([]);
+      });
+      expect((await said(page)).moved).toBe('');
+      await page.close();
+    });
+
+    it('scrolls when an entry is dragged to an edge', async () => {
+      const page = await open('view=week&day=2027-03-04');
+      const scrolled = () => page.evaluate(() => document.querySelector('.view')?.shadowRoot?.querySelector('.grid')?.scrollTop ?? 0);
+      const before = await scrolled();
+      const lunch = await at(page, '2027-03-04', 12.5);
+      const grid = await spot(page, '.grid', 0.5, 1);
+      await drag(page, { ...lunch, x: lunch.x - 30 }, { x: lunch.x, y: grid.y - 4 }, async () => {
+        await expect.poll(scrolled).toBeGreaterThan(before + 100);
+      });
+      // Where the pointer is once the hours have scrolled, not where it was.
+      const moved = /T(?<hour>\d\d):/u.exec((await said(page)).moved ?? '')?.groups?.['hour'];
+      expect(Number(moved)).toBeGreaterThan(18);
+      await page.close();
+    });
+
+    it('moves an entry with Alt and the arrow keys, says where it goes, and waits for Enter (R-UX-10, R-UX-11)', async () => {
+      const page = await open('view=week&day=2027-03-04');
+      await focusOn(page, 'lunch');
+      expect(await page.evaluate(() => {
+        const root = document.querySelector('.view')?.shadowRoot;
+        return root?.getElementById(root.activeElement?.getAttribute('aria-describedby') ?? '')?.textContent;
+      })).toMatch(/^Alt and the arrow keys/u);
+      await page.keyboard.down('Alt');
+      await press(page, 'ArrowDown');
+      expect(await state(page)).toEqual({ ghosts: ['Lunch 12:15–13:45 Bistro'], leaving: ['lunch'], live: 'Lunch, Thu 4 March, 12:15–13:45, Enter to confirm, Escape to cancel' });
+      await press(page, 'ArrowRight');
+      expect((await state(page)).live).toBe('Fri 5 March, 12:15–13:45');
+      expect(await accessibilityProblems(page)).toEqual([]);
+      await page.keyboard.down('Shift');
+      await press(page, 'ArrowDown');
+      await page.keyboard.up('Shift');
+      await page.keyboard.up('Alt');
+      expect((await said(page)).moved).toBe('');
+      await press(page, 'Enter');
+      await expect.poll(() => said(page)).toEqual({ moved: 'lunch 2027-03-05T12:15/2027-03-05T14:00', opened: '' });
+      // The entry keeps the focus where it now is.
+      expect((await focus(page)).entry).toBe('lunch');
+      await page.close();
+    });
+
+    it('gives up with Escape or when the focus leaves, and says so', async () => {
+      const page = await open('view=month&day=2027-03-04');
+      const move = async () => {
+        await focusOn(page, 'lunch');
+        await page.keyboard.down('Alt');
+        await press(page, 'ArrowDown');
+        await page.keyboard.up('Alt');
+        expect((await state(page)).ghosts).toEqual(['12:00 Lunch']);
+      };
+      await resize(page, '60rem');
+      await expect.poll(() => entries(page)).toContain('lunch');
+      await move();
+      await press(page, 'Escape');
+      expect(await state(page)).toEqual({ ghosts: [], leaving: [], live: 'Not moved' });
+      await move();
+      await press(page, 'Tab');
+      expect((await state(page)).ghosts).toEqual([]);
+      expect(await said(page)).toEqual({ moved: '', opened: '' });
+      await page.close();
+    });
+
+    it('says that an entry may not be moved, and does not leave the page (R-UX-11)', async () => {
+      const page = await open('view=week&day=2027-03-04');
+      await page.goto(`${origin}/?view=month&day=2027-03-04`, { waitUntil: 'load' });
+      await focusOn(page, 'holiday');
+      await page.keyboard.down('Alt');
+      await press(page, 'ArrowLeft');
+      await page.keyboard.up('Alt');
+      expect(await state(page)).toEqual({ ghosts: [], leaving: [], live: 'This event cannot be moved' });
+      expect(page.url()).toContain('view=month');
+      await page.close();
+    });
+
+    it('moves to the left what goes later, from right to left (R-UX-22)', async () => {
+      const page = await open('view=month&day=2027-03-04&locale=ar&dir=rtl');
+      await focusOn(page, 'conference');
+      await page.keyboard.down('Alt');
+      await press(page, 'ArrowLeft');
+      await page.keyboard.up('Alt');
+      await press(page, 'Enter');
+      await expect.poll(async () => (await said(page)).moved).toBe('conference 2027-03-03T00:00/2027-03-06T00:00 whole days');
+      await drag(page, await spot(page, '[data-entry="conference"] .grip.end'), await spot(page, '[data-cell="2027-03-06"]'));
+      await expect.poll(async () => (await said(page)).moved).toMatch(/, conference 2027-03-03T00:00\/2027-03-07T00:00 whole days$/u);
+      await page.close();
+    });
+
+    it('takes an entry under a finger that rests, and scrolls under one that moves', async () => {
+      const page = await open('view=day&day=2027-03-04');
+      const from = await at(page, '2027-03-04', 12.5);
+      const left = { ...from, x: from.x - 200 };
+      const to = await at(page, '2027-03-04', 14.5);
+      await page.touchscreen.touchStart(left.x, left.y);
+      await page.touchscreen.touchMove(left.x, left.y + 30);
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect((await state(page)).ghosts).toEqual([]);
+      await page.touchscreen.touchEnd();
+      const again = await at(page, '2027-03-04', 12.5);
+      await page.touchscreen.touchStart(left.x, again.y);
+      await expect.poll(async () => (await state(page)).ghosts).toEqual(['Lunch 12:00–13:30 Bistro']);
+      await page.touchscreen.touchMove(left.x, again.y + (to.y - from.y));
+      await page.touchscreen.touchEnd();
+      await expect.poll(() => said(page)).toEqual({ moved: 'lunch 2027-03-04T14:00/2027-03-04T15:30', opened: '' });
+      await page.close();
+    });
   });
 
   it('turns the months of the date picker without choosing, then chooses (R-UX-10)', async () => {

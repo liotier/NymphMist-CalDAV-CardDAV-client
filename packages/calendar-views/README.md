@@ -9,6 +9,7 @@ This package is the calendar of NymphMist, kept apart so that it can serve elsew
 ## What they do
 
 - **Keyboard and assistive technologies.** ARIA grids with a roving tab stop: the chosen day and its entries, not the hundred others. Every entry is named by its title, time, place and calendar. Targets are at least 24 px high.
+- **Moving entries**, in the grids: by dragging them or one of their ends, with a finger after holding them for half a second, or with Alt (with Shift, their end) and the arrow keys, then Enter. Each step of the keyboard is announced.
 - **Strict content security policies.** No `style` attribute, no style element, no HTML parsed from strings: they work under `style-src 'self'` and `require-trusted-types-for 'script'`.
 - **Any language.** Dates and times come from `Intl`, words from the host; right-to-left layout and mirrored arrow keys follow `dir`.
 - **Untrusted entries.** Text is only ever text, and a colour that is not one is dropped.
@@ -38,6 +39,8 @@ show(Temporal.Now.plainDateISO());
 document.body.append(view);
 ```
 
+**The host decides where entries go.** A view never changes its entries either: when the user has moved one, it dispatches `calendar-entry-move` with the new time, and shows the entry where the host then says it is. A host that takes a moment to save gives the entry at its new time at once, and at the former one if it fails.
+
 **The host decides which days are shown.** A view never changes its range: when the user moves to another day, it dispatches `calendar-day-change`, and the host gives it the day and the range that holds it. `monthRange`, `weeksRange`, `weekRange` and `daysRange` compute the usual ones. A complete host is in [`demo/main.ts`](demo/main.ts), served by `npm run demo` at the root of the repository.
 
 Give each view a height: its content scrolls within.
@@ -55,13 +58,14 @@ Give each view a height: its content scrolls within.
 | `status` | `'tentative'` (dashed edge) or `'cancelled'` (struck through) |
 | `free` | Drawn without a fill |
 | `notes` | Further lines for the preview and the accessible name; say the status in words here |
+| `movable` | The user may move it, and change its length |
 
 ### Elements
 
 | Element | Properties, besides the common ones | Events |
 |---|---|---|
-| `calendar-weeks` | `from`, `weeks`, `month` (sets back the days of other months), `weekend` | day change, day open, entry open |
-| `calendar-days` | `from`, `days`, `weekend`, `businessHours` (`{ from, to }`, in hours) | day change, day open, entry open |
+| `calendar-weeks` | `from`, `weeks`, `month` (sets back the days of other months), `weekend` | day change, day open, entry open, entry move |
+| `calendar-days` | `from`, `days`, `weekend`, `businessHours` (`{ from, to }`, in hours) | day change, day open, entry open, entry move |
 | `calendar-agenda` | `from`, `days` | entry open |
 | `calendar-picker` | `range` (days to mark), `firstDay` | day change |
 
@@ -72,6 +76,7 @@ Common properties: `entries`, `day` (the chosen day), `locale`, `hourCycle` (`'h
 | `calendar-day-change` | `{ day }`: the user chose a day, shown or not |
 | `calendar-day-open` | `{ day }`: the user asks for a day alone |
 | `calendar-entry-open` | `{ id }` |
+| `calendar-entry-move` | `{ id, start, end, allDay }`: the user left a movable entry there, by steps of 15 minutes; an entry dropped among the whole days becomes one |
 
 Events bubble and cross shadow roots.
 
@@ -86,7 +91,7 @@ The views have one method, `focusEntry(id)`: it gives the focus to the button of
 | `--calendar-lane` | The height of an entry in a row of days; below 24 px, targets are too small for WCAG 2.2 |
 | `--calendar-hour` | The height of an hour |
 
-Parts: `entry`, `preview`.
+Parts: `entry`, `preview`, `ghost` (an entry on its way), `moving` (its new time, when moved by the keyboard).
 
 ## Rules for contributors
 

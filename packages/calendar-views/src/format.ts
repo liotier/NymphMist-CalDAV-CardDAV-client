@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import type { CalendarEntry } from './model.js';
+import type { CalendarPlacement } from './model.js';
 
 export type HourCycle = 'h12' | 'h23';
 
@@ -75,7 +75,7 @@ export class Formats {
   }
 
   /** When an entry is: "Thu, 4 March, 09:00 - 10:00", or its days alone. */
-  when(entry: CalendarEntry, options: { readonly year?: boolean } = {}): string {
+  when(entry: CalendarPlacement, options: { readonly year?: boolean } = {}): string {
     const { start, end } = entry;
     const year = options.year === true;
     const days: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'long', ...(year ? { year: 'numeric' } : {}) };
@@ -94,7 +94,7 @@ export class Formats {
    * would put numeric dates before the times, "02/01/2027", which English
    * reads in two ways.
    */
-  times(entry: CalendarEntry): string {
+  times(entry: CalendarPlacement): string {
     const { start, end } = entry;
     const day = start.toPlainDate();
     if (day.equals(end.toPlainDate())) {

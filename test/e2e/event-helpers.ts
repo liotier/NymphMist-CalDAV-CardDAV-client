@@ -4,7 +4,8 @@
 // Helpers of the end-to-end tests that edit events: finding what the
 // calendar, its dialog and its editor show, by the words a user reads.
 
-import type { ElementHandle, Page } from 'puppeteer-core';
+import type { ElementHandle, KeyInput, Page } from 'puppeteer-core';
+import { expect } from 'vitest';
 import { clean } from './contact-helpers.js';
 
 /** Where to look: the calendar itself with its dialog, or the event editor. */
@@ -134,18 +135,32 @@ export async function values(page: Page, ...labels: string[]): Promise<Record<st
   return found;
 }
 
-/** Waits for the notice above the view to read `text`. */
-export async function notice(page: Page, text: string): Promise<void> {
+/** The notice above the view, once it begins with `beginning`. */
+export async function noticeText(page: Page, beginning: string): Promise<string> {
   try {
-    await page.waitForFunction((wanted) => nmTest.tidy(nmTest.root('calendar')?.querySelector('.notice p')?.textContent) === wanted, { timeout: 15_000 }, text);
+    const text = await page.waitForFunction(
+      (wanted) => {
+        const shown = nmTest.tidy(nmTest.root('calendar')?.querySelector('.notice p')?.textContent);
+        return shown.startsWith(wanted) ? shown : false;
+      },
+      { timeout: 15_000 },
+      beginning,
+    );
+    return String(await text.jsonValue());
   } catch (cause) {
     const shown = await page.evaluate(() => [
       nmTest.tidy(nmTest.root('calendar')?.querySelector('.notice')?.textContent),
+      nmTest.tidy(nmTest.root('calendar')?.querySelector('dialog')?.textContent),
       nmTest.tidy(nmTest.root('editor')?.querySelector('.notice')?.textContent),
       nmTest.tidy(nmTest.root('editor')?.querySelector('dialog')?.textContent),
     ]);
-    throw new Error(`No notice "${text}", but ${JSON.stringify(shown)}`, { cause });
+    throw new Error(`No notice "${beginning}", but ${JSON.stringify(shown)}`, { cause });
   }
+}
+
+/** Waits for the notice above the view to read `text`. */
+export async function notice(page: Page, text: string): Promise<void> {
+  expect(await noticeText(page, text)).toBe(text);
 }
 
 /** The open dialog of the editor or of the calendar, as text, once it is shown and holds `containing`. */
@@ -211,4 +226,68 @@ export async function focused(page: Page): Promise<string> {
     while (active?.shadowRoot?.activeElement != null) active = active.shadowRoot.activeElement;
     return `${active?.localName ?? ''} ${nmTest.tidy(active?.getAttribute('aria-label') ?? (active instanceof HTMLInputElement ? active.dataset['field'] : active?.textContent))}`;
   });
+}
+
+export interface Spot {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** The middle of an entry of the view, or of the handle at one of its ends, once it is there. */
+export async function entrySpot(page: Page, texts: readonly string[], grip?: 'start' | 'end'): Promise<Spot> {
+  const spot = await page.waitForFunction(
+    (wanted, end) => {
+      const entry = [...(nmTest.view()?.querySelectorAll('.entry') ?? [])].find((candidate) => wanted.every((text) => nmTest.tidy(candidate.getAttribute('aria-label') ?? candidate.textContent).includes(text)));
+      const box = (end === undefined ? entry : entry?.querySelector(`.grip.${end}`))?.getBoundingClientRect();
+      return box === undefined || box.width === 0 ? false : { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    },
+    {},
+    texts,
+    grip,
+  );
+  return (await spot.jsonValue()) as Spot;
+}
+
+/** The middle of a day of the month, or an hour of a day of the week. */
+export async function daySpot(page: Page, day: string, hour?: number): Promise<Spot> {
+  const spot = await page.waitForFunction(
+    (date, time) => {
+      const box = nmTest.view()?.querySelector(`${time === undefined ? '' : '.hours '}[data-cell="${date}"]`)?.getBoundingClientRect();
+      return box === undefined ? false : { x: box.x + box.width / 2, y: box.y + box.height * (time === undefined ? 0.5 : time / 24) };
+    },
+    {},
+    day,
+    hour,
+  );
+  return (await spot.jsonValue()) as Spot;
+}
+
+export async function drag(page: Page, from: Spot, to: Spot): Promise<void> {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 5 });
+  // A frame, as between the last movement of a hand and its release.
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await page.mouse.up();
+}
+
+/** Gives the focus to an entry, as the keyboard would. */
+export async function focusEntry(page: Page, ...texts: string[]): Promise<void> {
+  await entrySpot(page, texts);
+  await page.evaluate((wanted) => {
+    [...(nmTest.view()?.querySelectorAll<HTMLElement>('.entry') ?? [])].find((candidate) => wanted.every((text) => nmTest.tidy(candidate.getAttribute('aria-label') ?? candidate.textContent).includes(text)))?.focus();
+  }, texts);
+}
+
+/** What the view last said to those who hear it. */
+export async function viewStatus(page: Page): Promise<string> {
+  return page.evaluate(() => nmTest.tidy(nmTest.view()?.querySelector('[role="status"]')?.textContent));
+}
+
+/** Presses a key while others are held. */
+export async function chord(page: Page, ...keys: KeyInput[]): Promise<void> {
+  const held = keys.slice(0, -1);
+  for (const key of held) await page.keyboard.down(key);
+  await page.keyboard.press(keys.at(-1) ?? 'Escape');
+  for (const key of held.toReversed()) await page.keyboard.up(key);
 }

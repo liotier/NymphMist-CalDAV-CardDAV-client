@@ -3,10 +3,13 @@
 
 import { css, html, nothing, type PropertyDeclarations, type PropertyValues, type TemplateResult } from 'lit';
 import { dateChanged, epochDay } from './dates.js';
+import { CalendarGrid, GRID_STYLES, nearest, segmentClasses, segmentPlace } from './grid.js';
 import { type Block, fitRow, isLong, layOutDay, layOutRow, minuteOf, type Segment } from './layout.js';
 import type { Weekday } from './model.js';
+import type { ScrollArea } from './mover.js';
+import type { Place, Step } from './placement.js';
 import { Preview } from './preview.js';
-import { percent, properties } from './properties.js';
+import { percent, type Properties, properties } from './properties.js';
 import { CalendarView, ENTRY_STYLES } from './view.js';
 
 const MINUTES = 1440;
@@ -34,16 +37,24 @@ export interface BusinessHours {
  * the days shown, Page Up and Page Down by as many days as are shown; the
  * up and down arrow keys scroll by an hour.
  *
+ * Entries marked `movable` are dragged to another time or day, by quarters
+ * of an hour, and by their ends; and between the hours and the row of whole
+ * days. With Alt, the arrow keys move them, by a day or a quarter of an
+ * hour; with Shift as well, they move the end.
+ *
  * @fires calendar-day-change - the user chose a day, shown or not; detail `{ day }`
  * @fires calendar-day-open - the user asks for a day alone; detail `{ day }`
  * @fires calendar-entry-open - the user opened an entry; detail `{ id }`
+ * @fires calendar-entry-move - the user moved an entry, or one of its ends; detail `{ id, start, end, allDay }`
  * @csspart entry - an entry
  * @csspart preview - the preview of an entry
+ * @csspart ghost - an entry where it would go
+ * @csspart moving - what the keyboard does to an entry
  * @cssprop --calendar-hour - the height of an hour
  * @cssprop --calendar-lane - the height of an entry of whole days
  * @cssprop --calendar-accent - the colour of the present day and time, and of entries without one
  */
-export class CalendarDays extends CalendarView {
+export class CalendarDays extends CalendarGrid {
   static override properties: PropertyDeclarations = {
     ...CalendarView.properties,
     from: { attribute: false, hasChanged: dateChanged },
@@ -56,6 +67,7 @@ export class CalendarDays extends CalendarView {
   static override styles = [
     ENTRY_STYLES,
     Preview.styles,
+    GRID_STYLES,
     css`
       :host {
         --calendar-hour: 3rem;
@@ -180,6 +192,26 @@ export class CalendarDays extends CalendarView {
         flex: none;
         max-inline-size: 100%;
       }
+      .hours .grip,
+      .hours .entry.line > .grip {
+        inset-inline: 0;
+        inset-block: auto;
+        inline-size: auto;
+        block-size: min(0.5rem, 25%);
+        cursor: ns-resize;
+      }
+      .hours .grip.start {
+        inset-block-start: 0;
+      }
+      .hours .grip.end {
+        inset-block-end: 0;
+      }
+      @media (pointer: coarse) {
+        .hours .grip,
+        .hours .entry.line > .grip {
+          block-size: min(1rem, 25%);
+        }
+      }
       .now {
         position: absolute;
         inset-inline: 0;
@@ -246,9 +278,11 @@ export class CalendarDays extends CalendarView {
     const blocks = dates.map((_, day) => layOutDay(this.entries, first + day, SHORTEST));
     const now = this.clock.now;
     const today = epochDay(now) - first;
+    const { ghost } = this;
+    const [going] = ghost === undefined || !isLong(ghost) ? [] : layOutRow([ghost], first, this.days);
     const counts = blocks.map((column, day) => column.length + segments.filter((segment) => day >= segment.from && day <= segment.to).length);
     return html`
-      <div class="grid" role="grid" aria-label=${this.text.calendar} @keydown=${this.#key} ${properties({ '--days': String(this.days) })}>
+      <div class=${this.gridClass} role="grid" aria-label=${this.text.calendar} @keydown=${this.#key} ${properties({ '--days': String(this.days) })}>
         <div class="top" role="rowgroup">
           <div role="row">
             <span role="columnheader"><span class="hidden">${this.text.time}</span></span>
@@ -268,7 +302,7 @@ export class CalendarDays extends CalendarView {
               </div>`,
             )}
           </div>
-          ${this.#long(segments, dates, active, weekend)}
+          ${this.#long(segments, going, dates, active, weekend)}
         </div>
         <div
           role="row"
@@ -281,21 +315,24 @@ export class CalendarDays extends CalendarView {
           ${blocks.map(
             (column, day) => html`<div role="gridcell" class=${weekend[day] === true ? 'weekend' : ''} data-cell=${dates[day]?.toString()} aria-selected=${day === chosen}>
               ${column.map((block) => this.#block(block, dates[day] ?? this.from, day === active))}
+              ${ghost === undefined ? nothing : layOutDay([ghost], first + day, SHORTEST).map((block) => this.renderGhost(ghost, this.#blockContent(block), blockClasses(block), blockPlace(block)))}
               ${day === today ? html`<div class="now" ${properties({ '--top': percent(minuteOf(now), MINUTES) })}></div>` : nothing}
             </div>`,
           )}
         </div>
       </div>
-      ${this.renderPreview()}
+      ${this.renderPreview()} ${this.renderMoving()}
     `;
   }
 
   /** The row of whole days: three lanes, until the user unfolds it. */
-  #long(segments: readonly Segment[], dates: readonly Temporal.PlainDate[], active: number, weekend: readonly boolean[]): TemplateResult {
+  #long(segments: readonly Segment[], going: Segment | undefined, dates: readonly Temporal.PlainDate[], active: number, weekend: readonly boolean[]): TemplateResult {
     const lanes = segments.reduce((most, segment) => Math.max(most, segment.lane + 1), 0);
     const folds = lanes > LONG_ROOM;
     const room = folds && !this.expanded ? LONG_ROOM : Math.max(lanes, 1);
     const { shown, hidden } = fitRow(segments, this.days, room);
+    // On its own line if it was in this row already.
+    const lane = Math.min(segments.find((segment) => segment.entry.id === going?.entry.id)?.lane ?? 0, room - 1);
     const cells = dates.map((): Segment[] => []);
     for (const segment of [...shown].sort((a, b) => a.lane - b.lane)) {
       // Drawn from the chosen day when it covers it, to follow it in the order of the tab key.
@@ -312,20 +349,21 @@ export class CalendarDays extends CalendarView {
         const more = this.text.more(hidden[day] ?? 0);
         return html`<div role="gridcell" class=${weekend[day] === true ? 'weekend' : ''} data-cell=${date.toString()} aria-selected=${date.equals(this.day)}>
           ${cell.map((segment) => {
-            const title = this.titleOf(segment.entry);
-            return this.renderEntry(segment.entry, {
+            const { entry } = segment;
+            const title = this.titleOf(entry);
+            return this.renderEntry(entry, {
               visible: [title],
-              rest: [this.formats.when(segment.entry), segment.entry.location],
-              content: html`<span class="title" dir="auto">${title}</span>`,
-              classes: ['line', 'bar', segment.before ? 'before' : '', segment.after ? 'after' : ''],
+              rest: [this.formats.when(entry), entry.location],
+              content: html`<span class="title" dir="auto">${title}</span>${this.renderGrips(entry, { start: !segment.before, end: !segment.after })}`,
+              classes: [...segmentClasses(segment), ...this.moveClasses(entry)],
               tabbable: day === active,
-              place: {
-                '--lane': String(segment.lane),
-                '--column': percent(segment.from - day, 1),
-                '--width': percent(segment.to - segment.from + 1, 1),
-              },
+              place: segmentPlace(segment, day),
+              describedBy: entry.movable === true ? 'move-keys' : undefined,
             });
           })}
+          ${going?.from === day
+            ? this.renderGhost(going.entry, html`<span class="title" dir="auto">${this.titleOf(going.entry)}</span>`, segmentClasses(going), segmentPlace({ ...going, lane }, day))
+            : nothing}
           ${(hidden[day] ?? 0) === 0
             ? nothing
             : html`<button
@@ -345,25 +383,71 @@ export class CalendarDays extends CalendarView {
 
   #block(block: Block, date: Temporal.PlainDate, tabbable: boolean): TemplateResult {
     const { entry } = block;
-    const title = this.titleOf(entry);
-    const times = this.formats.times(entry);
-    const line = block.bottom - block.top < TWO_LINES;
-    const place = block.bottom - block.top < THREE_LINES || entry.location === '' ? undefined : entry.location;
+    const place = placeShown(block);
     return this.renderEntry(entry, {
-      visible: [title, times, place],
+      visible: [this.titleOf(entry), this.formats.times(entry), place],
       rest: [this.formats.day(date), place === undefined ? entry.location : undefined],
-      content: html`<span class="title" dir="auto">${title}</span> <span class="time">${times}</span>${place === undefined
-          ? nothing
-          : html` <span dir="auto">${place}</span>`}`,
-      classes: [line ? 'line' : ''],
+      content: html`${this.#blockContent(block)}${this.renderGrips(entry, { start: !block.before, end: !block.after })}`,
+      classes: [...blockClasses(block), ...this.moveClasses(entry)],
       tabbable,
-      place: {
-        '--top': percent(block.top, MINUTES),
-        '--height': percent(block.bottom - block.top, MINUTES),
-        '--column': percent(block.column, block.of),
-        '--width': percent(block.span, block.of),
-      },
+      place: blockPlace(block),
+      describedBy: entry.movable === true ? 'move-keys' : undefined,
     });
+  }
+
+  #blockContent(block: Block): TemplateResult {
+    const { entry } = block;
+    const place = placeShown(block);
+    return html`<span class="title" dir="auto">${this.titleOf(entry)}</span> <span class="time">${this.formats.times(entry)}</span>${place === undefined
+        ? nothing
+        : html` <span dir="auto">${place}</span>`}`;
+  }
+
+  // ----- Moving entries -----
+
+  override placeAt(x: number, y: number): Place | undefined {
+    const row = this.renderRoot.querySelector('.hours');
+    const top = this.renderRoot.querySelector('.top');
+    if (row === null || top === null) return undefined;
+    const day = epochDay(this.from) + nearest(row.querySelectorAll('[role="gridcell"]'), x, 'x');
+    const hours = row.getBoundingClientRect();
+    // Above the hours, which scroll under them, are the whole days.
+    if (y < top.getBoundingClientRect().bottom) return { day, minute: undefined };
+    return { day, minute: Math.min(Math.max(((y - hours.top) / hours.height) * MINUTES, 0), MINUTES) };
+  }
+
+  override scrollArea(y: number): ScrollArea | undefined {
+    const element = this.#grid;
+    const top = this.renderRoot.querySelector('.top');
+    const cell = this.renderRoot.querySelector('.hours [role="rowheader"]');
+    if (element === null || top === null || cell === null) return undefined;
+    const box = element.getBoundingClientRect();
+    const hours = cell.getBoundingClientRect();
+    const head = top.getBoundingClientRect().bottom;
+    return {
+      element,
+      left: this.rightToLeft ? box.left : hours.right,
+      right: this.rightToLeft ? hours.left : box.right,
+      // Over the whole days, the hours stay where they are.
+      top: y < head ? Number.NEGATIVE_INFINITY : head,
+      bottom: y < head ? Number.POSITIVE_INFINITY : box.bottom,
+    };
+  }
+
+  override stepOf(key: string): Step | undefined {
+    const forward = this.rightToLeft ? -1 : 1;
+    switch (key) {
+      case 'ArrowRight':
+        return { days: forward };
+      case 'ArrowLeft':
+        return { days: -forward };
+      case 'ArrowDown':
+        return { minutes: 1 };
+      case 'ArrowUp':
+        return { minutes: -1 };
+      default:
+        return undefined;
+    }
   }
 
   readonly #unfold = (): void => {
@@ -403,4 +487,17 @@ export class CalendarDays extends CalendarView {
     }
     event.preventDefault();
   };
+}
+
+/** The place of an entry is written where there is room for it. */
+function placeShown({ entry, top, bottom }: Block): string | undefined {
+  return bottom - top < THREE_LINES || entry.location === '' ? undefined : entry.location;
+}
+
+function blockClasses({ top, bottom }: Block): string[] {
+  return [bottom - top < TWO_LINES ? 'line' : ''];
+}
+
+function blockPlace({ top, bottom, column, span, of }: Block): Properties {
+  return { '--top': percent(top, MINUTES), '--height': percent(bottom - top, MINUTES), '--column': percent(column, of), '--width': percent(span, of) };
 }

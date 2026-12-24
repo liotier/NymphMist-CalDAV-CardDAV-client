@@ -17,15 +17,15 @@ export interface PreviewHost {
   requestUpdate(): void;
   /** The entry that an element of the view stands for. */
   entryOf(element: Element): CalendarEntry | undefined;
-  /** What the preview says of an entry, a line each; the first is its title. */
-  describe(entry: CalendarEntry): readonly string[];
+  /** What the preview says of an entry, a line each; the first is its title. With the keyboard, also what its keys do. */
+  describe(entry: CalendarEntry, keyboard: boolean): readonly string[];
 }
 
 /**
  * The preview of an entry, on hover or keyboard focus. It can be dismissed
  * with Escape, and the pointer can move onto it (WCAG 2.2, 1.4.13). It says
- * nothing that the accessible name of the entry does not, so assistive
- * technologies are spared it.
+ * nothing that the accessible name and description of the entry do not, so
+ * assistive technologies are spared it.
  */
 export class Preview implements ReactiveController {
   static readonly styles = css`
@@ -57,6 +57,7 @@ export class Preview implements ReactiveController {
 
   readonly #host: PreviewHost;
   #entry: CalendarEntry | undefined;
+  #keyboard = false;
   #anchor: HTMLElement | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -101,7 +102,7 @@ export class Preview implements ReactiveController {
     const entry = this.#entry;
     if (entry === undefined) return nothing;
     return html`<div class="preview" part="preview" popover="manual" aria-hidden="true">
-      ${this.#host.describe(entry).map((line) => html`<p dir="auto">${line}</p>`)}
+      ${this.#host.describe(entry, this.#keyboard).map((line) => html`<p dir="auto">${line}</p>`)}
     </div>`;
   }
 
@@ -114,9 +115,10 @@ export class Preview implements ReactiveController {
     this.#host.requestUpdate();
   };
 
-  #open(target: HTMLElement): void {
+  #open(target: HTMLElement, keyboard: boolean): void {
     const entry = this.#host.entryOf(target);
     if (entry === undefined || target === this.#anchor) return;
+    this.#keyboard = keyboard;
     this.#anchor?.style.removeProperty('anchor-name');
     target.style.setProperty('anchor-name', ANCHOR);
     this.#anchor = target;
@@ -136,7 +138,7 @@ export class Preview implements ReactiveController {
     if (button === undefined) return;
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => {
-      this.#open(button);
+      this.#open(button, false);
     }, OPEN_DELAY);
   };
 
@@ -152,7 +154,7 @@ export class Preview implements ReactiveController {
     const button = entryElement(event.target as Element);
     if (button?.matches(':focus-visible') !== true) return;
     clearTimeout(this.#timer);
-    this.#open(button);
+    this.#open(button, true);
   };
 
   readonly #key = (event: Event): void => {

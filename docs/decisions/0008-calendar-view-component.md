@@ -57,7 +57,7 @@ Own Lit views, in a package that is a library of its own.
 **A library of its own.** The owner wants to be able to offer the views to other projects one day. The boundary is therefore drawn from the first line, and checked by tools rather than by good intentions (R-ARCH-10):
 
 - `packages/calendar-views` depends on Lit and on nothing else: not on the core, the elements or the application. ESLint refuses any other import, and the package's `rootDir` any relative path that leaves it.
-- It knows neither CalDAV nor iCalendar. It receives entries (a title, a start and an end on the wall clock of the display, a colour, a calendar's name) and dispatches events (a day was chosen, an entry was opened). Recurrences, time zones, storage and synchronisation stay in the core; words come from the host, dates from `Intl`.
+- It knows neither CalDAV nor iCalendar. It receives entries (a title, a start and an end on the wall clock of the display, a colour, a calendar's name) and dispatches events (a day was chosen, an entry was opened, or moved). Recurrences, time zones, storage and synchronisation stay in the core; words come from the host, dates from `Intl`.
 - Nothing in it bears the name of NymphMist but the scope of the package: elements are `calendar-*`, custom properties `--calendar-*`.
 - It has its own unit tests, its own documentation, and a demonstration page that uses it alone, which the end-to-end tests build and drive under our policy.
 - `nm-calendar`, in `packages/elements`, is the only place where the two meet.
@@ -70,5 +70,5 @@ Own Lit views, in a package that is a library of its own.
 
 - The library is not published: the package stays private, without a build of its own, without a promise of stable interfaces. Publishing it would add a compiled distribution, type declarations, versioning, and the choice of licence above.
 - A little code exists twice, such as the directive that sets CSS properties through the CSSOM (some 30 lines): the price of independence.
-- The estimate of 1,000 lines for M5 was low: the library holds about 2,100, of which some 650 are styles, and comments. The prototype had neither previews, date picker, business hours, folding of whole days, nor narrow screens.
+- The estimate of 1,000 lines for M5 was low: the library holds about 2,100, of which some 650 are styles, and comments. The prototype had neither previews, date picker, business hours, folding of whole days, nor narrow screens. So was that of 300 to 400 lines for moving and resizing in M6: they take some 680, comments and styles included, of which the pointer, the keyboard and the finger are 370 and the arithmetic of days and hours 115.
 - If the views prove too costly to maintain, FullCalendar 7 remains the fallback: it needs no change to the policy, to Shadow DOM or to the core, which gives it the occurrences of a range.

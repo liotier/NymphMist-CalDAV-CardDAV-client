@@ -178,6 +178,8 @@ export abstract class CalendarView extends LitElement {
   #byId = new Map<string, CalendarEntry>();
   /** The user moved to another day with the keyboard: it takes the focus once shown. */
   #focusDay = false;
+  /** The entry that had the focus before its button was given to another. */
+  #focused: string | undefined;
 
   protected constructor(every: 'minute' | 'day') {
     super();
@@ -201,11 +203,17 @@ export abstract class CalendarView extends LitElement {
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
     if (changed.has('locale') || changed.has('hourCycle')) this.#formats = undefined;
-    if (changed.has('entries')) this.#byId = new Map(this.entries.map((entry) => [entry.id, entry]));
+    if (!changed.has('entries')) return;
+    this.#byId = new Map(this.entries.map((entry) => [entry.id, entry]));
+    const focused = (this.renderRoot as ShadowRoot).activeElement;
+    this.#focused = focused instanceof HTMLElement ? focused.dataset['entry'] : undefined;
   }
 
   protected override updated(changed: PropertyValues): void {
     super.updated(changed);
+    const focused = this.#focused;
+    this.#focused = undefined;
+    if (focused !== undefined && ((this.renderRoot as ShadowRoot).activeElement as HTMLElement | null)?.dataset['entry'] !== focused) this.focusEntry(focused);
     if (!this.#focusDay) return;
     const target = this.renderRoot.querySelector<HTMLElement>(`[data-day="${this.day.toString()}"]`);
     if (target === null) return;
@@ -238,6 +246,11 @@ export abstract class CalendarView extends LitElement {
     return id === undefined ? undefined : this.#byId.get(id);
   }
 
+  /** @internal For the mover. */
+  entryById(id: string): CalendarEntry | undefined {
+    return this.#byId.get(id);
+  }
+
   /** @internal For the preview. */
   describe(entry: CalendarEntry): readonly string[] {
     return [this.titleOf(entry), this.formats.when(entry), entry.location, entry.calendar, ...(entry.notes ?? [])].filter(
@@ -251,6 +264,10 @@ export abstract class CalendarView extends LitElement {
 
   protected renderPreview(): unknown {
     return this.#preview.render();
+  }
+
+  protected closePreview(): void {
+    this.#preview.close();
   }
 
   /**
@@ -270,6 +287,8 @@ export abstract class CalendarView extends LitElement {
       /** Tells apart the buttons of an entry shown several times. */
       readonly key?: string;
       readonly place?: Properties;
+      /** The element that says more of the entry. */
+      readonly describedBy?: string | undefined;
     },
   ): TemplateResult {
     const classes = ['entry', ...options.classes, entry.status ?? '', entry.free === true ? 'free' : ''].filter((name) => name !== '').join(' ');
@@ -284,6 +303,7 @@ export abstract class CalendarView extends LitElement {
       data-key=${options.key ?? nothing}
       tabindex=${options.tabbable ? 0 : -1}
       aria-label=${label}
+      aria-describedby=${options.describedBy ?? nothing}
       ${properties({ '--calendar-color': colorOf(entry.color), ...options.place })}
     >
       ${options.content}
@@ -304,32 +324,32 @@ export abstract class CalendarView extends LitElement {
       return;
     }
     this.day = day;
-    this.#send(DAY_CHANGE, { day });
+    this.send(DAY_CHANGE, { day });
   }
 
   readonly #clicked = (event: Event): void => {
     const target = event.target as Element;
     const entry = target.closest<HTMLElement>('[data-entry]')?.dataset['entry'];
     if (entry !== undefined) {
-      this.#send(ENTRY_OPEN, { id: entry });
+      this.send(ENTRY_OPEN, { id: entry });
       return;
     }
     const open = target.closest<HTMLElement>('[data-open]')?.dataset['open'];
     if (open !== undefined) {
-      this.#send(DAY_OPEN, { day: Temporal.PlainDate.from(open) });
+      this.send(DAY_OPEN, { day: Temporal.PlainDate.from(open) });
       return;
     }
     const cell = target.closest<HTMLElement>('[data-cell]')?.dataset['cell'];
     if (cell !== undefined && target.closest('button') === null) this.moveTo(Temporal.PlainDate.from(cell), true);
   };
 
-  #send(type: string, detail: CalendarDayDetail | CalendarEntryDetail): void {
+  protected send(type: string, detail: object): void {
     this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
   }
 }
 
 /** A colour that the browser understands, or undefined: nothing else reaches a style. */
-function colorOf(color: string | undefined): string | undefined {
+export function colorOf(color: string | undefined): string | undefined {
   return color !== undefined && CSS.supports('color', color) ? color : undefined;
 }
 

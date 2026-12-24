@@ -180,7 +180,8 @@ async function saveSplit(transport: DavTransport, edit: EventEdit, write: EventW
   if (version === undefined && !recreate) return { status: 'deleted' };
   for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
     const from = version ?? base;
-    const merged = from.text !== base.text;
+    // Not the text: that of a REPORT has lost its carriage returns to the XML parser (XML 1.0, section 2.11), that of a GET has them.
+    const merged = from.etag !== base.etag;
     const applied = applyEdit(edit, from, write);
     if (applied.status === 'refused') return (await withdraw()) ?? { ...applied.refusal, theirs: from };
     if (applied.status === 'unchanged' || applied.created === undefined) {

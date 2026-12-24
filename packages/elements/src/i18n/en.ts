@@ -132,6 +132,10 @@ one {{Delete the address book {$name} and its contact\u00A0?}}
 .match $count
 one {{{$count} event}}
 * {{{$count} events}}`,
+  'calendar.place.keys': 'Alt and the arrow keys move it; Alt, Shift and the arrow keys change its end',
+  'calendar.place.confirm': 'Enter to confirm, Escape to cancel',
+  'calendar.place.cancelled': 'Not moved',
+  'calendar.place.fixed': 'This event cannot be moved',
   'calendar.earlier': 'Earlier',
   'calendar.later': 'Later',
   'calendar.today': 'Today',
@@ -232,6 +236,23 @@ one {{{$count} event in {$name} cannot be read, and is not shown.}}
   'event.move.refused': '{$target} refused this event, perhaps because it already holds it. Nothing was moved.',
   'event.moved': '{$name} was moved to {$calendar}.',
   'event.moved.hidden': '{$name} was moved to {$calendar}, which is not shown.',
+  'event.place.question': 'Change {$name} to {$when}\u00A0?',
+  'event.place.repeats': 'It repeats. The other occurrences that you choose change by as much as this one.',
+  'event.place.drops': `.input {$count :number}
+.match $count
+one {{Deletes {$count} occurrence that was changed on its own: it has no place in the new repetition.}}
+* {{Deletes {$count} occurrences that were changed on their own: they have no place in the new repetition.}}`,
+  'event.place.partial':
+    'The occurrences from this one on were changed, but the server did not say whether it ended the former series before them: some may be there twice. Change them again to complete it.',
+  'event.place.confirm': 'Change it',
+  'event.place.cancel': 'Leave it as it was',
+  'event.place.busy': 'The last change is still being saved. Try again in a moment.',
+  'event.place.organizer': 'Only its organiser can change when {$name} takes place.',
+  'event.place.changed': 'Someone changed this event meanwhile, so it was left as it is now. Check it, then change it again if you still want to.',
+  'event.placed': '{$name} now takes place {$when}.',
+  'event.placed.this': 'This occurrence of {$name} now takes place {$when}.',
+  'event.placed.following': '{$name} was changed from this occurrence on, which now takes place {$when}.',
+  'event.placed.all': 'All occurrences of {$name} were changed. This one now takes place {$when}.',
   'event.created': 'The event was created in {$calendar}.',
   'event.created.hidden': 'The event was created in {$calendar}, which is not shown.',
   'event.saved': 'The event was saved.',
@@ -788,6 +809,13 @@ export const EN_EXAMPLES: Readonly<Partial<Record<MessageKey, Readonly<Record<st
   'event.move.refused': { target: 'Home' },
   'event.moved': { name: 'Colloquium', calendar: 'Home' },
   'event.moved.hidden': { name: 'Colloquium', calendar: 'Home' },
+  'event.place.question': { name: 'Colloquium', when: 'Fri 5 March, 14:15-15:45' },
+  'event.place.drops': { count: 2 },
+  'event.place.organizer': { name: 'Colloquium' },
+  'event.placed': { name: 'Colloquium', when: 'Fri 5 March, 14:15-15:45' },
+  'event.placed.this': { name: 'Colloquium', when: 'Fri 5 March, 14:15-15:45' },
+  'event.placed.following': { name: 'Colloquium', when: 'Fri 5 March, 14:15-15:45' },
+  'event.placed.all': { name: 'Colloquium', when: 'Fri 5 March, 14:15-15:45' },
   'event.created': { calendar: 'Work' },
   'event.created.hidden': { calendar: 'Work' },
   'scheduling.organizer.yes': { people: 'Lise Meitner, Otto Hahn' },

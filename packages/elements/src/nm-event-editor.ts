@@ -719,7 +719,7 @@ export class NmEventEditor extends LitElement implements Operating {
         />${t.format('event-editor.zone.apart')}</label
       >
       ${elsewhere
-        ? html`<p class="hint here">${t.format('event-editor.zone.here', { zone: timeZone, when: formats.when({ id: '', title: '', allDay: false, ...here }, { year: true }) })}</p>`
+        ? html`<p class="hint here">${t.format('event-editor.zone.here', { zone: timeZone, when: formats.when({ allDay: false, ...here }, { year: true }) })}</p>`
         : nothing}`;
   }
 

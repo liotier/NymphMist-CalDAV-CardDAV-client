@@ -314,6 +314,7 @@ export {
   type EventRefusal,
   type EventSaveOutcome,
 } from './calendar/save.js';
+export { type Placed, type PlacedEdit, type Placement, placeOccurrence } from './calendar/place.js';
 export { autoSchedules, notifiedOf, type CalendarUser, type Notified } from './calendar/scheduling.js';
 export { zoneDefinition } from './calendar/definition.js';
 

@@ -37,7 +37,7 @@ export function issueTexts(issues: ReadonlySet<EventIssue>, t: Messages): string
 }
 
 /** An occurrence as the views take it. Its own colour, if it has one, replaces that of its calendar (RFC 7986). */
-export function entryOf(occurrence: Occurrence, calendar: CollectionInfo | undefined, t: Messages): CalendarEntry {
+export function entryOf(occurrence: Occurrence, calendar: CollectionInfo | undefined, t: Messages, movable = false): CalendarEntry {
   const { status, transparent, allDay } = occurrence;
   // Whole days are free by default in most programs: nothing worth a mark.
   const free = transparent && !allDay;
@@ -52,6 +52,7 @@ export function entryOf(occurrence: Occurrence, calendar: CollectionInfo | undef
     location: occurrence.location,
     status: status === 'confirmed' ? undefined : status,
     free,
+    movable,
     notes: [
       ...(occurrence.recurring ? [t.format('calendar.note.repeats')] : []),
       ...(status === 'tentative' ? [t.format('calendar.note.tentative')] : []),
@@ -76,6 +77,10 @@ export function calendarText(t: Messages): CalendarText {
     nextMonth: t.format('calendar.next-month'),
     more: (count) => t.format('calendar.more', { count }),
     count: (count) => t.format('calendar.count', { count }),
+    moveKeys: t.format('calendar.place.keys'),
+    moveConfirm: t.format('calendar.place.confirm'),
+    moveCancelled: t.format('calendar.place.cancelled'),
+    fixed: t.format('calendar.place.fixed'),
   };
 }
 

@@ -6,6 +6,8 @@ import {
   type CalendarDayDetail,
   type CalendarEntry,
   type CalendarEntryDetail,
+  type CalendarMoveDetail,
+  type CalendarPlacement,
   type CalendarRange,
   type CalendarText,
   daysRange,
@@ -21,12 +23,14 @@ import {
   type CalendarPreferences,
   type CalendarViewName,
   type CollectionInfo,
+  type DavError,
   type EditScope,
   type EventChange,
   hrefKey,
   isShown,
   isTimeZone,
   type Occurrence,
+  type PlacedEdit,
   type Session,
   type SignedIn,
   writtenUrl,
@@ -59,7 +63,23 @@ type Question =
   | { readonly kind: 'edit' | 'copy'; readonly change: EventChange; readonly scopes: readonly EditScope[] }
   /** `reply`: someone invited who deletes the event lets the server tell the organiser (R-PROTO-38). */
   | { readonly kind: 'delete'; readonly change: EventChange; readonly scope: EditScope; readonly reply: boolean }
-  | { readonly kind: 'move'; readonly change: EventChange; readonly target: string };
+  | { readonly kind: 'move'; readonly change: EventChange; readonly target: string }
+  | PlaceQuestion;
+
+/** The user left the event elsewhere in the view: which occurrences follow it there (R-DATA-25), or whether to go on, since people are told (R-PROTO-38). */
+interface PlaceQuestion {
+  readonly kind: 'place';
+  readonly change: EventChange;
+  readonly to: CalendarPlacement;
+  readonly edits: readonly PlacedEdit[];
+  /** Drawn once, so that asking again completes a series split in two (R-PROTO-39). */
+  readonly splitUid: string;
+  /** Why the series is split, but the first half perhaps not ended. */
+  readonly partial?: DavError;
+}
+
+/** What a button beside the event opened leads to. */
+type Action = Exclude<Question['kind'], 'place'>;
 
 /** What the preferences, the host and the region come to. */
 interface Display {
@@ -81,8 +101,10 @@ interface Display {
  *
  * In calendars that the account may write, events can be created, edited
  * and duplicated in `nm-event-editor`, moved to another calendar and
- * deleted, these two after a confirmation (5.4, M6). An event that repeats
- * asks which occurrences are meant (R-DATA-25). The editor stands beside
+ * deleted, these two after a confirmation (5.4, M6). They can also be
+ * dragged to another time or made longer in the views, with the pointer or
+ * the keyboard (5.1). An event that repeats asks which occurrences are
+ * meant (R-DATA-25). The editor stands beside
  * the view, or in its place when there is no room for both; opening
  * another asks before changes are lost, and so does `requestLeave()`, for
  * a host about to remove the calendar.
@@ -119,6 +141,7 @@ export class NmCalendar extends LitElement implements Operating {
     options: { state: true },
     editing: { state: true },
     question: { state: true },
+    placing: { state: true },
     schedules: { state: true },
     notice: { state: true },
     working: { state: true },
@@ -269,6 +292,9 @@ export class NmCalendar extends LitElement implements Operating {
       flex-direction: column;
       align-items: start;
     }
+    .question .drops {
+      font-size: 0.875rem;
+    }
     @container nm-calendar (inline-size >= 72rem) {
       .layout.editing {
         grid-template-columns: 15rem minmax(0, 1fr) minmax(24rem, 30rem);
@@ -337,6 +363,8 @@ export class NmCalendar extends LitElement implements Operating {
   /** What the editor is open for. */
   declare editing: EventTask | undefined;
   declare question: Question | undefined;
+  /** Where the user left an entry in the view, until the change is saved or given up. */
+  declare placing: (CalendarPlacement & { readonly id: string }) | undefined;
   /** Whether the server tells people by itself (R-PROTO-38). */
   declare schedules: boolean | 'asking' | undefined;
   declare notice: Notice | undefined;
@@ -369,6 +397,7 @@ export class NmCalendar extends LitElement implements Operating {
     this.options = false;
     this.editing = undefined;
     this.question = undefined;
+    this.placing = undefined;
     this.schedules = undefined;
     this.notice = undefined;
     this.working = 'no';
@@ -391,6 +420,7 @@ export class NmCalendar extends LitElement implements Operating {
       this.#started = false;
       this.opened = undefined;
       this.question = undefined;
+      this.placing = undefined;
       this.editing = undefined;
       this.notice = undefined;
     } else if (!this.#started) {
@@ -476,12 +506,14 @@ export class NmCalendar extends LitElement implements Operating {
 
   /** The events of a range as the views take them; the same array until something changes. */
   #entriesOf(state: SignedIn, range: CalendarRange, timeZone: string, t: Messages): readonly CalendarEntry[] {
-    const occurrences = this.session?.events?.occurrences({ from: range.from, to: range.to, timeZone }) ?? [];
-    const of = [occurrences, state.collections, t];
+    const { session, placing } = this;
+    const occurrences = session?.events?.occurrences({ from: range.from, to: range.to, timeZone }) ?? [];
+    const of = [occurrences, state.collections, t, placing];
     if (this.#entries?.of.every((value, index) => value === of[index]) !== true) {
       const calendars = new Map(state.collections.map((collection) => [hrefKey(collection.url), collection]));
       this.#occurrences = occurrences;
-      this.#entries = { of, value: occurrences.map((occurrence) => entryOf(occurrence, calendars.get(occurrence.collection), t)) };
+      const value = occurrences.map((occurrence) => entryOf(occurrence, calendars.get(occurrence.collection), t, this.#mayChange(occurrence)));
+      this.#entries = { of, value: placing === undefined ? value : value.map((entry) => (entry.id === placing.id ? { ...entry, ...placing } : entry)) };
     }
     return this.#entries.value;
   }
@@ -599,6 +631,7 @@ export class NmCalendar extends LitElement implements Operating {
           @calendar-day-change=${this.#moved}
           @calendar-day-open=${this.#dayOpened}
           @calendar-entry-open=${this.#entryOpened}
+          @calendar-entry-move=${this.#entryMoved}
         ></calendar-weeks>`;
       case 'week':
       case 'day':
@@ -618,6 +651,7 @@ export class NmCalendar extends LitElement implements Operating {
           @calendar-day-change=${this.#moved}
           @calendar-day-open=${this.#dayOpened}
           @calendar-entry-open=${this.#entryOpened}
+          @calendar-entry-move=${this.#entryMoved}
         ></calendar-days>`;
       case 'agenda':
         return html`<calendar-agenda
@@ -683,15 +717,21 @@ export class NmCalendar extends LitElement implements Operating {
     );
   }
 
-  /** What can be done with the event opened. What may not be changed offers nothing of it (5.4). */
-  #actions(t: Messages, state: SignedIn, { collection, resource }: Occurrence) {
+  /** Whether the event may be written at all (R-DATA-22, 5.4). */
+  #mayChange({ collection, resource }: Occurrence): boolean {
     const session = this.session;
-    const writable = session?.canWrite(collection) === true && session.events?.get(collection, resource)?.foreign !== true;
-    const button = (kind: Question['kind'], label: string) => html`<button type="button" class=${kind} @click=${() => { void this.#ask(kind); }}>${label}</button>`;
+    return session?.canWrite(collection) === true && session.events?.get(collection, resource)?.foreign !== true;
+  }
+
+  /** What can be done with the event opened. What may not be changed offers nothing of it (5.4). */
+  #actions(t: Messages, state: SignedIn, occurrence: Occurrence) {
+    const writable = this.#mayChange(occurrence);
+    const movable = writable && (this.session?.moveTargets(occurrence.collection).length ?? 0) > 0;
+    const button = (kind: Action, label: string) => html`<button type="button" class=${kind} @click=${() => { void this.#ask(kind); }}>${label}</button>`;
     return html`<div class="event-actions" role="group" aria-label=${t.format('event.actions')}>
       ${writable ? button('edit', t.format('event.edit')) : nothing}
       ${this.#writable(state).length > 0 ? button('copy', t.format('event.duplicate')) : nothing}
-      ${writable && session.moveTargets(collection).length > 0 ? button('move', t.format('event.move')) : nothing}
+      ${movable ? button('move', t.format('event.move')) : nothing}
       ${writable ? button('delete', t.format('event.delete')) : nothing}
       <button type="button" class="close" autofocus @click=${this.#close}>${t.format('event-view.close')}</button>
     </div>`;
@@ -719,7 +759,6 @@ export class NmCalendar extends LitElement implements Operating {
         const { notified, scopes } = change;
         const asking = this.schedules === 'asking';
         const invited = notified?.as === 'attendee';
-        const told = notified === undefined ? '' : this.schedules === 'asking' ? t.format('scheduling.asking') : schedulingText(notified, this.schedules, t, formats);
         return html`<p id="question">${t.format('event.delete.question', { name, calendar })}</p>
           ${scopes.length < 2
             ? nothing
@@ -732,7 +771,7 @@ export class NmCalendar extends LitElement implements Operating {
                     >`,
                 )}
               </fieldset>`}
-          ${notified === undefined || (invited && !asking && this.schedules !== false) ? nothing : html`<p class="scheduling" role="status">${told}</p>`}
+          ${invited && !asking && this.schedules !== false ? nothing : this.#scheduling(change, t, formats)}
           ${invited && !asking && this.schedules !== false
             ? html`<label class="check"
                 ><input type="checkbox" class="reply" .checked=${question.reply} @change=${(event: Event) => { this.question = { ...question, reply: (event.target as HTMLInputElement).checked }; }} />${t.format(
@@ -760,7 +799,35 @@ export class NmCalendar extends LitElement implements Operating {
             <button type="button" class="back" @click=${this.#back}>${t.format('event.move.cancel')}</button>
           </div>`;
       }
+      case 'place': {
+        const { edits, partial } = question;
+        const repeats = change.scopes.length > 1;
+        return html`<p id="question">${t.format('event.place.question', { name, when: formats.when(question.to) })}</p>
+          ${partial === undefined ? nothing : html`<p role="alert">${t.format('event.place.partial')}</p>`} ${edits.length > 1 ? html`<p>${t.format('event.place.repeats')}</p>` : nothing}
+          ${this.#scheduling(change, t, formats)}
+          <div class="buttons scopes">
+            ${edits.map(
+              (edit, index) => html`<button
+                  type="button"
+                  class=${edit.scope}
+                  ?autofocus=${index === 0}
+                  aria-describedby=${edit.drops > 0 ? `drops-${edit.scope}` : nothing}
+                  @click=${() => { void this.#place(opened, question, edit); }}
+                >
+                  ${t.format(repeats ? `event.scope.${edit.scope}` : 'event.place.confirm')}
+                </button>
+                ${edit.drops > 0 ? html`<span class="drops" id=${`drops-${edit.scope}`}>${t.format('event.place.drops', { count: edit.drops })}</span>` : nothing}`,
+            )}
+          </div>
+          <div class="buttons"><button type="button" class="back" @click=${this.#close}>${t.format('event.place.cancel')}</button></div>`;
+      }
     }
+  }
+
+  /** Whom the server tells of a change (R-PROTO-38). */
+  #scheduling({ notified }: EventChange, t: Messages, formats: Formats) {
+    if (notified === undefined) return nothing;
+    return html`<p class="scheduling" role="status">${this.schedules === 'asking' ? t.format('scheduling.asking') : schedulingText(notified, this.schedules, t, formats)}</p>`;
   }
 
   // ----- Moving about -----
@@ -819,6 +886,8 @@ export class NmCalendar extends LitElement implements Operating {
    * `close()` comes first: it gives the focus back, which removal does not.
    */
   #close(): void {
+    // Without an answer, the entry goes back to where it was.
+    if (this.question?.kind === 'place') this.placing = undefined;
     this.renderRoot.querySelector('dialog')?.close();
     this.opened = undefined;
     this.question = undefined;
@@ -838,7 +907,7 @@ export class NmCalendar extends LitElement implements Operating {
   }
 
   /** Reads the event opened to change it, then asks what must be asked first. */
-  async #ask(kind: Question['kind']): Promise<void> {
+  async #ask(kind: Action): Promise<void> {
     const { session, opened } = this;
     if (session === undefined || opened === undefined) return;
     const start = await session.startEventChange(opened, kind === 'copy' ? 'copy' : 'change');
@@ -861,10 +930,7 @@ export class NmCalendar extends LitElement implements Operating {
       }
       case 'delete':
         this.question = { kind, change, scope: narrowest, reply: true };
-        if (change.notified !== undefined) {
-          this.schedules = 'asking';
-          this.schedules = await session.schedules();
-        }
+        await this.#askSchedules(session, change);
         return;
       case 'move': {
         const [target] = sortCollections(session.moveTargets(change.collection), this.#messages().locale);
@@ -872,6 +938,13 @@ export class NmCalendar extends LitElement implements Operating {
         return;
       }
     }
+  }
+
+  /** Learns whether the server tells people by itself, when there are some (R-PROTO-38). */
+  async #askSchedules(session: Session, { notified }: EventChange): Promise<void> {
+    if (notified === undefined) return;
+    this.schedules = 'asking';
+    this.schedules = await session.schedules();
   }
 
   /** Where a new event goes until the user says otherwise: where the last one went, else to the first calendar shown. */
@@ -960,6 +1033,105 @@ export class NmCalendar extends LitElement implements Operating {
       (failure) => (failure.kind === 'conflict' ? { message: 'event.move.refused', args: { target: targetName }, error: failure, alert: true } : undefined),
     );
     await this.#focusView(opened.id);
+  }
+
+  /**
+   * The user left an entry elsewhere in the view, or changed its length
+   * (5.1): it is drawn there at once, and written once what must be asked is.
+   */
+  async #entryMoved(event: CustomEvent<CalendarMoveDetail>): Promise<void> {
+    const { session } = this;
+    const { id, start, end, allDay } = event.detail;
+    const occurrence = this.#occurrences.find((candidate) => candidate.id === id);
+    const timeZone = this.#display?.value.timeZone;
+    if (session === undefined || occurrence === undefined || timeZone === undefined) return;
+    if (this.placing !== undefined || this.working !== 'no') {
+      this.notice = { message: 'event.place.busy', alert: true };
+      return;
+    }
+    const to: CalendarPlacement = { start, end, allDay };
+    this.notice = undefined;
+    this.placing = { id, ...to };
+    const opening = await session.startEventChange(occurrence);
+    // When it takes place is the organiser's to say (R-DATA-29).
+    if (opening.status === 'refused' || opening.change.role === 'attendee') {
+      this.placing = undefined;
+      this.notice = {
+        message: opening.status === 'refused' ? `event.refused.${opening.reason}` : 'event.place.organizer',
+        args: { name: this.#nameOf(occurrence, this.#messages()) },
+        alert: true,
+      };
+      return;
+    }
+    const { change } = opening;
+    const edits = session.placeEvent(change, occurrence, { ...to, timeZone }).filter(({ operations }) => operations.length > 0);
+    const [only] = edits;
+    if (only === undefined) {
+      this.placing = undefined;
+      return;
+    }
+    const question: PlaceQuestion = { kind: 'place', change, to, edits, splitUid: crypto.randomUUID() };
+    if (edits.length === 1 && change.notified === undefined) {
+      await this.#place(occurrence, question, only);
+      return;
+    }
+    this.opened = occurrence;
+    this.question = question;
+    await this.#askSchedules(session, change);
+  }
+
+  /** Writes where the user left an entry, for the occurrences that they chose. */
+  async #place(occurrence: Occurrence, question: PlaceQuestion, edit: PlacedEdit): Promise<void> {
+    const { session } = this;
+    const formats = this.#display?.value.formats;
+    if (session === undefined || formats === undefined) return;
+    const { change, to, splitUid } = question;
+    const { scope, operations, drops } = edit;
+    const { uid, original, collection } = change;
+    const args = { name: this.#nameOf(occurrence, this.#messages()), when: formats.when(to) };
+    this.#close();
+    this.notice = undefined;
+    this.placing = { id: occurrence.id, ...to };
+    let { resource } = occurrence;
+    let unfinished: PlaceQuestion | undefined;
+    await operate(this, async () => {
+      const outcome = await session.saveEvent(collection, { base: change.object, target: { uid, original, scope }, operations, splitUid, mayDrop: drops });
+      switch (outcome.status) {
+        case 'saved': {
+          const written = outcome.created ?? outcome.written;
+          resource = hrefKey(writtenUrl(written));
+          const placed = change.scopes.length > 1 ? (`event.placed.${scope}` as const) : 'event.placed';
+          const stale = written.status === 'stale' || outcome.written.status === 'stale';
+          this.notice = { message: stale ? 'event.saved.stale' : outcome.merged ? 'event.saved.merged' : placed, args, alert: false };
+          return;
+        }
+        case 'partial':
+          unfinished = { ...question, edits: [edit], partial: outcome.cause };
+          return;
+        case 'foreign':
+          this.notice = { message: 'event.refused.foreign', alert: true };
+          break;
+        case 'gone':
+        case 'deleted':
+          this.notice = { message: 'event.refused.missing', alert: true };
+          break;
+        case 'conflict':
+        case 'drops':
+          // Nothing written: a gesture is soon made again, on the newer version (R-UX-6, R-UX-7).
+          this.notice = { message: 'event.place.changed', alert: true };
+          break;
+      }
+      await session.refresh();
+    });
+    if (unfinished !== undefined) {
+      this.opened = occurrence;
+      this.question = unfinished;
+      return;
+    }
+    this.placing = undefined;
+    await this.updateComplete;
+    const moved = this.#occurrences.find((candidate) => candidate.resource === resource && candidate.start.equals(to.start));
+    await this.#focusView((moved ?? occurrence).id);
   }
 
   async #saved(event: CustomEvent<EventSavedDetail>): Promise<void> {

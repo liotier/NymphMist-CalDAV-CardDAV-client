@@ -26,6 +26,14 @@ export interface CalendarText {
   readonly more: (count: number) => string;
   /** "3 events": said of a day. */
   readonly count: (count: number) => string;
+  /** The keys that move an entry, said of each that may be moved. */
+  readonly moveKeys: string;
+  /** What to do once an entry was moved with the keyboard. */
+  readonly moveConfirm: string;
+  /** Said when the user gives up moving an entry. */
+  readonly moveCancelled: string;
+  /** Said when the user tries to move an entry that may not be moved. */
+  readonly fixed: string;
 }
 
 export const ENGLISH: CalendarText = Object.freeze({
@@ -40,4 +48,8 @@ export const ENGLISH: CalendarText = Object.freeze({
   nextMonth: 'Next month',
   more: (count: number) => `${String(count)} more`,
   count: (count: number) => (count === 1 ? '1 event' : `${String(count)} events`),
+  moveKeys: 'Alt and the arrow keys move it; Alt, Shift and the arrow keys change its end',
+  moveConfirm: 'Enter to confirm, Escape to cancel',
+  moveCancelled: 'Not moved',
+  fixed: 'This event cannot be moved',
 });

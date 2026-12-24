@@ -3,9 +3,13 @@
 
 import { css, html, nothing, type PropertyDeclarations, type PropertyValues, type TemplateResult } from 'lit';
 import { dateChanged, epochDay, startOfWeek } from './dates.js';
+import type { Formats } from './format.js';
+import { CalendarGrid, GRID_STYLES, nearest, segmentClasses, segmentPlace } from './grid.js';
 import { type FittedRow, fitRow, layOutRow, type Segment } from './layout.js';
-import type { CalendarEntry, Weekday } from './model.js';
-import { percent, properties } from './properties.js';
+import type { Weekday } from './model.js';
+import type { ScrollArea } from './mover.js';
+import type { Place, Step } from './placement.js';
+import { properties } from './properties.js';
 import { CalendarView, ENTRY_STYLES } from './view.js';
 import { Preview } from './preview.js';
 
@@ -18,15 +22,22 @@ import { Preview } from './preview.js';
  * The arrow keys move by a day or a week, Home and End within the week,
  * Page Up and Page Down by a month, or by all the weeks shown.
  *
+ * Entries marked `movable` are dragged to another day, those drawn as bars
+ * by their ends too. With Alt, the arrow keys do it, by a day or a week;
+ * with Shift as well, they move the end. The times stay.
+ *
  * @fires calendar-day-change - the user chose a day, shown or not; detail `{ day }`
  * @fires calendar-day-open - the user asks for a day alone; detail `{ day }`
  * @fires calendar-entry-open - the user opened an entry; detail `{ id }`
+ * @fires calendar-entry-move - the user moved an entry, or one of its ends; detail `{ id, start, end, allDay }`
  * @csspart entry - an entry
  * @csspart preview - the preview of an entry
+ * @csspart ghost - an entry where it would go
+ * @csspart moving - what the keyboard does to an entry
  * @cssprop --calendar-lane - the height of an entry
  * @cssprop --calendar-accent - the colour of the present day, and of entries without one
  */
-export class CalendarWeeks extends CalendarView {
+export class CalendarWeeks extends CalendarGrid {
   static override properties: PropertyDeclarations = {
     ...CalendarView.properties,
     from: { attribute: false, hasChanged: dateChanged },
@@ -39,6 +50,7 @@ export class CalendarWeeks extends CalendarView {
   static override styles = [
     ENTRY_STYLES,
     Preview.styles,
+    GRID_STYLES,
     css`
       .grid {
         display: grid;
@@ -193,7 +205,7 @@ export class CalendarWeeks extends CalendarView {
     const active = chosen >= first && chosen < first + this.weeks * 7 ? chosen - first : 0;
     const weekdays = Array.from({ length: 7 }, (_, day) => this.from.add({ days: day }));
     return html`
-      <div class="grid" role="grid" aria-label=${this.text.calendar} @keydown=${this.#key}>
+      <div class=${this.gridClass} role="grid" aria-label=${this.text.calendar} @keydown=${this.#key}>
         <div role="row">
           ${weekdays.map((day) => html`<span role="columnheader" aria-label=${this.formats.weekday(day, 'long')}>${this.formats.weekday(day, 'short')}</span>`)}
         </div>
@@ -202,12 +214,16 @@ export class CalendarWeeks extends CalendarView {
         </div>
       </div>
       <span class="probe" aria-hidden="true"></span>
-      ${this.renderPreview()}
+      ${this.renderPreview()} ${this.renderMoving()}
     `;
   }
 
   #week(first: number, week: number, active: number, today: Temporal.PlainDate): TemplateResult {
     const segments = layOutRow(this.entries, first + week * 7, 7);
+    const { ghost } = this;
+    const [going] = ghost === undefined ? [] : layOutRow([ghost], first + week * 7, 7);
+    // On its own line if it was in this week already.
+    const lane = Math.min(segments.find((segment) => segment.entry.id === going?.entry.id)?.lane ?? 0, this.room - 1);
     const fitted = fitRow(segments, 7, this.room);
     const chosen = active - week * 7;
     // A bar is drawn once, from the chosen day when it covers it, so that
@@ -218,7 +234,8 @@ export class CalendarWeeks extends CalendarView {
     return html`<div role="row">
       ${cells.map((cell, column) => {
         const count = segments.filter((segment) => column >= segment.from && column <= segment.to).length;
-        return this.#cell(this.from.add({ days: week * 7 + column }), column, cell, count, fitted, chosen === column, today);
+        const at = going?.from === column ? { ...going, lane } : undefined;
+        return this.#cell(this.from.add({ days: week * 7 + column }), column, cell, at, count, fitted, chosen === column, today);
       })}
     </div>`;
   }
@@ -227,6 +244,7 @@ export class CalendarWeeks extends CalendarView {
     date: Temporal.PlainDate,
     column: number,
     segments: readonly Segment[],
+    going: Segment | undefined,
     count: number,
     fitted: FittedRow,
     active: boolean,
@@ -255,7 +273,7 @@ export class CalendarWeeks extends CalendarView {
           ${label}
         </button>
       </div>
-      ${segments.map((segment) => this.#segment(segment, column, active))}
+      ${segments.map((segment) => this.#segment(segment, column, active))} ${going === undefined ? nothing : this.#ghost(going, column)}
       ${hidden === 0
         ? nothing
         : html`<button
@@ -273,20 +291,49 @@ export class CalendarWeeks extends CalendarView {
 
   #segment(segment: Segment, column: number, active: boolean): TemplateResult {
     const { entry } = segment;
-    const title = this.titleOf(entry);
-    const time = timeShown(entry, segment) ? this.formats.time(entry.start) : undefined;
+    const time = timeOf(segment, this.formats);
+    // An entry of an hour has no ends here: its day is all there is to change.
+    const grips = this.renderGrips(entry, { start: segment.bar && !segment.before, end: segment.bar && !segment.after });
     return this.renderEntry(entry, {
-      visible: [time, title],
+      visible: [time, this.titleOf(entry)],
       rest: [this.formats.when(entry), entry.location],
-      content: html`${time === undefined ? nothing : html`<span class="time">${time}</span> `}<span class="title" dir="auto">${title}</span>`,
-      classes: ['line', segment.bar ? 'bar' : 'dot', segment.before ? 'before' : '', segment.after ? 'after' : ''],
+      content: html`${this.#content(segment)}${grips}`,
+      classes: [...segmentClasses(segment), ...this.moveClasses(entry)],
       tabbable: active,
-      place: {
-        '--lane': String(segment.lane),
-        '--column': percent(segment.from - column, 1),
-        '--width': percent(segment.to - segment.from + 1, 1),
-      },
+      place: segmentPlace(segment, column),
+      describedBy: entry.movable === true ? 'move-keys' : undefined,
     });
+  }
+
+  #ghost(segment: Segment, column: number): TemplateResult {
+    return this.renderGhost(segment.entry, this.#content(segment), segmentClasses(segment), segmentPlace(segment, column));
+  }
+
+  #content(segment: Segment): TemplateResult {
+    const time = timeOf(segment, this.formats);
+    return html`${time === undefined ? nothing : html`<span class="time">${time}</span> `}<span class="title" dir="auto">${this.titleOf(segment.entry)}</span>`;
+  }
+
+  // ----- Moving entries -----
+
+  override placeAt(x: number, y: number): Place | undefined {
+    const rows = [...this.renderRoot.querySelectorAll('.weeks > [role="row"]')];
+    const [row] = rows;
+    if (row === undefined) return undefined;
+    return { day: epochDay(this.from) + 7 * nearest(rows, y, 'y') + nearest(row.children, x, 'x'), minute: undefined };
+  }
+
+  override scrollArea(): ScrollArea | undefined {
+    const element = this.renderRoot.querySelector('.weeks');
+    if (element === null) return undefined;
+    const { left, right, top, bottom } = element.getBoundingClientRect();
+    return { element, left, right, top, bottom };
+  }
+
+  override stepOf(key: string): Step | undefined {
+    const forward = this.rightToLeft ? -1 : 1;
+    const days = { ArrowRight: forward, ArrowLeft: -forward, ArrowDown: 7, ArrowUp: -7 }[key];
+    return days === undefined ? undefined : { days };
   }
 
   readonly #key = (event: KeyboardEvent): void => {
@@ -329,6 +376,6 @@ export class CalendarWeeks extends CalendarView {
 }
 
 /** A time is worth showing on the day an entry starts. */
-function timeShown(entry: CalendarEntry, segment: Segment): boolean {
-  return !entry.allDay && !segment.before;
+function timeOf({ entry, before }: Segment, formats: Formats): string | undefined {
+  return entry.allDay || before ? undefined : formats.time(entry.start);
 }

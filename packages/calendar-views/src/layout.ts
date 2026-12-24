@@ -5,12 +5,12 @@
 // a day of the time grid.
 
 import { epochDay } from './dates.js';
-import type { CalendarEntry } from './model.js';
+import type { CalendarEntry, CalendarPlacement } from './model.js';
 
 const MINUTES = 1440;
 
 /** The first and last day an entry touches, as `epochDay` counts them. */
-export function daysTouched(entry: CalendarEntry): { readonly first: number; readonly last: number } {
+export function daysTouched(entry: CalendarPlacement): { readonly first: number; readonly last: number } {
   const { start, end } = entry;
   const first = epochDay(start);
   const atMidnight = entry.allDay || (end.hour === 0 && end.minute === 0 && end.second === 0 && end.millisecond === 0);
@@ -20,7 +20,7 @@ export function daysTouched(entry: CalendarEntry): { readonly first: number; rea
 }
 
 /** Whether an entry goes above the time grid: whole days, or 24 hours and more. */
-export function isLong(entry: CalendarEntry): boolean {
+export function isLong(entry: CalendarPlacement): boolean {
   if (entry.allDay) return true;
   const days = epochDay(entry.end) - epochDay(entry.start);
   return days > 1 || (days === 1 && minuteOf(entry.end) >= minuteOf(entry.start));

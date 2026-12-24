@@ -41,7 +41,7 @@ function dateOf(day: number): Temporal.PlainDate {
 }
 
 /** Which one of its weekday a day of the month is: the 15th is the third. */
-function ordinalOf(day: number): number {
+export function ordinalOf(day: number): number {
   return Math.ceil(day / 7);
 }
 

@@ -56,8 +56,8 @@ export function zoneText(zone: DraftZone, t: Messages): string {
 
 /** When an event takes place, with its zone or zones. */
 export function timeInWords(time: DraftTime, t: Messages, formats: Formats): string {
-  const { allDay, start, end, startZone, endZone } = time;
-  const when = formats.when({ id: '', title: '', allDay, start, end }, { year: true });
+  const { allDay, startZone, endZone } = time;
+  const when = formats.when(time, { year: true });
   if (allDay) return when;
   const zones = zoneKey(startZone) === zoneKey(endZone) ? [startZone] : [startZone, endZone];
   return `${when} (${zones.map((zone) => zoneText(zone, t)).join(', ')})`;

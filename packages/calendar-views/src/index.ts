@@ -9,8 +9,9 @@
 export { CalendarAgenda } from './agenda.js';
 export { daysOf, daysRange, epochDay, monthRange, startOfWeek, weekOf, weekRange, weeksRange } from './dates.js';
 export { type BusinessHours, CalendarDays } from './days.js';
+export { type CalendarMoveDetail } from './grid.js';
 export { Formats, type HourCycle } from './format.js';
-export type { CalendarEntry, CalendarRange, Weekday } from './model.js';
+export type { CalendarEntry, CalendarPlacement, CalendarRange, Weekday } from './model.js';
 export { CalendarPicker } from './picker.js';
 export { type CalendarText, ENGLISH } from './text.js';
 export { type CalendarDayDetail, type CalendarEntryDetail, CalendarView } from './view.js';

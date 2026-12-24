@@ -167,6 +167,19 @@ describe('an occurrence and those that follow, in two objects (R-DATA-25)', () =
     expect(starts()).toEqual(SPLIT);
   });
 
+  it('are not said to be merged with a change that nobody made, for a base read by REPORT (R-UX-3)', async () => {
+    const { transport, base } = setup();
+    // XML 1.0, section 2.11: a parser gives line feeds alone.
+    const reported = { ...base, text: base.text.replaceAll('\r\n', '\n') };
+    expect(await saveEvent(transport, review(reported), write)).toMatchObject({ status: 'saved', merged: false });
+  });
+
+  it('are said to be merged with a change made meanwhile', async () => {
+    const { transport, base, server } = setup();
+    server.put(PATH, base.text.replace('SUMMARY:', 'LOCATION:Elsewhere\r\nSUMMARY:'));
+    expect(await saveEvent(transport, review(base), write)).toMatchObject({ status: 'saved', merged: true });
+  });
+
   it('leave everything as it was when the second half is refused', async () => {
     const { transport, base, server, starts } = setup();
     server.before = (request) => (isPut(request, TAIL) ? new Response(null, { status: 403 }) : undefined);

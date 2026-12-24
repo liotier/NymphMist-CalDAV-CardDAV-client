@@ -15,6 +15,7 @@ import {
   type EventEdit,
   type EventSaveOutcome,
 } from '../calendar/save.js';
+import { placeOccurrence, type Placed, type PlacedEdit, type Placement } from '../calendar/place.js';
 import { autoSchedules, notifiedOf, type Notified } from '../calendar/scheduling.js';
 import { ZoneNames } from '../calendar/zones.js';
 import { ContactDirectory, type ContactEntry } from '../contacts/directory.js';
@@ -726,6 +727,15 @@ export class Session {
   openEvent(change: EventChange, scope: EditScope): EventDraft | undefined {
     const { uid, original } = change;
     return openDraft(parseComponent(change.object.text), { uid, original, scope }, this.#eventWrite());
+  }
+
+  /**
+   * The edits that put the occurrence of a change where the user left it in
+   * a view (5.1), one for each scope that can: `saveEvent` takes their
+   * operations, the editor their time.
+   */
+  placeEvent(change: EventChange, occurrence: Placed, to: Placement & { readonly timeZone: string }): readonly PlacedEdit[] {
+    return placeOccurrence(parseComponent(change.object.text), occurrence, change.scopes, to, this.#eventWrite());
   }
 
   /**
