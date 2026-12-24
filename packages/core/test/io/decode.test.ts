@@ -4,7 +4,8 @@
 // Character encodings of imported files (R-DATA-42), and the characters that no object may hold (R-DATA-8).
 
 import { describe, expect, it } from 'vitest';
-import { decodeFile } from '../../src/index.js';
+import { decodeFile, readImportFile } from '../../src/index.js';
+import { samplesOf } from '../../src/io/read.js';
 import { fixture } from './support.js';
 
 const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
@@ -40,5 +41,21 @@ describe('decodeFile (R-DATA-42)', () => {
 
   it('removes the characters that no object may hold (R-DATA-8)', () => {
     expect(decodeFile(utf8(`FN:A${String.fromCharCode(0)}B${String.fromCharCode(0x0b)}C${String.fromCharCode(0xfffe)}\tD\r\n`)).text).toBe('FN:ABC\tD\r\n');
+  });
+});
+
+describe('samples of a guessed encoding (R-DATA-42)', () => {
+  const read = (bytes: Uint8Array) => readImportFile(bytes, { now: new Date(0), product: '-//Test//EN', me: [] });
+
+  it('are given for the user to judge, only where there was a guess', () => {
+    expect(read(fixture('import/windows-1252.vcf'))).toMatchObject({ encoding: 'windows-1252', samples: ['Becquerel;Aimé-Henri;;;', 'Aimé-Henri Becquerel', '“Uranium” – 0,05 €'] });
+    expect(read(fixture('import/outlook-invitation.ics'))).toMatchObject({ encoding: 'utf-8', samples: [] });
+  });
+
+  it('show the first character concerned with what is around it, each once, five at most', () => {
+    const filler = 'x'.repeat(100);
+    expect(samplesOf(`NOTE:${filler}é${filler}`)).toEqual([`...${'x'.repeat(30)}é${'x'.repeat(29)}...`]);
+    expect(samplesOf(['FN:é', 'X-NAME:é', ...Array.from({ length: 9 }, (_, index) => `FN:é${String(index)}`)].join('\r\n'))).toEqual(['é', 'é0', 'é1', 'é2', 'é3']);
+    expect(samplesOf('X-É:plain')).toEqual([]);
   });
 });

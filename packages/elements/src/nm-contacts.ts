@@ -15,6 +15,7 @@ import {
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { collectionName } from './collection-format.js';
 import type { MapLinks } from './contact-format.js';
+import { saveExport } from './exporting.js';
 import { Messages } from './i18n/messages.js';
 import type { ContactSavedDetail, NmContactEditor } from './nm-contact-editor.js';
 import type { ContactSelectDetail } from './nm-contact-list.js';
@@ -38,6 +39,8 @@ const SORT_ORDERS: readonly SortOrder[] = ['family', 'given', 'display'];
  * in `nm-contact-editor`, put in groups and taken out of them (R-DATA-12),
  * moved to another address book and deleted, these two after a
  * confirmation that names what is lost (5.4, M4, R-PROTO-34).
+ * The contacts that the list shows, or the one chosen, can be exported to a
+ * file (R-DATA-50), read-only address books included.
  * Choosing another contact while editing asks first; so does
  * `requestLeave()`, for a host about to remove it (signing out).
  *
@@ -216,8 +219,9 @@ export class NmContacts extends LitElement {
     const state = this.#state.state;
     if (state?.status !== 'signed-in') return nothing;
     const t = this.#messages();
+    const { session } = this;
     const preferences = state.contactPreferences;
-    const groups = this.session?.contacts?.groups(t.locale) ?? [];
+    const groups = session?.contacts?.groups(t.locale) ?? [];
     return html`<div class="layout">
       <div class="toolbar" part="toolbar">
         <label
@@ -241,6 +245,9 @@ export class NmContacts extends LitElement {
         ${this.#newCollection() === undefined || this.mode.kind !== 'view'
           ? nothing
           : html`<button type="button" class="new" @click=${this.#create}>${t.format('contacts.new')}</button>`}
+        ${(session?.contacts?.collections().length ?? 0) === 0
+          ? nothing
+          : html`<button type="button" class="export-list" ?disabled=${this.working !== 'no'} @click=${this.#exportList}>${t.format('contacts.export-list')}</button>`}
         <details>
           <summary>${t.format('contacts.options')}</summary>
           <div>
@@ -318,6 +325,7 @@ export class NmContacts extends LitElement {
     const movable = writable && session.moveTargets(entry.collection).length > 0;
     const filtered = this.group === undefined ? undefined : session?.contacts?.groups(t.locale).find((g) => g.id === this.group);
     const removable = writable && filtered !== undefined && session.contacts?.members(filtered.id, t.locale)?.has(entry.id) === true;
+    const exported = html`<button type="button" class="export" ?disabled=${this.working !== 'no'} @click=${this.#exportOne}>${t.format('contacts.export')}</button>`;
     return html`${writable
         ? html`<div class="contact-actions">
             <button type="button" class="edit" @click=${this.#edit}>${t.format('contacts.edit')}</button>
@@ -330,9 +338,12 @@ export class NmContacts extends LitElement {
             ${movable
               ? html`<button type="button" class="move" ?disabled=${this.working !== 'no'} @click=${this.#askMove}>${t.format('contacts.move')}</button>`
               : nothing}
+            ${exported}
             <button type="button" class="delete" ?disabled=${this.working !== 'no'} @click=${this.#askDelete}>${t.format('contacts.delete')}</button>
           </div>`
-        : nothing}
+        : entry === undefined || entry.unreadable
+          ? nothing
+          : html`<div class="contact-actions">${exported}</div>`}
       <nm-contact-view .session=${this.session} .messages=${t} .mapLinks=${this.mapLinks} .contact=${this.selected}></nm-contact-view>
       ${this.deleting && entry !== undefined ? this.#deleteDialog(t, entry.collection) : nothing}
       ${this.moving !== undefined && entry !== undefined ? this.#moveDialog(t, entry.collection, this.moving) : nothing}
@@ -453,6 +464,33 @@ export class NmContacts extends LitElement {
         <button type="button" @click=${this.#closeGroups}>${t.format('contacts.groups.cancel')}</button>
       </div>
     </dialog>`;
+  }
+
+  /** Exports the contacts that the list shows, and with a whole group the cards that make it (R-DATA-50). */
+  async #exportList(): Promise<void> {
+    const { session, group: id, search } = this;
+    const state = this.#state.state;
+    const directory = session?.contacts;
+    if (session === undefined || state?.status !== 'signed-in' || directory === undefined) return;
+    const t = this.#messages();
+    const group = id === undefined ? undefined : directory.groups(t.locale).find((candidate) => candidate.id === id);
+    const listing = directory.list({ preferences: state.contactPreferences, locale: t.locale, search, ...(id === undefined ? {} : { group: id }) });
+    const contacts = listing.rows.flatMap((row) => (row.kind === 'contact' ? [row.entry] : []));
+    const cards = search.trim() === '' ? (group?.cards ?? []).flatMap((card) => directory.get(card) ?? []) : [];
+    this.notice = undefined;
+    await operate(this, async () => {
+      this.notice = saveExport(await session.exportItems('addressbook', [...contacts, ...cards]), 'addressbook', group?.name ?? t.format('shell.section.contacts'));
+    });
+  }
+
+  async #exportOne(): Promise<void> {
+    const { session, selected } = this;
+    const entry = selected === undefined ? undefined : session?.contacts?.get(selected);
+    if (session === undefined || entry === undefined) return;
+    this.notice = undefined;
+    await operate(this, async () => {
+      this.notice = saveExport(await session.exportItems('addressbook', [entry]), 'addressbook', this.#nameOf(entry.id));
+    });
   }
 
   #create(): void {

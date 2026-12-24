@@ -50,6 +50,8 @@ Custom elements named `nm-*`, for example `nm-sign-in`, `nm-calendar` (toolbar, 
 
 `nm-calendar` takes a `Session`, and its host may add controls to it through two slots, `toolbar` and `side` (the shell puts the refresh and the list of collections there). It scrolls inside the height its host gives it; where the host lets it grow with the page, as the shell does when narrow, `--nm-calendar-size` sets the height of the view. Its property `day` is the day it is on, and `nm-day-change` (detail: `day`, a `Temporal.PlainDate`) tells the host when the user moves: the shell keeps it to find the same days again after a visit to the contacts.
 
+`nm-collection-list` dispatches `nm-import-request` when the user wants to import a file; its host answers by calling `show()` on an `nm-import-dialog`, which it keeps in the document as long as the user is signed in, so that an import outlives the view it was started from. The dialog's property `reader` is a function that reads the file: the shell gives it one that uses a Web Worker (R-DATA-46), whose script only a bundler knows how to build and name, which the elements do not depend on. Without it the file is read on the page.
+
 ## 2.4 Embedding contract
 
 - **R-EMB-1** Each element works without the app shell, given a `Session` (a JavaScript property) and simple attributes.

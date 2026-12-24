@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { isSecureOrigin } from '@nymphmist/core';
+import { DEFAULT_IMPORT_LIMITS, type ImportLimits, isSecureOrigin } from '@nymphmist/core';
 
 /**
  * The deployment configuration, `config.json`, served next to `index.html`
@@ -35,6 +35,8 @@ export interface AppConfig {
     /** Contains `{latitude}` and `{longitude}`, in decimal degrees. */
     readonly coordinates: string | null;
   };
+  /** The largest file that can be imported (R-DATA-46). */
+  readonly importLimits: ImportLimits;
 }
 
 export const DEFAULT_TITLE = 'NymphMist';
@@ -63,7 +65,8 @@ export type ConfigProblemCode =
   | 'locale'
   | 'time-zone'
   | 'map-address'
-  | 'map-coordinates';
+  | 'map-coordinates'
+  | 'not-count';
 
 export interface ConfigProblem {
   /** The setting, as a dotted path: `dav.base`. */
@@ -87,7 +90,7 @@ export function parseConfig(value: unknown, location: URL): ConfigResult {
   if (root === undefined) {
     return { ok: false, problems: check.problems };
   }
-  check.allowOnly(root, '', ['dav', 'feedFetcher', 'sourceUrl', 'branding', 'defaults', 'maps']);
+  check.allowOnly(root, '', ['dav', 'feedFetcher', 'sourceUrl', 'branding', 'defaults', 'maps', 'limits']);
 
   let dav: AppConfig['dav'] | undefined;
   const davObject = check.required(root, '', 'dav') ? check.object(root['dav'], 'dav') : undefined;
@@ -153,11 +156,12 @@ export function parseConfig(value: unknown, location: URL): ConfigResult {
   }
 
   const maps = parseMaps(check, root['maps']);
+  const importLimits = parseLimits(check, root['limits']);
 
   if (check.problems.length > 0 || dav === undefined || sourceUrl === undefined) {
     return { ok: false, problems: check.problems };
   }
-  return { ok: true, config: { dav, sourceUrl, branding: { title }, defaults: { locale, timeZone }, maps } };
+  return { ok: true, config: { dav, sourceUrl, branding: { title }, defaults: { locale, timeZone }, maps, importLimits } };
 }
 
 /**
@@ -191,6 +195,17 @@ function parseMaps(check: Checker, value: unknown): AppConfig['maps'] {
     return raw.trim();
   };
   return { address: template('address'), coordinates: template('coordinates') };
+}
+
+/** The `limits` setting: generous defaults for what is absent or null (R-DATA-46). */
+function parseLimits(check: Checker, value: unknown): ImportLimits {
+  const limits = value === undefined || value === null ? {} : (check.object(value, 'limits') ?? {});
+  check.allowOnly(limits, 'limits', ['importMegabytes', 'importItems']);
+  const megabytes = check.count(limits, 'limits', 'importMegabytes');
+  return {
+    bytes: megabytes === undefined ? DEFAULT_IMPORT_LIMITS.bytes : megabytes * 1_000_000,
+    items: check.count(limits, 'limits', 'importItems') ?? DEFAULT_IMPORT_LIMITS.items,
+  };
 }
 
 /** Reads values out of parsed JSON, recording a problem for each mismatch. */
@@ -243,6 +258,19 @@ class Checker {
     }
     if (value.trim() === '') {
       this.report(join(path, key), 'empty');
+      return undefined;
+    }
+    return value;
+  }
+
+  /** A whole number from 1; `undefined` when absent or null, or after a report. */
+  count(object: JsonObject, path: string, key: string): number | undefined {
+    const value = object[key];
+    if (value === undefined || value === null) {
+      return undefined;
+    }
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
+      this.report(join(path, key), 'not-count');
       return undefined;
     }
     return value;

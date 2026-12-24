@@ -39,6 +39,7 @@ import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { browserTimeZone, calendarText, displayLocale, entryOf, hourCycleOf, schedulingText } from './calendar-format.js';
 import { collectionName, sortCollections } from './collection-format.js';
 import { draftZone, newEventTime } from './event-editing.js';
+import { saveExport } from './exporting.js';
 import { Messages } from './i18n/messages.js';
 import type { EventSavedDetail, EventTask, NmEventEditor } from './nm-event-editor.js';
 import { type Notice, noticePanel, noticeStyles, operate, type Operating } from './operation.js';
@@ -732,6 +733,7 @@ export class NmCalendar extends LitElement implements Operating {
       ${writable ? button('edit', t.format('event.edit')) : nothing}
       ${this.#writable(state).length > 0 ? button('copy', t.format('event.duplicate')) : nothing}
       ${movable ? button('move', t.format('event.move')) : nothing}
+      <button type="button" class="export" @click=${() => { void this.#export(occurrence); }}>${t.format('event.export')}</button>
       ${writable ? button('delete', t.format('event.delete')) : nothing}
       <button type="button" class="close" autofocus @click=${this.#close}>${t.format('event-view.close')}</button>
     </div>`;
@@ -938,6 +940,18 @@ export class NmCalendar extends LitElement implements Operating {
         return;
       }
     }
+  }
+
+  /** Exports the event opened, with all its occurrences (R-DATA-50); it may be read-only. */
+  async #export(occurrence: Occurrence): Promise<void> {
+    const { session } = this;
+    if (session === undefined) return;
+    this.#close();
+    this.notice = undefined;
+    await operate(this, async () => {
+      const { collection, resource } = occurrence;
+      this.notice = saveExport(await session.exportItems('calendar', [{ collection, id: resource }]), 'calendar', this.#nameOf(occurrence, this.#messages()));
+    });
   }
 
   /** Learns whether the server tells people by itself, when there are some (R-PROTO-38). */

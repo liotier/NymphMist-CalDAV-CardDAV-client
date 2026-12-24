@@ -146,6 +146,162 @@ one {{{$count} journal entry}}
   'collections.color-refused.calendar': 'The server does not store colours for calendars, so it has none.',
   'collections.deleted.addressbook': 'The address book {$name} was deleted.',
   'collections.deleted.calendar': 'The calendar {$name} was deleted.',
+  'collections.import': 'Import…',
+  'collections.export': 'Export…',
+
+  'import.heading': 'Import from a file',
+  'import.heading.named': 'Import from {$name}',
+  'import.intro': 'Events from an .ics file, or contacts from a .vcf file. You see what it holds before anything is written.',
+  'import.file': 'File',
+  'import.cancel': 'Cancel',
+  'import.close': 'Close',
+  'import.other-file': 'Choose another file',
+  'import.reading': 'Reading {$name}…',
+  'import.error.nothing': 'This file holds neither events nor contacts: {$name}.',
+  'import.error.too-large': 'The largest file that can be imported here is {$megabytes :number} MB, and {$name} is larger.',
+  'import.error.too-many': 'At most {$items :number} events or contacts can be imported at once, and {$name} holds more.',
+  'import.error.failed': 'This file could not be read: {$name}.',
+  'import.error.encoding': 'Save {$name} again as UTF-8, with the program it comes from or with a text editor, then import it.',
+  'import.encoding': 'The file does not say how its letters are encoded, and not in UTF-8 as it should be. Read as most Western European files are (Windows-1252), it says:',
+  'import.encoding.question': 'Does this read well\u00A0?',
+  'import.encoding.yes': 'Yes, go on',
+  'import.encoding.no': 'No',
+  'import.count.calendar': `.input {$count :number}
+.match $count
+one {{The file holds {$count} event.}}
+* {{The file holds {$count} events.}}`,
+  'import.count.addressbook': `.input {$count :number}
+.match $count
+one {{The file holds {$count} contact.}}
+* {{The file holds {$count} contacts.}}`,
+  'import.target': 'Import into',
+  'import.no-target.calendar': 'None of the calendars shown can be written to. Show one or create one, then import the file.',
+  'import.no-target.addressbook': 'None of the address books shown can be written to. Show one or create one, then import the file.',
+  'import.comparing': 'Comparing with {$name}…',
+  'import.compare.failed': 'The file could not be compared with {$name}, so nothing can be imported there.',
+  'import.new': `.input {$count :number}
+.match $count
+one {{{$count} is new.}}
+* {{{$count} are new.}}`,
+  'import.same': `.input {$count :number}
+.match $count
+one {{{$count} is already there, and says the same.}}
+* {{{$count} are already there, and say the same.}}`,
+  'import.differing': `.input {$count :number}
+.match $count
+one {{{$count} is already there, and differs.}}
+* {{{$count} are already there, and differ.}}`,
+  'import.policy': 'Those that differ',
+  'import.policy.skip': 'Leave them as they are on the server',
+  'import.policy.update': 'Replace them with those of the file',
+  'import.policy.copy': 'Import those of the file beside them, as copies',
+  'import.older': `.input {$count :number}
+.match $count
+one {{{$count} of them is older in the file than on the server.}}
+* {{{$count} of them are older in the file than on the server.}}`,
+  'import.kept': `.input {$count :number}
+.match $count
+one {{{$count} of them also holds a task or a journal entry, or cannot be read, and is never replaced.}}
+* {{{$count} of them also hold a task or a journal entry, or cannot be read, and are never replaced.}}`,
+  'import.notify': 'Other people',
+  'import.notify.attendees': `.input {$count :number}
+.match $count
+one {{{$count} event is a meeting of yours.}}
+* {{{$count} events are meetings of yours.}}`,
+  'import.notify.organizer': `.input {$count :number}
+.match $count
+one {{{$count} event is an invitation that you answered.}}
+* {{{$count} events are invitations that you answered.}}`,
+  'import.notify.yes': 'The server writes to people by itself: it would invite your guests again, and send your answers again.',
+  'import.notify.maybe': 'The server may write to people by itself: it would invite your guests again, and send your answers again.',
+  'import.notify.option': 'Let the server write to them',
+  'import.notify.hint': 'Otherwise it tells nobody, now or when you change these events later.',
+  'import.list': 'What the file holds',
+  'import.list.title.calendar': 'Event',
+  'import.list.title.addressbook': 'Contact',
+  'import.list.when': 'When',
+  'import.list.outcome': 'Import',
+  'import.outcome.new': 'New',
+  'import.outcome.same': 'Already there',
+  'import.outcome.skip': 'Left as on the server',
+  'import.outcome.update': 'Replaced',
+  'import.outcome.older': 'Replaced by an older version',
+  'import.outcome.copy': 'Copied',
+  'import.outcome.kept': 'Never replaced',
+  'import.more': 'Show more ({$count :number} left)',
+  'import.skipped': `.input {$count :number}
+.match $count
+one {{{$count} item of the file is left out}}
+* {{{$count} items of the file are left out}}`,
+  'import.skipped.line': 'Line',
+  'import.skipped.title': 'Item',
+  'import.skipped.reason': 'Why',
+  'import.skip.task': 'A task: only events are imported',
+  'import.skip.journal': 'A journal entry: only events are imported',
+  'import.skip.other': 'Neither an event nor a contact',
+  'import.skip.unreadable': 'It cannot be read',
+  'import.skip.incomplete.calendar': 'It does not say when it starts',
+  'import.skip.incomplete.addressbook': 'It names nobody',
+  'import.skip.message': 'An answer or a cancellation, not an event',
+  'import.skip.old-format': 'It is in vCalendar 1.0, an obsolete format',
+  'import.skip.repeated': 'The file holds a later version of it',
+  'import.submit.calendar': `.input {$count :number}
+.match $count
+0 {{Nothing to import}}
+one {{Import {$count} event}}
+* {{Import {$count} events}}`,
+  'import.submit.addressbook': `.input {$count :number}
+.match $count
+0 {{Nothing to import}}
+one {{Import {$count} contact}}
+* {{Import {$count} contacts}}`,
+  'import.writing': 'Importing into {$name}…',
+  'import.progress': '{$done :number} of {$total :number}',
+  'import.stop': 'Stop',
+  'import.stopping': 'Stopping…',
+  'import.report.created.calendar': `.input {$count :number}
+.match $count
+0 {{No new event was imported into {$name}.}}
+one {{{$count} new event was imported into {$name}.}}
+* {{{$count} new events were imported into {$name}.}}`,
+  'import.report.created.addressbook': `.input {$count :number}
+.match $count
+0 {{No new contact was imported into {$name}.}}
+one {{{$count} new contact was imported into {$name}.}}
+* {{{$count} new contacts were imported into {$name}.}}`,
+  'import.report.updated': `.input {$count :number}
+.match $count
+one {{{$count} was replaced.}}
+* {{{$count} were replaced.}}`,
+  'import.report.failed': `.input {$count :number}
+.match $count
+one {{{$count} could not be imported.}}
+* {{{$count} could not be imported.}}`,
+  'import.report.left': `.input {$count :number}
+.match $count
+one {{{$count} was not tried. Import the same file again to go on: what is already there is recognised.}}
+* {{{$count} were not tried. Import the same file again to go on: what is already there is recognised.}}`,
+  'import.ended.aborted': 'You stopped the import.',
+  'import.ended.busy': 'The server takes nothing more for now.',
+  'import.ended.full': 'The server has no room left for this account.',
+  'import.failure.answer': 'Answer',
+  'import.failure.changed': 'It changed on the server meanwhile, and stays as it is there',
+  'import.failure.too-large': 'It is larger than the server accepts',
+  'import.failure.refused': 'The server refused it',
+  'import.failure.failed': 'The server failed',
+
+  'export.heading': 'Export to a file',
+  'export.intro': 'A calendar becomes one .ics file and an address book one .vcf file, with everything they hold.',
+  'export.which': 'Calendar or address book',
+  'export.save': 'Save the file',
+  'export.cancel': 'Cancel',
+  'export.empty': 'There is nothing to export in {$name}.',
+  'export.unreadable': 'Nothing was exported: what the server holds cannot be read.',
+  'export.done': 'Exported to {$file}.',
+  'export.left': `.input {$count :number}
+.match $count
+one {{Exported to {$file}, without {$count} item that cannot be read.}}
+* {{Exported to {$file}, without {$count} items that cannot be read.}}`,
 
   'sync.refresh': 'Refresh',
   'sync.progress': 'Refreshing…',
@@ -240,6 +396,7 @@ one {{{$count} event in {$name} cannot be read, and is not shown.}}
   'event.duplicate': 'Duplicate',
   'event.move': 'Move to…',
   'event.delete': 'Delete',
+  'event.export': 'Export',
   'event.actions': 'What to do with this event',
   'event.back': 'Back',
   'event.scope.this': 'Only this occurrence',
@@ -529,6 +686,8 @@ one {{{$count} time}}
   'contacts.new.address-book': 'Address book of the new contact',
   'contacts.edit': 'Edit',
   'contacts.delete': 'Delete',
+  'contacts.export': 'Export',
+  'contacts.export-list': 'Export these contacts',
   'contacts.delete.question': 'Delete {$name} from {$book}\u00A0? It is deleted on the server, for every device and program that uses this address book.',
   'contacts.delete.confirm': 'Delete',
   'contacts.delete.cancel': 'Keep it',
@@ -809,6 +968,7 @@ one {{{$count :number} of {$total} contact}}
   'config.problem.time-zone': '{$path}: not a time zone known to this browser.',
   'config.problem.map-address': '{$path}: must be an absolute http or https URL that contains the query placeholder.',
   'config.problem.map-coordinates': '{$path}: must be an absolute http or https URL that contains the latitude and longitude placeholders.',
+  'config.problem.not-count': '{$path}: must be a whole number, 1 or more.',
 } as const satisfies Readonly<Record<string, string>>;
 
 export type MessageKey = keyof typeof en;
@@ -904,6 +1064,38 @@ export const EN_EXAMPLES: Readonly<Partial<Record<MessageKey, Readonly<Record<st
   'collections.updated.calendar': { name: 'Work' },
   'collections.deleted.addressbook': { name: 'Work' },
   'collections.deleted.calendar': { name: 'Work' },
+  'import.heading.named': { name: 'calendar.ics' },
+  'import.reading': { name: 'calendar.ics' },
+  'import.error.nothing': { name: 'letter.txt' },
+  'import.error.too-large': { megabytes: 50, name: 'calendar.ics' },
+  'import.error.too-many': { items: 20_000, name: 'calendar.ics' },
+  'import.error.failed': { name: 'calendar.ics' },
+  'import.error.encoding': { name: 'contacts.vcf' },
+  'import.count.calendar': { count: 12 },
+  'import.count.addressbook': { count: 12 },
+  'import.comparing': { name: 'Work' },
+  'import.compare.failed': { name: 'Work' },
+  'import.new': { count: 12 },
+  'import.same': { count: 3 },
+  'import.differing': { count: 2 },
+  'import.older': { count: 1 },
+  'import.kept': { count: 1 },
+  'import.notify.attendees': { count: 2 },
+  'import.notify.organizer': { count: 3 },
+  'import.more': { count: 100 },
+  'import.skipped': { count: 3 },
+  'import.submit.calendar': { count: 12 },
+  'import.submit.addressbook': { count: 12 },
+  'import.writing': { name: 'Work' },
+  'import.progress': { done: 3, total: 12 },
+  'import.report.created.calendar': { count: 12, name: 'Work' },
+  'import.report.created.addressbook': { count: 12, name: 'Work' },
+  'import.report.updated': { count: 2 },
+  'import.report.failed': { count: 2 },
+  'import.report.left': { count: 5 },
+  'export.empty': { name: 'Work' },
+  'export.done': { file: 'Work.ics' },
+  'export.left': { file: 'Work.ics', count: 2 },
   'contacts.deleted': { name: 'Marie Curie' },
   'contacts.move.question': { name: 'Marie Curie', book: 'Work' },
   'contacts.move.groups': { count: 2, groups: 'Famille and Laboratoire', book: 'Work' },
@@ -946,4 +1138,5 @@ export const EN_EXAMPLES: Readonly<Partial<Record<MessageKey, Readonly<Record<st
   'config.problem.time-zone': { path: 'defaults.timeZone' },
   'config.problem.map-address': { path: 'maps.address' },
   'config.problem.map-coordinates': { path: 'maps.coordinates' },
+  'config.problem.not-count': { path: 'limits.importItems' },
 };

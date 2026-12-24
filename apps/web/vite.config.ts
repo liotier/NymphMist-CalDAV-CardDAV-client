@@ -13,6 +13,8 @@ export default defineConfig({
     // asset a file served from 'self'.
     assetsInlineLimit: 0,
   },
+  // The worker of the imports is a module, like the application.
+  worker: { format: 'es' },
   // The built application is what the end-to-end tests exercise (9.3); the
   // development server injects scripts that the policy forbids, so it gets
   // no policy.

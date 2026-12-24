@@ -51,7 +51,7 @@ server {
     server_name nymphmist.example.org;
     root /srv/nymphmist;
 
-    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types lit-html nymphmist-xml" always;
+    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types lit-html nymphmist-worker nymphmist-xml" always;
     add_header Cache-Control $nm_cache_control always;
     # ... Permissions-Policy, Strict-Transport-Security, X-Content-Type-Options,
     # Referrer-Policy, Cross-Origin-Opener-Policy (R-SEC-5)

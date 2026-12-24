@@ -85,6 +85,7 @@ Edit `/srv/nymphmist/config.json`:
 - `dav.base` is where the web server exposes the DAV server: keep `/dav/` with the configurations of this directory.
 - `sourceUrl` is where users find the source of the version you run, which the AGPL requires you to offer if you changed it (R-SIGN-21).
 - `maps`, optional, says where the map links of contact addresses and positions lead: OpenStreetMap when absent, none with `"maps": null`, or the URL templates of another map service, for instance one hosted inside your organisation. The browser follows these links only when the user clicks one.
+- `limits`, optional, bounds the files that can be imported: `"limits": { "importMegabytes": 50, "importItems": 20000 }` are the defaults. The files are read by the browser, never sent anywhere but as events and contacts to the DAV server.
 - The file holds no secret, and must not: it is public.
 
 The application checks the file at each start and, if it is invalid, says which setting is wrong instead of starting. Every setting is described in the specification, [7.6](../docs/spec/07-sign-in-and-discovery.md).
@@ -139,6 +140,8 @@ rsync -a --delete --exclude config.json apps/web/dist/ server.example.org:/srv/n
 ```
 
 Browsers revalidate `index.html` and `config.json` at each load, and the other files have names that change with their content, so nobody keeps running an old version for long. The data cached in browsers is rebuilt from the DAV server whenever needed.
+
+Compare the web server's configuration with that of this directory too: a new version may need another `Content-Security-Policy`, which must come first. Since imports of files exist, its `trusted-types` also names `nymphmist-worker`; without it they work, but a large file freezes the page while it is read.
 
 ## Other setups
 

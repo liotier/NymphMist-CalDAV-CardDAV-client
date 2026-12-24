@@ -6,6 +6,7 @@ import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { collectionName, colorInput, safeColor, sortCollections } from './collection-format.js';
 import { diagnose } from './diagnosis.js';
 import { cssProperty } from './directives/css-property.js';
+import { saveExport } from './exporting.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
 import { PROGRESS_DELAY_MS } from './nm-sign-in.js';
@@ -34,12 +35,17 @@ type Managing =
       readonly changed: boolean;
       /** Whether the server tells the other participants of its events (R-PROTO-38), `undefined` when it cannot be told. */
       readonly schedules: boolean | undefined;
+    }
+  | {
+      readonly step: 'export';
+      /** The key of the collection to export. */
+      readonly target: string;
     };
 
 /** What the last operation on a collection left to say. */
 interface Notice {
   readonly message: MessageKey;
-  readonly args: Readonly<Record<string, string | number>>;
+  readonly args?: Readonly<Record<string, unknown>>;
   /** The server did not keep the colour asked for (3.6). */
   readonly colorRefused?: CollectionKind | undefined;
 }
@@ -58,6 +64,12 @@ interface Notice {
  * are counted, and lost only once the user has agreed to that too
  * (R-PROTO-40).
  *
+ * What a calendar or an address book holds can be exported to a file
+ * (R-DATA-50). A file is imported by another element, `nm-import-dialog`,
+ * which outlives this one when the user goes elsewhere in the application:
+ * the host opens it.
+ *
+ * @fires nm-import-request - the user wants to import a file
  * @csspart swatch - the colour mark of a collection
  */
 export class NmCollectionList extends LitElement {
@@ -191,11 +203,11 @@ export class NmCollectionList extends LitElement {
       ${state.shown === undefined && sorted.length > 0 ? html`<p class="hint">${t.format('collections.choose')}</p>` : nothing}
       ${this.#group(t, state, 'collections.address-books', addressBooks, 'addressbook')}
       ${this.#group(t, state, 'collections.calendars', calendars, 'calendar')}
-      ${this.#group(t, state, 'collections.other-calendars', others)}
+      ${this.#group(t, state, 'collections.other-calendars', others)} ${this.#files(t, sorted)}
       ${notice === undefined
         ? nothing
         : html`<p role="status" class="notice">
-            ${t.format(notice.message, notice.args)}${notice.colorRefused === undefined ? nothing : html` ${t.format(`collections.color-refused.${notice.colorRefused}`)}`}
+            ${t.format(notice.message, notice.args ?? {})}${notice.colorRefused === undefined ? nothing : html` ${t.format(`collections.color-refused.${notice.colorRefused}`)}`}
           </p>`}
       ${this.#dialog(t)}
     `;
@@ -262,11 +274,54 @@ export class NmCollectionList extends LitElement {
     `;
   }
 
+  /** From and to files (R-DATA-40 to R-DATA-52): an import needs a collection that may be written, an export one whose content is known. */
+  #files(t: Messages, collections: readonly CollectionInfo[]) {
+    const [first] = this.#exportable();
+    const importable = collections.some((collection) => isSelectable(collection) && this.session?.canWrite(hrefKey(collection.url)) === true);
+    if (first === undefined && !importable) return nothing;
+    return html`<div class="actions">
+      ${importable
+        ? html`<button
+            type="button"
+            class="import"
+            @click=${() => {
+              this.notice = undefined;
+              this.dispatchEvent(new CustomEvent('nm-import-request', { bubbles: true, composed: true }));
+            }}
+          >
+            ${t.format('collections.import')}
+          </button>`
+        : nothing}
+      ${first === undefined
+        ? nothing
+        : html`<button
+            type="button"
+            class="export"
+            @click=${() => {
+              this.failure = undefined;
+              this.notice = undefined;
+              this.managing = { step: 'export', target: hrefKey(first.url) };
+            }}
+          >
+            ${t.format('collections.export')}
+          </button>`}
+    </div>`;
+  }
+
+  /** The collections shown, which the session holds: address books first, as in the list. */
+  #exportable(): CollectionInfo[] {
+    const state = this.#state.state;
+    if (state?.status !== 'signed-in') return [];
+    const shown = sortCollections(state.collections, this.#messages().locale).filter((collection) => isShown(state.shown, collection));
+    return [...shown.filter(({ kind }) => kind === 'addressbook'), ...shown.filter(({ kind }) => kind === 'calendar')];
+  }
+
   // ----- Dialogs -----
 
   #dialog(t: Messages) {
     const managing = this.managing;
     if (managing === undefined) return nothing;
+    if (managing.step === 'export') return this.#export(t, managing.target);
     const failure =
       this.failure === undefined
         ? nothing
@@ -310,6 +365,50 @@ export class NmCollectionList extends LitElement {
           <button type="submit" class="confirm-delete" ?disabled=${busy}>${t.format(`collections.delete.confirm.${kind}`)}</button>
           <button type="button" autofocus ?disabled=${busy} @click=${this.#close}>${t.format('collections.delete.keep')}</button>
           ${progress}
+        </div>
+      </form>
+    </dialog>`;
+  }
+
+  #export(t: Messages, target: string) {
+    const busy = this.working !== 'no';
+    const collections = this.#exportable();
+    const group = (kind: CollectionKind, label: MessageKey) => {
+      const of = collections.filter((collection) => collection.kind === kind);
+      if (of.length === 0) return nothing;
+      return html`<optgroup label=${t.format(label)}>
+        ${of.map((collection) => {
+          const key = hrefKey(collection.url);
+          return html`<option value=${key} ?selected=${key === target}>${collectionName(collection)}</option>`;
+        })}
+      </optgroup>`;
+    };
+    return html`<dialog aria-labelledby="export-heading" @cancel=${this.#close}>
+      <form
+        @submit=${(event: SubmitEvent) => {
+          event.preventDefault();
+          if (!busy) void this.#saveFile(target);
+        }}
+      >
+        <h3 id="export-heading">${t.format('export.heading')}</h3>
+        <p>${t.format('export.intro')}</p>
+        <label
+          >${t.format('export.which')}
+          <select
+            class="which"
+            autofocus
+            ?disabled=${busy}
+            @change=${(event: Event) => {
+              this.managing = { step: 'export', target: (event.target as HTMLSelectElement).value };
+            }}
+          >
+            ${group('addressbook', 'collections.address-books')} ${group('calendar', 'collections.calendars')}
+          </select></label
+        >
+        <div class="actions">
+          <button type="submit" class="save-file" ?disabled=${busy}>${t.format('export.save')}</button>
+          <button type="button" ?disabled=${busy} @click=${this.#close}>${t.format('export.cancel')}</button>
+          ${this.working === 'shown' ? html`<span role="status">${t.format('collections.working')}</span>` : nothing}
         </div>
       </form>
     </dialog>`;
@@ -433,6 +532,18 @@ export class NmCollectionList extends LitElement {
       clearTimeout(timer);
       this.working = 'no';
     }
+  }
+
+  async #saveFile(target: string): Promise<void> {
+    const session = this.session;
+    const collection = this.#exportable().find(({ url }) => hrefKey(url) === target);
+    if (session === undefined || collection === undefined) return;
+    await this.#run(async () => {
+      this.notice = saveExport(await session.exportCollection(target), collection.kind, collectionName(collection));
+    });
+    // Nothing is sent to the server: what fails is told outside, as the rest is.
+    if (this.failure !== undefined) this.notice = { message: 'export.unreadable' };
+    this.#close();
   }
 
   async #save({ kind, collection, name: typed, color }: Extract<Managing, { step: 'form' }>): Promise<void> {

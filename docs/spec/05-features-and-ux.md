@@ -151,6 +151,23 @@ Address books (M4c, 3.6):
 | Link to the source code of the deployed version (AGPL section 13) | Must | M2 |
 | Sharing management (server-specific APIs) | Won't (now) | |
 
+Importing a file (M7, R-DATA-40 to R-DATA-47):
+
+- **Where.** "Import…" stands under the list of calendars and address books when the account may write one of them. One dialog takes both kinds of files: what a file holds is told by its content, neither by its name nor by what the user came from. The dialog belongs to the application, not to the list: an import goes on while the user passes from the calendar to the contacts.
+- **Choosing the file.** It is read in a Web Worker (R-DATA-46). One that is over the limits of the deployment (7.6), or that holds nothing to import, is refused with the reason, and another can be chosen. When the encoding is a guess (R-DATA-42), some of the text as read is shown, and the user says whether it reads well; if not, the advice is to save the file again as UTF-8.
+- **The preview** says how many events or contacts the file holds and where they would go: the collection that bears the name the file gives, else the last one imported into, else the first that is shown and may be written. It then counts, against that collection, those that are new, those already there that say the same, and those already there that differ. A table lists the items, with the time of events in the time zone of the calendar, their warnings (5.1), and what would become of each; a long file is listed by the hundred. What is left out is listed apart, with the line of the file and the reason (R-DATA-43).
+- **What differs** (R-DATA-44) is left as it is on the server, unless the user chooses to replace it or to import copies; the table follows the choice. The preview says how many are older in the file, and how many are never replaced because they also hold a task or cannot be read.
+- **Other people** (R-DATA-47). When the import would make the server write to someone, or may do so, the preview says how many meetings of the user's own and how many invitations already answered are concerned. The server is told not to write, for these events now and later, unless the user ticks the box that lets it.
+- **The button says what it does**: "Import 12 events"; it is disabled, and says "Nothing to import", when there is nothing. It is the only confirmation: the preview has named what is replaced.
+- **While it writes**, a bar shows the progress and "Stop" ends it after the current item. Escape does not, so that a key pressed by mistake does not cut an import in two, and closing the page asks first.
+- **The report** says how many were imported and replaced, lists those refused with the reason and the answer of the server, and, when the import ended early, says why and how many were not tried: importing the same file again takes what is missing.
+
+Exporting to a file (M7, R-DATA-50 to R-DATA-52):
+
+- **"Export…"** stands beside "Import…", and offers every calendar and address book that is shown, read-only ones included.
+- **"Export"** among the actions of an event saves it with all its occurrences, and among those of a contact saves that contact. **"Export these contacts"**, above the list, saves those that the list shows: all, those of a group, with the group card that defines it, or the result of a search.
+- The browser saves the file as a download, where the user has told it to. Its name is that of the calendar, the group, the event or the contact, without the characters that some system refuses. What cannot be read is left out, and counted.
+
 ## 5.4 Interaction principles
 
 - Edits are explicit: an editor has Save and Cancel; leaving with unsaved changes asks for confirmation.

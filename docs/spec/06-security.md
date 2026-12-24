@@ -28,8 +28,8 @@ The [InfCloud study](../research/infcloud-study.md) found, among others: event t
 
 ### Content Security Policy and headers
 
-- **R-SEC-4** The reference deployment sends a strict policy, verified in M0a against Lit's use of constructable style sheets and its Trusted Types policy (named `lit-html`), and in M2 against the policy of the XML parser (named `nymphmist-xml`: `DOMParser.parseFromString` is a Trusted Types sink even for XML; the policy passes the text through, which is safe because a document made by `DOMParser` never runs scripts and is never inserted into the page):
-  `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types lit-html nymphmist-xml`
+- **R-SEC-4** The reference deployment sends a strict policy, verified in M0a against Lit's use of constructable style sheets and its Trusted Types policy (named `lit-html`), and in M2 against the policy of the XML parser (named `nymphmist-xml`: `DOMParser.parseFromString` is a Trusted Types sink even for XML; the policy passes the text through, which is safe because a document made by `DOMParser` never runs scripts and is never inserted into the page), and in M7 with the policy that starts the Web Worker of the imports (named `nymphmist-worker`: the constructor of `Worker` takes the address of a script; the policy passes one address only, that of the application's own worker). A deployment that does not name this last policy yet reads the files on the page instead:
+  `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types lit-html nymphmist-worker nymphmist-xml`
   (`frame-ancestors` lists the host origins when NymphMist is embedded in a frame).
 - **R-SEC-5** Also sent: `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, a `Permissions-Policy` denying the features NymphMist does not use (camera, microphone, geolocation, payment, USB), `Cross-Origin-Opener-Policy: same-origin`.
 - **R-SEC-6** End-to-end tests fail on any CSP violation report.
@@ -44,7 +44,7 @@ The [InfCloud study](../research/infcloud-study.md) found, among others: event t
 
 ### Input handling
 
-- **R-SEC-20** Size limits per object, per response and per import (configurable); timeouts on every request. Transport defaults: 30 seconds per request, body included, and 50 MB per response; a body is read as a stream and abandoned as soon as it exceeds the limit.
+- **R-SEC-20** Size limits per object, per response and per import (that of imports is configurable, 7.6); timeouts on every request. Transport defaults: 30 seconds per request, body included, and 50 MB per response; a body is read as a stream and abandoned as soon as it exceeds the limit.
 - **R-SEC-21** No automatic fetching of URLs found in data (photos by URI, attachments, images): they are shown as links, or fetched only on explicit request and only from the same origin or through the feed fetcher.
 - **R-SEC-22** No regular expression with super-linear backtracking on untrusted input, enforced by a lint rule (for instance `eslint-plugin-regexp`'s `no-super-linear-backtracking`).
 - **R-SEC-23** XML is parsed with the platform parser, which resolves no external entities; requests are built per R-PROTO-2. A response whose prolog carries a document type declaration is refused before it reaches the parser: WebDAV responses never carry one, and refusing it rules out entity expansion whatever the parser's own defences.

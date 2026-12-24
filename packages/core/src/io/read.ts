@@ -8,7 +8,32 @@ import { readContactFile } from './contact-file.js';
 import { decodeFile, type DecodedFile } from './decode.js';
 import { DEFAULT_IMPORT_LIMITS, ImportError, type ImportFile, type ImportOptions } from './item.js';
 
-export type ReadFile = ImportFile & Pick<DecodedFile, 'encoding'>;
+export interface ReadFile extends ImportFile, Pick<DecodedFile, 'encoding'> {
+  /** When the encoding is a guess (R-DATA-42): some of what was read that way, for the user to judge. */
+  readonly samples: readonly string[];
+}
+
+/** What is not ASCII. */
+const FOREIGN = /[^\0-\x7f]/u;
+const SAMPLES = 5;
+/** Characters of a sample on either side of the first that the encoding decides. */
+const AROUND = 30;
+
+/** Some of the values that another encoding would give otherwise. */
+export function samplesOf(text: string): string[] {
+  const samples = new Set<string>();
+  for (const line of text.split(/[\r\n]+/u)) {
+    if (!FOREIGN.test(line)) continue;
+    const value = line.slice(line.indexOf(':') + 1).trim();
+    const at = value.search(FOREIGN);
+    if (at === -1) continue;
+    const from = Math.max(0, at - AROUND);
+    const to = at + AROUND;
+    samples.add(`${from > 0 ? '...' : ''}${value.slice(from, to).trim()}${to < value.length ? '...' : ''}`);
+    if (samples.size === SAMPLES) break;
+  }
+  return [...samples];
+}
 
 /** What the file holds, told by its first BEGIN: neither its name nor its media type can be relied on. */
 export function kindOfFile(text: string): ImportFile['kind'] | undefined {
@@ -27,5 +52,6 @@ export function readImportFile(bytes: Uint8Array, options: ImportOptions): ReadF
   const { text, encoding } = decodeFile(bytes);
   const kind = kindOfFile(text);
   if (kind === undefined) throw new ImportError('nothing', 'The file holds neither a calendar nor a contact');
-  return { ...(kind === 'calendar' ? readCalendarFile(text, options) : readContactFile(text, options)), encoding };
+  const samples = encoding === 'windows-1252' ? samplesOf(text) : [];
+  return { ...(kind === 'calendar' ? readCalendarFile(text, options) : readContactFile(text, options)), encoding, samples };
 }

@@ -35,7 +35,27 @@ describe('parseConfig (7.6)', () => {
         branding: { title: DEFAULT_TITLE },
         defaults: { locale: null, timeZone: null },
         maps: DEFAULT_MAPS,
+        importLimits: { bytes: 50_000_000, items: 20_000 },
       },
+    });
+  });
+
+  describe('limits (R-DATA-46)', () => {
+    it('takes those given, and the defaults for the others', () => {
+      const result = parseConfig({ ...MINIMAL, limits: { importMegabytes: 5, importItems: null } }, LOCATION);
+      expect(result.ok && result.config.importLimits).toEqual({ bytes: 5_000_000, items: 20_000 });
+      const none = parseConfig({ ...MINIMAL, limits: null }, LOCATION);
+      expect(none.ok && none.config.importLimits).toEqual({ bytes: 50_000_000, items: 20_000 });
+    });
+
+    it.each([
+      ['importMegabytes', 0, 'not-count'],
+      ['importMegabytes', '5', 'not-count'],
+      ['importItems', 1.5, 'not-count'],
+      ['importItems', -1, 'not-count'],
+      ['imports', 1, 'unknown'],
+    ])('refuses limits.%s = %s', (key, value, code) => {
+      expect(problemsOf({ ...MINIMAL, limits: { [key]: value } })).toEqual([{ path: `limits.${key}`, code }]);
     });
   });
 

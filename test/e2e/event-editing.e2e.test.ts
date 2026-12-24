@@ -348,7 +348,7 @@ describe.each(targets)('$label', (target) => {
     expect(await dialogText(page, 'calendar', 'repeats')).toContain('Stand-up repeats. What do you want to edit ?');
     await expect.poll(async () => dialogButtons(page)).toEqual(['Only this occurrence', 'This occurrence and those that follow', 'All occurrences', 'Back']);
     await press(page, 'Back', 'calendar');
-    await expect.poll(async () => dialogButtons(page)).toEqual(['Edit', 'Duplicate', 'Move to…', 'Delete', 'Close']);
+    await expect.poll(async () => dialogButtons(page)).toEqual(['Edit', 'Duplicate', 'Move to…', 'Export', 'Delete', 'Close']);
     await press(page, 'Edit', 'calendar');
     await press(page, 'Only this occurrence', 'calendar');
     await editorOpen(page, true);
@@ -680,13 +680,13 @@ describe.each(targets)('$label', (target) => {
           : undefined,
     });
     await openEvent(started.page, 'With a task');
-    expect(await dialogButtons(started.page)).toEqual(['Duplicate', 'Close']);
+    expect(await dialogButtons(started.page)).toEqual(['Duplicate', 'Export', 'Close']);
     await press(started.page, 'Close', 'calendar');
     // Nor is it moved in the view, by the keyboard or by the pointer.
     await chord(started.page, 'Alt', 'ArrowRight');
     await expect.poll(() => viewStatus(started.page)).toBe('This event cannot be moved');
     await started.page.keyboard.press('Enter');
-    await expect.poll(() => dialogButtons(started.page)).toEqual(['Duplicate', 'Close']);
+    await expect.poll(() => dialogButtons(started.page)).toEqual(['Duplicate', 'Export', 'Close']);
     await press(started.page, 'Close', 'calendar');
     await drag(started.page, await entrySpot(started.page, ['With a task']), await daySpot(started.page, '2026-12-14'));
     expect(await entries(started.page)).toEqual(expect.arrayContaining([expect.stringMatching(/With a task.*December 11/u)]));
@@ -706,7 +706,7 @@ describe.each(targets)('$label', (target) => {
           : undefined,
     });
     await openEvent(readOnly.page, 'Project review');
-    expect(await dialogButtons(readOnly.page)).toEqual(['Close']);
+    expect(await dialogButtons(readOnly.page)).toEqual(['Export', 'Close']);
     expect(await readOnly.page.$('nm-shell >>> nm-calendar >>> .new-event')).toBeNull();
     await finish(readOnly);
   });

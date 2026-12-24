@@ -67,7 +67,9 @@ export async function launch(target: BrowserTarget, options: LaunchOptions = {})
     protocol: 'webDriverBiDi',
     headless: true,
     args,
-    ...(options.timeZone === undefined ? {} : { env: { ...process.env, TZ: options.timeZone } }),
+    // File names in UTF-8, as on a desktop: without a locale, as in a container
+    // or a CI job, Chromium saves "Comité.vcf" under the name "download".
+    env: { ...process.env, LC_CTYPE: 'C.UTF-8', ...(options.timeZone === undefined ? {} : { TZ: options.timeZone }) },
   });
 }
 

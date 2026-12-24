@@ -10,6 +10,7 @@ import { NmContactView } from './nm-contact-view.js';
 import { NmContacts } from './nm-contacts.js';
 import { NmEventEditor } from './nm-event-editor.js';
 import { NmEventView } from './nm-event-view.js';
+import { NmImportDialog } from './nm-import-dialog.js';
 import { NmSignIn } from './nm-sign-in.js';
 import { NmSourceLink } from './nm-source-link.js';
 import { NmSyncStatus } from './nm-sync-status.js';
@@ -23,6 +24,7 @@ const ELEMENTS: ReadonlyArray<readonly [string, CustomElementConstructor]> = [
   ['nm-contacts', NmContacts],
   ['nm-event-editor', NmEventEditor],
   ['nm-event-view', NmEventView],
+  ['nm-import-dialog', NmImportDialog],
   ['nm-sign-in', NmSignIn],
   ['nm-source-link', NmSourceLink],
   ['nm-sync-status', NmSyncStatus],

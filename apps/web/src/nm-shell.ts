@@ -2,10 +2,12 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import { indexedDbCacheProvider, Session, webTabs } from '@nymphmist/core';
-import { type DayChangeDetail, domXmlParser, type MapLinks, Messages, type NmCalendar, type NmContacts, SessionController } from '@nymphmist/elements';
+import { type DayChangeDetail, domXmlParser, type MapLinks, Messages, type NmCalendar, type NmContacts, type NmImportDialog, SessionController } from '@nymphmist/elements';
 import { css, html, LitElement, nothing } from 'lit';
 import { type AppConfig, type ConfigLoad, DEFAULT_TITLE, loadConfig } from './config.js';
 import { tabCredentialStore } from './credential-store.js';
+import { workerReader, workerStarter } from './import-reader.js';
+import importWorkerUrl from './import-worker.ts?worker&url';
 import { startRefreshTriggers } from './refresh-triggers.js';
 
 /** The channel on which the tabs of this origin speak (R-ARCH-8). */
@@ -14,6 +16,9 @@ const TABS_CHANNEL = 'nymphmist';
 /** The parts of the workspace; each has its address, `#calendar` or `#contacts` (R-EMB-4). */
 const SECTIONS = ['calendar', 'contacts'] as const;
 type Section = (typeof SECTIONS)[number];
+
+/** Reads files to import in a Web Worker (R-DATA-46). */
+const readImport = workerReader(workerStarter(importWorkerUrl));
 
 type ShellState = { readonly kind: 'starting' } | { readonly kind: 'ready'; readonly config: AppConfig } | Exclude<ConfigLoad, { kind: 'loaded' }>;
 
@@ -35,6 +40,10 @@ function sectionOf(hash: string): Section | undefined {
  * R-PROTO-20, asks for the password again over the current screen after a
  * 401 (R-SIGN-10), and offers to forget the data kept on this browser
  * (R-SIGN-11).
+ *
+ * The dialog that imports a file is part of the shell rather than of the
+ * list whose button opens it: an import goes on while the user goes from the
+ * calendar to the contacts.
  */
 export class NmShell extends LitElement {
   static override properties = {
@@ -240,6 +249,7 @@ export class NmShell extends LitElement {
       credentialStore: tabCredentialStore(sessionStorage),
       cache: indexedDbCacheProvider(indexedDB),
       tabs: webTabs(navigator.locks, new BroadcastChannel(TABS_CHANNEL)),
+      importLimits: load.config.importLimits,
     });
     this.state = { kind: 'ready', config: load.config };
     this.#startTriggers();
@@ -311,6 +321,13 @@ export class NmShell extends LitElement {
                 <nm-sign-in reauthenticate .session=${this.session} .messages=${t}></nm-sign-in>
                 <p><button type="button" @click=${this.#signOut}>${t.format('shell.sign-out')}</button></p>
               </dialog>
+              <nm-import-dialog
+                .session=${this.session}
+                .messages=${t}
+                .reader=${readImport}
+                .locale=${this.state.config.defaults.locale ?? undefined}
+                .timeZone=${this.state.config.defaults.timeZone ?? undefined}
+              ></nm-import-dialog>
             `
           : html`
               <nm-sign-in .session=${this.session} .messages=${t}></nm-sign-in>
@@ -343,7 +360,7 @@ export class NmShell extends LitElement {
       }}
     >
       <nm-sync-status slot="toolbar" .session=${this.session} .messages=${t}></nm-sync-status>
-      <nm-collection-list slot="side" .session=${this.session} .messages=${t}></nm-collection-list>
+      <nm-collection-list slot="side" .session=${this.session} .messages=${t} @nm-import-request=${this.#import}></nm-collection-list>
     </nm-calendar>`;
   }
 
@@ -351,9 +368,13 @@ export class NmShell extends LitElement {
     const t = this.#messages;
     return html`
       <nm-sync-status .session=${this.session} .messages=${t}></nm-sync-status>
-      <nm-collection-list .session=${this.session} .messages=${t}></nm-collection-list>
+      <nm-collection-list .session=${this.session} .messages=${t} @nm-import-request=${this.#import}></nm-collection-list>
       <nm-contacts .session=${this.session} .messages=${t} .mapLinks=${this.#mapLinks(config)}></nm-contacts>
     `;
+  }
+
+  #import(): void {
+    this.renderRoot.querySelector<NmImportDialog>('nm-import-dialog')?.show();
   }
 
   #renderSections() {

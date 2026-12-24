@@ -7,5 +7,6 @@
   "maps": {
     "address": "https://www.openstreetmap.org/search?query={query}",
     "coordinates": "https://www.openstreetmap.org/?mlat={latitude}&mlon={longitude}#map=17/{latitude}/{longitude}"
-  }
+  },
+  "limits": { "importMegabytes": 50, "importItems": 20000 }
 }

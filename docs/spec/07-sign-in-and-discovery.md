@@ -55,7 +55,8 @@ A browser reports a CORS refusal, a TLS failure, a DNS failure and a refused con
   "maps": {
     "address": "https://www.openstreetmap.org/search?query={query}",
     "coordinates": "https://www.openstreetmap.org/?mlat={latitude}&mlon={longitude}#map=17/{latitude}/{longitude}"
-  }
+  },
+  "limits": { "importMegabytes": 50, "importItems": 20000 }
 }
 ```
 
@@ -71,8 +72,10 @@ A browser reports a CORS refusal, a TLS failure, a DNS failure and a refused con
 | `maps` | no | Where the map links of a contact lead (R-SEC-3). Absent: OpenStreetMap, as above. `null`: no map links |
 | `maps.address` | no | An absolute http or https URL containing `{query}`, replaced by the address on one line; absent or `null`: no map link for addresses |
 | `maps.coordinates` | no | An absolute http or https URL containing `{latitude}` and `{longitude}`, in decimal degrees; absent or `null`: no map link for positions |
+| `limits.importMegabytes` | no | The size of the largest file that can be imported (R-DATA-46), in millions of bytes, a whole number from 1; absent or `null`: 50 |
+| `limits.importItems` | no | The largest number of events or contacts in such a file, a whole number from 1; absent or `null`: 20,000 |
 
-The validator is written by hand rather than generated from a JSON Schema. A schema validator either compiles the schema at run time with `new Function`, which R-SEC-4 forbids ([Ajv security considerations](https://ajv.js.org/security.html)), or needs a build step and still ships a runtime part ([Ajv standalone code](https://github.com/ajv-validator/ajv/blob/master/docs/standalone.md)); for nine settings, hand-written checks cost less, add no dependency (R-SEC-50), and report each problem through the message catalogue (R-UX-20). (Changed in M2: the first version of this section called for a JSON Schema.)
+The validator is written by hand rather than generated from a JSON Schema. A schema validator either compiles the schema at run time with `new Function`, which R-SEC-4 forbids ([Ajv security considerations](https://ajv.js.org/security.html)), or needs a build step and still ships a runtime part ([Ajv standalone code](https://github.com/ajv-validator/ajv/blob/master/docs/standalone.md)); for a dozen settings, hand-written checks cost less, add no dependency (R-SEC-50), and report each problem through the message catalogue (R-UX-20). (Changed in M2: the first version of this section called for a JSON Schema.)
 
 - **R-SIGN-20** The configuration never contains credentials or any other secret; a URL carrying a user name or a password is refused. `null` defaults mean "derive from the browser".
 - **R-SIGN-21** `sourceUrl` points to the source of the version actually deployed (AGPL section 13); deployments of modified versions must change it.
