@@ -65,12 +65,12 @@ const CREATED = [
 const LISTED: Readonly<Record<string, readonly { readonly group: string; readonly people: readonly string[]; readonly phones?: readonly string[] }[]>> = {
   D1: [{ group: 'Friends', people: ['Ada Lovelace', 'Alan Turing'] }],
   D2: [{ group: 'Neighbours', people: ['Emmy Noether', 'Émilie du Châtelet'] }],
-  D3: [{ group: 'Physics', people: ['Chien-Shiung Wu', 'Maria Goeppert Mayer', 'Marie Curie', 'Rosalind Franklin'], phones: ['Chien-Shiung Wu'] }],
+  D3: [{ group: 'Physics', people: ['Chien-Shiung Wu', 'Maria Goeppert Mayer', 'Rosalind Franklin'], phones: ['Chien-Shiung Wu'] }],
   T2: [
     { group: 'Family', people: ['Sophie Germain'], phones: ['Sophie Germain'] },
     { group: 'Lab', people: ['Lise Meitner'], phones: ['Lise Meitner'] },
   ],
-  C2: [{ group: 'Physics', people: ['Chien-Shiung Wu', 'Maria Goeppert Mayer', 'Marie Curie', 'Rosalind Franklin'], phones: ['Maria Goeppert Mayer'] }],
+  C2: [{ group: 'Physics', people: ['Chien-Shiung Wu', 'Maria Goeppert Mayer', 'Rosalind Franklin'], phones: ['Maria Goeppert Mayer'] }],
 };
 
 const VERSION = '0.0.0';

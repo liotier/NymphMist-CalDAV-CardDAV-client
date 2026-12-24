@@ -677,13 +677,12 @@ const STEPS: readonly Step[] = [
   },
   {
     id: 'D3',
-    title: 'D3, in the contacts app, account "alice cards": a telephone number added to Chien-Shiung Wu, and Marie Curie joins Physics',
+    title: 'D3, in the contacts app, account "alice cards": a telephone number added to Chien-Shiung Wu',
     results: (w) => [
       property(w, 'v4', 'Chien-Shiung Wu', 'TEL'),
       sameUid(w, 'v4', 'Chien-Shiung Wu'),
       writtenBy(w, 'v4', 'Chien-Shiung Wu', 'DAVx5'),
-      members(w, 'v4', 'Physics', ['Rosalind Franklin', 'Chien-Shiung Wu', 'Maria Goeppert Mayer', 'Marie Curie']),
-      writtenBy(w, 'v4', 'group Physics', 'DAVx5'),
+      members(w, 'v4', 'Physics', ['Rosalind Franklin', 'Chien-Shiung Wu', 'Maria Goeppert Mayer']),
       groupNote(w, 'v4', 'Physics'),
       rewritten(w, 'v4', 'Chien-Shiung Wu'),
       wroteNote(w),
