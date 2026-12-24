@@ -88,3 +88,11 @@ export function kindForStatus(status: number): DavErrorKind {
       return status >= 500 && status < 600 ? 'server-error' : 'unexpected-status';
   }
 }
+
+/** Any failure of an operation as a classified error (7.4). */
+export function asDavError(error: unknown): DavError {
+  if (error instanceof DavError) {
+    return error;
+  }
+  return new DavError('unexpected-response', 'The operation failed unexpectedly', { cause: error });
+}

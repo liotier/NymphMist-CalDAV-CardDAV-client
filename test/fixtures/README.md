@@ -4,6 +4,7 @@
 |---|---|---|
 | `corpus/` | iCalendar and vCard objects covering the dialects NymphMist must preserve | byte-level round-trip tests (R-DATA-3), `packages/core/test/model/` |
 | `hostile/` | Objects built to attack a client: markup and scripts in values, `javascript:` and other dangerous URLs, hostile colours, time zones and participants, invalid UTF-8 | model tests; rendering tests in `test/e2e/contacts.e2e.test.ts` and `calendar.e2e.test.ts` (R-SEC-1, R-SEC-3, R-SEC-21) |
+| `import/` | Files to import: invitations, vCard 2.1, other encodings, broken files (below) | `packages/core/test/io/` (R-DATA-40 to R-DATA-47), `test/integration/import-export.integration.test.ts` |
 | `recurrence/` | Recurring events: the examples of RFC 5545 section 3.8.5.3 (`rfc5545-examples.ics`), and time zones, clock changes, EXDATE, RDATE and overrides (`cases.ics`). `expected.json` holds the occurrences that an independent implementation finds in them, in `corpus/` and in `seed/`, and those of rules drawn at random; `test/reference/occurrences.py` writes it, never a person | `packages/core/test/calendar/` (R-DATA-25), `test/integration/recurrence-reference.integration.test.ts` |
 | `recorded/` | Responses captured verbatim from Radicale through the reference proxy ([its README](recorded/README.md)) | replay tests of discovery and of the ctag fallback, `packages/core/test/sync/` |
 | `seed/` | Data written to the test servers at the start of each integration and end-to-end run ([its README](seed/README.md)) | `test/servers/` |
@@ -35,3 +36,19 @@ The objects in `corpus/` were written for this project. Each is modelled on what
 | `vcard4-contact.vcf` | RFC 6350 section 8 | vCard 4.0: `VALUE=uri` telephone numbers, quoted `TYPE` lists, `PREF`, partial dates, `BIRTHPLACE` (RFC 6474) |
 | `vcard4-group.vcf` | RFC 6350 | `KIND:group` with `MEMBER` |
 | `two-vcards.vcf` | - | two objects in one file, one of them with lower-case names |
+
+## The files to import are synthetic too
+
+`import/` follows the same rule as the corpus: written for this project after what each producer is known to emit, none captured from it. `windows-1252.vcf` is the only file here that is not UTF-8.
+
+| File | Modelled on | What it exercises |
+|---|---|---|
+| `outlook-invitation.ics` | Exchange and Outlook | `METHOD:REQUEST`, a Windows TZID with its definition from the year 1601, a weekly meeting with one occurrence moved to another day |
+| `google-invitation.ics` | Google Calendar | `METHOD:REQUEST`, a time in New York between the clock changes of America and Europe, `X-NUM-GUESTS` |
+| `apple-invitation.ics` | Apple Calendar | `METHOD:REQUEST`, an event across the hour that a clock change removes, a structured location |
+| `windows-zones.ics` | booking sites | Windows TZIDs that the file does not define, one quoted; a zone that nobody knows; an event without UID; `X-WR-CALNAME` |
+| `broken.ics` | - | each reason not to import something, beside three events that are imported; a wrapped line; a file cut short |
+| `outlook-21.vcf` | Outlook | vCard 2.1: quoted-printable in Windows-1252 and in UTF-8, soft line breaks, a photo in base64 that ends at an empty line, `LABEL`, `GEO`, `X-MS-*` |
+| `android-21.vcf` | Android | vCard 2.1: several cards, `X-ANDROID-CUSTOM`, base64 without indentation, a card without a name, one that names nobody, an `AGENT` |
+| `windows-1252.vcf` | older exports | accents, typographic quotes and a euro sign in Windows-1252 |
+| `broken.vcf` | - | two versions of one contact, missing FN, N and UID, a broken line, vCard 5.0, a file cut short |

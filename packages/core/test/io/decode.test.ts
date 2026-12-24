@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+// Character encodings of imported files (R-DATA-42), and the characters that no object may hold (R-DATA-8).
+
+import { describe, expect, it } from 'vitest';
+import { decodeFile } from '../../src/index.js';
+import { fixture } from './support.js';
+
+const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
+const SAMPLE = 'FN:Łukasiewicz €';
+
+describe('decodeFile (R-DATA-42)', () => {
+  it('reads UTF-8, with or without a byte-order mark', () => {
+    expect(decodeFile(utf8(SAMPLE))).toEqual({ text: SAMPLE, encoding: 'utf-8' });
+    expect(decodeFile(new Uint8Array([0xef, 0xbb, 0xbf, ...utf8(SAMPLE)]))).toEqual({ text: SAMPLE, encoding: 'utf-8' });
+  });
+
+  it('reads UTF-16 that a byte-order mark announces, in both orders', () => {
+    const units = Array.from(SAMPLE, (character) => character.charCodeAt(0));
+    const little = new Uint8Array([0xff, 0xfe, ...units.flatMap((unit) => [unit & 255, unit >> 8])]);
+    const big = new Uint8Array([0xfe, 0xff, ...units.flatMap((unit) => [unit >> 8, unit & 255])]);
+    expect(decodeFile(little)).toEqual({ text: SAMPLE, encoding: 'utf-16' });
+    expect(decodeFile(big)).toEqual({ text: SAMPLE, encoding: 'utf-16' });
+  });
+
+  it('joins the bytes of a character that a fold cut in two', () => {
+    const [first = 0, second = 0] = utf8('é');
+    for (const fold of [[13, 10, 32], [10, 9], [13, 32]]) {
+      expect(decodeFile(new Uint8Array([...utf8('FN:Aim'), first, ...fold, second, ...utf8('\r\nNOTE:x')]))).toEqual({ text: 'FN:Aimé\r\nNOTE:x', encoding: 'utf-8' });
+    }
+  });
+
+  it('reads anything else as Windows-1252, and says so', () => {
+    const { text, encoding } = decodeFile(fixture('import/windows-1252.vcf'));
+    expect(encoding).toBe('windows-1252');
+    expect(text).toContain('FN:Aimé-Henri Becquerel\r\n');
+    expect(text).toContain('NOTE:“Uranium” – 0,05 €\r\n');
+  });
+
+  it('removes the characters that no object may hold (R-DATA-8)', () => {
+    expect(decodeFile(utf8(`FN:A${String.fromCharCode(0)}B${String.fromCharCode(0x0b)}C${String.fromCharCode(0xfffe)}\tD\r\n`)).text).toBe('FN:ABC\tD\r\n');
+  });
+});

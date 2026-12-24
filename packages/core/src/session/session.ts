@@ -47,12 +47,16 @@ import {
   type CollectionWrite,
 } from '../dav/collections.js';
 import { discover, readPrincipal, vcardAccept, vcardVersion, type CollectionInfo, type Principal } from '../dav/discovery.js';
-import { DavError } from '../dav/errors.js';
+import { asDavError, DavError } from '../dav/errors.js';
 import { hrefKey } from '../dav/href.js';
 import { DavTransport, type Credentials } from '../dav/transport.js';
 import type { XmlParser } from '../dav/xml.js';
 import { createObject, writtenUrl, type Written } from '../dav/objects.js';
 import type { DeleteOutcome, MoveOutcome } from '../dav/writes.js';
+import { exportCalendar, exportContacts, type ExportedFile } from '../io/export.js';
+import { DEFAULT_IMPORT_LIMITS, type ImportFile, type ImportLimits, type ImportOptions } from '../io/item.js';
+import { chosenItems, importSteps, planImport, type ImportChoices, type ImportPlan } from '../io/plan.js';
+import { writeImport, type ImportProgress, type ImportReport } from '../io/write.js';
 import { findComponents, firstProperty } from '../model/edit.js';
 import { parseComponent, serialise, type Component } from '../model/content-line.js';
 import { sanitiseInput } from '../model/text.js';
@@ -90,6 +94,8 @@ export interface SessionOptions {
   readonly now?: () => number;
   /** The application's version, written in PRODID (R-DATA-6); "0.0.0" otherwise. */
   readonly version?: string;
+  /** What a file to import may hold (R-DATA-46); `DEFAULT_IMPORT_LIMITS` otherwise. */
+  readonly importLimits?: ImportLimits;
 }
 
 export interface SignInOptions {
@@ -929,6 +935,78 @@ export class Session {
     }
   }
 
+  /** The collections of a kind that a file can be imported into: those shown, whose content is known, that the account may write. */
+  importTargets(kind: CollectionKind): readonly CollectionInfo[] {
+    const state = this.#state;
+    if (state.status !== 'signed-in') return [];
+    return state.collections.filter((c) => c.kind === kind && isShown(state.shown, c) && this.canWrite(hrefKey(c.url)));
+  }
+
+  /** What `readImportFile` needs to know of the account; plain data, for a Web Worker (R-DATA-46). */
+  importOptions(): ImportOptions {
+    return { ...this.#stamp(), me: this.#eventWrite().me, limits: this.#options.importLimits ?? DEFAULT_IMPORT_LIMITS };
+  }
+
+  /**
+   * Compares a file with a collection (R-DATA-43), after a refresh, so that
+   * what another client wrote is seen. The user then chooses, and
+   * `importItems` writes.
+   */
+  async planImport(file: ImportFile, collection: string, signal?: AbortSignal): Promise<ImportPlan> {
+    const account = this.#signedInAccount();
+    await this.refresh();
+    const objects = await account.cache.objects(collection);
+    return planImport(file, objects.values(), { collection, version: this.newContactVersion(collection) }, signal);
+  }
+
+  /**
+   * Writes the items of a file, as planned and chosen (R-DATA-45). The
+   * refresh that follows reads back everything it wrote at once
+   * (R-PROTO-32). Never throws for what the server answers: the report says
+   * what was refused, and what was left when it ended early.
+   */
+  async importItems(
+    file: ImportFile,
+    plan: ImportPlan,
+    choices: ImportChoices,
+    options: { readonly signal?: AbortSignal; readonly onProgress?: (progress: ImportProgress) => void } = {},
+  ): Promise<ImportReport> {
+    const account = this.#signedInAccount();
+    const { collection } = plan;
+    const { kind, url } = this.#listed(collection);
+    const steps = importSteps(file, plan, choices, { me: this.#eventWrite().me });
+    const ended = account.ended.signal;
+    const report = await writeImport(account.transport, url, kind === 'calendar' ? 'icalendar' : 'vcard', steps, {
+      ...this.#writeOptions(account, collection),
+      signal: options.signal === undefined ? ended : AbortSignal.any([ended, options.signal]),
+      total: chosenItems(plan, choices.policy).length,
+      ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress }),
+    });
+    if (report.ended === 'unauthorized') this.#refusedPassword(account);
+    // A refresh in progress may have read the collection before the last writes: another follows it.
+    account.generation += 1;
+    void this.refresh();
+    return report;
+  }
+
+  /** Everything a calendar or an address book holds, as one file (R-DATA-51). */
+  async exportCollection(collection: string, signal?: AbortSignal): Promise<ExportedFile> {
+    const account = this.#signedInAccount();
+    const { kind, displayName } = this.#listed(collection);
+    const texts = [...(await account.cache.objects(collection)).values()].map(({ text }) => text);
+    if (kind === 'addressbook') return exportContacts(texts);
+    return exportCalendar(texts, { ...this.#stamp(), ...(displayName === undefined ? {} : { name: displayName }), whole: true, ...(signal === undefined ? {} : { signal }) });
+  }
+
+  /** Some contacts, or some events with all their occurrences, as one file (R-DATA-50); those of a kind only. */
+  async exportItems(kind: CollectionKind, items: readonly { readonly collection: string; readonly id: string }[]): Promise<ExportedFile> {
+    const account = this.#signedInAccount();
+    const objects = await Promise.all(items.map(({ collection, id }) => account.cache.object(collection, id)));
+    const texts = objects.flatMap((object) => object?.text ?? []);
+    const file = kind === 'addressbook' ? exportContacts(texts) : await exportCalendar(texts, { ...this.#stamp(), whole: false });
+    return { ...file, left: file.left + items.length - texts.length };
+  }
+
   #signedInAccount(): Account {
     const account = this.#account;
     if (account === undefined || this.#state.status !== 'signed-in') {
@@ -958,12 +1036,16 @@ export class Session {
       return await task();
     } catch (error) {
       const failure = asDavError(error);
-      if (failure.kind === 'unauthorized' && !account.ended.signal.aborted) {
-        this.#options.credentialStore?.clear();
-        this.#update(account, (state) => ({ ...state, reauthentication: { status: 'needed' } }));
-      }
+      if (failure.kind === 'unauthorized') this.#refusedPassword(account);
       throw failure;
     }
+  }
+
+  /** The server no longer takes the password: it is forgotten, and asked for again (R-SIGN-10). */
+  #refusedPassword(account: Account): void {
+    if (account.ended.signal.aborted) return;
+    this.#options.credentialStore?.clear();
+    this.#update(account, (state) => ({ ...state, reauthentication: { status: 'needed' } }));
   }
 
   /**
@@ -1451,12 +1533,4 @@ function readShown(value: unknown): ReadonlySet<string> | undefined {
     return undefined;
   }
   return new Set<string>(value);
-}
-
-/** Every failure of a sign-in or a refresh as a classified error (7.4). */
-function asDavError(error: unknown): DavError {
-  if (error instanceof DavError) {
-    return error;
-  }
-  return new DavError('unexpected-response', 'The operation failed unexpectedly', { cause: error });
 }

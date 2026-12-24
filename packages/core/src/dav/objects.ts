@@ -92,17 +92,11 @@ async function readBack(transport: DavTransport, url: URL, options: WriteOptions
 }
 
 /**
- * Creates an object in a collection (R-PROTO-30): `PUT` to a fresh name
- * with `If-None-Match: *`, a new name when that one exists (412), then the
- * read back.
+ * Writes a new object in a collection (R-PROTO-30): `PUT` to a fresh name
+ * with `If-None-Match: *`, a new name when that one exists (412). Returns its
+ * URL; the caller reads it back (R-PROTO-32).
  */
-export async function createObject(
-  transport: DavTransport,
-  collection: string | URL,
-  type: ObjectType,
-  text: string,
-  options: CreateOptions = {},
-): Promise<Written> {
+export async function putNew(transport: DavTransport, collection: string | URL, type: ObjectType, text: string, options: CreateOptions = {}): Promise<URL> {
   const base = transport.resolve(collection);
   if (!base.pathname.endsWith('/')) base.pathname += '/';
   const name = options.name ?? (() => crypto.randomUUID());
@@ -119,17 +113,27 @@ export async function createObject(
     });
     if (response.status === 412) continue;
     if (response.status !== 201 && response.status !== 204 && response.status !== 200) throw failure(response);
-    return readBack(transport, url, options);
+    return url;
   }
   throw new DavError('precondition-failed', 'Three fresh names were all taken', { url: base.href, method: 'PUT', status: 412 });
 }
 
+/** Creates an object in a collection (`putNew`), then reads it back. */
+export async function createObject(
+  transport: DavTransport,
+  collection: string | URL,
+  type: ObjectType,
+  text: string,
+  options: CreateOptions = {},
+): Promise<Written> {
+  return readBack(transport, await putNew(transport, collection, type, text, options), options);
+}
+
 /**
- * Updates an object (R-PROTO-31): `PUT` with `If-Match` on the stored entity
- * tag, then the read back. A 412 throws `precondition-failed`: someone else
- * changed or deleted the object, and the conflict flow starts (5.5).
+ * Writes an object over the version known (R-PROTO-31): `PUT` with `If-Match`
+ * on its entity tag. Returns its URL; the caller reads it back (R-PROTO-32).
  */
-export async function updateObject(transport: DavTransport, object: StoredObject, type: ObjectType, text: string, options: WriteOptions = {}): Promise<Written> {
+export async function putOver(transport: DavTransport, object: StoredObject, type: ObjectType, text: string, options: WriteOptions = {}): Promise<URL> {
   const url = transport.resolve(object.url);
   checkSize(text, options, url);
   if (object.etag === '') {
@@ -144,7 +148,16 @@ export async function updateObject(transport: DavTransport, object: StoredObject
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   });
   if (response.status !== 200 && response.status !== 201 && response.status !== 204) throw failure(response);
-  return readBack(transport, url, options);
+  return url;
+}
+
+/**
+ * Updates an object (`putOver`), then reads it back. A 412 throws
+ * `precondition-failed`: someone else changed or deleted the object, and the
+ * conflict flow starts (5.5).
+ */
+export async function updateObject(transport: DavTransport, object: StoredObject, type: ObjectType, text: string, options: WriteOptions = {}): Promise<Written> {
+  return readBack(transport, await putOver(transport, object, type, text, options), options);
 }
 
 /**

@@ -576,7 +576,7 @@ function touch(event: Component, before: Component | undefined, { now, me }: Eve
   return result;
 }
 
-function tzidsOf(event: Component): Set<string> {
+export function tzidsOf(event: Component): Set<string> {
   return new Set(['DTSTART', 'DTEND', 'RECURRENCE-ID', 'EXDATE', 'RDATE'].flatMap((name) => findProperties(event, name).flatMap((property) => parameterValues(property, 'TZID'))));
 }
 

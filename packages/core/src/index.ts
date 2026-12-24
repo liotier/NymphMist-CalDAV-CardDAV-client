@@ -45,7 +45,7 @@ export {
 export { decodeText, encodeText, sanitiseInput, splitValue } from './model/text.js';
 
 // WebDAV transport, XML and multistatus (R-PROTO-1 to R-PROTO-7).
-export { DavError, kindForStatus, type DavErrorDetail, type DavErrorKind } from './dav/errors.js';
+export { asDavError, DavError, kindForStatus, type DavErrorDetail, type DavErrorKind } from './dav/errors.js';
 export { hrefKey, isWithin, resolveHref, sameResource } from './dav/href.js';
 export {
   colorValue,
@@ -319,6 +319,25 @@ export {
 export { type Placed, type PlacedEdit, type Placement, placeOccurrence } from './calendar/place.js';
 export { autoSchedules, notifiedOf, type CalendarUser, type Notified } from './calendar/scheduling.js';
 export { zoneDefinition } from './calendar/definition.js';
+
+// Import and export (R-DATA-40 to R-DATA-52).
+export { decodeFile, type DecodedFile } from './io/decode.js';
+export {
+  DEFAULT_IMPORT_LIMITS,
+  ImportError,
+  type ImportedTime,
+  type ImportFile,
+  type ImportItem,
+  type ImportLimits,
+  type ImportOptions,
+  type SkippedItem,
+  type SkipReason,
+} from './io/item.js';
+export { kindOfFile, readImportFile, type ReadFile } from './io/read.js';
+export { chosenItems, countPlan, importSteps, planImport, type Duplicate, type DuplicatePolicy, type ImportChoices, type ImportPlan, type ImportStep, type PlanCounts } from './io/plan.js';
+export { writeImport, type ImportFailure, type ImportProgress, type ImportReport } from './io/write.js';
+export { contentKey } from './io/compare.js';
+export { exportCalendar, exportContacts, fileNameOf, type ExportedFile, type ExportOptions } from './io/export.js';
 
 // Session and coordination between tabs (R-ARCH-3, R-ARCH-5, R-ARCH-8).
 export {
