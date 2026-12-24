@@ -84,8 +84,8 @@ describe.each(servers.map((server) => [server.name, server] as const))('writing 
     await seedAccount(
       { origin: server.origin, calendarHome: dave.calendarHome, addressbookHome: dave.addressbookHome, credentials: dave },
       [
-        { name: names.events, kind: 'calendar', displayName: 'Events', items: [] },
-        { name: names.other, kind: 'calendar', displayName: 'Other events', items: [] },
+        { name: names.events, kind: 'calendar', displayName: 'Events', components: ['VEVENT', 'VTODO', 'VJOURNAL'], items: [] },
+        { name: names.other, kind: 'calendar', displayName: 'Other events', components: ['VEVENT'], items: [] },
       ],
     );
   });
