@@ -5,5 +5,6 @@ Data for the tests that a person runs by hand, with clients that CI cannot drive
 | Folder | Protocol | Content |
 |---|---|---|
 | `m4/` | [M4 acceptance](../../docs/acceptance/m4.md), section 3 | Three address books, one per group model of R-DATA-12: Apple's group cards in vCard 3.0, categories, `KIND:group` in vCard 4.0; `m4.sh`, which starts the stack, seeds them, makes NymphMist's edits (`nymphmist.ts`) and checks the server after each step (`m4.ts`) |
+| `m6/` | [M6 acceptance](../../docs/acceptance/m6.md), section 5 | `m6.sh`, on the stack of `m4/`: a calendar seeded as another client writes it, NymphMist's edits of events (`nymphmist.ts`), and the checks of the server after each step (`m6.ts`) |
 
 A unit test reads each address book and checks the group it starts with (`packages/core/test/contacts/directory.test.ts`).

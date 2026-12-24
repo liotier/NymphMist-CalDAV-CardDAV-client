@@ -10,7 +10,8 @@
 #                          http://ADDRESS:8081/ for each address given, and
 #                          CardBook, which refuses plain HTTP, at
 #                          https://ADDRESS:8443/, with a certificate signed
-#                          by nobody
+#                          by nobody; NymphMist itself is then at
+#                          https://ADDRESS:8444/, for a browser on a phone
 #   m4.sh seed             create the three address books as they start
 #   m4.sh edit STEP...     make NymphMist's edits of G1, G2, G3, G4 or G5,
 #                          and check each
@@ -22,11 +23,13 @@
 #   m4.sh show             the groups as the server holds them now
 #   m4.sh dump             save the stored cards in a new folder here
 #   m4.sh down             stop the stack and delete everything it made
+#   m4.sh tool SCRIPT...   run a script of the folder above this one, for
+#                          the review of another milestone (../m6/m6.sh)
 #
 # The password of alice comes from M4_PASSWORD, or is asked for; it is
 # written nowhere but hashed, in deploy/compose/radicale/users.
-# M4_APP_PORT, M4_DAV_PORT and M4_HTTPS_PORT replace 8080, 8081 and 8443
-# where those are taken; set them for every command.
+# M4_APP_PORT, M4_DAV_PORT, M4_HTTPS_PORT and M4_APP_HTTPS_PORT replace 8080,
+# 8081, 8443 and 8444 where those are taken; set them for every command.
 
 set -euo pipefail
 
@@ -40,6 +43,7 @@ user_name=$(id -un)
 app_port=${M4_APP_PORT:-8080}
 dav_port=${M4_DAV_PORT:-8081}
 https_port=${M4_HTTPS_PORT:-8443}
+app_https_port=${M4_APP_HTTPS_PORT:-8444}
 
 # The stack's settings, whatever deploy/compose/.env says of another one.
 # The HTTPS port, unused here, is any free one.
@@ -85,7 +89,14 @@ password() {
 	export M4_PASSWORD
 }
 
-# Runs a script of this folder; options of "docker compose run" may precede.
+# Who wrote what, for the checks that depend on it. Radicale logs on its
+# standard error, which "docker logs" keeps apart.
+write_log() {
+	docker logs "$(compose ps -q radicale)" 2>&1 | grep -E '(PUT|DELETE|MOVE) re' >"$state/writes.log" || true
+}
+
+# Runs a script of the folder above this one, named from there; options of
+# "docker compose run" may precede.
 tool() {
 	local options=()
 	while [[ $1 == -* ]]; do
@@ -94,7 +105,7 @@ tool() {
 	done
 	password
 	compose run --rm -T --no-deps --user "$(id -u):$(id -g)" ${options[@]+"${options[@]}"} tools \
-		node --disable-warning=ExperimentalWarning "test/manual/m4/$1" "${@:2}"
+		node --disable-warning=ExperimentalWarning "test/manual/$1" "${@:2}"
 }
 
 write_override() {
@@ -108,8 +119,13 @@ write_override() {
 	local address
 	for address in "$@"; do echo "      - '$address:$dav_port:8081'"; done
 	if [ $# -gt 0 ]; then
-		for address in "$@"; do echo "      - '$address:$https_port:8443'"; done
+		for address in "$@"; do
+			echo "      - '$address:$https_port:8443'"
+			echo "      - '$address:$app_https_port:8444'"
+		done
 		cat <<-YAML
+			    environment:
+			      NYMPHMIST_ADDRESS: 'http://localhost, https://:8444'
 			    command: [caddy, run, --config, /m4/Caddyfile, --adapter, caddyfile]
 			    volumes:
 			      - '$state/tls:/m4:ro'
@@ -131,7 +147,7 @@ write_override() {
 		      M4_USER: $user
 		      M4_STATE: /state
 		    volumes:
-		      - '$here:/src/test/manual/m4:ro'
+		      - '${here%/*}:/src/test/manual:ro'
 		      - '$state:/state'
 		    read_only: true
 		    cap_drop: [ALL]
@@ -222,23 +238,23 @@ up() {
 		for address in "$@"; do
 			answers -X OPTIONS "http://$address:$dav_port/" || die "Radicale does not answer at http://$address:$dav_port/."
 			answers --cacert "$state/tls/cert.pem" -X OPTIONS "https://$address:$https_port/" || die "Radicale does not answer at https://$address:$https_port/."
+			answers --cacert "$state/tls/cert.pem" "https://$address:$app_https_port/" || die "NymphMist does not answer at https://$address:$app_https_port/."
 		done
 	fi
 	echo 'The stack runs:'
 	for address in "$@"; do echo "  Radicale at http://$address:$dav_port/ (DAVx5, Thunderbird) and https://$address:$https_port/ (CardBook)"; done
 	[ $# -eq 0 ] || echo "  Certificate, signed by nobody: $(openssl x509 -in "$state/tls/cert.pem" -noout -fingerprint -sha256 | sed 's/.*=/SHA-256 /')"
-	echo "  NymphMist at http://localhost:$app_port/, on this machine only"
+	echo "  NymphMist at http://localhost:$app_port/, on this machine"
+	for address in "$@"; do echo "  NymphMist at https://$address:$app_https_port/, for a phone: its browser warns of the certificate above"; done
 	echo 'Next: m4.sh seed'
 }
 
 check() {
 	local status=0
-	# Who wrote what, for the checks that depend on it. Radicale logs on its
-	# standard error, which "docker logs" keeps apart.
-	docker logs "$(compose ps -q radicale)" 2>&1 | grep -F 'PUT re' >"$state/writes.log" || true
-	tool m4.ts check "$1" || status=$?
+	write_log
+	tool m4/m4.ts check "$1" || status=$?
 	case ${1^^} in
-	D1 | D2 | D3 | T2 | C2) if [ "$status" -lt 2 ]; then tool nymphmist.ts read "${1^^}" || status=$?; fi ;;
+	D1 | D2 | D3 | T2 | C2) if [ "$status" -lt 2 ]; then tool m4/nymphmist.ts read "${1^^}" || status=$?; fi ;;
 	esac
 	return "$status"
 }
@@ -247,7 +263,7 @@ dump() {
 	local folder
 	folder=$PWD/m4-dump-$(date +%Y%m%d-%H%M%S)
 	mkdir "$folder"
-	tool --volume "$folder:/out" m4.ts dump /out
+	tool --volume "$folder:/out" m4/m4.ts dump /out
 	echo "The stored cards are in $folder, one folder per address book."
 }
 
@@ -265,19 +281,19 @@ usage='usage: m4.sh up [ADDRESS...] | seed | edit STEP... | check STEP... | cale
 command=${1:-}
 [ $# -gt 0 ] && shift
 case $command in
-up | seed | edit | check | calendars | show | dump | down) docker_ready ;;
+up | seed | edit | check | calendars | show | dump | down | tool) docker_ready ;;
 *) die "$usage" ;;
 esac
 case $command in
 up) up "$@" ;;
-seed) tool m4.ts seed ;;
+seed) tool m4/m4.ts seed ;;
 edit)
 	[ $# -gt 0 ] || die "$usage"
 	password
 	# Stops at the first failure: each step starts from the previous one's result.
 	for step in "$@"; do
 		echo
-		tool nymphmist.ts edit "${step^^}"
+		tool m4/nymphmist.ts edit "${step^^}"
 		check "$step"
 	done
 	;;
@@ -291,8 +307,14 @@ check)
 	done
 	exit "$failed"
 	;;
-calendars) tool calendars.ts ;;
-show) tool m4.ts show ;;
+calendars) tool m4/calendars.ts ;;
+show) tool m4/m4.ts show ;;
 dump) dump ;;
 down) down ;;
+tool)
+	[ $# -gt 0 ] || die "$usage"
+	[ -f "$override" ] || die 'the stack is not set up: run "up" first.'
+	write_log
+	tool "$@"
+	;;
 esac

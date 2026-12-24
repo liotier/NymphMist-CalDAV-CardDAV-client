@@ -21,6 +21,7 @@ For each milestone whose criteria need more than CI: the evidence for each crite
 
 - [M4 - Contact editing](acceptance/m4.md): conflict scenarios traced to tests; groups in DAVx5 and Thunderbird, by hand.
 - [M5 - Calendars, read-only](acceptance/m5.md): recurrence against an independent reference, no write, hostile events, tasks, budgets.
+- [M6 - Event editing](acceptance/m6.md): untouched lines, tasks, time zones, conflict scenarios traced to tests; events exchanged with Thunderbird and Android.
 
 ## Decisions (`decisions/`)
 
