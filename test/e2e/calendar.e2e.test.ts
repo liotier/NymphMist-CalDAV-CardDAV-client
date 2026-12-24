@@ -84,18 +84,52 @@ async function entries(page: Page): Promise<string[]> {
   return names.map(clean);
 }
 
-/** Opens the entry whose name starts so, by the keyboard. */
+/** Opens the entry whose name holds a text, by the keyboard. */
 async function openEvent(page: Page, start: string): Promise<void> {
-  await page.evaluate((wanted) => {
-    const view = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot?.querySelector('.view')?.shadowRoot;
+  const focused = await page.evaluate((wanted) => {
+    const root = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot;
+    const view = root?.querySelector('.view')?.shadowRoot;
     const entry = [...(view?.querySelectorAll<HTMLElement>('.entry') ?? [])].find((candidate) =>
       (candidate.getAttribute('aria-label') ?? candidate.textContent).includes(wanted),
     );
-    if (entry === undefined) throw new Error(`No entry ${wanted}.`);
+    if (root == null || entry === undefined) throw new Error(`No entry ${wanted}.`);
+    // What the page received, for the report below.
+    const seen: string[] = [];
+    Object.assign(globalThis, { seen });
+    for (const type of ['keydown', 'keyup', 'click', 'cancel', 'close', 'focusin', 'calendar-entry-open']) {
+      root.addEventListener(
+        type,
+        (event) => {
+          const [target] = event.composedPath() as Element[];
+          seen.push(`${performance.now().toFixed(0)} ${type} ${event instanceof KeyboardEvent ? event.key : ''} on ${target?.localName ?? ''} "${(target?.getAttribute('aria-label') ?? target?.textContent ?? '').slice(0, 30)}"`);
+        },
+        { capture: true },
+      );
+    }
+    const before = root.querySelector('dialog') === null ? 'no dialog' : 'a dialog';
     entry.focus();
+    return `${performance.now().toFixed(0)}: ${before} before, focus ${entry.matches(':focus') ? 'taken' : 'refused'}`;
   }, start);
   await page.keyboard.press('Enter');
-  await page.waitForSelector(`${EVENT}h2`);
+  try {
+    await page.waitForSelector(`${EVENT}h2`, { timeout: 10_000 });
+  } catch (cause) {
+    // A bare timeout says nothing of why.
+    const state = await page.evaluate(() => {
+      const root = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot;
+      const dialog = root?.querySelector('dialog');
+      let active = document.activeElement;
+      while (active?.shadowRoot?.activeElement != null) active = active.shadowRoot.activeElement;
+      return {
+        dialog: dialog == null ? 'none' : dialog.open ? 'open' : 'closed',
+        event: (dialog?.querySelector('nm-event-view')?.shadowRoot?.textContent ?? '').replaceAll(/\s+/gu, ' ').slice(0, 200),
+        active: `${active?.localName ?? ''} "${(active?.getAttribute('aria-label') ?? active?.textContent ?? '').slice(0, 60)}"`,
+        documentHasFocus: document.hasFocus(),
+        seen: (globalThis as unknown as { seen: string[] }).seen,
+      };
+    });
+    throw new Error(`"${start}" did not open (${focused}): ${JSON.stringify(state, null, 1)}`, { cause });
+  }
 }
 
 /** The captions of the open event, each with its lines. */
