@@ -340,12 +340,22 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
       readonly x: number;
       readonly y: number;
     }
-    /** A point of an element of the view, given as fractions of its size. */
+    /** A point of an element of the view, given as fractions of its size, once it holds from one frame to the next: the days scroll to the working hours after they are first laid out. */
     const spot = async (page: Page, selector: string, x = 0.5, y = 0.5): Promise<Spot> => {
       const found = await page.evaluate(
-        (s, fx, fy) => {
-          const box = document.querySelector('.view')?.shadowRoot?.querySelector(s)?.getBoundingClientRect();
-          return box === undefined ? null : { x: box.left + box.width * fx, y: box.top + box.height * fy };
+        async (s, fx, fy) => {
+          const read = () => {
+            const box = document.querySelector('.view')?.shadowRoot?.querySelector(s)?.getBoundingClientRect();
+            return box === undefined ? null : { x: box.left + box.width * fx, y: box.top + box.height * fy };
+          };
+          let before: ReturnType<typeof read> = null;
+          for (let frame = 0; frame < 30; frame += 1) {
+            await new Promise(requestAnimationFrame);
+            const now = read();
+            if (now !== null && now.x === before?.x && now.y === before.y) return now;
+            before = now;
+          }
+          return before;
         },
         selector,
         x,

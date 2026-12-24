@@ -32,7 +32,15 @@ function installLookups(): void {
         .join(''),
     );
   const view = (): ShadowRoot | null => calendar()?.shadowRoot?.querySelector('.view')?.shadowRoot ?? null;
-  Object.assign(globalThis, { nmTest: { tidy, calendar, root, own, view } });
+  const frame = () => new Promise(requestAnimationFrame);
+  const still = async (read: () => Spot | undefined): Promise<Spot | false> => {
+    await frame();
+    const before = read();
+    await frame();
+    const after = read();
+    return before !== undefined && after !== undefined && before.x === after.x && before.y === after.y ? after : false;
+  };
+  Object.assign(globalThis, { nmTest: { tidy, calendar, root, own, view, still } });
 }
 
 interface Lookups {
@@ -41,6 +49,12 @@ interface Lookups {
   root(scope: string): ShadowRoot | null;
   own(element: Element): string;
   view(): ShadowRoot | null;
+  /**
+   * A position, once it holds from one frame to the next: the days scroll to
+   * the working hours after they are first laid out and before they are
+   * painted, which a script can see and a hand cannot.
+   */
+  still(read: () => Spot | undefined): Promise<Spot | false>;
 }
 declare const nmTest: Lookups;
 
@@ -236,11 +250,11 @@ export interface Spot {
 /** The middle of an entry of the view, or of the handle at one of its ends, once it is there. */
 export async function entrySpot(page: Page, texts: readonly string[], grip?: 'start' | 'end'): Promise<Spot> {
   const spot = await page.waitForFunction(
-    (wanted, end) => {
+    (wanted, end) => nmTest.still(() => {
       const entry = [...(nmTest.view()?.querySelectorAll('.entry') ?? [])].find((candidate) => wanted.every((text) => nmTest.tidy(candidate.getAttribute('aria-label') ?? candidate.textContent).includes(text)));
       const box = (end === undefined ? entry : entry?.querySelector(`.grip.${end}`))?.getBoundingClientRect();
-      return box === undefined || box.width === 0 ? false : { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    },
+      return box === undefined || box.width === 0 ? undefined : { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    }),
     {},
     texts,
     grip,
@@ -251,10 +265,10 @@ export async function entrySpot(page: Page, texts: readonly string[], grip?: 'st
 /** The middle of a day of the month, or an hour of a day of the week. */
 export async function daySpot(page: Page, day: string, hour?: number): Promise<Spot> {
   const spot = await page.waitForFunction(
-    (date, time) => {
+    (date, time) => nmTest.still(() => {
       const box = nmTest.view()?.querySelector(`${time === undefined ? '' : '.hours '}[data-cell="${date}"]`)?.getBoundingClientRect();
-      return box === undefined ? false : { x: box.x + box.width / 2, y: box.y + box.height * (time === undefined ? 0.5 : time / 24) };
-    },
+      return box === undefined ? undefined : { x: box.x + box.width / 2, y: box.y + box.height * (time === undefined ? 0.5 : time / 24) };
+    }),
     {},
     day,
     hour,
