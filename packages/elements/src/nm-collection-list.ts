@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { DavError, hrefKey, isSelectable, isShown, type CollectionInfo, type Session, type SignedIn } from '@nymphmist/core';
+import { DavError, hrefKey, isSelectable, isShown, type CollectionContents, type CollectionInfo, type CollectionKind, type Session, type SignedIn } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { collectionName, colorInput, safeColor, sortCollections } from './collection-format.js';
 import { diagnose } from './diagnosis.js';
@@ -11,35 +11,37 @@ import { Messages } from './i18n/messages.js';
 import { PROGRESS_DELAY_MS } from './nm-sign-in.js';
 import { SessionController } from './session-controller.js';
 
-/** The colour a new address book starts with. */
+/** The colour a new collection starts with. */
 const NEW_COLOR = '#3a7bd5';
 
-/** The dialog open on the address books (3.6): the form to create or edit one, or the confirmation of a deletion. */
+/** The dialog open on the collections (3.6): the form to create or edit one, or the confirmation of a deletion. */
 type Managing =
   | {
-      readonly kind: 'form';
-      /** The address book edited; undefined to create one. */
-      readonly book: CollectionInfo | undefined;
+      readonly step: 'form';
+      readonly kind: CollectionKind;
+      /** The collection edited; undefined to create one. */
+      readonly collection: CollectionInfo | undefined;
       readonly name: string;
       /** `#rrggbb`, or undefined for no colour. */
       readonly color: string | undefined;
     }
   | {
-      readonly kind: 'delete';
-      readonly book: CollectionInfo;
+      readonly step: 'delete';
+      readonly collection: CollectionInfo;
       /** What it holds, as the server last said. */
-      readonly count: number;
-      /** The number changed since the user was first told. */
+      readonly contents: CollectionContents;
+      /** The contents changed since the user was first told. */
       readonly changed: boolean;
+      /** Whether the server tells the other participants of its events (R-PROTO-38), `undefined` when it cannot be told. */
+      readonly schedules: boolean | undefined;
     };
 
-/** What the last operation on an address book left to say. */
+/** What the last operation on a collection left to say. */
 interface Notice {
   readonly message: MessageKey;
-  readonly args?: Readonly<Record<string, string | number>>;
-  readonly alert: boolean;
+  readonly args: Readonly<Record<string, string | number>>;
   /** The server did not keep the colour asked for (3.6). */
-  readonly colorRefused?: boolean;
+  readonly colorRefused?: CollectionKind | undefined;
 }
 
 /**
@@ -50,9 +52,11 @@ interface Notice {
  * calendar is shown; the choice is kept by the session, in the local
  * cache, and only shown collections are synchronised.
  *
- * Address books can be created, renamed, recoloured and deleted (3.6);
- * a deletion names the number of contacts it loses, and deletes nothing if
- * that number changed meanwhile.
+ * Address books and event calendars can be created, renamed, recoloured
+ * and deleted (3.6). A deletion names what it loses, and deletes nothing if
+ * that changed meanwhile. Tasks and journal entries, which are not shown,
+ * are counted, and lost only once the user has agreed to that too
+ * (R-PROTO-40).
  *
  * @csspart swatch - the colour mark of a collection
  */
@@ -117,6 +121,9 @@ export class NmCollectionList extends LitElement {
       gap: 0.5rem;
       margin-block-start: 1rem;
     }
+    .check {
+      align-items: baseline;
+    }
     [role='alert'] {
       border: 1px solid;
       padding: 0.5rem;
@@ -126,7 +133,7 @@ export class NmCollectionList extends LitElement {
   declare session: Session | undefined;
   declare messages: Messages | undefined;
   declare managing: Managing | undefined;
-  /** An operation on an address book is running; 'shown' once it has run long enough to say so (5.4). */
+  /** An operation on a collection is running; 'shown' once it has run long enough to say so (5.4). */
   declare working: 'no' | 'quiet' | 'shown';
   /** Why the operation of the open dialog failed. */
   declare failure: DavError | undefined;
@@ -172,36 +179,38 @@ export class NmCollectionList extends LitElement {
     const addressBooks = sorted.filter((c) => c.kind === 'addressbook');
     const calendars = sorted.filter((c) => c.kind === 'calendar' && c.eventCalendar);
     const others = sorted.filter((c) => c.kind === 'calendar' && !c.eventCalendar);
-    const creatable = this.session?.canCreateAddressBook() === true;
+    const creatable = (kind: CollectionKind) => this.session?.canCreateCollection(kind) === true;
+    const { notice } = this;
 
     return html`
       <h2>${t.format('collections.heading')}</h2>
       ${sorted.length === 0
         ? html`<p>${t.format('collections.none')}</p>
-            <p>${t.format(creatable ? 'collections.none.create' : 'collections.none.advice')}</p>`
+            <p>${t.format(creatable('calendar') || creatable('addressbook') ? 'collections.none.create' : 'collections.none.advice')}</p>`
         : nothing}
       ${state.shown === undefined && sorted.length > 0 ? html`<p class="hint">${t.format('collections.choose')}</p>` : nothing}
-      ${this.#group(t, state, 'collections.address-books', addressBooks, undefined, creatable)}
-      ${this.#group(t, state, 'collections.calendars', calendars)}
-      ${this.#group(t, state, 'collections.other-calendars', others, 'collections.other-calendars.hint')}
-      ${this.notice === undefined
+      ${this.#group(t, state, 'collections.address-books', addressBooks, 'addressbook')}
+      ${this.#group(t, state, 'collections.calendars', calendars, 'calendar')}
+      ${this.#group(t, state, 'collections.other-calendars', others)}
+      ${notice === undefined
         ? nothing
-        : html`<p role=${this.notice.alert ? 'alert' : 'status'} class="notice">
-            ${t.format(this.notice.message, this.notice.args)}${this.notice.colorRefused === true ? html` ${t.format('collections.color-refused')}` : nothing}
+        : html`<p role="status" class="notice">
+            ${t.format(notice.message, notice.args)}${notice.colorRefused === undefined ? nothing : html` ${t.format(`collections.color-refused.${notice.colorRefused}`)}`}
           </p>`}
       ${this.#dialog(t)}
     `;
   }
 
-  #group(t: Messages, state: SignedIn, heading: MessageKey, collections: readonly CollectionInfo[], hint?: MessageKey, creatable = false) {
+  /** One section of the list. Those of a `kind` can be managed: calendars without events, which this application does not show, cannot. */
+  #group(t: Messages, state: SignedIn, heading: MessageKey, collections: readonly CollectionInfo[], kind?: CollectionKind) {
+    const creatable = kind !== undefined && this.session?.canCreateCollection(kind) === true;
     if (collections.length === 0 && !creatable) {
       return nothing;
     }
-    const books = heading === 'collections.address-books';
     return html`
       <section>
         <h3>${t.format(heading)}</h3>
-        ${hint === undefined ? nothing : html`<p class="hint">${t.format(hint)}</p>`}
+        ${kind === undefined ? html`<p class="hint">${t.format('collections.other-calendars.hint')}</p>` : nothing}
         <ul>
           ${collections.map((collection) => {
             const color = safeColor(collection.color);
@@ -223,13 +232,13 @@ export class NmCollectionList extends LitElement {
                   </label>`
                 : name}
               ${collection.readOnly ? html`<span class="badge">${t.format('collections.read-only')}</span>` : nothing}
-              ${books && !collection.readOnly
+              ${kind !== undefined && !collection.readOnly
                 ? html`<button
                     type="button"
-                    class="edit-book"
-                    aria-label=${t.format('collections.edit.label', { name: collectionName(collection) })}
+                    class="edit"
+                    aria-label=${t.format(`collections.edit.label.${kind}`, { name: collectionName(collection) })}
                     @click=${() => {
-                      this.#edit(collection);
+                      this.#edit(kind, collection);
                     }}
                   >
                     ${t.format('collections.edit')}
@@ -238,15 +247,15 @@ export class NmCollectionList extends LitElement {
             </li>`;
           })}
         </ul>
-        ${books && creatable
+        ${creatable
           ? html`<button
               type="button"
-              class="new-book"
+              class=${`new-${kind}`}
               @click=${() => {
-                this.#edit(undefined);
+                this.#edit(kind);
               }}
             >
-              ${t.format('collections.new')}
+              ${t.format(`collections.new.${kind}`)}
             </button>`
           : nothing}
       </section>
@@ -258,56 +267,81 @@ export class NmCollectionList extends LitElement {
   #dialog(t: Messages) {
     const managing = this.managing;
     if (managing === undefined) return nothing;
-    const busy = this.working !== 'no';
     const failure =
       this.failure === undefined
         ? nothing
         : html`<p role="alert">${t.format('collections.error')} ${t.format(diagnose(this.failure).message)}</p>`;
     const progress = this.working === 'shown' ? html`<span role="status">${t.format('collections.working')}</span>` : nothing;
-    if (managing.kind === 'delete') {
-      const name = collectionName(managing.book);
-      return html`<dialog aria-labelledby="delete-book-question" aria-describedby="delete-book-warning" @cancel=${this.#close}>
-        ${managing.changed ? html`<p>${t.format('collections.delete.changed')}</p>` : nothing}
-        <p id="delete-book-question">${t.format('collections.delete.question', { name, count: managing.count })}</p>
-        <p id="delete-book-warning">${t.format('collections.delete.warning')}</p>
+    return managing.step === 'delete' ? this.#deletion(t, managing, failure, progress) : this.#form(t, managing, failure, progress);
+  }
+
+  /** What a deletion loses, in full (R-PROTO-40, R-PROTO-42). */
+  #deletion(t: Messages, managing: Extract<Managing, { step: 'delete' }>, failure: unknown, progress: unknown) {
+    const busy = this.working !== 'no';
+    const { collection, contents, changed, schedules } = managing;
+    const { kind, components } = collection;
+    const { items, tasks, journals } = contents;
+    const unseen = tasks + journals > 0;
+    // A calendar that takes tasks has none now: worth saying, since they would not be seen here.
+    const mayHoldUnseen = kind === 'calendar' && (components === undefined || components.includes('VTODO') || components.includes('VJOURNAL'));
+    return html`<dialog aria-labelledby="delete-question" aria-describedby="delete-warning" @cancel=${this.#close}>
+      <form
+        @submit=${(event: SubmitEvent) => {
+          event.preventDefault();
+          if (!busy) void this.#delete(managing);
+        }}
+      >
+        ${changed ? html`<p>${t.format(`collections.delete.changed.${kind}`)}</p>` : nothing}
+        <p id="delete-question">${t.format(`collections.delete.question.${kind}`, { name: collectionName(collection), count: items })}</p>
+        ${unseen
+          ? html`<p>${t.format('collections.delete.unseen')}</p>
+              <ul class="unseen">
+                ${tasks > 0 ? html`<li>${t.format('collections.delete.unseen.tasks', { count: tasks })}</li>` : nothing}
+                ${journals > 0 ? html`<li>${t.format('collections.delete.unseen.journals', { count: journals })}</li>` : nothing}
+              </ul>
+              <label class="check"><input type="checkbox" class="unseen-too" required ?disabled=${busy} />${t.format('collections.delete.unseen.confirm')}</label>`
+          : mayHoldUnseen
+            ? html`<p>${t.format('collections.delete.unseen.none')}</p>`
+            : nothing}
+        ${kind === 'calendar' && items > 0 && schedules !== false ? html`<p class="scheduling">${t.format(`collections.delete.scheduling.${schedules === true ? 'yes' : 'maybe'}`)}</p>` : nothing}
+        <p id="delete-warning">${t.format('collections.delete.warning')}</p>
         ${failure}
         <div class="actions">
-          <button
-            type="button"
-            class="confirm-delete-book"
-            ?disabled=${busy}
-            @click=${() => {
-              void this.#delete(managing.book, managing.count);
-            }}
-          >
-            ${t.format('collections.delete.confirm')}
-          </button>
+          <button type="submit" class="confirm-delete" ?disabled=${busy}>${t.format(`collections.delete.confirm.${kind}`)}</button>
           <button type="button" autofocus ?disabled=${busy} @click=${this.#close}>${t.format('collections.delete.keep')}</button>
           ${progress}
         </div>
-      </dialog>`;
-    }
-    const heading = managing.book === undefined ? t.format('collections.dialog.new') : t.format('collections.dialog.edit', { name: collectionName(managing.book) });
-    const named = managing.name.trim() !== '';
-    return html`<dialog aria-labelledby="book-heading" @cancel=${this.#close}>
+      </form>
+    </dialog>`;
+  }
+
+  #form(t: Messages, managing: Extract<Managing, { step: 'form' }>, failure: unknown, progress: unknown) {
+    const busy = this.working !== 'no';
+    const { kind, collection, name, color } = managing;
+    const heading = collection === undefined ? t.format(`collections.dialog.new.${kind}`) : t.format(`collections.dialog.edit.${kind}`, { name: collectionName(collection) });
+    const named = name.trim() !== '';
+    return html`<dialog aria-labelledby="form-heading" @cancel=${this.#close}>
       <form
         @submit=${(event: SubmitEvent) => {
           event.preventDefault();
           if (named && !busy) void this.#save(managing);
         }}
       >
-        <h3 id="book-heading">${heading}</h3>
+        <h3 id="form-heading">${heading}</h3>
         <label
           >${t.format('collections.name')}
           <input
             type="text"
-            class="book-name"
+            class="name"
             autocomplete="off"
             autofocus
             required
-            .value=${managing.name}
+            .value=${name}
             @input=${(event: Event) => {
-              this.#change({ name: (event.target as HTMLInputElement).value });
+              const input = event.target as HTMLInputElement;
+              // The browser says it at the field when the form is submitted.
+              input.setCustomValidity(this.#taken(kind, collection, input.value) ? t.format(`collections.name.taken.${kind}`) : '');
+              this.#change({ name: input.value });
             }}
           />
         </label>
@@ -315,8 +349,8 @@ export class NmCollectionList extends LitElement {
           >${t.format('collections.color')}
           <input
             type="color"
-            ?disabled=${managing.color === undefined}
-            .value=${managing.color ?? NEW_COLOR}
+            ?disabled=${color === undefined}
+            .value=${color ?? NEW_COLOR}
             @input=${(event: Event) => {
               this.#change({ color: (event.target as HTMLInputElement).value });
             }}
@@ -325,7 +359,7 @@ export class NmCollectionList extends LitElement {
         <label
           ><input
             type="checkbox"
-            .checked=${managing.color === undefined}
+            .checked=${color === undefined}
             @change=${(event: Event) => {
               this.#change({ color: (event.target as HTMLInputElement).checked ? undefined : NEW_COLOR });
             }}
@@ -333,19 +367,19 @@ export class NmCollectionList extends LitElement {
         >
         ${failure}
         <div class="actions">
-          <button type="submit" ?disabled=${!named || busy}>${t.format(managing.book === undefined ? 'collections.create' : 'collections.save')}</button>
+          <button type="submit" ?disabled=${!named || busy}>${t.format(collection === undefined ? 'collections.create' : 'collections.save')}</button>
           <button type="button" ?disabled=${busy} @click=${this.#close}>${t.format('collections.cancel')}</button>
-          ${managing.book === undefined
+          ${collection === undefined
             ? nothing
             : html`<button
                 type="button"
-                class="delete-book"
+                class="delete"
                 ?disabled=${busy}
                 @click=${() => {
-                  if (managing.book !== undefined) void this.#askDelete(managing.book);
+                  void this.#askDelete(collection);
                 }}
               >
-                ${t.format('collections.delete')}
+                ${t.format(`collections.delete.${kind}`)}
               </button>`}
           ${progress}
         </div>
@@ -353,18 +387,26 @@ export class NmCollectionList extends LitElement {
     </dialog>`;
   }
 
-  #edit(book: CollectionInfo | undefined): void {
+  /** Whether another collection of the kind has the name: two calendars should not (RFC 4791 section 5.3.1), nor can the user tell two address books apart. */
+  #taken(kind: CollectionKind, collection: CollectionInfo | undefined, typed: string): boolean {
+    const state = this.#state.state;
+    const name = typed.trim();
+    if (state?.status !== 'signed-in' || (collection !== undefined && name === collectionName(collection))) return false;
+    return state.collections.some((other) => other.kind === kind && collectionName(other) === name);
+  }
+
+  #edit(kind: CollectionKind, collection?: CollectionInfo): void {
     this.failure = undefined;
     this.notice = undefined;
     this.managing =
-      book === undefined
-        ? { kind: 'form', book, name: '', color: NEW_COLOR }
-        : { kind: 'form', book, name: collectionName(book), color: colorInput(book.color) };
+      collection === undefined
+        ? { step: 'form', kind, collection, name: '', color: NEW_COLOR }
+        : { step: 'form', kind, collection, name: collectionName(collection), color: colorInput(collection.color) };
   }
 
   #change(change: { readonly name?: string; readonly color?: string | undefined }): void {
     const managing = this.managing;
-    if (managing?.kind !== 'form') return;
+    if (managing?.step !== 'form') return;
     this.managing = { ...managing, ...change };
     this.failure = undefined;
   }
@@ -393,46 +435,50 @@ export class NmCollectionList extends LitElement {
     }
   }
 
-  async #save(form: Extract<Managing, { kind: 'form' }>): Promise<void> {
+  async #save({ kind, collection, name: typed, color }: Extract<Managing, { step: 'form' }>): Promise<void> {
     const session = this.session;
     if (session === undefined) return;
-    const name = form.name.trim();
+    const name = typed.trim();
     await this.#run(async () => {
-      if (form.book === undefined) {
-        const { colorKept } = await session.createAddressBook(name, form.color);
-        this.notice = { message: 'collections.created', args: { name }, alert: false, colorRefused: !colorKept };
+      if (collection === undefined) {
+        const { colorKept } = await session.createCollection(kind, name, color);
+        this.notice = { message: `collections.created.${kind}`, args: { name }, colorRefused: colorKept ? undefined : kind };
       } else {
-        const before = colorInput(form.book.color);
-        const { colorKept } = await session.updateAddressBook(hrefKey(form.book.url), {
-          ...(name === collectionName(form.book) ? {} : { displayName: name }),
-          ...(form.color === before ? {} : { color: form.color ?? null }),
+        const before = colorInput(collection.color);
+        const { colorKept } = await session.updateCollection(hrefKey(collection.url), {
+          ...(name === collectionName(collection) ? {} : { displayName: name }),
+          ...(color === before ? {} : { color: color ?? null }),
         });
-        this.notice = { message: 'collections.updated', args: { name }, alert: false, colorRefused: !colorKept };
+        this.notice = { message: `collections.updated.${kind}`, args: { name }, colorRefused: colorKept ? undefined : kind };
       }
       this.managing = undefined;
     });
   }
 
-  async #askDelete(book: CollectionInfo): Promise<void> {
+  async #askDelete(collection: CollectionInfo): Promise<void> {
     const session = this.session;
     if (session === undefined) return;
     await this.#run(async () => {
-      const count = await session.addressBookSize(hrefKey(book.url));
-      this.managing = { kind: 'delete', book, count, changed: false };
+      const [contents, schedules] = await Promise.all([session.collectionContents(hrefKey(collection.url)), collection.kind === 'calendar' ? session.schedules() : false]);
+      this.managing = { step: 'delete', collection, contents, changed: false, schedules };
     });
   }
 
-  async #delete(book: CollectionInfo, count: number): Promise<void> {
+  async #delete(managing: Extract<Managing, { step: 'delete' }>): Promise<void> {
     const session = this.session;
     if (session === undefined) return;
+    const { collection, contents } = managing;
     await this.#run(async () => {
-      const outcome = await session.deleteAddressBook(hrefKey(book.url), count);
+      const outcome = await session.deleteCollection(hrefKey(collection.url), contents);
       if (outcome.status === 'changed') {
-        this.managing = { kind: 'delete', book, count: outcome.count, changed: true };
+        // What was agreed to is no longer what would be lost: asked again from the beginning.
+        const agreed = this.renderRoot.querySelector<HTMLInputElement>('.unseen-too');
+        if (agreed !== null) agreed.checked = false;
+        this.managing = { ...managing, contents: outcome.contents, changed: true };
         return;
       }
       this.managing = undefined;
-      this.notice = { message: 'collections.deleted', args: { name: collectionName(book) }, alert: false };
+      this.notice = { message: `collections.deleted.${collection.kind}`, args: { name: collectionName(collection) } };
     });
   }
 

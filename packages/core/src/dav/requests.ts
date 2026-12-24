@@ -43,3 +43,10 @@ export function multigetBody(kind: 'calendar' | 'addressbook', hrefs: readonly s
   const ns = kind === 'calendar' ? NS.CALDAV : NS.CARDDAV;
   return xml({ ns, name: `${kind}-multiget` }, [prop(properties), ...hrefs.map((href) => xml(D('href'), [href]))]);
 }
+
+/** `calendar-query` (RFC 4791 section 7.8) for the objects that hold a component of this name. */
+export function calendarQueryBody(component: string, properties: readonly XmlName[]): XmlElementSpec {
+  const C = (name: string): XmlName => ({ ns: NS.CALDAV, name });
+  const filter = xml(C('comp-filter'), [xml(C('comp-filter'), [], { name: component })], { name: 'VCALENDAR' });
+  return xml(C('calendar-query'), [prop(properties), xml(C('filter'), [filter])]);
+}

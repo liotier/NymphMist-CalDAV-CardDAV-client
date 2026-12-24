@@ -10,7 +10,8 @@
 // merged or settled by the user's explicit choice (R-UX-3 to R-UX-7); the
 // user is told whom the server tells (R-PROTO-38); events are moved and
 // made longer in the views, by the pointer and by the keyboard (5.1,
-// R-UX-10); a resource that also holds a task is never written (R-DATA-22); leaving with unsaved changes asks
+// R-UX-10); calendars are created, changed and deleted, tasks and journal
+// entries only as the user agrees (R-PROTO-40, R-PROTO-43); a resource that also holds a task is never written (R-DATA-22); leaving with unsaved changes asks
 // first (5.4). Nothing breaks the content security policy (R-SEC-10).
 //
 // The account "fiona" gets fresh calendars before each test. Each test signs
@@ -18,7 +19,7 @@
 
 import type { Browser, BrowserContext, Page } from 'puppeteer-core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { dav, escapeXml, hrefs } from '../servers/dav.js';
+import { dav, elementTexts, escapeXml, hrefs } from '../servers/dav.js';
 import { seedAccount } from '../servers/seed.js';
 import { accessibilityProblems } from './accessibility.js';
 import { refreshed } from './contact-helpers.js';
@@ -27,6 +28,7 @@ import {
   withLookups,
 } from './event-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
+import { listButton, listDialog, listed, listName, listNotice } from './list-helpers.js';
 import { applicationUrl, multistatus, prepare, propstat, submitForm, WRITE_METHODS, type Interception } from './sign-in-helpers.js';
 
 const targets = await browserTargets();
@@ -86,6 +88,31 @@ async function otherClient(url: string, from: string, to: string): Promise<void>
   const { text } = await onServer(url);
   if (!text.includes(from)) throw new Error(`The stored text has no "${from}": ${text}`);
   await put(url, text.replace(from, to));
+}
+
+/** The calendars of the account, as the server lists them. */
+async function homeCalendars(): Promise<{ readonly url: string; readonly name: string | undefined; readonly color: string | undefined; readonly components: string[] }[]> {
+  const listing = await dav(`${server.origin}${fiona.calendarHome}`, {
+    method: 'PROPFIND',
+    credentials: fiona,
+    headers: { Depth: '1' },
+    body:
+      '<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:i="http://apple.com/ns/ical/">' +
+      '<d:prop><d:resourcetype/><d:displayname/><i:calendar-color/><c:supported-calendar-component-set/></d:prop></d:propfind>',
+  });
+  const responses = (await listing.text()).split(/<(?:[A-Za-z][\w.-]*:)?response[\s>]/u).slice(1);
+  return responses.flatMap((chunk) => {
+    const href = hrefs(chunk)[0];
+    if (href === undefined || !/<(?:[A-Za-z][\w.-]*:)?calendar\s*\/>/u.test(chunk)) return [];
+    return [
+      {
+        url: new URL(href, server.origin).href,
+        name: elementTexts(chunk, 'displayname')[0],
+        color: elementTexts(chunk, 'calendar-color')[0],
+        components: [...chunk.matchAll(/comp name="(\w+)"/gu)].map((match) => match[1] ?? ''),
+      },
+    ];
+  });
 }
 
 /** The objects of a calendar, as the server holds them. */
@@ -847,6 +874,111 @@ describe.each(targets)('$label', (target) => {
     expect(writes(started)).toEqual([]);
     await press(page, 'Change it', 'calendar');
     await noticeText(page, 'Organised now takes place Tue, December 8');
+    await finish(started);
+  });
+
+  it('creates, renames, recolours and deletes a calendar, and its events with it (R-PROTO-43)', async () => {
+    const started = await start();
+    const { page, methods } = started;
+    const found: string[] = [];
+    try {
+      await (await listButton(page, 'New calendar…')).click();
+      await listDialog(page, 'New calendar');
+      // A name in use would leave two calendars that nobody can tell apart (RFC 4791 5.3.1).
+      await (await listName(page)).type('Home');
+      await (await listButton(page, 'Create')).click();
+      expect(await (await listName(page)).evaluate((input) => input.validationMessage)).toBe('Another calendar already has this name.');
+      expect(await accessibilityProblems(page)).toEqual([]);
+      expect(writes(started)).toEqual([]);
+      await (await listName(page)).type(' & choir');
+      await (await listButton(page, 'Create')).click();
+      await listNotice(page, 'The calendar Home & choir was created.');
+      const created = (await homeCalendars()).find((calendar) => calendar.name === 'Home & choir');
+      found.push(created?.url ?? '');
+      expect(created).toMatchObject({ url: expect.stringMatching(/\/[\da-f-]{36}\/$/u) as string, color: '#3A7BD5FF', components: ['VEVENT'] });
+      expect(await listed(page, 'Calendars')).toEqual(['Home', 'Home & choir', 'Work']);
+
+      // It takes events at once.
+      await press(page, 'New event', 'calendar');
+      await editorOpen(page, true);
+      await pick(page, 'Calendar', 'Home & choir');
+      await retype(page, 'Title', 'Rehearsal');
+      await press(page, 'Save');
+      await notice(page, 'The event was created in Home & choir.');
+      await entryCount(page, 'Rehearsal', 1);
+
+      await (await listButton(page, 'Edit the calendar Home & choir')).click();
+      await listDialog(page, 'Edit the calendar Home & choir');
+      const name = await listName(page);
+      await name.evaluate((input) => {
+        input.focus();
+        input.select();
+      });
+      await name.type('Choir');
+      await (await listButton(page, 'Save')).click();
+      await listNotice(page, 'The calendar Choir was saved.');
+      expect((await homeCalendars()).find((calendar) => calendar.url === created?.url)).toMatchObject({ name: 'Choir', color: '#3A7BD5FF' });
+      await entryCount(page, 'Rehearsal', 1);
+
+      await (await listButton(page, 'Edit the calendar Choir')).click();
+      await (await listButton(page, 'Delete this calendar…')).click();
+      const question = await listDialog(page, 'Delete the calendar');
+      expect(question).toContain('Delete the calendar Choir and its event ?');
+      // Nothing of tasks for a calendar that takes none, nor of other people on a server that tells nobody.
+      expect(question).not.toMatch(/task|participants/u);
+      expect(await accessibilityProblems(page)).toEqual([]);
+      await (await listButton(page, 'Delete the calendar')).click();
+      await listNotice(page, 'The calendar Choir was deleted.');
+      await entryCount(page, 'Rehearsal', 0);
+      expect(await listed(page, 'Calendars')).toEqual(['Home', 'Work']);
+      expect((await homeCalendars()).map((calendar) => calendar.name).toSorted()).toEqual(['Home', 'Work']);
+      expect(methods.filter((method) => WRITE_METHODS.has(method))).toEqual(['MKCALENDAR', 'PUT', 'PROPPATCH', 'DELETE']);
+    } finally {
+      for (const url of found) if (url !== '') await removeCalendar(url);
+    }
+    await finish(started);
+  });
+
+  it('deletes tasks and journal entries with a calendar only when the user agrees to their number (R-PROTO-40)', async () => {
+    const task = (uid: string, component = 'VTODO') => simpleEvent(uid, `SUMMARY:${uid}`).replaceAll('VEVENT', component);
+    await put(`${WORK}milk.ics`, task('milk'));
+    await put(`${WORK}bread.ics`, task('bread'));
+    await invite();
+    const started = await start(schedulingServer);
+    const { page } = started;
+    const ticked = () =>
+      page.evaluate(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-collection-list')?.shadowRoot?.querySelector<HTMLInputElement>('.unseen-too')?.checked);
+    const agree = () =>
+      page.evaluate(() => {
+        document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-collection-list')?.shadowRoot?.querySelector<HTMLInputElement>('.unseen-too')?.click();
+      });
+
+    await (await listButton(page, 'Edit the calendar Work')).click();
+    await (await listButton(page, 'Delete this calendar…')).click();
+    const question = await listDialog(page, 'Delete the calendar');
+    expect(question).toContain('Delete the calendar Work and its 4 events ?');
+    expect(question).toMatch(/It also holds what this application does not show: 2 tasks Delete these too/u);
+    expect(question).toContain('the server tells them by itself');
+    expect(await accessibilityProblems(page)).toEqual([]);
+    // Not agreed to: the browser asks for it, and nothing leaves.
+    await (await listButton(page, 'Delete the calendar')).click();
+    expect(await ticked()).toBe(false);
+    await agree();
+
+    // A task more, written elsewhere: what the user agreed to is no longer what would be lost.
+    await put(`${WORK}eggs.ics`, task('eggs'));
+    await (await listButton(page, 'Delete the calendar')).click();
+    expect(await listDialog(page, 'The calendar changed meanwhile, so nothing was deleted.')).toContain('3 tasks');
+    expect(await ticked()).toBe(false);
+    expect(writes(started)).toEqual([]);
+    expect(await contents(WORK)).toHaveLength(7);
+
+    await agree();
+    await (await listButton(page, 'Delete the calendar')).click();
+    await listNotice(page, 'The calendar Work was deleted.');
+    expect(writes(started)).toEqual(['DELETE']);
+    expect((await homeCalendars()).map((calendar) => calendar.name)).toEqual(['Home']);
+    await entryCount(page, 'Stand-up', 0);
     await finish(started);
   });
 

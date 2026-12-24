@@ -27,6 +27,7 @@ import { dav, elementTexts, hrefs } from '../servers/dav.js';
 import { seedAccount } from '../servers/seed.js';
 import { clean, open, refreshed, waitForCount } from './contact-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
+import { listButton, listDialog, listName, listNotice } from './list-helpers.js';
 import { applicationUrl, prepare, submitForm } from './sign-in-helpers.js';
 
 const targets = await browserTargets();
@@ -126,56 +127,6 @@ async function bookContents(): Promise<string[]> {
 }
 
 const CONTACTS = "document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot";
-
-/** A button of the list of collections, found by its text or its accessible name. */
-async function listButton(page: Page, text: string): Promise<ElementHandle<HTMLButtonElement>> {
-  const handle = await page.waitForFunction((wanted) => {
-    const root = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-collection-list')?.shadowRoot;
-    const tidy = (value: string | null) =>
-      (value ?? '').replaceAll(String.fromCodePoint(0x2068), '').replaceAll(String.fromCodePoint(0x2069), '').replaceAll(/\s+/gu, ' ').trim();
-    return (
-      [...(root?.querySelectorAll('button') ?? [])].find(
-        (b) => (tidy(b.textContent) === wanted || tidy(b.getAttribute('aria-label')) === wanted) && b.checkVisibility() && !b.disabled,
-      ) ?? false
-    );
-  }, {}, text);
-  return handle as ElementHandle<HTMLButtonElement>;
-}
-
-/** The open dialog of the list of collections, as text. */
-async function listDialog(page: Page, containing: string): Promise<string> {
-  const text = await page.waitForFunction((wanted) => {
-    const root = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-collection-list')?.shadowRoot;
-    const shown = (root?.querySelector('dialog[open]')?.textContent ?? '')
-      .replaceAll(String.fromCodePoint(0x2068), '')
-      .replaceAll(String.fromCodePoint(0x2069), '')
-      .replaceAll(/\s+/gu, ' ');
-    return shown.includes(wanted) ? shown : false;
-  }, {}, containing);
-  return clean(String(await text.jsonValue()));
-}
-
-/** Waits for the notice of the list of collections to read `text`, its dialog closed. */
-async function listNotice(page: Page, text: string): Promise<void> {
-  await page.waitForFunction((wanted) => {
-    const root = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-collection-list')?.shadowRoot;
-    const shown = (root?.querySelector('.notice')?.textContent ?? '')
-      .replaceAll(String.fromCodePoint(0x2068), '')
-      .replaceAll(String.fromCodePoint(0x2069), '')
-      .replaceAll(/\s+/gu, ' ')
-      .trim();
-    return shown === wanted && root?.querySelector('dialog') == null;
-  }, {}, text);
-}
-
-/** The name field of the open dialog of the list of collections. */
-async function bookName(page: Page): Promise<ElementHandle<HTMLInputElement>> {
-  const handle = await page.waitForFunction(() => {
-    const root = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-collection-list')?.shadowRoot;
-    return root?.querySelector<HTMLInputElement>('dialog[open] .book-name') ?? false;
-  });
-  return handle as ElementHandle<HTMLInputElement>;
-}
 
 /** The names of the address books the list shows. */
 async function listedBooks(page: Page): Promise<string[]> {
@@ -694,7 +645,7 @@ describe.each(targets)('$label', (target) => {
     await (await listButton(page, 'New address book…')).click();
     expect(await listDialog(page, 'New address book')).toContain('Name');
     expect(await page.evaluate(`${form}?.querySelector('button[type="submit"]')?.disabled`)).toBe(true);
-    await (await bookName(page)).type('Work & friends');
+    await (await listName(page)).type('Work & friends');
     await page.evaluate(`(() => { const input = ${form}.querySelector('input[type="color"]'); input.value = '#00aa00'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await (await listButton(page, 'Create')).click();
     await listNotice(page, 'The address book Work & friends was created.');
@@ -710,9 +661,9 @@ describe.each(targets)('$label', (target) => {
 
     await (await listButton(page, 'Edit the address book Work & friends')).click();
     await listDialog(page, 'Edit the address book Work & friends');
-    expect(await page.evaluate(`${form}.querySelector('.book-name').value`)).toBe('Work & friends');
+    expect(await page.evaluate(`${form}.querySelector('.name').value`)).toBe('Work & friends');
     expect(await page.evaluate(`${form}.querySelector('input[type="color"]').value`)).toBe('#00aa00');
-    const renaming = await bookName(page);
+    const renaming = await listName(page);
     await renaming.evaluate((element) => {
       element.focus();
       element.select();

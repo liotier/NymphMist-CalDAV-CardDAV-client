@@ -60,7 +60,7 @@ Each milestone is a vertical slice sized for one implementation session, two at 
 - Create, edit, delete, duplicate, drag and drop, resize, move between calendars (3.5).
 - Recurrence editing scopes (R-DATA-25, R-DATA-26); alarms (R-DATA-27); edited properties (R-DATA-28); maintained properties (R-DATA-9); generated VTIMEZONEs (R-DATA-31).
 - Implicit scheduling warnings (R-PROTO-38); conflict handling extended to events (5.5).
-- Calendar creation, renaming, recolouring, deletion with the task warning (R-PROTO-40).
+- Calendar creation, renaming, recolouring, deletion with the task warning (R-PROTO-43, R-PROTO-40).
 - **Accepted when** the corpus shows every untouched line unchanged after edits (R-DATA-3); resources containing VTODO are never written (R-DATA-22); generated VTIMEZONEs match the reference definitions for the sample of zones ([ADR 0009](../decisions/0009-time-zone-data.md)); all conflict scenarios in the test plan resolve without silent overwrite (R-UX-6).
 
 ## M7 - Import and export

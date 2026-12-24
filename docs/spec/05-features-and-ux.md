@@ -22,7 +22,7 @@ Priorities: **Must**, **Should**, **Could**, **Won't (now)**. "IC" marks feature
 | Categories with suggestions from the calendar | Should | M6 | IC |
 | Privacy (CLASS), show as busy/free (TRANSP), status | Should | M6 | IC (CLASS) |
 | Colour per event, conference link (RFC 7986) | Could | M6 | |
-| Create, rename, recolour, delete calendars | Should | M6 | R-PROTO-40 on delete |
+| Create, rename, recolour, delete calendars | Should | M6 | R-PROTO-43, R-PROTO-40 on delete |
 | Read-only calendars detected from privileges | Must | M5 | IC had it as configuration |
 | Alarm notifications while a tab is open | Should | M8 | IC; Notification API, optional |
 | Search events | Should | M8 | |
@@ -66,6 +66,11 @@ Moving and resizing in the views (M6c):
 - **Until it is written** the event is drawn at its new place; refused or given up, it goes back. One move is written at a time.
 - **Conflicts.** What someone else changed meanwhile is merged when it is not the time (R-UX-3). When it is, or when the event was deleted, nothing is written: the newer version is shown, for the user to make the gesture again, as for a deletion (R-UX-7). R-UX-4 and R-UX-5 save work typed in a form; a gesture is quicker made again than a dialog is answered, and nothing is overwritten either way (R-UX-6).
 - **What does not move**: events of read-only calendars and those stored with a task (R-DATA-22), which say so; and events to which the user is only invited, whose time belongs to the organiser (R-DATA-29).
+
+Managing calendars (M6c, 3.6):
+
+- **"New calendar…"** follows the list of calendars when the account has a calendar home, and **"Edit…"** is offered beside each event calendar the account may write. The dialogs, the outcome told under the list and the failures are those of address books (5.2). A new calendar is shown at once and takes events; a name that another calendar has is refused at the field (R-PROTO-43). The calendars listed apart because they hold no events (3.3 step 5) are not changed here: what they hold cannot be seen here.
+- **Deleting** is offered in the edit dialog. Its confirmation names the calendar and the number of its events; then, apart, the tasks and the journal entries that would go with them, with a box to tick, without which the calendar is not deleted (R-PROTO-40). It says when the server tells other participants (R-PROTO-38), that every device and program using the calendar loses it, and that nothing undoes it; "Keep it" has the focus. When what the calendar holds changed meanwhile, nothing is deleted and the confirmation asks again.
 
 ## 5.2 Contacts
 

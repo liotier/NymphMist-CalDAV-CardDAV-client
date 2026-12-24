@@ -49,11 +49,13 @@ export { DavError, kindForStatus, type DavErrorDetail, type DavErrorKind } from 
 export { hrefKey, isWithin, resolveHref, sameResource } from './dav/href.js';
 export {
   colorValue,
-  countMembers,
-  createAddressBook,
+  countContents,
+  createCollection,
   deleteCollection,
-  updateAddressBook,
+  updateCollection,
   type CollectionChange,
+  type CollectionContents,
+  type CollectionKind,
   type CollectionWrite,
 } from './dav/collections.js';
 export {
@@ -65,7 +67,7 @@ export {
   type MultiStatus,
   type PropStat,
 } from './dav/multistatus.js';
-export { multigetBody, propfindBody, syncCollectionBody, type RequestedProperty } from './dav/requests.js';
+export { calendarQueryBody, multigetBody, propfindBody, syncCollectionBody, type RequestedProperty } from './dav/requests.js';
 export {
   createObject,
   deleteObject,
@@ -335,7 +337,7 @@ export {
   type EventRecord,
   type CredentialStore,
   type MembershipOutcome,
-  type AddressBookDeletion,
+  type CollectionDeletion,
   type Reauthentication,
   type SessionListener,
   type SessionOptions,
