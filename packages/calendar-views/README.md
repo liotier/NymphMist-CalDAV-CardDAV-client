@@ -1,0 +1,93 @@
+# Calendar views
+
+Calendar views as custom elements, built with [Lit](https://lit.dev/): weeks (a month, or any number of weeks), a time grid (a week, or any number of days), an agenda, and a small month to choose a date from.
+
+They draw entries and report what the user does. They know no calendar protocol or file format, store nothing, send no request and never touch the address bar. Recurrences are expanded, and times put on the wall clock to display, before the entries reach them.
+
+This package is the calendar of NymphMist, kept apart so that it can serve elsewhere ([ADR 0008](../../docs/decisions/0008-calendar-view-component.md)). It is not published yet, and its interfaces may still change.
+
+## What they do
+
+- **Keyboard and assistive technologies.** ARIA grids with a roving tab stop: the chosen day and its entries, not the hundred others. Every entry is named by its title, time, place and calendar. Targets are at least 24 px high.
+- **Strict content security policies.** No `style` attribute, no style element, no HTML parsed from strings: they work under `style-src 'self'` and `require-trusted-types-for 'script'`.
+- **Any language.** Dates and times come from `Intl`, words from the host; right-to-left layout and mirrored arrow keys follow `dir`.
+- **Untrusted entries.** Text is only ever text, and a colour that is not one is dropped.
+- **Light, dark and forced colours**, from the page's `color-scheme`.
+
+They use the platform as it is: Temporal, popovers, CSS anchor positioning, `color-mix()` and `Intl.Locale.getWeekInfo()`, hence Firefox 153 or Chromium 144, or later. There is no polyfill.
+
+## Use
+
+```ts
+import { defineCalendarViews } from '@nymphmist/calendar-views/define.js';
+import { monthRange, weekOf } from '@nymphmist/calendar-views';
+
+defineCalendarViews();
+
+const { firstDay, weekend } = weekOf('en-GB');
+const view = document.createElement('calendar-weeks');
+
+function show(day: Temporal.PlainDate) {
+  const { from, to } = monthRange(day, firstDay);
+  Object.assign(view, { day, month: day, from, weeks: from.until(to).days / 7, weekend, entries: entriesBetween(from, to) });
+}
+
+view.addEventListener('calendar-day-change', (event) => show(event.detail.day));
+view.addEventListener('calendar-entry-open', (event) => open(event.detail.id));
+show(Temporal.Now.plainDateISO());
+document.body.append(view);
+```
+
+**The host decides which days are shown.** A view never changes its range: when the user moves to another day, it dispatches `calendar-day-change`, and the host gives it the day and the range that holds it. `monthRange`, `weeksRange`, `weekRange` and `daysRange` compute the usual ones. A complete host is in [`demo/main.ts`](demo/main.ts), served by `npm run demo` at the root of the repository.
+
+Give each view a height: its content scrolls within.
+
+### Entries
+
+| Property | |
+|---|---|
+| `id` | Unique among the entries of the view |
+| `title` | Empty: the host's word for "no title" |
+| `start`, `end` | `Temporal.PlainDateTime`, on the wall clock to display; `end` is excluded |
+| `allDay` | Whole days: only the dates count |
+| `color` | Any CSS colour |
+| `calendar`, `location` | Optional text |
+| `status` | `'tentative'` (dashed edge) or `'cancelled'` (struck through) |
+| `free` | Drawn without a fill |
+| `notes` | Further lines for the preview and the accessible name; say the status in words here |
+
+### Elements
+
+| Element | Properties, besides the common ones | Events |
+|---|---|---|
+| `calendar-weeks` | `from`, `weeks`, `month` (sets back the days of other months), `weekend` | day change, day open, entry open |
+| `calendar-days` | `from`, `days`, `weekend`, `businessHours` (`{ from, to }`, in hours) | day change, day open, entry open |
+| `calendar-agenda` | `from`, `days` | entry open |
+| `calendar-picker` | `range` (days to mark), `firstDay` | day change |
+
+Common properties: `entries`, `day` (the chosen day), `locale`, `hourCycle` (`'h12'` or `'h23'`), `timeZone` (only to tell the present), `text` (the words, English by default; see [`src/text.ts`](src/text.ts)). The date picker takes no entries and no hour cycle.
+
+| Event | Detail |
+|---|---|
+| `calendar-day-change` | `{ day }`: the user chose a day, shown or not |
+| `calendar-day-open` | `{ day }`: the user asks for a day alone |
+| `calendar-entry-open` | `{ id }` |
+
+Events bubble and cross shadow roots.
+
+### Styles
+
+| Custom property | |
+|---|---|
+| `--calendar-accent` | The present day, and entries without a colour |
+| `--calendar-edge`, `--calendar-shade` | Lines; weekends and hours outside business |
+| `--calendar-lane` | The height of an entry in a row of days; below 24 px, targets are too small for WCAG 2.2 |
+| `--calendar-hour` | The height of an hour |
+
+Parts: `entry`, `preview`.
+
+## Rules for contributors
+
+- Depend on Lit alone. ESLint refuses other imports.
+- Borrow no code from other projects here, even under a compatible licence: this package may need a licence of its own one day.
+- Layout and dates are pure functions (`src/layout.ts`, `src/dates.ts`), tested in Node.js; behaviour is tested in the browsers on the demonstration page (`test/e2e/calendar-views.e2e.test.ts`, at the root).

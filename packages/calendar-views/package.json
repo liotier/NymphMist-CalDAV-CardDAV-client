@@ -1,0 +1,16 @@
+{
+  "name": "@nymphmist/calendar-views",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Calendar views as custom elements: weeks, time grid, agenda and date picker. No calendar protocol, no storage, no dependency but Lit",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./define.js": "./src/define.ts"
+  },
+  "sideEffects": false,
+  "dependencies": {
+    "lit": "3.3.3"
+  }
+}

@@ -1,0 +1,342 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+// The calendar views alone (R-ARCH-10): the demonstration page of
+// packages/calendar-views, built and served without the rest of NymphMist,
+// under the content security policy of the reference deployment (R-SEC-4).
+
+import { createServer, type Server } from 'node:http';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Browser, Page } from 'puppeteer-core';
+import { build } from 'vite';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { SECURITY_HEADERS } from '../../apps/web/security-headers.js';
+import { accessibilityProblems } from './accessibility.js';
+import { browserTargets, launch, violations } from './harness.js';
+
+const targets = await browserTargets();
+const DEMO = fileURLToPath(new URL('../../packages/calendar-views/demo', import.meta.url));
+const TYPES: Readonly<Record<string, string>> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
+
+let directory: string;
+let server: Server;
+let origin: string;
+
+beforeAll(async () => {
+  directory = await mkdtemp(join(tmpdir(), 'nymphmist-demo-'));
+  await build({ root: DEMO, logLevel: 'error', build: { outDir: directory, emptyOutDir: true, modulePreload: { polyfill: false } } });
+  server = createServer((request, response) => {
+    const path = normalize(new URL(request.url ?? '/', 'http://localhost').pathname);
+    const file = path === '/' ? 'index.html' : path;
+    readFile(join(directory, file)).then(
+      (body) => response.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(body),
+      () => response.writeHead(404, SECURITY_HEADERS).end(),
+    );
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  origin = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+});
+
+afterAll(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  await rm(directory, { recursive: true, force: true });
+});
+
+describe.each(targets)('the calendar views alone, in $label', (target) => {
+  let browser: Browser;
+  const errors: string[] = [];
+  const requests: string[] = [];
+
+  beforeAll(async () => {
+    browser = await launch(target);
+  });
+  afterAll(async () => {
+    await browser.close();
+  });
+
+  async function open(query: string, size = { width: 1280, height: 900 }): Promise<Page> {
+    const page = await browser.newPage();
+    await page.setViewport(size);
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    page.on('request', (request) => requests.push(request.url()));
+    await page.evaluateOnNewDocument(() => {
+      window.nmViolations = [];
+      document.addEventListener('securitypolicyviolation', (event) => {
+        window.nmViolations?.push({ directive: event.effectiveDirective, blocked: event.blockedURI, sample: event.sample });
+      });
+    });
+    await page.goto(`${origin}/?${query}`, { waitUntil: 'load' });
+    await page.waitForFunction(() => document.querySelector('.view')?.shadowRoot?.childElementCount !== undefined);
+    return page;
+  }
+
+  /** The day that holds the focus in the view, and the tab stops of the view. */
+  const focus = (page: Page) =>
+    page.evaluate(() => {
+      const root = document.querySelector('.view')?.shadowRoot;
+      const active = root?.activeElement;
+      return {
+        view: document.querySelector('.view')?.localName,
+        day: active instanceof HTMLElement ? (active.dataset['day'] ?? null) : null,
+        entry: active instanceof HTMLElement ? (active.dataset['entry'] ?? null) : null,
+      };
+    });
+  const stops = (page: Page) => page.evaluate(() => [...(document.querySelector('.view')?.shadowRoot?.querySelectorAll('[tabindex="0"]') ?? [])].map((e) => e.getAttribute('aria-label')));
+  const entries = (page: Page) =>
+    page.evaluate(() => [...(document.querySelector('.view')?.shadowRoot?.querySelectorAll<HTMLElement>('[data-entry]') ?? [])].map((e) => e.dataset['entry']));
+  const press = async (page: Page, ...keys: Parameters<Page['keyboard']['press']>[0][]) => {
+    for (const key of keys) {
+      await page.keyboard.press(key);
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+    }
+  };
+  const resize = (page: Page, blockSize: string) =>
+    page.evaluate((size) => {
+      const view = document.querySelector<HTMLElement>('.view');
+      if (view !== null) view.style.blockSize = size;
+    }, blockSize);
+  /** Puts the focus on the first tab stop of the view. */
+  const enter = (page: Page) =>
+    page.evaluate(() => {
+      const day = document.querySelector('.view')?.shadowRoot?.querySelector<HTMLElement>('[data-day][tabindex="0"]');
+      day?.focus();
+      return day?.dataset['day'];
+    });
+
+  it.each(['month', 'weeks', 'week', 'day', 'agenda'])('shows its entries (%s), without a violation, an error or an accessibility problem', async (view) => {
+    const page = await open(`view=${view}&day=2027-03-04`);
+    expect(await entries(page)).toEqual(expect.arrayContaining(['holiday', 'conference', 'lunch']));
+    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await violations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  it('moves in a month with the keyboard, and follows it to the next one (R-UX-10)', async () => {
+    const page = await open('view=month&day=2027-03-04');
+    expect(await enter(page)).toBe('2027-03-04');
+    const steps: [Parameters<Page['keyboard']['press']>[0], string][] = [
+      ['ArrowRight', '2027-03-05'],
+      ['ArrowDown', '2027-03-12'],
+      ['ArrowLeft', '2027-03-11'],
+      ['ArrowUp', '2027-03-04'],
+      ['Home', '2027-03-01'],
+      ['End', '2027-03-07'],
+      ['PageDown', '2027-04-07'],
+      ['PageUp', '2027-03-07'],
+    ];
+    for (const [key, day] of steps) {
+      await press(page, key);
+      await expect.poll(() => focus(page), { message: key }).toEqual({ view: 'calendar-weeks', day, entry: null });
+    }
+    await page.close();
+  });
+
+  it('scrolls several weeks by one when the keyboard leaves them', async () => {
+    const page = await open('view=weeks&day=2027-03-04');
+    await enter(page);
+    await press(page, 'ArrowUp');
+    await expect.poll(async () => (await focus(page)).day).toBe('2027-02-25');
+    const first = await page.evaluate(() => document.querySelector('.view')?.shadowRoot?.querySelector<HTMLElement>('[data-cell]')?.dataset['cell']);
+    expect(first).toBe('2027-02-22');
+    await page.close();
+  });
+
+  it('mirrors the arrow keys from right to left (R-UX-22)', async () => {
+    const page = await open('view=month&day=2027-03-04&locale=ar&dir=rtl');
+    await enter(page);
+    await press(page, 'ArrowLeft');
+    await expect.poll(async () => (await focus(page)).day).toBe('2027-03-05');
+    const [first, second] = await page.evaluate(() =>
+      [...(document.querySelector('.view')?.shadowRoot?.querySelectorAll('[role="columnheader"]') ?? [])].slice(0, 2).map((header) => header.getBoundingClientRect().left),
+    );
+    expect(first).toBeGreaterThan(second ?? 0);
+    // A Latin title, too long, keeps its beginning, on the left.
+    const title = await page.evaluate(() => {
+      const element = document.querySelector('.view')?.shadowRoot?.querySelector('[data-entry="review-3"] .title');
+      return element == null ? null : { cut: element.scrollWidth > element.clientWidth, direction: getComputedStyle(element).direction };
+    });
+    expect(title).toEqual({ cut: true, direction: 'ltr' });
+    await page.close();
+  });
+
+  it('has for only tab stops the chosen day and its entries, a bar that covers it included (R-UX-11)', async () => {
+    const page = await open('view=month&day=2027-03-04');
+    await resize(page, '60rem');
+    await expect.poll(() => entries(page)).toContain('visit');
+    const labels = await stops(page);
+    expect(labels[0]).toMatch(/^Thursday,? 4 March 2027, 5 events$/u);
+    // Named by what they show, then their dates, place and calendar.
+    expect(labels.slice(1).map((label) => label?.split(',')[0])).toEqual(['Conference', 'Holiday', '12:00 Lunch', '12:30 Call', '13:00 Visit']);
+    expect(labels[3]).toMatch(/Bistro, Home$/u);
+    expect(labels[4]).toMatch(/Work, Tentative$/u);
+    await enter(page);
+    await press(page, 'Tab');
+    expect((await focus(page)).entry).toBe('conference');
+    await page.close();
+  });
+
+  it('opens an entry, and a day, for the host to follow', async () => {
+    const page = await open('view=month&day=2027-03-04');
+    await enter(page);
+    await press(page, 'Tab', 'Enter');
+    expect(await page.$eval('output', (output) => output.textContent)).toBe('conference');
+    await enter(page);
+    await press(page, 'Enter');
+    await page.waitForFunction(() => document.querySelector('.view')?.localName === 'calendar-days');
+    expect(await stops(page)).toHaveLength(6);
+    await page.close();
+  });
+
+  it('counts the entries that do not fit, and keeps the others in their lane', async () => {
+    const page = await open('view=month&day=2027-03-20', { width: 1280, height: 900 });
+    await resize(page, '26rem');
+    const cell = () => page.evaluate(() => {
+      const root = document.querySelector('.view')?.shadowRoot;
+      const day = root?.querySelector('[data-cell="2027-03-04"]');
+      const boxes = [...(root?.querySelectorAll('.entry, .more') ?? [])].map((e) => e.getBoundingClientRect());
+      const overlap = boxes.some((a, i) => boxes.slice(i + 1).some((b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1));
+      return { more: day?.querySelector('.more')?.textContent.trim(), overlap };
+    });
+    await expect.poll(cell).toEqual({ more: '4 more', overlap: false });
+    await page.close();
+  });
+
+  it('previews an entry on keyboard focus, and closes the preview with Escape (WCAG 1.4.13)', async () => {
+    const page = await open('view=month&day=2027-03-04');
+    const preview = () =>
+      page.evaluate(() => {
+        const popover = document.querySelector('.view')?.shadowRoot?.querySelector('.preview');
+        if (popover == null || !popover.matches(':popover-open')) return null;
+        const button = document.querySelector('.view')?.shadowRoot?.querySelector('[data-entry="lunch"]')?.getBoundingClientRect();
+        const box = popover.getBoundingClientRect();
+        return { lines: [...popover.querySelectorAll('p')].map((p) => p.textContent), near: button !== undefined && Math.abs(box.top - button.bottom) < 40 && Math.abs(box.left - button.left) < 40 };
+      });
+    await enter(page);
+    await press(page, 'Tab', 'Tab', 'Tab');
+    await expect.poll(preview).toMatchObject({ near: true });
+    const shown = await preview();
+    expect(shown?.lines).toHaveLength(4);
+    expect(shown?.lines[0]).toBe('Lunch');
+    await press(page, 'Escape');
+    await expect.poll(preview).toBeNull();
+    expect((await focus(page)).entry).toBe('lunch');
+    await page.close();
+  });
+
+  it('previews an entry under the pointer, which can move onto the preview (WCAG 1.4.13)', async () => {
+    const page = await open('view=month&day=2027-03-20');
+    const box = (selector: string) =>
+      page.evaluate((s) => {
+        const rect = document.querySelector('.view')?.shadowRoot?.querySelector(s)?.getBoundingClientRect();
+        return rect === undefined ? null : { x: rect.left + 20, y: rect.top + rect.height / 2 };
+      }, selector);
+    const lunch = await box('[data-entry="lunch"]');
+    await page.mouse.move(lunch?.x ?? 0, lunch?.y ?? 0);
+    await expect.poll(() => box('.preview:popover-open')).not.toBeNull();
+    const preview = await box('.preview');
+    await page.mouse.move(preview?.x ?? 0, preview?.y ?? 0, { steps: 4 });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(await box('.preview:popover-open')).not.toBeNull();
+    await page.mouse.move(5, 5);
+    await expect.poll(() => box('.preview')).toBeNull();
+    await page.close();
+  });
+
+  it('puts the time grid at the business hours, and overlapping entries side by side', async () => {
+    const page = await open('view=week&day=2027-03-04');
+    const grid = await page.evaluate(() => {
+      const root = document.querySelector('.view')?.shadowRoot;
+      const box = (id: string) => {
+        const { left, right, top, bottom } = root?.querySelector(`.hours [data-entry="${id}"]`)?.getBoundingClientRect() ?? new DOMRect();
+        return { left, right, top, bottom };
+      };
+      const hour = (root?.querySelector('.hours')?.getBoundingClientRect().height ?? 0) / 24;
+      const top = root?.querySelector('.top')?.getBoundingClientRect() ?? new DOMRect();
+      // The headings stay above the hours that scroll under them.
+      const covered = [10, top.width / 2].some((x) => root?.elementFromPoint(top.left + x, top.bottom - 5)?.closest('.top') == null);
+      const callTitle = root?.querySelector('.hours [data-entry="call"] .title')?.getBoundingClientRect().width ?? 0;
+      return { covered, callTitle, scrolled: (root?.querySelector('.grid')?.scrollTop ?? 0) / hour, hour, lunch: box('lunch'), call: box('call'), visit: box('visit'), nights: root?.querySelectorAll('.hours [data-entry="night"]').length };
+    });
+    expect(grid.scrolled).toBeCloseTo(7.5, 1);
+    expect(grid.covered).toBe(false);
+    expect(grid.callTitle).toBeGreaterThan(15);
+    expect(grid.lunch.bottom - grid.lunch.top).toBeCloseTo(1.5 * grid.hour, -1);
+    expect(grid.call.left).toBeGreaterThanOrEqual(grid.lunch.right - 1);
+    expect(grid.visit.left).toBeGreaterThanOrEqual(grid.lunch.right - 1);
+    // Past midnight: in both days.
+    expect(grid.nights).toBe(2);
+    await page.close();
+  });
+
+  it('moves in the agenda with the arrow keys, from a single tab stop', async () => {
+    const page = await open('view=agenda&day=2027-03-04');
+    expect(await stops(page)).toHaveLength(1);
+    await page.evaluate(() => {
+      document.querySelector('.view')?.shadowRoot?.querySelector<HTMLElement>('[tabindex="0"]')?.focus();
+    });
+    await press(page, 'ArrowDown', 'ArrowDown');
+    expect((await focus(page)).entry).toBe('lunch');
+    expect(await stops(page)).toHaveLength(1);
+    await press(page, 'Home');
+    expect((await focus(page)).entry).toBe('conference');
+    await page.close();
+  });
+
+  it('turns the months of the date picker without choosing, then chooses (R-UX-10)', async () => {
+    const page = await open('view=week&day=2027-03-04');
+    const picker = () =>
+      page.evaluate(() => {
+        const root = document.querySelector('calendar-picker')?.shadowRoot;
+        const active = root?.activeElement;
+        return { month: root?.querySelector('.month')?.textContent, day: active instanceof HTMLElement ? active.dataset['day'] : undefined, chosen: root?.querySelector<HTMLElement>('[aria-selected="true"] [data-day]')?.dataset['day'] };
+      });
+    await page.evaluate(() => {
+      document.querySelector('calendar-picker')?.shadowRoot?.querySelector<HTMLElement>('[data-day][tabindex="0"]')?.focus();
+    });
+    await press(page, 'PageDown', 'ArrowRight');
+    expect(await picker()).toEqual({ month: 'April 2027', day: '2027-04-05', chosen: undefined });
+    await press(page, 'Enter');
+    await expect.poll(picker).toEqual({ month: 'April 2027', day: '2027-04-05', chosen: '2027-04-05' });
+    expect(await page.evaluate(() => document.querySelector('.view')?.shadowRoot?.querySelector<HTMLElement>('[data-day]')?.dataset['day'])).toBe('2027-04-05');
+    await page.close();
+  });
+
+  it('shows hostile text as text, and drops a colour that is not one (R-SEC-1)', async () => {
+    const page = await open('view=month&day=2027-03-11');
+    const hostile = await page.evaluate(() => {
+      const button = document.querySelector('.view')?.shadowRoot?.querySelector<HTMLElement>('[data-entry="hostile"]');
+      return { title: button?.querySelector('.title')?.textContent, children: button?.querySelectorAll('img').length, color: button?.style.getPropertyValue('--calendar-color') };
+    });
+    expect(hostile).toEqual({ title: '<img src=x onerror=alert(1)>', children: 0, color: '' });
+    expect(requests.filter((url) => !url.startsWith(origin))).toEqual([]);
+    await page.close();
+  });
+
+  it('takes the first day of the week and the weekend from the region (R-UX-21)', async () => {
+    const page = await open('view=week&day=2027-03-04&locale=en-US');
+    const week = await page.evaluate(() => {
+      const root = document.querySelector('.view')?.shadowRoot;
+      return { first: root?.querySelector<HTMLElement>('[data-day]')?.dataset['day'], weekend: [...(root?.querySelectorAll<HTMLElement>('.hours .weekend') ?? [])].map((cell) => cell.dataset['cell']) };
+    });
+    expect(week).toEqual({ first: '2027-02-28', weekend: ['2027-02-28', '2027-03-06'] });
+    await page.close();
+  });
+
+  it('stays usable 360 px wide (R-UX-30)', async () => {
+    for (const view of ['month', 'day', 'agenda']) {
+      const page = await open(`view=${view}&day=2027-03-04`, { width: 360, height: 740 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), view).toBeLessThanOrEqual(360);
+      await page.close();
+    }
+  });
+});

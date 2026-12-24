@@ -1,0 +1,319 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+import { css, html, nothing, type PropertyDeclarations, type PropertyValues, type TemplateResult } from 'lit';
+import { dateChanged, epochDay, startOfWeek } from './dates.js';
+import { type FittedRow, fitRow, layOutRow, type Segment } from './layout.js';
+import type { CalendarEntry, Weekday } from './model.js';
+import { percent, properties } from './properties.js';
+import { CalendarView, ENTRY_STYLES } from './view.js';
+import { Preview } from './preview.js';
+
+/**
+ * Whole weeks, one under the other: a month, or any number of weeks. The
+ * view fills the height its host gives it; entries that do not fit are
+ * counted in a button that opens their day.
+ *
+ * It is an ARIA grid whose tab stops are the chosen day and its entries.
+ * The arrow keys move by a day or a week, Home and End within the week,
+ * Page Up and Page Down by a month, or by all the weeks shown.
+ *
+ * @fires calendar-day-change - the user chose a day, shown or not; detail `{ day }`
+ * @fires calendar-day-open - the user asks for a day alone; detail `{ day }`
+ * @fires calendar-entry-open - the user opened an entry; detail `{ id }`
+ * @csspart entry - an entry
+ * @csspart preview - the preview of an entry
+ * @cssprop --calendar-lane - the height of an entry
+ * @cssprop --calendar-accent - the colour of the present day, and of entries without one
+ */
+export class CalendarWeeks extends CalendarView {
+  static override properties: PropertyDeclarations = {
+    ...CalendarView.properties,
+    from: { attribute: false, hasChanged: dateChanged },
+    weeks: { type: Number },
+    month: { attribute: false, hasChanged: dateChanged },
+    weekend: { attribute: false },
+    room: { state: true },
+  };
+
+  static override styles = [
+    ENTRY_STYLES,
+    Preview.styles,
+    css`
+      .grid {
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr);
+        block-size: 100%;
+        box-sizing: border-box;
+        border: 1px solid var(--calendar-edge);
+      }
+      [role='row'] {
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+      }
+      [role='columnheader'] {
+        text-align: center;
+        padding-block: 0.25rem;
+      }
+      .weeks {
+        display: grid;
+        grid-auto-rows: minmax(calc(1.75rem + 2 * var(--calendar-lane)), 1fr);
+        overflow-y: auto;
+        min-block-size: 0;
+      }
+      [role='gridcell'] {
+        position: relative;
+        min-inline-size: 0;
+        border-block-start: 1px solid var(--calendar-edge);
+      }
+      [role='gridcell'] + [role='gridcell'] {
+        border-inline-start: 1px solid var(--calendar-edge);
+      }
+      .weekend {
+        background: var(--calendar-shade);
+      }
+      .number {
+        display: flex;
+        block-size: 1.75rem;
+        align-items: center;
+        justify-content: end;
+        padding-inline-end: 0.125rem;
+      }
+      .other .day {
+        color: color-mix(in srgb, CanvasText 65%, Canvas);
+      }
+      [aria-selected='true'] {
+        box-shadow: inset 0 0 0 1px var(--calendar-accent);
+      }
+      .entry,
+      .more {
+        position: absolute;
+        z-index: 1;
+        block-size: calc(var(--calendar-lane) - 2px);
+        inset-block-start: calc(1.75rem + var(--lane) * var(--calendar-lane));
+        inset-inline-start: calc(var(--column, 0%) + 1px);
+        inline-size: calc(var(--width, 100%) - 3px);
+        font-size: 0.8125rem;
+      }
+      .probe {
+        position: absolute;
+        visibility: hidden;
+        block-size: var(--calendar-lane);
+        inline-size: 1.75rem;
+      }
+      /* Narrow: the title alone, in what little width there is. */
+      :host {
+        container: calendar-weeks / inline-size;
+      }
+      @container calendar-weeks (width < 40rem) {
+        .entry .time {
+          display: none;
+        }
+        .entry,
+        .more {
+          font-size: 0.6875rem;
+          padding-inline: 0.125rem;
+        }
+      }
+    `,
+  ];
+
+  /** The first day shown. */
+  declare from: Temporal.PlainDate;
+  declare weeks: number;
+  /** Any day of the month in view: days of other months are set back. Undefined for weeks of any month. */
+  declare month: Temporal.PlainDate | undefined;
+  declare weekend: readonly Weekday[];
+  /** How many lanes fit in a week. */
+  declare protected room: number;
+
+  readonly #resized = new ResizeObserver(() => {
+    this.#measure();
+  });
+
+  constructor() {
+    super('day');
+    this.from = startOfWeek(this.day, 1);
+    this.weeks = 4;
+    this.month = undefined;
+    this.weekend = [6, 7];
+    this.room = 3;
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.#resized.disconnect();
+  }
+
+  protected override firstUpdated(changed: PropertyValues): void {
+    super.firstUpdated(changed);
+    this.#observe();
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.#observe();
+  }
+
+  #observe(): void {
+    const weeks = this.renderRoot.querySelector('.weeks');
+    if (weeks !== null) this.#resized.observe(weeks);
+  }
+
+  protected override updated(changed: PropertyValues): void {
+    super.updated(changed);
+    if (changed.has('weeks')) this.#measure();
+  }
+
+  #measure(): void {
+    const row = this.renderRoot.querySelector('.weeks > [role="row"]')?.getBoundingClientRect().height ?? 0;
+    const probe = this.renderRoot.querySelector('.probe')?.getBoundingClientRect();
+    // Not laid out: hidden, for instance.
+    if (row === 0 || probe === undefined || probe.height === 0) return;
+    this.room = Math.max(1, Math.floor((row - probe.width - 1) / probe.height));
+  }
+
+  override render(): TemplateResult {
+    const first = epochDay(this.from);
+    const today = this.clock.today;
+    const chosen = epochDay(this.day);
+    // Without the chosen day in view, the first day takes the keyboard.
+    const active = chosen >= first && chosen < first + this.weeks * 7 ? chosen - first : 0;
+    const weekdays = Array.from({ length: 7 }, (_, day) => this.from.add({ days: day }));
+    return html`
+      <div class="grid" role="grid" aria-label=${this.text.calendar} @keydown=${this.#key}>
+        <div role="row">
+          ${weekdays.map((day) => html`<span role="columnheader" aria-label=${this.formats.weekday(day, 'long')}>${this.formats.weekday(day, 'short')}</span>`)}
+        </div>
+        <div class="weeks" role="rowgroup">
+          ${Array.from({ length: this.weeks }, (_, week) => this.#week(first, week, active, today))}
+        </div>
+      </div>
+      <span class="probe" aria-hidden="true"></span>
+      ${this.renderPreview()}
+    `;
+  }
+
+  #week(first: number, week: number, active: number, today: Temporal.PlainDate): TemplateResult {
+    const segments = layOutRow(this.entries, first + week * 7, 7);
+    const fitted = fitRow(segments, 7, this.room);
+    const chosen = active - week * 7;
+    // A bar is drawn once, from the chosen day when it covers it, so that
+    // it comes after that day in the order of the tab key.
+    const owner = (segment: Segment) => (chosen >= segment.from && chosen <= segment.to ? chosen : segment.from);
+    const cells = Array.from({ length: 7 }, (): Segment[] => []);
+    for (const segment of [...fitted.shown].sort((a, b) => a.lane - b.lane)) cells[owner(segment)]?.push(segment);
+    return html`<div role="row">
+      ${cells.map((cell, column) => {
+        const count = segments.filter((segment) => column >= segment.from && column <= segment.to).length;
+        return this.#cell(this.from.add({ days: week * 7 + column }), column, cell, count, fitted, chosen === column, today);
+      })}
+    </div>`;
+  }
+
+  #cell(
+    date: Temporal.PlainDate,
+    column: number,
+    segments: readonly Segment[],
+    count: number,
+    fitted: FittedRow,
+    active: boolean,
+    today: Temporal.PlainDate,
+  ): TemplateResult {
+    const iso = date.toString();
+    const other = this.month !== undefined && (date.month !== this.month.month || date.year !== this.month.year);
+    const classes = [other ? 'other' : '', this.weekend.includes(date.dayOfWeek as Weekday) ? 'weekend' : ''].filter((name) => name !== '').join(' ');
+    const hidden = fitted.hidden[column] ?? 0;
+    const more = this.text.more(hidden);
+    const number = date.day === 1 ? this.formats.dayAndMonth(date) : this.formats.number(date.day);
+    return html`<div role="gridcell" class=${classes} data-cell=${iso} aria-selected=${date.equals(this.day)}>
+      <div class="number">
+        <button
+          type="button"
+          class="day"
+          data-day=${iso}
+          data-open=${iso}
+          tabindex=${active ? 0 : -1}
+          aria-label=${this.dayLabel(date, number, count)}
+          aria-current=${date.equals(today) ? 'date' : nothing}
+        >
+          ${number}
+        </button>
+      </div>
+      ${segments.map((segment) => this.#segment(segment, column, active))}
+      ${hidden === 0
+        ? nothing
+        : html`<button
+            type="button"
+            class="more"
+            data-open=${iso}
+            tabindex=${active ? 0 : -1}
+            aria-label=${this.formats.list([more, this.formats.day(date)])}
+            ${properties({ '--lane': String(this.room - 1) })}
+          >
+            ${more}
+          </button>`}
+    </div>`;
+  }
+
+  #segment(segment: Segment, column: number, active: boolean): TemplateResult {
+    const { entry } = segment;
+    const title = this.titleOf(entry);
+    const time = timeShown(entry, segment) ? this.formats.time(entry.start) : undefined;
+    return this.renderEntry(entry, {
+      visible: [time, title],
+      rest: [this.formats.when(entry), entry.location],
+      content: html`${time === undefined ? nothing : html`<span class="time">${time}</span> `}<span class="title" dir="auto">${title}</span>`,
+      classes: ['line', segment.bar ? 'bar' : 'dot', segment.before ? 'before' : '', segment.after ? 'after' : ''],
+      tabbable: active,
+      place: {
+        '--lane': String(segment.lane),
+        '--column': percent(segment.from - column, 1),
+        '--width': percent(segment.to - segment.from + 1, 1),
+      },
+    });
+  }
+
+  readonly #key = (event: KeyboardEvent): void => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const forward = this.rightToLeft ? -1 : 1;
+    const column = (epochDay(this.day) - epochDay(this.from)) % 7;
+    const page = this.month === undefined ? { weeks: this.weeks } : { months: 1 };
+    let day: Temporal.PlainDate;
+    switch (event.key) {
+      case 'ArrowRight':
+        day = this.day.add({ days: forward });
+        break;
+      case 'ArrowLeft':
+        day = this.day.subtract({ days: forward });
+        break;
+      case 'ArrowDown':
+        day = this.day.add({ days: 7 });
+        break;
+      case 'ArrowUp':
+        day = this.day.subtract({ days: 7 });
+        break;
+      case 'Home':
+        day = this.day.subtract({ days: column });
+        break;
+      case 'End':
+        day = this.day.add({ days: 6 - column });
+        break;
+      case 'PageDown':
+        day = this.day.add(page);
+        break;
+      case 'PageUp':
+        day = this.day.subtract(page);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    this.moveTo(day, true);
+  };
+}
+
+/** A time is worth showing on the day an entry starts. */
+function timeShown(entry: CalendarEntry, segment: Segment): boolean {
+  return !entry.allDay && !segment.before;
+}

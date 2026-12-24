@@ -7,6 +7,7 @@
 | app shell (apps/web)        routing, layout, settings, wiring |
 +---------------------------------------------------------------+
 | elements (packages/elements)  Lit custom elements  <nm-*>     |
+|   on calendar views (packages/calendar-views)  <calendar-*>   |
 +---------------------------------------------------------------+
 | core (packages/core)        headless, no DOM rendering        |
 |   transport | discovery | sync | store | model | import/export|
@@ -20,6 +21,7 @@
 
 - **R-ARCH-1** The core has no dependency on rendering APIs (no `document`, no custom elements). It runs in a browser window, a Web Worker and Node.js. Platform services it needs (XML parsing, storage, `fetch`) are injected through interfaces with browser and Node implementations.
 - **R-ARCH-2** The elements depend on the core's public API only. The app shell depends on both. Nothing depends on the app shell.
+- **R-ARCH-10** The calendar views (`packages/calendar-views`) are a library that could be published by itself ([ADR 0008](../decisions/0008-calendar-view-component.md)): it depends on Lit alone, knows neither the core nor any protocol, receives plain entries and dispatches plain events. Lint enforces it. No borrowed code enters it, so that its licence can be decided separately.
 - **R-ARCH-3** No global mutable state anywhere. All state hangs off a `Session` object (one per signed-in account); several sessions may coexist in one page (for instance in tests or in a host application).
 - **R-ARCH-4** Long or large operations (parsing an import of thousands of items, recurrence expansion over long ranges, parsing the objects of a full synchronisation) can run in a Web Worker without code changes, which follows from R-ARCH-1. WebDAV XML is the exception: `DOMParser` and `XMLSerializer` are exposed to windows only ([HTML standard](https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#the-domparser-interface)), so requests are built and multistatus responses parsed on the main thread; the iCalendar and vCard text they carry can be handed to a worker.
 
@@ -44,7 +46,7 @@
 
 ## 2.3 Elements
 
-Custom elements named `nm-*`, for example `nm-sign-in`, `nm-calendar-view`, `nm-event-editor`, `nm-collection-list`, `nm-contacts` (search, groups, list and view), `nm-contact-list`, `nm-contact-view`, `nm-contact-editor`, `nm-conflict-dialog`, `nm-import-dialog`. The list is indicative; the elements are specified with the milestones.
+Custom elements named `nm-*`, for example `nm-sign-in`, `nm-calendar` (toolbar, views, chosen event), `nm-event-view`, `nm-event-editor`, `nm-collection-list`, `nm-contacts` (search, groups, list and view), `nm-contact-list`, `nm-contact-view`, `nm-contact-editor`, `nm-conflict-dialog`, `nm-import-dialog`. The list is indicative; the elements are specified with the milestones. The views that `nm-calendar` shows are the `calendar-weeks`, `calendar-days`, `calendar-agenda` and `calendar-picker` of the calendar library (R-ARCH-10).
 
 ## 2.4 Embedding contract
 
@@ -76,6 +78,7 @@ The lock covers the whole refresh of an account rather than each collection: a t
 
 ```
 packages/core/        headless core (TypeScript, no DOM rendering)
+packages/calendar-views/  calendar views, a library that depends on Lit alone (R-ARCH-10)
 packages/elements/    Lit custom elements
 apps/web/             standalone application shell, index.html, config.json
 deploy/               setup guide; reference configurations for nginx (nginx/) and Caddy (caddy/) (8.2)

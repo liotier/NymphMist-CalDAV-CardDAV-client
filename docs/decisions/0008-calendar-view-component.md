@@ -1,6 +1,6 @@
 # 0008 - Calendar view component
 
-- Status: Proposed (spike done on 2026-12-24, at the start of M5; the owner decides)
+- Status: Accepted (2026-12-24, by the owner, after the spike at the start of M5)
 - Date: 2026-12-14
 
 ## Context
@@ -48,8 +48,25 @@ Timings are of one or two runs on the developer's machine. axe also reports the 
 - **FullCalendar 7 is a sound candidate**, which its version 6 was not: it no longer injects styles, and its layout is more finished than ours (overlaps, "more" lists, drag and drop). It fails criterion 1: a keyboard user crosses 134 stops to leave a month, and moving an event has no keyboard form. Correcting that means driving from outside the DOM that the library owns, whose class names are generated.
 - **Own views** cost their writing: about 1,000 lines for M5 by estimate, then 300 to 400 for drag and drop in M6, and the maintenance of both.
 
-## Proposed decision
+## Decision
 
-Own Lit views. Accessibility is a Must (R-UX-10, R-UX-11) and the one criterion that no library meets; it is also the hardest to add from outside. The keyboard form of moving and resizing has to be written by us in either case. The layout, which was feared to be the hard part, took 57 lines without a DOM in the prototype, hence can be tested in Node.js.
+Own Lit views, in a package that is a library of its own.
 
-If the views prove costlier than estimated, FullCalendar 7 remains the fallback: it needs no change to the policy, to Shadow DOM or to the core, which gives it the occurrences of a range.
+**Own views.** Accessibility is a Must (R-UX-10, R-UX-11) and the one criterion that no library meets; it is also the hardest to add from outside. The keyboard form of moving and resizing has to be written by us in either case. The layout, which was feared to be the hard part, took 57 lines without a DOM in the prototype, hence can be tested in Node.js.
+
+**A library of its own.** The owner wants to be able to offer the views to other projects one day. The boundary is therefore drawn from the first line, and checked by tools rather than by good intentions (R-ARCH-10):
+
+- `packages/calendar-views` depends on Lit and on nothing else: not on the core, the elements or the application. ESLint refuses any other import, and the package's `rootDir` any relative path that leaves it.
+- It knows neither CalDAV nor iCalendar. It receives entries (a title, a start and an end on the wall clock of the display, a colour, a calendar's name) and dispatches events (a day was chosen, an entry was opened). Recurrences, time zones, storage and synchronisation stay in the core; words come from the host, dates from `Intl`.
+- Nothing in it bears the name of NymphMist but the scope of the package: elements are `calendar-*`, custom properties `--calendar-*`.
+- It has its own unit tests, its own documentation, and a demonstration page that uses it alone, which the end-to-end tests build and drive under our policy.
+- `nm-calendar`, in `packages/elements`, is the only place where the two meet.
+
+**Licence.** The library is under AGPL-3.0-or-later like the rest ([ADR 0012](0012-licence.md)). Few projects can adopt a component under the AGPL, so offering it widely would probably mean another licence for this package, a decision for that day. To keep it possible, **no borrowed code enters this package**, so that its copyright stays with its contributors; and once it has outside contributors, their agreement will be needed too, unless contribution terms provide for it.
+
+## Consequences
+
+- The library is not published: the package stays private, without a build of its own, without a promise of stable interfaces. Publishing it would add a compiled distribution, type declarations, versioning, and the choice of licence above.
+- A little code exists twice, such as the directive that sets CSS properties through the CSSOM (some 30 lines): the price of independence.
+- The estimate of 1,000 lines for M5 was low: the library holds about 2,100, of which some 650 are styles, and comments. The prototype had neither previews, date picker, business hours, folding of whole days, nor narrow screens.
+- If the views prove too costly to maintain, FullCalendar 7 remains the fallback: it needs no change to the policy, to Shadow DOM or to the core, which gives it the occurrences of a range.

@@ -7,6 +7,7 @@
   "type": "module",
   "workspaces": [
     "packages/core",
+    "packages/calendar-views",
     "packages/elements",
     "apps/web"
   ],
@@ -15,11 +16,12 @@
   },
   "scripts": {
     "build": "npm run build --workspace apps/web",
-    "typecheck": "tsc -p packages/core && tsc -p packages/core/test && tsc -p packages/elements && tsc -p packages/elements/test && tsc -p apps/web && tsc -p apps/web/test && tsc -p test && tsc -p .",
+    "typecheck": "tsc -p packages/core && tsc -p packages/core/test && tsc -p packages/calendar-views && tsc -p packages/calendar-views/test && tsc -p packages/calendar-views/demo && tsc -p packages/elements && tsc -p packages/elements/test && tsc -p apps/web && tsc -p apps/web/test && tsc -p test && tsc -p .",
     "lint": "eslint . && node scripts/check-spdx.mjs",
     "test": "vitest run --project unit",
     "test:integration": "npm run build && vitest run --project integration",
     "test:e2e": "npm run build && vitest run --project e2e --silent=false",
+    "demo": "vite packages/calendar-views/demo",
     "browsers": "node scripts/install-browsers.mjs",
     "servers:install": "node scripts/install-servers.mjs",
     "licences": "node scripts/check-licences.mjs"
@@ -29,6 +31,7 @@
     "@puppeteer/browsers": "3.3.2",
     "@types/node": "22.20.8",
     "@xmldom/xmldom": "0.9.12",
+    "axe-core": "4.14.1",
     "cldr-core": "49.0.0",
     "eslint": "10.17.0",
     "eslint-plugin-no-unsanitized": "4.1.5",

@@ -34,7 +34,7 @@ Architecture Decision Records: one decision per file, with context, the decision
 | [0005](decisions/0005-no-server-state-same-origin-proxy.md) | No server-side state; stateless same-origin reverse proxy | Accepted |
 | [0006](decisions/0006-browser-support-policy.md) | Browser support policy | Accepted |
 | [0007](decisions/0007-typescript-and-tooling.md) | TypeScript, npm workspaces, Vite, Vitest | Accepted |
-| [0008](decisions/0008-calendar-view-component.md) | Calendar view component: own Lit views, after a spike of four candidates | Proposed |
+| [0008](decisions/0008-calendar-view-component.md) | Calendar view component: own Lit views, in a separable library | Accepted |
 | [0009](decisions/0009-time-zone-data.md) | Time-zone model and data source: platform database, VTIMEZONE generated at runtime | Accepted |
 | [0010](decisions/0010-end-to-end-test-tooling.md) | End-to-end tests: puppeteer-core over WebDriver BiDi on stock browsers; server matrix installed natively | Accepted, amended in M0b |
 | [0011](decisions/0011-single-account-per-session.md) | One account per session | Accepted |

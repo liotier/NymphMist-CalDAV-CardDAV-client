@@ -13,6 +13,7 @@ FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS build
 WORKDIR /src
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/core/package.json packages/core/
+COPY packages/calendar-views/package.json packages/calendar-views/
 COPY packages/elements/package.json packages/elements/
 COPY apps/web/package.json apps/web/
 # Exactly the locked versions; no package runs an install script.

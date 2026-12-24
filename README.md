@@ -23,6 +23,7 @@ Node.js 22.13 or later. The integration and end-to-end tests also need nginx and
 | `npm run test:integration` | Build the application, start Radicale (and Baïkal if installed) behind nginx with the reference configuration, seed them, and test the proxy and the servers; `NM_REQUIRE_BAIKAL=1` makes Baïkal mandatory, `NM_REQUIRE_CADDY=1` Caddy (`NM_CADDY` names its executable) and `NM_REQUIRE_REFERENCE=1` the reference for recurrences, `NM_KEEP_STACK=1` keeps the run's configuration and logs; `NM_RECORD=1` re-records the Radicale responses of `test/fixtures/recorded/` |
 | `npm run test:e2e` | Build the application, serve it through the same stack and test it in every installed browser; `NM_BROWSERS=firefox` narrows the set |
 | `npm run build` | Build the static application into `apps/web/dist` |
+| `npm run demo` | Serve the demonstration page of the calendar views, a library of its own ([`packages/calendar-views`](packages/calendar-views/README.md)) |
 | `npm run licences` | Check that runtime dependencies carry licences compatible with the AGPL |
 | `npm run dev --workspace apps/web` | Development server (without the security headers, whose policy its injected scripts would break) |
 

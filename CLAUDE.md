@@ -18,6 +18,7 @@ NymphMist is a standards-first CalDAV/CardDAV web client. Read `README.md`, then
 - Never render untrusted data as HTML; no `innerHTML`, `unsafeHTML` or inline event handlers on data (R-SEC-1); scheme allowlist for links (R-SEC-3).
 - No secrets in configuration, code, fixtures or logs.
 - The core (`packages/core`) has no rendering dependency and no global state (R-ARCH-1, R-ARCH-3).
+- The calendar views (`packages/calendar-views`) are a separable library: Lit alone, nothing of the core or the application, no borrowed code (R-ARCH-10, ADR 0008).
 - Every new runtime dependency is justified, in the pull request and, if structural, in a decision record (R-SEC-50).
 
 ## Licence and borrowed code

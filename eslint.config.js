@@ -80,6 +80,24 @@ export default defineConfig(
     },
   },
   {
+    // R-ARCH-10: the calendar views are a library of their own. They know Lit
+    // and nothing of NymphMist; the package's rootDir forbids the relative
+    // imports that would leave it.
+    files: ['packages/calendar-views/src/**/*.ts', 'packages/calendar-views/demo/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            unsafeLitDirectives,
+            styleAttributeDirectives,
+            { regex: '^(?!lit(?:/|$)|\\.{1,2}/)', message: 'R-ARCH-10: the calendar views depend on Lit alone.' },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ['**/*.js', '**/*.mjs'],
     languageOptions: { globals: globals.node },
   },
