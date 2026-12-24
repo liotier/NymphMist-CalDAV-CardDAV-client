@@ -28,6 +28,8 @@ export interface CalendarEntry extends CalendarPlacement {
   readonly status?: 'tentative' | 'cancelled' | undefined;
   /** The entry does not make its owner busy: drawn without a fill. */
   readonly free?: boolean | undefined;
+  /** The entry is there for reference: paler, and the first to be left out of a day that has no room for all. */
+  readonly background?: boolean | undefined;
   /** Anything else to say, in the preview and to assistive technologies: "repeats", a warning, the words for its status. */
   readonly notes?: readonly string[] | undefined;
   /** The user may move it and change its length, in the views that have a grid. */

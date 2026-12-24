@@ -20,24 +20,27 @@ import { hrefKey } from '../dav/href.js';
 export interface ApplicationPreferences {
   /** Minutes between two refreshes (R-PROTO-20); 0 to refresh only when asked. */
   readonly refreshMinutes: number;
+  /** Where the reminders of events are shown: in the page, by the system's notifications too, or nowhere. */
+  readonly reminders: 'page' | 'system' | 'none';
 }
 
 /** The local preference that holds the application preferences. */
 export const APPLICATION_PREFERENCES = 'application-preferences';
 
-export const DEFAULT_APPLICATION_PREFERENCES: ApplicationPreferences = Object.freeze({ refreshMinutes: 2 });
+export const DEFAULT_APPLICATION_PREFERENCES: ApplicationPreferences = Object.freeze({ refreshMinutes: 2, reminders: 'page' });
 
 const MOST_MINUTES = 24 * 60;
 
 /** Reads stored preferences, falling back to the default for anything missing or impossible. */
 export function readApplicationPreferences(value: unknown): ApplicationPreferences {
   if (typeof value !== 'object' || value === null) return DEFAULT_APPLICATION_PREFERENCES;
-  const { refreshMinutes } = value as Record<string, unknown>;
+  const { refreshMinutes, reminders } = value as Record<string, unknown>;
   return {
     refreshMinutes:
       typeof refreshMinutes === 'number' && Number.isInteger(refreshMinutes) && refreshMinutes >= 0 && refreshMinutes <= MOST_MINUTES
         ? refreshMinutes
         : DEFAULT_APPLICATION_PREFERENCES.refreshMinutes,
+    reminders: reminders === 'system' || reminders === 'none' ? reminders : DEFAULT_APPLICATION_PREFERENCES.reminders,
   };
 }
 
@@ -96,6 +99,10 @@ const SETTINGS = {
       return more.length > 0 ? {} : { calendar: { businessFrom: whole(from), businessTo: whole(to) } };
     },
   },
+  'background-calendars': {
+    text: ({ calendar: { background } }, principal) => (background.length === 0 ? undefined : references(background, principal)),
+    values: (text, principal) => ({ calendar: { background: resolvedAll(text, principal) } }),
+  },
   clock: { text: ({ calendar }) => calendar.hourCycle, values: (text) => ({ calendar: { hourCycle: text } }) },
   'contact-name-order': { text: ({ contacts }) => contacts.nameOrder, values: (text) => ({ contacts: { nameOrder: text } }) },
   'contact-sort-by': { text: ({ contacts }) => contacts.sortBy, values: (text) => ({ contacts: { sortBy: text } }) },
@@ -107,9 +114,10 @@ const SETTINGS = {
     text: ({ application }) => String(application.refreshMinutes),
     values: (text) => ({ application: { refreshMinutes: whole(text) } }),
   },
+  reminders: { text: ({ application }) => application.reminders, values: (text) => ({ application: { reminders: text } }) },
   'shown-collections': {
-    text: ({ shown }, principal) => (shown === undefined ? undefined : shown.size === 0 ? NONE : [...shown].map((key) => reference(key, principal)).sort().join(' ')),
-    values: (text, principal) => ({ shown: new Set(text === NONE ? [] : text.split(' ').flatMap((part) => resolved(part, principal))) }),
+    text: ({ shown }, principal) => (shown === undefined ? undefined : shown.size === 0 ? NONE : references([...shown], principal)),
+    values: (text, principal) => ({ shown: new Set(text === NONE ? [] : resolvedAll(text, principal)) }),
   },
 } as const satisfies Readonly<Record<string, Setting>>;
 
@@ -152,6 +160,14 @@ function resolved(text: string, principal: URL): string[] {
   } catch {
     return [];
   }
+}
+
+function references(keys: readonly string[], principal: URL): string {
+  return keys.map((key) => reference(key, principal)).sort().join(' ');
+}
+
+function resolvedAll(text: string, principal: URL): string[] {
+  return text.split(' ').flatMap((part) => resolved(part, principal));
 }
 
 /** The preferences as text, for the principal of the account. */

@@ -6,7 +6,7 @@ import { DEFAULT_CALENDAR_PREFERENCES, readCalendarPreferences } from '../../src
 
 describe('Stored calendar preferences (5.1)', () => {
   it('reads back what was stored', () => {
-    const stored = { view: 'week', weeks: 6, timeZone: 'Asia/Tokyo', firstDay: 7, weekend: [5, 6], businessFrom: 9, businessTo: 17, hourCycle: 'h12' };
+    const stored = { view: 'week', weeks: 6, timeZone: 'Asia/Tokyo', firstDay: 7, weekend: [5, 6], businessFrom: 9, businessTo: 17, hourCycle: 'h12', background: ['/dav/alice/holidays'] };
     expect(readCalendarPreferences(stored)).toEqual(stored);
     expect(readCalendarPreferences({ ...stored, weekend: [] }).weekend).toEqual([]);
   });

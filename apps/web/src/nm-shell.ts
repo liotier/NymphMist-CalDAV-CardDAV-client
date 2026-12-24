@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import { DEFAULT_APPLICATION_PREFERENCES, indexedDbCacheProvider, Session, webTabs } from '@nymphmist/core';
-import { type DayChangeDetail, domXmlParser, type MapLinks, Messages, type NmCalendar, type NmContacts, type NmImportDialog, type NmPreferences, SessionController } from '@nymphmist/elements';
+import { type DayChangeDetail, domXmlParser, type MapLinks, Messages, type NmCalendar, type NmContacts, type NmImportDialog, type NmPreferences, type ReminderOpenDetail, SessionController } from '@nymphmist/elements';
 import { css, html, LitElement, nothing } from 'lit';
 import { type AppConfig, type ConfigLoad, DEFAULT_TITLE, loadConfig } from './config.js';
 import { tabCredentialStore } from './credential-store.js';
@@ -57,10 +57,11 @@ export class NmShell extends LitElement {
   static override styles = css`
     :host {
       display: grid;
-      grid-template-rows: auto minmax(0, 1fr) auto;
+      grid-template-rows: auto auto minmax(0, 1fr) auto;
       block-size: 100dvh;
     }
     header,
+    nm-reminders,
     main,
     footer {
       padding-inline: 1rem;
@@ -309,6 +310,14 @@ export class NmShell extends LitElement {
         <h1>${config?.branding.title ?? DEFAULT_TITLE}</h1>
         ${this.#renderSections()} ${this.#renderAccount()}
       </header>
+      <nm-reminders
+        .session=${this.session}
+        .messages=${this.#messages}
+        .locale=${config?.defaults.locale ?? undefined}
+        .timeZone=${config?.defaults.timeZone ?? undefined}
+        @nm-reminder-open=${this.#showReminded}
+        @nm-reminders-done=${this.#remindersDone}
+      ></nm-reminders>
       <main class=${this.#workspace() ? `workspace ${this.section ?? ''}` : ''}>${this.#renderMain()}</main>
       <footer>
         ${config === undefined
@@ -370,7 +379,7 @@ export class NmShell extends LitElement {
         this.#day = event.detail.day;
       }}
     >
-      <nm-sync-status slot="toolbar" .session=${this.session} .messages=${t}></nm-sync-status>
+      <nm-sync-status slot="toolbar" .session=${this.session} .messages=${t} .locale=${defaults.locale ?? undefined} .timeZone=${defaults.timeZone ?? undefined}></nm-sync-status>
       <nm-collection-list slot="side" .session=${this.session} .messages=${t} @nm-import-request=${this.#import}></nm-collection-list>
     </nm-calendar>`;
   }
@@ -378,10 +387,29 @@ export class NmShell extends LitElement {
   #renderContacts(config: AppConfig) {
     const t = this.#messages;
     return html`
-      <nm-sync-status .session=${this.session} .messages=${t}></nm-sync-status>
+      <nm-sync-status
+        .session=${this.session}
+        .messages=${t}
+        .locale=${config.defaults.locale ?? undefined}
+        .timeZone=${config.defaults.timeZone ?? undefined}
+      ></nm-sync-status>
       <nm-collection-list .session=${this.session} .messages=${t} @nm-import-request=${this.#import}></nm-collection-list>
       <nm-contacts .session=${this.session} .messages=${t} .mapLinks=${this.#mapLinks(config)}></nm-contacts>
     `;
+  }
+
+  /** From a reminder to its event, in the calendar, unless unsaved changes keep the user where they are (5.4). */
+  async #showReminded({ detail: { occurrence } }: CustomEvent<ReminderOpenDetail>): Promise<void> {
+    if (!(await this.#leaveSection())) return;
+    this.section = 'calendar';
+    location.hash = '#calendar';
+    await this.updateComplete;
+    await this.renderRoot.querySelector<NmCalendar>('nm-calendar')?.showEvent(occurrence);
+  }
+
+  /** The last reminder went away with the focus. */
+  #remindersDone(): void {
+    this.renderRoot.querySelector<HTMLElement>('nav [aria-current]')?.focus();
   }
 
   #showPreferences(): void {

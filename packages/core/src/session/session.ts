@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import { readDetails, readRecurrence, type EventDetails, type EventRecurrence } from '../calendar/details.js';
-import { EventDirectory, type Occurrence } from '../calendar/directory.js';
+import { EventDirectory, type Occurrence, type Reminder } from '../calendar/directory.js';
 import { roleOf, type EventDraft } from '../calendar/draft.js';
 import { editScopes, isForeign, openDraft, type EditScope, type EventTarget, type EventWrite } from '../calendar/edit.js';
 import {
@@ -166,6 +166,8 @@ export interface SignedIn {
    * alone, because the server refuses them.
    */
   readonly preferencesKept: 'server' | 'pending' | 'browser';
+  /** The reminders that the user dismissed, by `Reminder.id`, with the instant when each rang. Kept on this browser. */
+  readonly dismissedReminders: ReadonlyMap<string, number>;
 }
 
 /** A contact read from the cache for display (5.2). */
@@ -265,6 +267,15 @@ export const SHOWN_COLLECTIONS = 'shown-collections';
 
 /** The local copy of the preferences as the server last had them, from which those not yet written there are told (R-PROTO-50). */
 export const SERVER_PREFERENCES = 'server-preferences';
+
+/** The local record of the reminders dismissed. */
+const DISMISSED_REMINDERS = 'dismissed-reminders';
+
+/** An alarm that rang while no one was there to see it is still shown this long after. */
+export const REMINDER_REACH_MS = 24 * 60 * 60 * 1000;
+
+/** A reminder of an event that is over is shown this long after its alarm: one may be set for the end. */
+const REMINDER_LEAST_MS = 60 * 60 * 1000;
 
 /**
  * During a synchronisation, changes are published at most this often, the
@@ -419,6 +430,39 @@ export class Session {
     } catch {
       return { entry, contact: undefined };
     }
+  }
+
+  /**
+   * The reminders to show at an instant (5.1), in milliseconds since 1970:
+   * the alarms that have rung, within a day, for the events of the
+   * calendars shown, until the user dismisses them or the event is over.
+   * Those of calendars in the background do not ring.
+   *
+   * @throws RangeError when the platform does not know the zone
+   */
+  reminders(now: number, timeZone: string): readonly Reminder[] {
+    const state = this.#state;
+    if (this.#account === undefined || state.status !== 'signed-in' || state.applicationPreferences.reminders === 'none') return [];
+    const { background } = state.calendarPreferences;
+    return this.#account.events
+      .reminders({ from: now - REMINDER_REACH_MS, to: now + 1, timeZone, except: new Set(background) })
+      .filter(({ id, at, occurrence }) => Math.max(occurrence.endsAt, at + REMINDER_LEAST_MS) > now && !state.dismissedReminders.has(id));
+  }
+
+  /**
+   * Dismisses reminders, in every tab. The events are not touched
+   * (R-PROTO-37): saying it in them (ACKNOWLEDGED, RFC 9074 section 6.1)
+   * would change what the user did not edit.
+   */
+  async dismissReminders(reminders: readonly Pick<Reminder, 'id' | 'at'>[]): Promise<void> {
+    const account = this.#account;
+    const state = this.#state;
+    if (account === undefined || state.status !== 'signed-in') return;
+    const oldest = (this.#options.now ?? Date.now)() - REMINDER_REACH_MS;
+    const dismissed = new Map([...state.dismissedReminders, ...reminders.map(({ id, at }) => [id, at] as const)].filter(([, at]) => at >= oldest));
+    this.#update(account, (current) => ({ ...current, dismissedReminders: dismissed }));
+    await account.cache.setPreference(DISMISSED_REMINDERS, Object.fromEntries(dismissed));
+    this.#tabs.announce({ type: 'changed', cache: account.cache.name });
   }
 
   /** Records the user's choices for the contact list (5.2), as `#setPreferences` does. */
@@ -1250,6 +1294,7 @@ export class Session {
       });
       const cache = await this.#openCache(credentials.username);
       const { preferences, unkept } = await this.#settlePreferences(cache, discovery.principal.url, preferencesOf(discovery.properties));
+      const dismissedReminders = readDismissed(await cache.preference(DISMISSED_REMINDERS));
       if (attempt.signal.aborted) {
         cache.close();
         return this.#state;
@@ -1290,6 +1335,7 @@ export class Session {
         calendarPreferences: preferences.calendar,
         applicationPreferences: preferences.application,
         preferencesKept: 'server',
+        dismissedReminders,
       });
       void this.#serial(account, () => this.#loadDirectories(account, 'all'));
       void this.refresh();
@@ -1600,12 +1646,14 @@ export class Session {
     const stored = await account.cache.preference(CONTACT_PREFERENCES).catch(() => undefined);
     const calendar = await account.cache.preference(CALENDAR_PREFERENCES).catch(() => undefined);
     const application = await account.cache.preference(APPLICATION_PREFERENCES).catch(() => undefined);
+    const dismissed = await account.cache.preference(DISMISSED_REMINDERS).catch(() => undefined);
     this.#update(account, (state) => ({
       ...state,
       shown: shown ?? state.shown,
       contactPreferences: stored === undefined ? state.contactPreferences : readContactPreferences(stored),
       calendarPreferences: calendar === undefined ? state.calendarPreferences : readCalendarPreferences(calendar),
       applicationPreferences: application === undefined ? state.applicationPreferences : readApplicationPreferences(application),
+      dismissedReminders: dismissed === undefined ? state.dismissedReminders : readDismissed(dismissed),
       revision: state.revision + 1,
     }));
     await this.#serial(account, () => this.#loadDirectories(account, 'all'));
@@ -1668,6 +1716,11 @@ function oneLine(text: string): string {
 }
 
 /** The stored choice of collections, if it is one (7.3). */
+function readDismissed(value: unknown): ReadonlyMap<string, number> {
+  if (typeof value !== 'object' || value === null) return new Map();
+  return new Map(Object.entries(value).filter((entry): entry is [string, number] => typeof entry[1] === 'number'));
+}
+
 function readShown(value: unknown): ReadonlySet<string> | undefined {
   if (!Array.isArray(value) || !value.every((key) => typeof key === 'string')) {
     return undefined;

@@ -257,7 +257,6 @@ export { type EventIssue, type EventStatus, type EventSummary } from './calendar
 export {
   readDetails,
   readRecurrence,
-  type EventAlarm,
   type EventAttachment,
   type EventDetails,
   type EventLink,
@@ -272,7 +271,8 @@ export {
   type CalendarPreferences,
   type CalendarViewName,
 } from './calendar/preferences.js';
-export { EventDirectory, eventEntryOf, type EventEntry, type EventQuery, type EventSearch, type EventsFound, type Occurrence } from './calendar/directory.js';
+export { type EventAlarm } from './calendar/alarms.js';
+export { EventDirectory, eventEntryOf, type EventEntry, type EventQuery, type EventSearch, type EventsFound, type Occurrence, type Reminder, type ReminderQuery } from './calendar/directory.js';
 export {
   emptyDraft,
   eventOperations,
@@ -344,6 +344,7 @@ export {
   isSelectable,
   isShown,
   PROGRESS_INTERVAL_MS,
+  REMINDER_REACH_MS,
   Session,
   SHOWN_COLLECTIONS,
   type ChangeStart,

@@ -8,9 +8,10 @@
 import type { Component, Property } from '../model/content-line.js';
 import { findComponents, findProperties, firstProperty, parameterValues } from '../model/edit.js';
 import { decodeText } from '../model/text.js';
+import { readAlarm, type EventAlarm } from './alarms.js';
 import { parseRule, type RecurrenceRule } from './rule.js';
 import { readCategories, readSummary, type EventSummary } from './series.js';
-import { readDuration, readTime, type DurationValue, type TimeValue } from './values.js';
+import { readTime, type TimeValue } from './values.js';
 
 /** ORGANIZER or ATTENDEE (R-DATA-29). */
 export interface Participant {
@@ -23,15 +24,6 @@ export interface Participant {
   readonly role: string;
   /** CUTYPE, in upper case; INDIVIDUAL when absent (section 3.2.3). */
   readonly type: string;
-}
-
-/** A VALARM (R-DATA-27). */
-export interface EventAlarm {
-  /** ACTION, in upper case: DISPLAY, AUDIO, EMAIL or another. */
-  readonly action: string;
-  readonly trigger:
-    | { readonly kind: 'relative'; readonly to: 'start' | 'end'; readonly offset: DurationValue }
-    | { readonly kind: 'absolute'; readonly at: TimeValue };
 }
 
 export interface EventLink {
@@ -82,19 +74,6 @@ function readParticipant(property: Property): Participant {
     role: parameterOf(property, 'ROLE')?.toUpperCase() ?? 'REQ-PARTICIPANT',
     type: parameterOf(property, 'CUTYPE')?.toUpperCase() ?? 'INDIVIDUAL',
   };
-}
-
-function readAlarm(alarm: Component): EventAlarm | undefined {
-  const trigger = firstProperty(alarm, 'TRIGGER');
-  if (trigger === undefined) return undefined;
-  const action = firstProperty(alarm, 'ACTION')?.value.trim().toUpperCase() ?? '';
-  const offset = readDuration(trigger.value);
-  if (offset !== undefined) {
-    const to = parameterOf(trigger, 'RELATED')?.toUpperCase() === 'END' ? 'end' : 'start';
-    return { action, trigger: { kind: 'relative', to, offset } };
-  }
-  const at = readTime(trigger.value, undefined);
-  return at === undefined ? undefined : { action, trigger: { kind: 'absolute', at } };
 }
 
 export function readRecurrence(event: Component): EventRecurrence | undefined {

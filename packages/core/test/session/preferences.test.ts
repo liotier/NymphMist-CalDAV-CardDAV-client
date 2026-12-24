@@ -19,9 +19,19 @@ const RADICALE = new URL('https://dav.example.org/dav/alice/');
 const BAIKAL = new URL('https://dav.example.org/dav.php/principals/alice/');
 
 const CHOSEN: Preferences = {
-  calendar: { view: 'week', weeks: 6, timeZone: 'Asia/Tokyo', firstDay: 7, weekend: [5, 6], businessFrom: 9, businessTo: 17, hourCycle: 'h12' },
+  calendar: {
+    view: 'week',
+    weeks: 6,
+    timeZone: 'Asia/Tokyo',
+    firstDay: 7,
+    weekend: [5, 6],
+    businessFrom: 9,
+    businessTo: 17,
+    hourCycle: 'h12',
+    background: [hrefKey('https://dav.example.org/dav/alice/holidays/')],
+  },
   contacts: { nameOrder: 'family-first', sortBy: 'given', groupByCompany: true },
-  application: { refreshMinutes: 15 },
+  application: { refreshMinutes: 15, reminders: 'system' },
   shown: new Set([hrefKey('https://dav.example.org/dav/alice/work/'), hrefKey('https://dav.example.org/dav/alice/été 2026/')]),
 };
 
@@ -34,11 +44,13 @@ describe('Preferences as text (R-PROTO-50)', () => {
       'first-day': '7',
       weekend: '5 6',
       'business-hours': '9-17',
+      'background-calendars': 'holidays/',
       clock: 'h12',
       'contact-name-order': 'family-first',
       'contact-sort-by': 'given',
       'contacts-by-company': 'true',
       'refresh-interval': '15',
+      reminders: 'system',
       'shown-collections': '%C3%A9t%C3%A9%202026/ work/',
     });
   });
@@ -102,7 +114,7 @@ describe('Preferences as text (R-PROTO-50)', () => {
   it.each([[undefined], [null], [{ refreshMinutes: 1.5 }], [{ refreshMinutes: -1 }], [{ refreshMinutes: '5' }], [{ refreshMinutes: 100_000 }]])(
     'refreshes every 2 minutes unless told otherwise: %o (R-PROTO-20)',
     (value) => {
-      expect(readApplicationPreferences(value)).toEqual({ refreshMinutes: 2 });
+      expect(readApplicationPreferences(value)).toEqual({ refreshMinutes: 2, reminders: 'page' });
     },
   );
 });

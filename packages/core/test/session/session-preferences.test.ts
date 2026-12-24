@@ -135,7 +135,7 @@ describe('Preferences on the server (R-PROTO-50)', () => {
     const wiped = signedIn((await open(server)).state);
     expect(wiped.calendarPreferences).toEqual({ ...DEFAULT_CALENDAR_PREFERENCES, view: 'week', timeZone: 'Asia/Tokyo' });
     expect(wiped.contactPreferences.sortBy).toBe('given');
-    expect(wiped.applicationPreferences).toEqual({ refreshMinutes: 0 });
+    expect(wiped.applicationPreferences.refreshMinutes).toBe(0);
     expect(wiped.shown).toEqual(new Set([WORK]));
   });
 

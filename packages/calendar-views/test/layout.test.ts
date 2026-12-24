@@ -101,6 +101,14 @@ describe('a week without room for all', () => {
     expect(hidden).toEqual([1, 2, 1, 0, 0, 0, 0]);
   });
 
+  it('leaves out the background first, bars included', () => {
+    const [a, b, c, d] = crowded.map((one) => (one.id === 'd' ? one : { ...one, background: true }));
+    if (a === undefined || b === undefined || c === undefined || d === undefined) throw new Error('Four entries');
+    const { shown, hidden } = fitRow(layOutRow([a, b, c, d], MONDAY, 7), 7, 2);
+    expect(shown.map((s) => s.entry.id)).toEqual(['d']);
+    expect(hidden).toEqual([3, 3, 3, 0, 0, 0, 0]);
+  });
+
   it('says only how many when there is a single lane', () => {
     expect(fitRow(layOutRow(crowded, MONDAY, 7), 7, 1)).toEqual({ shown: [], hidden: [3, 4, 3, 0, 0, 0, 0] });
   });

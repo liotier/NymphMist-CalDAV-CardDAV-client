@@ -57,6 +57,7 @@ Give each view a height: its content scrolls within.
 | `calendar`, `location` | Optional text |
 | `status` | `'tentative'` (dashed edge) or `'cancelled'` (struck through) |
 | `free` | Drawn without a fill |
+| `background` | Paler, and the first to be left out of a day that has no room for all |
 | `notes` | Further lines for the preview and the accessible name; say the status in words here |
 | `movable` | The user may move it, and change its length |
 

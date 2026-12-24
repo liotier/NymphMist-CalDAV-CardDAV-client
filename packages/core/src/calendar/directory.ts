@@ -21,6 +21,7 @@ import { findComponents } from '../model/edit.js';
 import type { StoreChange, StoredObject } from '../sync/store.js';
 import { dayOf, dayOfWall, wallOf, wallToDateTime } from './civil.js';
 import { isForeign } from './edit.js';
+import { alarmsOf } from './reminders.js';
 import { eventSearchText, eventTerms, nearestOccurrences } from './search.js';
 import { isRecurring, occurrencesOf, readEvents, type EventIssue, type EventSeries, type EventSummary, type SeriesOccurrence } from './series.js';
 import { platformZone, ZoneNames, type Zone } from './zones.js';
@@ -95,6 +96,24 @@ export interface EventsFound {
   readonly past: readonly Occurrence[];
   /** How many events these are, each with all its occurrences. */
   readonly events: number;
+}
+
+export interface ReminderQuery {
+  /** The instants between which the alarms ring, in milliseconds since 1970; the second excluded. */
+  readonly from: number;
+  readonly to: number;
+  readonly timeZone: string;
+  /** Calendars whose alarms do not ring, by `hrefKey`. */
+  readonly except?: ReadonlySet<string>;
+}
+
+/** An alarm that rings for an occurrence of an event (5.1). */
+export interface Reminder {
+  /** Names the alarm of the occurrence, as long as neither moves. */
+  readonly id: string;
+  /** When it rings, in milliseconds since 1970. */
+  readonly at: number;
+  readonly occurrence: Occurrence;
 }
 
 const COMPONENTS_BESIDE_EVENTS: readonly string[] = ['VTODO', 'VJOURNAL', 'VFREEBUSY', 'VAVAILABILITY', 'VPOLL'];
@@ -306,6 +325,31 @@ export class EventDirectory {
     const found = { coming: listed(coming), past: listed(past).reverse(), events };
     this.#found = { key, found };
     return found;
+  }
+
+  /**
+   * The alarms that ring between two instants, in the order in which they
+   * do, but for those that the user has already seen in a program that says
+   * so. Two of the same occurrence at the same instant count once.
+   *
+   * @throws RangeError when the platform does not know the zone
+   */
+  reminders({ from, to, timeZone, except }: ReminderQuery): readonly Reminder[] {
+    const display = platformZone(timeZone);
+    const range = { from: Math.ceil(from / 1000), to: Math.ceil(to / 1000), display };
+    const reminders = new Map<string, Reminder>();
+    for (const [collection, entries] of this.#collections) {
+      if (except?.has(collection) === true) continue;
+      for (const entry of entries.values()) {
+        for (const [position, series] of entry.series.entries()) {
+          for (const { at, occurrence } of alarmsOf(series, range)) {
+            const id = `${entry.id}#${String(position)}.${String(occurrence.key)}@${String(at)}`;
+            reminders.set(id, { id, at: at * 1000, occurrence: placedOf(entry, position, series, occurrence, series.issues, display).occurrence });
+          }
+        }
+      }
+    }
+    return [...reminders.values()].sort((a, b) => a.at - b.at || a.occurrence.startsAt - b.occurrence.startsAt || (a.id < b.id ? -1 : 1));
   }
 
   #foldedTexts(entry: EventEntry): readonly string[] {

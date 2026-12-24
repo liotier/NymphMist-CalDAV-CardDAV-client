@@ -16,14 +16,16 @@ Each setting is a dead property ([RFC 4918 section 4](https://www.rfc-editor.org
 | `first-day` | First day of the week, `1` (Monday) to `7` (Sunday) | by region |
 | `weekend` | Days of the weekend, numbered likewise and separated by a space; `none` | by region |
 | `business-hours` | First and last hours of the working day, `8-18`; from `0` to `24`, the first before the last | `8-18` |
+| `background-calendars` | The calendars in the background, as relative references separated by a space | none |
 | `clock` | `h12` or `h23` | by region |
 | `contact-name-order` | `formatted` (as the contact writes it), `given-first` or `family-first` | `formatted` |
 | `contact-sort-by` | `family`, `given` or `display` | `family` |
 | `contacts-by-company` | `true` or `false` | `false` |
 | `refresh-interval` | Minutes between two refreshes, `1` to `1440`; `0` to refresh only on request | `2` |
+| `reminders` | Where the reminders of events are shown: `page`, `system` (in the page and as notifications of the system) or `none` | `page` |
 | `shown-collections` | The calendars and address books shown, as relative references separated by a space; `none` | all of them |
 
-The references of `shown-collections` are relative ([RFC 3986 section 4.2](https://www.rfc-editor.org/rfc/rfc3986#section-4.2)) to the URL of the principal, ending with a slash: `work/` for a calendar beside it, `../../calendars/alice/work/` for one elsewhere on the server. They hold whatever the address and the path under which a proxy presents the server. A collection on another server, which NymphMist does not make today, would be a full URL.
+The references of `shown-collections` and `background-calendars` are relative ([RFC 3986 section 4.2](https://www.rfc-editor.org/rfc/rfc3986#section-4.2)) to the URL of the principal, ending with a slash: `work/` for a calendar beside it, `../../calendars/alice/work/` for one elsewhere on the server. They hold whatever the address and the path under which a proxy presents the server. A collection on another server, which NymphMist does not make today, would be a full URL.
 
 An example, as a request:
 

@@ -60,6 +60,7 @@ export interface Segment {
  * Gives each entry that touches a row of days a lane, the same in all its
  * days: bars first, the longest above, in the first lane free over all
  * their days; then the entries of a single day, by time, in what is left.
+ * Those of the background come after all others, in the same order.
  */
 export function layOutRow(entries: readonly CalendarEntry[], firstDay: number, days: number): Segment[] {
   const bars: Omit<Segment, 'lane'>[] = [];
@@ -80,7 +81,9 @@ export function layOutRow(entries: readonly CalendarEntry[], firstDay: number, d
   bars.sort((a, b) => a.from - b.from || b.to - a.to || compareEntries(a.entry, b.entry));
   single.sort((a, b) => a.from - b.from || compareEntries(a.entry, b.entry));
   const taken = Array.from({ length: days }, () => new Set<number>());
-  return [...bars, ...single].map((segment) => {
+  const inOrder = [...bars, ...single];
+  const behind = ({ entry }: Omit<Segment, 'lane'>): boolean => entry.background === true;
+  return [...inOrder.filter((segment) => !behind(segment)), ...inOrder.filter(behind)].map((segment) => {
     const columns = taken.slice(segment.from, segment.to + 1);
     let lane = 0;
     while (columns.some((column) => column.has(lane))) lane++;

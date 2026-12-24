@@ -88,6 +88,11 @@ export const ENTRY_STYLES = css`
     border-block-color: var(--calendar-color, var(--calendar-accent));
     border-inline-end-color: var(--calendar-color, var(--calendar-accent));
   }
+  .entry.background {
+    border-inline-start-width: 1px;
+    background-color: color-mix(in srgb, var(--calendar-color, var(--calendar-accent)) 8%, Canvas);
+    color: color-mix(in srgb, CanvasText 72%, Canvas);
+  }
   .entry.tentative {
     border-inline-start-style: dashed;
   }
@@ -124,6 +129,9 @@ export const ENTRY_STYLES = css`
   }
   .title {
     font-weight: 600;
+  }
+  .background .title {
+    font-weight: normal;
   }
   .more {
     border: 0;
@@ -291,7 +299,7 @@ export abstract class CalendarView extends LitElement {
       readonly describedBy?: string | undefined;
     },
   ): TemplateResult {
-    const classes = ['entry', ...options.classes, entry.status ?? '', entry.free === true ? 'free' : ''].filter((name) => name !== '').join(' ');
+    const classes = ['entry', ...options.classes, entry.status ?? '', entry.free === true ? 'free' : '', entry.background === true ? 'background' : ''].filter((name) => name !== '').join(' ');
     const visible = options.visible.filter((part) => part !== undefined && part !== '');
     const calendar = visible.includes(entry.calendar) ? undefined : entry.calendar;
     const notes = (entry.notes ?? []).filter((note) => !visible.includes(note));

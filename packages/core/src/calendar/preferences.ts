@@ -21,6 +21,8 @@ export interface CalendarPreferences {
   readonly businessFrom: number;
   readonly businessTo: number;
   readonly hourCycle: 'h12' | 'h23' | undefined;
+  /** The `hrefKey` of the calendars shown in the background, for reference: they stand back, and their alarms do not ring. */
+  readonly background: readonly string[];
 }
 
 /** The local preference that holds the calendar preferences. */
@@ -35,6 +37,7 @@ export const DEFAULT_CALENDAR_PREFERENCES: CalendarPreferences = Object.freeze({
   businessFrom: 8,
   businessTo: 18,
   hourCycle: undefined,
+  background: [],
 });
 
 const VIEWS: readonly unknown[] = ['month', 'weeks', 'week', 'day', 'agenda'];
@@ -55,7 +58,7 @@ export function isTimeZone(name: string): boolean {
 /** Reads stored preferences, falling back to the default for anything missing, unknown or impossible. */
 export function readCalendarPreferences(value: unknown): CalendarPreferences {
   if (typeof value !== 'object' || value === null) return DEFAULT_CALENDAR_PREFERENCES;
-  const { view, weeks, timeZone, firstDay, weekend, businessFrom, businessTo, hourCycle } = value as Record<string, unknown>;
+  const { view, weeks, timeZone, firstDay, weekend, businessFrom, businessTo, hourCycle, background } = value as Record<string, unknown>;
   const from = whole(businessFrom, 0, 23);
   const to = whole(businessTo, 1, 24);
   const hours = from !== undefined && to !== undefined && from < to ? { businessFrom: from, businessTo: to } : {};
@@ -69,5 +72,6 @@ export function readCalendarPreferences(value: unknown): CalendarPreferences {
     firstDay: whole(firstDay, 1, 7),
     weekend: days?.every((day) => day !== undefined) === true ? [...new Set(days)].sort((a, b) => a - b) : undefined,
     hourCycle: hourCycle === 'h12' || hourCycle === 'h23' ? hourCycle : undefined,
+    background: Array.isArray(background) ? [...new Set(background.filter((key) => typeof key === 'string'))].sort() : [],
   };
 }

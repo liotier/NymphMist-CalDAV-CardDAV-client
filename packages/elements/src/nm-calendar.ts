@@ -13,7 +13,7 @@ import {
   type CalendarText,
   type CalendarView,
   daysRange,
-  Formats,
+  type Formats,
   type HourCycle,
   monthRange,
   type Weekday,
@@ -31,7 +31,6 @@ import {
   type EventsFound,
   hrefKey,
   isShown,
-  isTimeZone,
   type Occurrence,
   type PlacedEdit,
   type Session,
@@ -39,7 +38,7 @@ import {
   writtenUrl,
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
-import { browserTimeZone, calendarText, displayLocale, entryOf, hourCycleOf, schedulingText } from './calendar-format.js';
+import { browserTimeZone, calendarText, defaultZone, displayFormats, displayZone, entryOf, hourCycleOf, schedulingText } from './calendar-format.js';
 import { collectionName, sortCollections } from './collection-format.js';
 import { draftZone, newEventTime } from './event-editing.js';
 import { saveExport } from './exporting.js';
@@ -282,6 +281,11 @@ export class NmCalendar extends LitElement implements Operating {
       align-items: center;
       gap: 0.25rem;
     }
+    .hint {
+      flex-basis: 100%;
+      margin: 0;
+      font-size: 0.8125rem;
+    }
     dialog {
       box-sizing: border-box;
       inline-size: min(36rem, 100vw - 2rem);
@@ -495,18 +499,15 @@ export class NmCalendar extends LitElement implements Operating {
     const { timeZone, firstDay, weekend, hourCycle } = preferences;
     const key = [t.locale, region, this.timeZone, timeZone, firstDay, weekend, hourCycle].join(' ');
     if (this.#display?.key !== key) {
-      const defaultZone = this.timeZone !== undefined && isTimeZone(this.timeZone) ? this.timeZone : browserTimeZone();
-      const locale = displayLocale(t.locale, region);
       const regionWeek = weekOf(region);
       const regionCycle = hourCycleOf(region);
-      const cycle = hourCycle ?? regionCycle;
       this.#display = {
         key,
         value: {
-          timeZone: timeZone ?? defaultZone,
-          defaultZone,
-          formats: new Formats(locale, cycle),
-          hourCycle: cycle,
+          timeZone: displayZone(preferences, this.timeZone),
+          defaultZone: defaultZone(this.timeZone),
+          formats: displayFormats(preferences, t, region),
+          hourCycle: hourCycle ?? regionCycle,
           regionCycle,
           firstDay: (firstDay as Weekday | undefined) ?? regionWeek.firstDay,
           weekend: (weekend as readonly Weekday[] | undefined) ?? regionWeek.weekend,
@@ -545,11 +546,12 @@ export class NmCalendar extends LitElement implements Operating {
   #entriesOf(state: SignedIn, range: CalendarRange, timeZone: string, t: Messages): readonly CalendarEntry[] {
     const { session, placing } = this;
     const occurrences = session?.events?.occurrences({ from: range.from, to: range.to, timeZone }) ?? [];
-    const of = [occurrences, state.collections, t, placing];
+    const { background } = state.calendarPreferences;
+    const of = [occurrences, state.collections, t, placing, background];
     if (this.#entries?.of.every((value, index) => value === of[index]) !== true) {
       const calendars = new Map(state.collections.map((collection) => [hrefKey(collection.url), collection]));
       this.#occurrences = occurrences;
-      const value = occurrences.map((occurrence) => entryOf(occurrence, calendars.get(occurrence.collection), t, this.#mayChange(occurrence)));
+      const value = occurrences.map((occurrence) => entryOf(occurrence, calendars.get(occurrence.collection), t, { movable: this.#mayChange(occurrence), background: background.includes(occurrence.collection) }));
       this.#entries = { of, value: placing === undefined ? value : value.map((entry) => (entry.id === placing.id ? { ...entry, ...placing } : entry)) };
     }
     return this.#entries.value;
@@ -565,12 +567,13 @@ export class NmCalendar extends LitElement implements Operating {
 
   #renderResults(state: SignedIn, found: EventsFound, { formats, hourCycle, timeZone }: Display, t: Messages) {
     const { shownResults } = this;
-    const of = [found, state.collections, t, shownResults];
+    const { background } = state.calendarPreferences;
+    const of = [found, state.collections, t, shownResults, background];
     if (this.#results?.of.every((value, index) => value === of[index]) !== true) {
       const calendars = new Map(state.collections.map((collection) => [hrefKey(collection.url), collection]));
       const coming = found.coming.slice(0, shownResults);
       const past = found.past.slice(0, shownResults);
-      const entries = (list: readonly Occurrence[]) => list.map((occurrence) => entryOf(occurrence, calendars.get(occurrence.collection), t));
+      const entries = (list: readonly Occurrence[]) => list.map((occurrence) => entryOf(occurrence, calendars.get(occurrence.collection), t, { background: background.includes(occurrence.collection) }));
       this.#occurrences = [...coming, ...past];
       this.#results = {
         of,
@@ -637,7 +640,7 @@ export class NmCalendar extends LitElement implements Operating {
             </div>` : nothing}
             <details @toggle=${(event: Event) => { this.options = (event.currentTarget as HTMLDetailsElement).open; }}>
               <summary>${t.format('calendar.options')}</summary>
-              ${this.options ? this.#options(t, preferences, display) : nothing}
+              ${this.options ? this.#options(t, state, display) : nothing}
             </details>
             <slot name="toolbar"></slot>
           </div>
@@ -991,6 +994,19 @@ export class NmCalendar extends LitElement implements Operating {
     this.renderRoot.querySelector<HTMLElement>('input[type="search"]')?.focus();
   }
 
+  /**
+   * Shows an event that the host knows of, from a reminder for instance: the
+   * days around it, then the event itself. The host first asks
+   * (`requestLeave`) whether an editor may be left.
+   */
+  async showEvent(occurrence: Occurrence): Promise<void> {
+    this.search = '';
+    this.notice = undefined;
+    await this.updateComplete;
+    await this.#showInCalendar(occurrence);
+    this.opened = occurrence;
+  }
+
   /** From an event found to its place in the calendar. */
   async #showInCalendar({ id, start }: Occurrence): Promise<void> {
     this.#close();
@@ -1340,7 +1356,9 @@ export class NmCalendar extends LitElement implements Operating {
     void this.session?.setCalendarPreferences(change);
   }
 
-  #options(t: Messages, preferences: CalendarPreferences, display: Display) {
+  #options(t: Messages, state: SignedIn, display: Display) {
+    const preferences = state.calendarPreferences;
+    const calendars = sortCollections(state.collections, t.locale).filter((c) => c.kind === 'calendar' && c.eventCalendar && isShown(state.shown, c));
     const { formats, regionWeek, regionCycle, defaultZone } = display;
     const zones = (this.#zones ??= zonesByArea());
     // 5 January 1970 was a Monday.
@@ -1408,6 +1426,23 @@ export class NmCalendar extends LitElement implements Operating {
           (value) => { this.#prefer({ businessTo: Number(value) }); },
         )}
       </fieldset>
+      ${calendars.length === 0
+        ? nothing
+        : html`<fieldset class="background" aria-describedby="background-hint">
+            <legend>${t.format('calendar.option.background')}</legend>
+            ${calendars.map((calendar) => {
+              const key = hrefKey(calendar.url);
+              return html`<label
+                ><input
+                  type="checkbox"
+                  value=${key}
+                  .checked=${preferences.background.includes(key)}
+                  @change=${(event: Event) => { this.#setBackground(preferences, key, (event.target as HTMLInputElement).checked); }}
+                /><span dir="auto">${collectionName(calendar)}</span></label
+              >`;
+            })}
+            <p id="background-hint" class="hint">${t.format('calendar.option.background.hint')}</p>
+          </fieldset>`}
     </div>`;
   }
 
@@ -1422,6 +1457,10 @@ export class NmCalendar extends LitElement implements Operating {
 
   #option(value: string, label: string, selected: boolean) {
     return html`<option value=${value} .selected=${selected}>${label}</option>`;
+  }
+
+  #setBackground({ background }: CalendarPreferences, key: string, behind: boolean): void {
+    this.#prefer({ background: behind ? [...background, key] : background.filter((other) => other !== key) });
   }
 
   /** The weekend of the region is not kept as a choice, so that it goes on following the region. */

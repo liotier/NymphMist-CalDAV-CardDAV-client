@@ -1,0 +1,244 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+import type { Occurrence, Reminder, Session } from '@nymphmist/core';
+import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
+import { repeat } from 'lit/directives/repeat.js';
+import { displayFormats, displayZone, startText } from './calendar-format.js';
+import { Messages } from './i18n/messages.js';
+import { notify } from './platform/notifications.js';
+import { SessionController } from './session-controller.js';
+
+/** `nm-reminder-open`: the occurrence that the user wants to see. */
+export interface ReminderOpenDetail {
+  readonly occurrence: Occurrence;
+}
+
+/**
+ * An alarm that rang this long before the element came is no news: after a
+ * reload, it is shown in the page and not by the system again.
+ */
+const NEWS_MS = 60 * 1000;
+
+const MINUTE_MS = 60 * 1000;
+
+/**
+ * The reminders of events (5.1): the alarms that have rung, for the events
+ * of the calendars shown, until the user dismisses them. They are in the
+ * page, whatever the browser allows; when the user chose so (R-PROTO-50)
+ * and the browser lets this site, the system shows them too, so that they
+ * are seen while the page is not.
+ *
+ * It takes no room without a reminder. New ones are announced to assistive
+ * technologies, and never take the focus.
+ *
+ * @fires nm-reminder-open - the user wants to see the event (`ReminderOpenDetail`)
+ * @fires nm-reminders-done - the user dismissed the last one, which had the focus: the host gives it to something else
+ */
+export class NmReminders extends LitElement {
+  static override properties = {
+    session: { attribute: false },
+    messages: { attribute: false },
+    locale: {},
+    timeZone: { attribute: 'time-zone' },
+    now: { state: true },
+  };
+
+  static override styles = css`
+    :host {
+      display: block;
+    }
+    section {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0.25rem 1.5rem;
+      max-block-size: 40dvh;
+      overflow-y: auto;
+      padding: 0.25rem 0.75rem;
+      border: 2px solid;
+      border-radius: 0.25rem;
+      margin-block-end: 0.5rem;
+    }
+    h2 {
+      font-size: 1rem;
+      margin: 0;
+    }
+    ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    li {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.25rem 0.5rem;
+      padding-block: 0.125rem;
+    }
+    .what {
+      min-inline-size: 0;
+      margin-inline-end: 0.5rem;
+      overflow-wrap: anywhere;
+    }
+    .title {
+      font-weight: bold;
+    }
+    .announced {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  `;
+
+  declare session: Session | undefined;
+  declare messages: Messages | undefined;
+  /** The region whose habits dates and times follow; the browser's by default. */
+  declare locale: string | undefined;
+  /** The zone of the display when the user chose none; the browser's by default. */
+  declare timeZone: string | undefined;
+  /** The minute for which the reminders are shown. */
+  declare now: number;
+
+  readonly #state = new SessionController(this);
+  #english: Messages | undefined;
+  #since = 0;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #reminders: readonly Reminder[] = [];
+  /** Those already announced, with what withdraws them from the system. */
+  readonly #announced = new Map<string, (() => void) | undefined>();
+  /** The texts of the last ones announced. */
+  #news: readonly { readonly id: string; readonly text: string }[] = [];
+
+  constructor() {
+    super();
+    this.now = Date.now();
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.#since = Date.now();
+    this.#tick();
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    this.#withdraw(new Set());
+  }
+
+  /** At each minute of the clock, when alarms ring. After a sleep of the computer, the timer fires at once. */
+  #tick(): void {
+    this.now = Date.now();
+    this.#timer = setTimeout(() => {
+      this.#tick();
+    }, MINUTE_MS - (this.now % MINUTE_MS));
+  }
+
+  #messages(): Messages {
+    return this.messages ?? (this.#english ??= new Messages());
+  }
+
+  protected override willUpdate(changed: PropertyValues<this>): void {
+    super.willUpdate(changed);
+    const { session } = this;
+    const state = this.#state.state;
+    if (session === undefined || state?.status !== 'signed-in') {
+      this.#reminders = [];
+      this.#news = [];
+      this.#withdraw(new Set());
+      return;
+    }
+    const t = this.#messages();
+    const timeZone = displayZone(state.calendarPreferences, this.timeZone);
+    const formats = displayFormats(state.calendarPreferences, t, this.locale);
+    this.#reminders = session.reminders(this.now, timeZone);
+    this.#withdraw(new Set(this.#reminders.map(({ id }) => id)));
+    const fresh = this.#reminders.filter(({ id }) => !this.#announced.has(id));
+    if (fresh.length === 0) return;
+    this.#news = fresh.map(({ id, occurrence }) => ({ id, text: t.format('reminders.news', { title: this.#titleOf(occurrence), when: formats.when(occurrence) }) }));
+    for (const { id, at, occurrence } of fresh) {
+      const system = state.applicationPreferences.reminders === 'system' && at >= this.#since - NEWS_MS;
+      const withdraw = system
+        ? notify({
+            title: this.#titleOf(occurrence),
+            body: [formats.when(occurrence), occurrence.location].filter((line) => line !== '').join('\n'),
+            tag: id,
+            onClick: () => {
+              const reminder = this.#reminders.find((other) => other.id === id);
+              if (reminder !== undefined) this.#open(reminder);
+            },
+          })
+        : undefined;
+      this.#announced.set(id, withdraw);
+    }
+  }
+
+  /** Forgets the reminders that are no longer there: dismissed here or in another tab, or their event changed or is over. */
+  #withdraw(kept: ReadonlySet<string>): void {
+    for (const [id, withdraw] of this.#announced) {
+      if (kept.has(id)) continue;
+      withdraw?.();
+      this.#announced.delete(id);
+    }
+  }
+
+  #titleOf({ summary }: Occurrence): string {
+    return summary === '' ? this.#messages().format('calendar.untitled') : summary;
+  }
+
+  override render() {
+    const state = this.#state.state;
+    if (state?.status !== 'signed-in') return nothing;
+    const t = this.#messages();
+    const formats = displayFormats(state.calendarPreferences, t, this.locale);
+    // A new element for each: a second reminder of the same event reads like the first, and is announced again.
+    return html`<div class="announced" role="alert">${repeat(this.#news, ({ id }) => id, ({ text }) => html`<p>${text}</p>`)}</div>
+      ${this.#reminders.length === 0
+        ? nothing
+        : html`<section aria-labelledby="heading">
+            <h2 id="heading">${t.format('reminders.heading')}</h2>
+            <ul>
+              ${this.#reminders.map((reminder) => {
+                const { occurrence } = reminder;
+                const title = this.#titleOf(occurrence);
+                const details = [formats.when(occurrence), startText(occurrence, this.now, t, formats.locale), occurrence.location].filter((text) => text !== undefined && text !== '');
+                return html`<li>
+                  <div class="what">
+                    <span class="title" dir="auto">${title}</span>
+                    ${details.map((text, index) => html`${index === 0 ? ' ' : ' · '}<span dir="auto">${text}</span>`)}
+                  </div>
+                  <button type="button" class="show" aria-label=${t.format('reminders.show.label', { title })} @click=${() => { this.#open(reminder); }}>${t.format('reminders.show')}</button>
+                  <button type="button" class="dismiss" aria-label=${t.format('reminders.dismiss.label', { title })} @click=${() => { void this.#dismiss([reminder]); }}>
+                    ${t.format('reminders.dismiss')}
+                  </button>
+                </li>`;
+              })}
+            </ul>
+            ${this.#reminders.length === 1
+              ? nothing
+              : html`<button type="button" class="all" @click=${() => { void this.#dismiss(this.#reminders); }}>${t.format('reminders.dismiss.all')}</button>`}
+          </section>`}`;
+  }
+
+  /** An event looked at needs no reminder any more. */
+  #open(reminder: Reminder): void {
+    void this.session?.dismissReminders([reminder]);
+    this.dispatchEvent(new CustomEvent<ReminderOpenDetail>('nm-reminder-open', { detail: { occurrence: reminder.occurrence }, bubbles: true, composed: true }));
+  }
+
+  /** The button that had the focus goes away with its reminder: the next one takes it. */
+  async #dismiss(reminders: readonly Reminder[]): Promise<void> {
+    const position = this.#reminders.findIndex(({ id }) => id === reminders[0]?.id);
+    void this.session?.dismissReminders(reminders);
+    await this.updateComplete;
+    const buttons = [...this.renderRoot.querySelectorAll<HTMLElement>('.dismiss')];
+    const next = buttons[Math.min(position, buttons.length - 1)];
+    if (next === undefined) this.dispatchEvent(new CustomEvent('nm-reminders-done', { bubbles: true, composed: true }));
+    else next.focus();
+  }
+}

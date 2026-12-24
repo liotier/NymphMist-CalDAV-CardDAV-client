@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import type { Session, SignedIn } from '@nymphmist/core';
+import type { ApplicationPreferences, Session, SignedIn } from '@nymphmist/core';
 import { css, html, LitElement, nothing } from 'lit';
 import { formStyles } from './form-styles.js';
 import { Messages } from './i18n/messages.js';
+import { askNotifications, notificationAccess, type NotificationAccess } from './platform/notifications.js';
 import { SessionController } from './session-controller.js';
 
 /** Minutes between two refreshes that are offered (R-PROTO-20); 0 for none but those asked for. */
 const REFRESH_CHOICES: readonly number[] = [1, 2, 5, 10, 15, 30, 60, 0];
+
+const REMINDER_CHOICES: readonly ApplicationPreferences['reminders'][] = ['page', 'system', 'none'];
 
 /**
  * The preferences of the application as a whole, in a dialog that `show()`
@@ -16,11 +19,16 @@ const REFRESH_CHOICES: readonly number[] = [1, 2, 5, 10, 15, 30, 60, 0];
  * where all of them are kept: on the server, or on this browser when the
  * server does not take them (R-PROTO-50). A choice holds at once, without a
  * button to confirm it.
+ *
+ * The reminders of the system need a permission that belongs to the browser,
+ * not to the user's preferences: it is asked for when the user presses a
+ * button, on each browser.
  */
 export class NmPreferences extends LitElement {
   static override properties = {
     session: { attribute: false },
     messages: { attribute: false },
+    access: { state: true },
   };
 
   static override styles = [
@@ -37,12 +45,20 @@ export class NmPreferences extends LitElement {
 
   declare session: Session | undefined;
   declare messages: Messages | undefined;
+  /** Whether this browser lets the site show notifications. */
+  declare access: NotificationAccess;
 
   readonly #state = new SessionController(this);
   #english: Messages | undefined;
 
+  constructor() {
+    super();
+    this.access = notificationAccess();
+  }
+
   /** Opens the dialog; nothing happens unless the session is signed in. */
   show(): void {
+    this.access = notificationAccess();
     const dialog = this.renderRoot.querySelector('dialog');
     if (dialog !== null && !dialog.open) dialog.showModal();
   }
@@ -53,7 +69,7 @@ export class NmPreferences extends LitElement {
     const t = this.messages ?? (this.#english ??= new Messages());
     return html`<dialog aria-labelledby="heading">
       <h2 id="heading">${t.format('preferences.heading')}</h2>
-      ${this.#renderRefresh(t, state)}
+      ${this.#renderRefresh(t, state)} ${this.#renderReminders(t, state)}
       <p class="kept" role="status">${t.format(`preferences.kept.${state.preferencesKept}`)}</p>
       <form method="dialog"><button>${t.format('preferences.close')}</button></form>
     </dialog>`;
@@ -73,6 +89,38 @@ export class NmPreferences extends LitElement {
         )}
       </select></label
     >`;
+  }
+
+  #renderReminders(t: Messages, state: SignedIn) {
+    const { reminders } = state.applicationPreferences;
+    const { access } = this;
+    return html`<label
+        >${t.format('preferences.reminders')}
+        <select class="reminders" aria-describedby="reminders-hint" @change=${this.#remindersChosen}>
+          ${REMINDER_CHOICES.map((choice) => html`<option value=${choice} .selected=${choice === reminders}>${t.format(`preferences.reminders.${choice}`)}</option>`)}
+        </select></label
+      >
+      <p id="reminders-hint" class="hint">${t.format('preferences.reminders.hint')}</p>
+      <div class="access" role="status">
+        ${reminders !== 'system' || access === 'granted'
+          ? nothing
+          : access === 'default'
+            ? html`<p>${t.format('preferences.reminders.ask')}</p>
+                <button type="button" class="allow" @click=${this.#allow}>${t.format('preferences.reminders.allow')}</button>`
+            : html`<p>${t.format(`preferences.reminders.${access}`)}</p>`}
+      </div>`;
+  }
+
+  async #allow(): Promise<void> {
+    this.access = await askNotifications();
+    await this.updateComplete;
+    // The button that had the focus is gone.
+    if (this.access !== 'default') this.renderRoot.querySelector<HTMLElement>('.reminders')?.focus();
+  }
+
+  #remindersChosen(event: Event): void {
+    const reminders = REMINDER_CHOICES.find((choice) => choice === (event.target as HTMLSelectElement).value);
+    if (reminders !== undefined) void this.session?.setApplicationPreferences({ reminders });
   }
 
   #refreshChosen(event: Event): void {

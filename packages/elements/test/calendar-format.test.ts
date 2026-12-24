@@ -7,7 +7,7 @@
 import { Formats } from '@nymphmist/calendar-views';
 import type { CollectionInfo, DraftTime, EventAlarm, Occurrence, RecurrenceRule, Repeat, RepeatPattern } from '@nymphmist/core';
 import { describe, expect, it } from 'vitest';
-import { alarmText, attendeeText, displayLocale, durationText, entryOf, hourCycleOf, recurrenceTexts, repeatTexts, schedulingText } from '../src/calendar-format.js';
+import { alarmText, attendeeText, displayFormats, displayLocale, displayZone, durationText, entryOf, hourCycleOf, recurrenceTexts, repeatTexts, schedulingText, startText } from '../src/calendar-format.js';
 import { Messages } from '../src/index.js';
 
 /** Without the isolates of messages, and with ordinary spaces. */
@@ -182,6 +182,35 @@ describe('Occurrences as the entries of the views (R-ARCH-10)', () => {
   it('prefers the colour of the event, and marks no whole day as free', () => {
     const entry = entryOf({ ...occurrence, color: 'dodgerblue', allDay: true, status: 'confirmed', recurring: false, issues: new Set() }, calendar, t);
     expect(entry).toMatchObject({ color: 'dodgerblue', status: undefined, free: false, notes: [] });
+  });
+});
+
+describe('Reminders (5.1)', () => {
+  const now = Date.parse('2027-03-02T07:45:00Z');
+  const said = (minutes: number, allDay = false) => startText({ allDay, startsAt: now + minutes * 60_000 }, now, t, 'en-GB');
+
+  it.each([
+    [15, 'in 15 minutes'],
+    [0, 'now'],
+    [-5, '5 minutes ago'],
+    [59, 'in 59 minutes'],
+    [90, 'in 2 hours'],
+    [3 * 24 * 60, 'in 3 days'],
+  ])('say that an event %s minutes away starts %s', (minutes, expected) => {
+    expect(said(minutes)).toBe(expected);
+  });
+
+  it('say nothing of when a day starts', () => {
+    expect(said(600, true)).toBeUndefined();
+  });
+
+  it('use the clock and the zone of the calendar', () => {
+    const at = Temporal.PlainDateTime.from('2027-03-02T15:30');
+    expect(displayFormats({ hourCycle: 'h23' }, t, 'en-US').time(at)).toBe('15:30');
+    expect(clean(displayFormats({ hourCycle: undefined }, t, 'en-US').time(at))).toBe('3:30 PM');
+    expect(displayZone({ timeZone: 'Asia/Tokyo' }, 'Europe/Paris')).toBe('Asia/Tokyo');
+    expect(displayZone({ timeZone: undefined }, 'Europe/Paris')).toBe('Europe/Paris');
+    expect(displayZone({ timeZone: undefined }, 'Nowhere/Land')).toBe(new Intl.DateTimeFormat().resolvedOptions().timeZone);
   });
 });
 

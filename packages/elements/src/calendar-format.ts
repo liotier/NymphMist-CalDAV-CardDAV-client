@@ -4,11 +4,13 @@
 // Events in words, and as the entries of the calendar views (R-ARCH-10):
 // the one place where the core's occurrences meet that library.
 
-import type { CalendarEntry, CalendarText, Formats, HourCycle } from '@nymphmist/calendar-views';
+import { type CalendarEntry, type CalendarText, Formats, type HourCycle } from '@nymphmist/calendar-views';
 import {
+  isTimeZone,
   parseRule,
   timeValue,
   writePattern,
+  type CalendarPreferences,
   type CollectionInfo,
   type DraftTime,
   type EventAlarm,
@@ -37,7 +39,12 @@ export function issueTexts(issues: ReadonlySet<EventIssue>, t: Messages): string
 }
 
 /** An occurrence as the views take it. Its own colour, if it has one, replaces that of its calendar (RFC 7986). */
-export function entryOf(occurrence: Occurrence, calendar: CollectionInfo | undefined, t: Messages, movable = false): CalendarEntry {
+export function entryOf(
+  occurrence: Occurrence,
+  calendar: CollectionInfo | undefined,
+  t: Messages,
+  { movable = false, background = false }: { readonly movable?: boolean; readonly background?: boolean } = {},
+): CalendarEntry {
   const { status, transparent, allDay } = occurrence;
   // Whole days are free by default in most programs: nothing worth a mark.
   const free = transparent && !allDay;
@@ -52,6 +59,7 @@ export function entryOf(occurrence: Occurrence, calendar: CollectionInfo | undef
     location: occurrence.location,
     status: status === 'confirmed' ? undefined : status,
     free,
+    background,
     movable,
     notes: [
       ...(occurrence.recurring ? [t.format('calendar.note.repeats')] : []),
@@ -61,6 +69,31 @@ export function entryOf(occurrence: Occurrence, calendar: CollectionInfo | undef
       ...issueTexts(occurrence.issues, t),
     ],
   };
+}
+
+/** The zone in which times are shown (R-DATA-32): that of the user, else of the host, else of the browser. */
+export function displayZone({ timeZone }: Pick<CalendarPreferences, 'timeZone'>, host: string | undefined): string {
+  return timeZone ?? defaultZone(host);
+}
+
+/** The zone of whoever chose none. */
+export function defaultZone(host: string | undefined): string {
+  return host !== undefined && isTimeZone(host) ? host : browserTimeZone();
+}
+
+/** How dates and times are written: in the language of the interface, with the habits of the region and the user's clock. */
+export function displayFormats({ hourCycle }: Pick<CalendarPreferences, 'hourCycle'>, t: Messages, region = navigator.language): Formats {
+  return new Formats(displayLocale(t.locale, region), hourCycle ?? hourCycleOf(region));
+}
+
+/** How long before an event starts, or since it did: "in 10 minutes"; nothing for one that lasts whole days. */
+export function startText({ allDay, startsAt }: Pick<Occurrence, 'allDay' | 'startsAt'>, now: number, t: Messages, locale: string): string | undefined {
+  if (allDay) return undefined;
+  const minutes = Math.round((startsAt - now) / 60_000);
+  if (minutes === 0) return t.format('reminders.now');
+  const [value, unit] =
+    Math.abs(minutes) < 60 ? ([minutes, 'minute'] as const) : Math.abs(minutes) < 24 * 60 ? ([Math.round(minutes / 60), 'hour'] as const) : ([Math.round(minutes / (24 * 60)), 'day'] as const);
+  return new Intl.RelativeTimeFormat(locale).format(value, unit);
 }
 
 /** The words of the views, from our catalogue (R-UX-20). */

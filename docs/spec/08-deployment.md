@@ -102,7 +102,7 @@ Needed only for read-only subscriptions to third-party feeds (R-DATA-61). nginx 
 - **Network**: full web access is assumed - HTTPS to any host, every HTTP method. Environments that filter WebDAV methods or block domains are out of scope.
 - **TLS inspection**: transparent to the application.
 - **Storage wiped on exit**: preferences live on the server (R-PROTO-50), as properties of the user's principal; the cache is rebuilt at sign-in. A proxy or a server that refuses `PROPPATCH` on the principal leaves them on the browser, to be lost with its storage: the "Preferences" dialog says which.
-- **Notifications or service workers blocked by policy**: features degrade without errors.
+- **Notifications blocked by policy**: reminders of events are shown in the page (5.1), and the "Preferences" dialog says that the browser does not let the site show notifications. The application uses no service worker.
 
 ## 8.6 Compose stack
 

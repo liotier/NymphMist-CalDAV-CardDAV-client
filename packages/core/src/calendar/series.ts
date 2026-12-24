@@ -10,6 +10,7 @@
 import type { Component, Property } from '../model/content-line.js';
 import { findComponents, findProperties, firstProperty, parameterValues } from '../model/edit.js';
 import { decodeText, splitValue } from '../model/text.js';
+import { readShownAlarms, type ShownAlarm } from './alarms.js';
 import { DAY_SECONDS, dayOfWall } from './civil.js';
 import { expandRule } from './expand.js';
 import { parseRule, type RecurrenceRule } from './rule.js';
@@ -59,6 +60,8 @@ export interface EventVersion {
   readonly recurrenceId: TimeValue | undefined;
   /** RANGE=THISANDFUTURE: the occurrences after it change with it. */
   readonly andFuture: boolean;
+  /** Those to show the user when their time comes (5.1). */
+  readonly alarms: readonly ShownAlarm[];
 }
 
 interface ExtraDate {
@@ -172,6 +175,7 @@ function readVersion(event: Component, index: number, zones: ObjectZones, issues
     span: readSpan(event, start, zones),
     recurrenceId: timeOf(identifier),
     andFuture: identifier !== undefined && parameterValues(identifier, 'RANGE').some((range) => range.toUpperCase() === 'THISANDFUTURE'),
+    alarms: readShownAlarms(event),
   };
 }
 
