@@ -40,6 +40,7 @@ export {
 export { diagnose, technicalDetail, type Diagnosis } from './diagnosis.js';
 export { cssProperty } from './directives/css-property.js';
 export { en, type MessageKey } from './i18n/en.js';
+export { chooseLanguage, type Language, LANGUAGES, loadMessages } from './i18n/languages.js';
 export { type Catalogue, type MessageArguments, Messages, type MessagesOptions } from './i18n/messages.js';
 export { NmCollectionList } from './nm-collection-list.js';
 export { type ContactSavedDetail, NmContactEditor } from './nm-contact-editor.js';

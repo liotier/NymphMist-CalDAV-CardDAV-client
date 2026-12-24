@@ -9,8 +9,18 @@ import { defineConfig } from 'vitest/config';
 const SERVER_STACK = './test/servers/global-setup.ts';
 const TEMPORAL = './test/temporal.ts';
 
+/**
+ * What the browser driver raises, outside any test, when a page is closed or
+ * reloaded while Chrome holds one of its requests for interception: the
+ * request is gone when chromium-bidi 157 lets it continue, and nothing in it
+ * awaits the answer (NetworkRequest.onRequestPaused). Puppeteer tolerates
+ * the same answer where it asks by itself (HTTPRequest, handleError).
+ */
+const CANCELLED_REQUEST = 'Protocol error (Fetch.continueRequest): Invalid InterceptionId.';
+
 export default defineConfig({
   test: {
+    onUnhandledError: (error) => (error.message === CANCELLED_REQUEST ? false : undefined),
     projects: [
       {
         test: {

@@ -72,7 +72,7 @@ A browser reports a CORS refusal, a TLS failure, a DNS failure and a refused con
 | `feedFetcher` | no | `null` until the feed fetcher exists (M9, 8.4) |
 | `sourceUrl` | yes | An http or https URL, resolved like `dav.base` (R-SIGN-21) |
 | `branding.title` | no | The heading of the application; "NymphMist" by default |
-| `defaults.locale` | no | A BCP 47 language tag, or `null`: its region says how dates are written, when weeks start and which clock is used (5.1), in place of the browser's |
+| `defaults.locale` | no | A BCP 47 language tag, or `null`: its region says how dates are written, when weeks start and which clock is used (5.1), in place of the browser's; its language is that of the interface for users who chose none, if it is offered (R-UX-23). `en-FR` gives English words with the habits of France |
 | `defaults.timeZone` | no | A time zone name known to the browser, or `null`: the zone of the calendar until the user chooses one (R-DATA-32), in place of the browser's |
 | `maps` | no | Where the map links of a contact lead (R-SEC-3). Absent: OpenStreetMap, as above. `null`: no map links |
 | `maps.address` | no | An absolute http or https URL containing `{query}`, replaced by the address on one line; absent or `null`: no map link for addresses |

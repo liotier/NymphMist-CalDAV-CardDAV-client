@@ -44,7 +44,7 @@ Architecture Decision Records: one decision per file, with context, the decision
 | [0012](decisions/0012-licence.md) | AGPL-3.0-or-later, attribution of borrowed code | Accepted |
 | [0013](decisions/0013-content-line-model.md) | Lossless content-line model; ical.js for values and recurrence | Accepted, ical.js superseded by 0018 |
 | [0014](decisions/0014-credentials-for-the-tab-lifetime.md) | Credentials kept for the lifetime of the tab | Accepted |
-| [0015](decisions/0015-messageformat-2-catalogues.md) | Message catalogues in Unicode MessageFormat 2 | Accepted |
+| [0015](decisions/0015-messageformat-2-catalogues.md) | Message catalogues in Unicode MessageFormat 2 | Accepted, amended in M8 |
 | [0016](decisions/0016-vcard-version-negotiation.md) | vCard version asked of the server: 4.0 where advertised | Accepted |
 | [0017](decisions/0017-uid-of-new-vcards.md) | UID of new vCards: a bare UUID, declared as text in 4.0 | Accepted |
 | [0018](decisions/0018-own-recurrence-expansion.md) | Recurrence expanded by our own code, checked against an independent reference | Accepted |
@@ -53,6 +53,10 @@ Architecture Decision Records: one decision per file, with context, the decision
 ## Namespace (`ns/`)
 
 - [Properties](ns/index.md) - the preferences that NymphMist keeps on the server: the page at the address of their XML namespace.
+
+## Translations (`translations/`)
+
+- [Translations](translations/README.md) - the languages of the interface, how to add one, and what InfCloud's translations give to start from.
 
 ## Research (`research/`)
 

@@ -31,7 +31,7 @@ const CHOSEN: Preferences = {
     background: [hrefKey('https://dav.example.org/dav/alice/holidays/')],
   },
   contacts: { nameOrder: 'family-first', sortBy: 'given', groupByCompany: true },
-  application: { refreshMinutes: 15, reminders: 'system' },
+  application: { language: 'pt-BR', refreshMinutes: 15, reminders: 'system' },
   shown: new Set([hrefKey('https://dav.example.org/dav/alice/work/'), hrefKey('https://dav.example.org/dav/alice/été 2026/')]),
 };
 
@@ -49,6 +49,7 @@ describe('Preferences as text (R-PROTO-50)', () => {
       'contact-name-order': 'family-first',
       'contact-sort-by': 'given',
       'contacts-by-company': 'true',
+      language: 'pt-BR',
       'refresh-interval': '15',
       reminders: 'system',
       'shown-collections': '%C3%A9t%C3%A9%202026/ work/',
@@ -98,6 +99,7 @@ describe('Preferences as text (R-PROTO-50)', () => {
   it.each<[string, PreferenceTexts]>([
     ['a view of a later version', { 'calendar-view': 'year' }],
     ['a number that is none', { 'calendar-weeks': '1e1', 'refresh-interval': '', 'first-day': '-1' }],
+    ['a language that is no tag', { language: 'the language of the browser' }],
     ['a zone that nothing knows', { 'time-zone': 'Mars/Olympus' }],
     ['hours in the wrong order', { 'business-hours': '18-8' }],
     ['hours of three parts', { 'business-hours': '8-12-18' }],
@@ -114,7 +116,7 @@ describe('Preferences as text (R-PROTO-50)', () => {
   it.each([[undefined], [null], [{ refreshMinutes: 1.5 }], [{ refreshMinutes: -1 }], [{ refreshMinutes: '5' }], [{ refreshMinutes: 100_000 }]])(
     'refreshes every 2 minutes unless told otherwise: %o (R-PROTO-20)',
     (value) => {
-      expect(readApplicationPreferences(value)).toEqual({ refreshMinutes: 2, reminders: 'page' });
+      expect(readApplicationPreferences(value)).toEqual({ language: undefined, refreshMinutes: 2, reminders: 'page' });
     },
   );
 });

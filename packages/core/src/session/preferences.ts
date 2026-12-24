@@ -18,6 +18,8 @@ import { hrefKey } from '../dav/href.js';
 
 /** The user's choices for the application as a whole. */
 export interface ApplicationPreferences {
+  /** The language of the interface, a BCP 47 tag (R-UX-23); `undefined` for that of the browser. It may be one that this version does not offer. */
+  readonly language: string | undefined;
   /** Minutes between two refreshes (R-PROTO-20); 0 to refresh only when asked. */
   readonly refreshMinutes: number;
   /** Where the reminders of events are shown: in the page, by the system's notifications too, or nowhere. */
@@ -27,15 +29,25 @@ export interface ApplicationPreferences {
 /** The local preference that holds the application preferences. */
 export const APPLICATION_PREFERENCES = 'application-preferences';
 
-export const DEFAULT_APPLICATION_PREFERENCES: ApplicationPreferences = Object.freeze({ refreshMinutes: 2, reminders: 'page' });
+export const DEFAULT_APPLICATION_PREFERENCES: ApplicationPreferences = Object.freeze({ language: undefined, refreshMinutes: 2, reminders: 'page' });
 
 const MOST_MINUTES = 24 * 60;
+
+function languageTag(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  try {
+    return new Intl.Locale(value).toString();
+  } catch {
+    return undefined;
+  }
+}
 
 /** Reads stored preferences, falling back to the default for anything missing or impossible. */
 export function readApplicationPreferences(value: unknown): ApplicationPreferences {
   if (typeof value !== 'object' || value === null) return DEFAULT_APPLICATION_PREFERENCES;
-  const { refreshMinutes, reminders } = value as Record<string, unknown>;
+  const { language, refreshMinutes, reminders } = value as Record<string, unknown>;
   return {
+    language: languageTag(language),
     refreshMinutes:
       typeof refreshMinutes === 'number' && Number.isInteger(refreshMinutes) && refreshMinutes >= 0 && refreshMinutes <= MOST_MINUTES
         ? refreshMinutes
@@ -110,6 +122,7 @@ const SETTINGS = {
     text: ({ contacts }) => String(contacts.groupByCompany),
     values: (text) => ({ contacts: { groupByCompany: text === 'true' } }),
   },
+  language: { text: ({ application }) => application.language, values: (text) => ({ application: { language: text } }) },
   'refresh-interval': {
     text: ({ application }) => String(application.refreshMinutes),
     values: (text) => ({ application: { refreshMinutes: whole(text) } }),

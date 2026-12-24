@@ -72,6 +72,8 @@
 - A view changes in one to ten frames of 60 Hz, the agenda of some 200 occurrences being the slowest in most runs: "without dropped frames" is not met to the letter when changing views. Nothing moves on the screen meanwhile, and about [0.1 s](https://www.nngroup.com/articles/response-times-3-important-limits/) is the limit under which a reaction feels instantaneous (Chrome's own metric calls an interaction good [below 200 ms](https://web.dev/articles/inp)); an effort is left for when someone sees a delay.
 - The application loads 102 KB of compressed JavaScript, half the budget, which a test now checks.
 
+**Measured at M8.** The first screen loads 180 KB of compressed JavaScript, of which 14 KB are the catalogue of a language other than English (R-UX-23). The worker that reads files to import, 22 KB, is loaded when the first file is chosen, and no longer counts. The margin is 10 %: the next large feature must load on demand the parts that few sessions open, the editors and the import dialog first.
+
 ## 9.5 Definition of done for a slice
 
 Requirements cited by identifier in tests; unit, integration and end-to-end tests green in Firefox and Chromium; no CSP violation; accessibility checks green; documentation and decision records updated; no new runtime dependency without justification.

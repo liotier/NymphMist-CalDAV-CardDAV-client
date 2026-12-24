@@ -324,6 +324,8 @@ one {{Exported to {$file}, without {$count} item that cannot be read.}}
 * {{Exported to {$file}, without {$count} items that cannot be read.}}`,
 
   'preferences.heading': 'Preferences',
+  'preferences.language': 'Language',
+  'preferences.language.default': 'By default ({$language})',
   'preferences.refresh': 'Refresh the calendars and contacts',
   'preferences.refresh.every': `.input {$minutes :number}
 .match $minutes
@@ -1115,6 +1117,7 @@ export const EN_EXAMPLES: Readonly<Partial<Record<MessageKey, Readonly<Record<st
   'alarm.after-start': { duration: '15 minutes' },
   'alarm.before-end': { duration: '15 minutes' },
   'alarm.after-end': { duration: '15 minutes' },
+  'preferences.language.default': { language: 'English' },
   'preferences.refresh.every': { minutes: 5 },
   'recurrence.daily': { interval: 2 },
   'recurrence.weekly': { interval: 2 },

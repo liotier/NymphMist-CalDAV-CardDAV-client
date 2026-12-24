@@ -21,6 +21,9 @@ describe('The locale of dates (R-UX-21)', () => {
     ['en', 'en-GB', 'en-GB'],
     ['en', 'fr-FR', 'en-FR'],
     ['en', 'de', 'en-DE'],
+    ['en', 'en-FR', 'en-FR'],
+    // A pair that no browser knows: not American habits all the same.
+    ['en', 'en-IS', 'en-001'],
     ['en', 'not a tag', 'en'],
   ])('writes %s for a browser in %s as %s', (language, preferred, expected) => {
     const locale = displayLocale(language, preferred);
@@ -33,6 +36,9 @@ describe('The locale of dates (R-UX-21)', () => {
     expect(hourCycleOf('en-US')).toBe('h12');
     expect(hourCycleOf('fr-FR')).toBe('h23');
     expect(hourCycleOf('ja-JP')).toBe('h23');
+    // English words, the habits of France and of Iceland.
+    expect(hourCycleOf('en-FR')).toBe('h23');
+    expect(hourCycleOf('en-IS')).toBe('h23');
     // 11 am to 0 pm, and still 12 hours.
     expect(hourCycleOf('en-US-u-hc-h11')).toBe('h12');
   });

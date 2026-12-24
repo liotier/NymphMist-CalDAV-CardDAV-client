@@ -4,6 +4,7 @@
 import type { ApplicationPreferences, Session, SignedIn } from '@nymphmist/core';
 import { css, html, LitElement, nothing } from 'lit';
 import { formStyles } from './form-styles.js';
+import { type Language, LANGUAGES, ownName } from './i18n/languages.js';
 import { Messages } from './i18n/messages.js';
 import { askNotifications, notificationAccess, type NotificationAccess } from './platform/notifications.js';
 import { SessionController } from './session-controller.js';
@@ -28,6 +29,7 @@ export class NmPreferences extends LitElement {
   static override properties = {
     session: { attribute: false },
     messages: { attribute: false },
+    defaultLanguage: { attribute: false },
     access: { state: true },
   };
 
@@ -45,6 +47,8 @@ export class NmPreferences extends LitElement {
 
   declare session: Session | undefined;
   declare messages: Messages | undefined;
+  /** The language of whoever chose none: that of the site or of the browser, which the application knows. */
+  declare defaultLanguage: Language;
   /** Whether this browser lets the site show notifications. */
   declare access: NotificationAccess;
 
@@ -53,6 +57,7 @@ export class NmPreferences extends LitElement {
 
   constructor() {
     super();
+    this.defaultLanguage = 'en';
     this.access = notificationAccess();
   }
 
@@ -69,10 +74,23 @@ export class NmPreferences extends LitElement {
     const t = this.messages ?? (this.#english ??= new Messages());
     return html`<dialog aria-labelledby="heading">
       <h2 id="heading">${t.format('preferences.heading')}</h2>
-      ${this.#renderRefresh(t, state)} ${this.#renderReminders(t, state)}
+      ${this.#renderLanguage(t, state)} ${this.#renderRefresh(t, state)} ${this.#renderReminders(t, state)}
       <p class="kept" role="status">${t.format(`preferences.kept.${state.preferencesKept}`)}</p>
       <form method="dialog"><button>${t.format('preferences.close')}</button></form>
     </dialog>`;
+  }
+
+  /** The languages offered, each by its own name, for whoever does not read the present one. */
+  #renderLanguage(t: Messages, state: SignedIn) {
+    const { language: chosen } = state.applicationPreferences;
+    const languages = LANGUAGES.map((language) => ({ language, name: ownName(language) })).sort((a, b) => a.name.localeCompare(b.name, t.locale));
+    return html`<label
+      >${t.format('preferences.language')}
+      <select class="language" @change=${this.#languageChosen}>
+        <option value="" .selected=${chosen === undefined}>${t.format('preferences.language.default', { language: ownName(this.defaultLanguage) })}</option>
+        ${languages.map(({ language, name }) => html`<option value=${language} lang=${language} .selected=${language === chosen}>${name}</option>`)}
+      </select></label
+    >`;
   }
 
   #renderRefresh(t: Messages, state: SignedIn) {
@@ -121,6 +139,11 @@ export class NmPreferences extends LitElement {
   #remindersChosen(event: Event): void {
     const reminders = REMINDER_CHOICES.find((choice) => choice === (event.target as HTMLSelectElement).value);
     if (reminders !== undefined) void this.session?.setApplicationPreferences({ reminders });
+  }
+
+  #languageChosen(event: Event): void {
+    const { value } = event.target as HTMLSelectElement;
+    void this.session?.setApplicationPreferences({ language: value === '' ? undefined : value });
   }
 
   #refreshChosen(event: Event): void {

@@ -1,6 +1,6 @@
 # 0015 - Message catalogues in Unicode MessageFormat 2
 
-- Status: Accepted
+- Status: Accepted, amended in M8
 - Date: 2026-12-15
 
 ## Context
@@ -32,7 +32,8 @@ Catalogues are written in MessageFormat 2 and formatted with `messageformat` 4.1
 ## Consequences
 
 - The English catalogue is the source and the fallback; it is a TypeScript module, so that message keys are checked at compile time. Each message is parsed by a unit test, and formatted with sample arguments without error.
-- Other languages are loaded at run time as static files (8.1) when they exist (R-UX-23, M8); a message missing or invalid in a translation falls back to English.
+- Other languages are TypeScript modules too, each fetched when it is needed (R-UX-23): the build makes a file of each, which counts in the budget of the first screen for its users alone (9.4). A message missing from one is a compile error, and one that does not compile, or whose arguments differ from the English ones, fails a test. (Amended in M8: they were to be data files read at run time, which nothing would have checked before a user saw them.)
+- A message missing or invalid in the catalogue that an embedding page supplies (R-EMB-5) falls back to English.
 - Only the stable MF2 functions (`:number`, `:integer`, `:string`) are used; dates and times are formatted with `Intl` directly (R-UX-21) until the MF2 date functions are stable.
 - The formatter reports formatting errors through a callback, which the elements pass explicitly: the library's default would log to the console.
-- Translation tools must handle MF2 syntax inside the catalogue's strings; their support is to be checked when translations start (M8).
+- Translation tools must handle MF2 syntax inside the catalogue's strings. The first two translations (M8) needed none: a text editor, the type and the tests. The question comes back with the first translator who asks for one; a tool would need an export to its format and back, which the regular shape of the modules allows.

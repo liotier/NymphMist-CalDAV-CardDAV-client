@@ -121,6 +121,11 @@ function resolved(locale: string): string {
   return new Intl.DateTimeFormat(locale).resolvedOptions().locale;
 }
 
+/** Whether the browser knows the habits of a locale, which it otherwise replaces by those of the language alone: American ones for "en-FR". */
+function isKnown(locale: Intl.Locale): boolean {
+  return locale.region === undefined || new Intl.Locale(resolved(locale.toString())).region === locale.region;
+}
+
 /**
  * The locale to write dates in: the language of the interface with the
  * habits of the user's region. Someone in France reading the interface in
@@ -132,7 +137,7 @@ export function displayLocale(language: string, preferred: string): string {
   const interfaceLocale = new Intl.Locale(language);
   const regional = localeOf(preferred);
   if (regional === undefined) return language;
-  if (regional.language === interfaceLocale.language) return regional.toString();
+  if (regional.language === interfaceLocale.language && isKnown(regional)) return regional.toString();
   const region = regional.maximize().region;
   if (region === undefined) return language;
   const wanted = new Intl.Locale(language, { region }).toString();
@@ -140,9 +145,11 @@ export function displayLocale(language: string, preferred: string): string {
   return interfaceLocale.language === 'en' ? 'en-001' : language;
 }
 
-/** The clock of a locale: 12 or 24 hours. */
+/** The clock of a locale: 12 or 24 hours; that of its region when its language is a foreign one there, as in "en-FR". */
 export function hourCycleOf(preferred: string): HourCycle {
-  const cycle = new Intl.DateTimeFormat(localeOf(preferred)?.toString(), { hour: 'numeric' }).resolvedOptions().hourCycle;
+  const locale = localeOf(preferred);
+  const known = locale?.region === undefined || isKnown(locale) ? locale : new Intl.Locale('und', { region: locale.region }).maximize();
+  const cycle = new Intl.DateTimeFormat(known?.toString(), { hour: 'numeric' }).resolvedOptions().hourCycle;
   return cycle === 'h23' || cycle === 'h24' ? 'h23' : 'h12';
 }
 

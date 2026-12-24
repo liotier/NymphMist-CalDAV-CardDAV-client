@@ -11,6 +11,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import type { Browser, BrowserContext, Page } from 'puppeteer-core';
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it } from 'vitest';
+import { LANGUAGES } from '../../packages/elements/src/i18n/languages.js';
 import { provideManyEvents } from '../servers/many-events.js';
 import { seedAccount } from '../servers/seed.js';
 import { accessibilityProblems } from './accessibility.js';
@@ -307,7 +308,7 @@ describe.each(targets)('$label', (target) => {
   });
 
   it('takes the region and the time zone from the configuration, until the user chooses (7.6, R-UX-21, R-DATA-32)', async () => {
-    const config = { dav: { mode: 'pinned', base: '/dav/' }, sourceUrl: 'https://example.org/source', defaults: { locale: 'fr-FR', timeZone: 'Asia/Tokyo' } };
+    const config = { dav: { mode: 'pinned', base: '/dav/' }, sourceUrl: 'https://example.org/source', defaults: { locale: 'en-FR', timeZone: 'Asia/Tokyo' } };
     const { page } = await openApplication(context, applicationUrl, { prepare: prepare(methods, { config }) });
     await page.setViewport({ width: 1280, height: 820 });
     await submitForm(page, { username: erin.user, password: erin.password });
@@ -661,10 +662,16 @@ describe.each(targets)('$label', (target) => {
 });
 
 it('keeps the JavaScript of the first screen within the budget (9.4)', async () => {
-  const assets = new URL('../../apps/web/dist/assets/', import.meta.url);
-  let size = 0;
-  for (const name of await readdir(assets)) if (name.endsWith('.js')) size += gzipSync(await readFile(new URL(name, assets))).length;
-  console.info(`Compressed JavaScript: ${String(Math.round(size / 1000))} KB.`);
-  expect(size).toBeGreaterThan(10_000);
+  const dist = new URL('../../apps/web/dist/', import.meta.url);
+  const compressed = async (path: string) => gzipSync(await readFile(new URL(path, dist))).length;
+  // What the page names (Vite lists there the static imports too), and a catalogue, of which a user has one: the largest (R-UX-23).
+  // The worker that reads files to import is loaded when the first one is chosen.
+  const named = [...(await readFile(new URL('index.html', dist), 'utf8')).matchAll(/(?:src|href)="\/(assets\/[^"]+\.js)"/gu)].map((match) => match[1] ?? '');
+  const catalogues = (await readdir(new URL('assets/', dist))).filter((name) => LANGUAGES.some((language) => name.startsWith(`${language}-`)));
+  expect(catalogues).toHaveLength(LANGUAGES.length - 1);
+  const catalogue = Math.max(...(await Promise.all(catalogues.map((name) => compressed(`assets/${name}`)))));
+  const size = (await Promise.all(named.map(compressed))).reduce((sum, length) => sum + length, catalogue);
+  console.info(`Compressed JavaScript: ${String(Math.round(size / 1000))} KB, of which ${String(Math.round(catalogue / 1000))} for a catalogue.`);
+  expect(size).toBeGreaterThan(100_000);
   expect(size).toBeLessThan(BUDGET_BYTES);
 });

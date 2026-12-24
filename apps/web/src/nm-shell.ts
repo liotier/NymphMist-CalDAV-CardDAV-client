@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import { DEFAULT_APPLICATION_PREFERENCES, indexedDbCacheProvider, Session, webTabs } from '@nymphmist/core';
-import { type DayChangeDetail, domXmlParser, type MapLinks, Messages, type NmCalendar, type NmContacts, type NmImportDialog, type NmPreferences, type ReminderOpenDetail, SessionController } from '@nymphmist/elements';
+import { chooseLanguage, type DayChangeDetail, domXmlParser, type Language, loadMessages, type MapLinks, Messages, type NmCalendar, type NmContacts, type NmImportDialog, type NmPreferences, type ReminderOpenDetail, SessionController } from '@nymphmist/elements';
 import { css, html, LitElement, nothing } from 'lit';
 import { type AppConfig, type ConfigLoad, DEFAULT_TITLE, loadConfig } from './config.js';
 import { tabCredentialStore } from './credential-store.js';
@@ -52,6 +52,7 @@ export class NmShell extends LitElement {
     forgetting: { state: true },
     dismissed: { state: true },
     section: { state: true },
+    messages: { state: true },
   };
 
   static override styles = css`
@@ -175,7 +176,10 @@ export class NmShell extends LitElement {
   declare dismissed: boolean;
   /** The part of the workspace shown; undefined until signed in. */
   declare section: Section | undefined;
-  readonly #messages = new Messages();
+  /** The words of the interface, in the language chosen (R-UX-23). */
+  declare messages: Messages;
+  /** The language that the interface has, or is about to have. */
+  #language: Language = 'en';
   readonly #session = new SessionController(this);
   /** The triggers that run, and the minutes between their refreshes. */
   #triggers: { readonly minutes: number; readonly stop: () => void } | undefined;
@@ -189,6 +193,7 @@ export class NmShell extends LitElement {
     this.forgetting = undefined;
     this.dismissed = false;
     this.section = undefined;
+    this.messages = new Messages();
   }
 
   override connectedCallback(): void {
@@ -222,6 +227,7 @@ export class NmShell extends LitElement {
       this.#day = undefined;
     }
     this.#followTriggers();
+    if (this.state.kind === 'ready') void this.#speak(this.#wantedLanguage(this.state.config));
   }
 
   protected override updated(): void {
@@ -240,7 +246,10 @@ export class NmShell extends LitElement {
   }
 
   async #start(): Promise<void> {
+    // The words come before the first screen, which is thus not rewritten in another language.
+    const browserLanguage = this.#speak(this.#defaultLanguage());
     const load = await loadConfig((input, init) => fetch(input, init), new URL('config.json', document.baseURI));
+    await Promise.all([browserLanguage, ...(load.kind === 'loaded' ? [this.#speak(this.#defaultLanguage(load.config))] : [])]);
     if (load.kind !== 'loaded') {
       this.state = load;
       return;
@@ -256,6 +265,31 @@ export class NmShell extends LitElement {
     });
     this.state = { kind: 'ready', config: load.config };
     await this.session.resume();
+  }
+
+  /** The language of whoever chose none: that of the site if it names one (7.6), otherwise that of the browser. */
+  #defaultLanguage(config?: AppConfig): Language {
+    return chooseLanguage([...(config?.defaults.locale == null ? [] : [config.defaults.locale]), ...navigator.languages]);
+  }
+
+  #wantedLanguage(config: AppConfig): Language {
+    const state = this.#session.state;
+    const chosen = state?.status === 'signed-in' ? state.applicationPreferences.language : undefined;
+    return chosen === undefined ? this.#defaultLanguage(config) : chooseLanguage([chosen, this.#defaultLanguage(config)]);
+  }
+
+  /** Changes the language of the interface; it stays as it was when the catalogue cannot be fetched. */
+  async #speak(language: Language): Promise<void> {
+    if (language === this.#language) return;
+    this.#language = language;
+    try {
+      const messages = await loadMessages(language);
+      if (this.#language !== language) return;
+      this.messages = messages;
+      document.documentElement.lang = language;
+    } catch {
+      // The site was upgraded since this page was loaded, or the network failed: another language is better than no word.
+    }
   }
 
   /** Refreshes at the interval that the user chose (R-PROTO-20); 0 is for whoever refreshes by hand. */
@@ -312,7 +346,7 @@ export class NmShell extends LitElement {
       </header>
       <nm-reminders
         .session=${this.session}
-        .messages=${this.#messages}
+        .messages=${this.messages}
         .locale=${config?.defaults.locale ?? undefined}
         .timeZone=${config?.defaults.timeZone ?? undefined}
         @nm-reminder-open=${this.#showReminded}
@@ -322,13 +356,13 @@ export class NmShell extends LitElement {
       <footer>
         ${config === undefined
           ? nothing
-          : html`<p><nm-source-link source-url=${config.sourceUrl.href} .messages=${this.#messages}></nm-source-link></p>`}
+          : html`<p><nm-source-link source-url=${config.sourceUrl.href} .messages=${this.messages}></nm-source-link></p>`}
       </footer>
     `;
   }
 
   #renderMain() {
-    const t = this.#messages;
+    const t = this.messages;
     switch (this.state.kind) {
       case 'starting':
         return nothing;
@@ -347,7 +381,7 @@ export class NmShell extends LitElement {
                 .locale=${this.state.config.defaults.locale ?? undefined}
                 .timeZone=${this.state.config.defaults.timeZone ?? undefined}
               ></nm-import-dialog>
-              <nm-preferences .session=${this.session} .messages=${t}></nm-preferences>
+              <nm-preferences .session=${this.session} .messages=${t} .defaultLanguage=${this.#defaultLanguage(this.state.config)}></nm-preferences>
             `
           : html`
               <nm-sign-in .session=${this.session} .messages=${t}></nm-sign-in>
@@ -368,7 +402,7 @@ export class NmShell extends LitElement {
   }
 
   #renderCalendar({ defaults }: AppConfig) {
-    const t = this.#messages;
+    const t = this.messages;
     return html`<nm-calendar
       .session=${this.session}
       .messages=${t}
@@ -385,7 +419,7 @@ export class NmShell extends LitElement {
   }
 
   #renderContacts(config: AppConfig) {
-    const t = this.#messages;
+    const t = this.messages;
     return html`
       <nm-sync-status
         .session=${this.session}
@@ -422,7 +456,7 @@ export class NmShell extends LitElement {
 
   #renderSections() {
     if (!this.#workspace()) return nothing;
-    const t = this.#messages;
+    const t = this.messages;
     return html`<nav aria-label=${t.format('shell.sections')}>
       ${SECTIONS.map(
         (section) =>
@@ -458,7 +492,7 @@ export class NmShell extends LitElement {
     if (state?.status !== 'signed-in') {
       return nothing;
     }
-    const t = this.#messages;
+    const t = this.messages;
     return html`
       <div class="account">
         <span
@@ -478,7 +512,7 @@ export class NmShell extends LitElement {
   }
 
   #renderForget() {
-    const t = this.#messages;
+    const t = this.messages;
     return html`
       <section class="forget">
         <button type="button" ?disabled=${this.forgetting === 'running'} @click=${this.#forget} aria-describedby="forget-hint">
@@ -524,7 +558,7 @@ export class NmShell extends LitElement {
   }
 
   #renderConfigDetail(failure: Exclude<ConfigLoad, { kind: 'loaded' }>) {
-    const t = this.#messages;
+    const t = this.messages;
     const url = failure.url.href;
     switch (failure.kind) {
       case 'unreachable':

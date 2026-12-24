@@ -21,6 +21,7 @@ Each setting is a dead property ([RFC 4918 section 4](https://www.rfc-editor.org
 | `contact-name-order` | `formatted` (as the contact writes it), `given-first` or `family-first` | `formatted` |
 | `contact-sort-by` | `family`, `given` or `display` | `family` |
 | `contacts-by-company` | `true` or `false` | `false` |
+| `language` | Language of the interface, a [BCP 47](https://www.rfc-editor.org/info/bcp47) tag such as `fr` | that of the browser |
 | `refresh-interval` | Minutes between two refreshes, `1` to `1440`; `0` to refresh only on request | `2` |
 | `reminders` | Where the reminders of events are shown: `page`, `system` (in the page and as notifications of the system) or `none` | `page` |
 | `shown-collections` | The calendars and address books shown, as relative references separated by a space; `none` | all of them |
