@@ -82,6 +82,7 @@ export class NmImportDialog extends LitElement {
     notify: { state: true },
     schedules: { state: true },
     shown: { state: true },
+    shownSkipped: { state: true },
   };
 
   static override styles = css`
@@ -205,6 +206,8 @@ export class NmImportDialog extends LitElement {
   declare schedules: boolean | undefined;
   /** How many items the list shows. */
   declare shown: number;
+  /** How many of those left out the other list shows. */
+  declare shownSkipped: number;
 
   readonly #state = new SessionController(this);
   #english: Messages | undefined;
@@ -225,6 +228,7 @@ export class NmImportDialog extends LitElement {
     this.notify = false;
     this.schedules = undefined;
     this.shown = SHOWN_ITEMS;
+    this.shownSkipped = SHOWN_ITEMS;
   }
 
   /** Opens the dialog, unless it is open. */
@@ -364,6 +368,7 @@ export class NmImportDialog extends LitElement {
     this.policy = 'skip';
     this.notify = false;
     this.shown = SHOWN_ITEMS;
+    this.shownSkipped = SHOWN_ITEMS;
     this.target = target && hrefKey(target.url);
     if (file.items.some((item) => item.notified !== undefined)) void this.#askSchedules();
     void this.#compare(file);
@@ -503,7 +508,6 @@ export class NmImportDialog extends LitElement {
   #list(t: Messages, file: ReadFile, plan: ImportPlan | undefined) {
     const { items, kind } = file;
     const when = kind === 'calendar' ? this.#timeFormat(t) : undefined;
-    const left = items.length - this.shown;
     // Focusable, so that the keyboard can scroll it in every browser.
     return html`<div class="list" role="region" tabindex="0" aria-labelledby="list-caption">
       <table>
@@ -530,18 +534,12 @@ export class NmImportDialog extends LitElement {
           )}
         </tbody>
       </table>
-      ${left > 0
-        ? html`<button
-            type="button"
-            class="more"
-            @click=${() => {
-              this.shown += SHOWN_ITEMS;
-            }}
-          >
-            ${t.format('import.more', { count: left })}
-          </button>`
-        : nothing}
+      ${this.#more(t, items.length - this.shown, () => (this.shown += SHOWN_ITEMS))}
     </div>`;
+  }
+
+  #more(t: Messages, left: number, show: () => void) {
+    return left > 0 ? html`<button type="button" class="more" @click=${show}>${t.format('import.more', { count: left })}</button>` : nothing;
   }
 
   /** What is not imported, with the reason and where it is in the file (R-DATA-43). */
@@ -560,7 +558,7 @@ export class NmImportDialog extends LitElement {
             </tr>
           </thead>
           <tbody>
-            ${skipped.slice(0, SHOWN_ITEMS).map(
+            ${skipped.slice(0, this.shownSkipped).map(
               (item) =>
                 html`<tr>
                   <td class="number">${item.line}</td>
@@ -570,6 +568,7 @@ export class NmImportDialog extends LitElement {
             )}
           </tbody>
         </table>
+        ${this.#more(t, skipped.length - this.shownSkipped, () => (this.shownSkipped += SHOWN_ITEMS))}
       </div>
     </details>`;
   }

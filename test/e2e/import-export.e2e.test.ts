@@ -206,6 +206,18 @@ describe.each(targets)('$label', (target) => {
     await pressImport(page, 'other-file');
     await giveAnother(page, await made('letter.txt', 'Dear Gina,\r\n'));
     await importText(page, 'This file holds neither events nor contacts: letter.txt.');
+
+    // Tasks alone: nothing to import, and each is listed.
+    const tasks = Array.from({ length: 120 }, (_, index) => ['BEGIN:VTODO', `UID:${String(index)}`, `SUMMARY:Task ${String(index)}`, 'END:VTODO']);
+    await giveAnother(page, await made('tasks.ics', calendar(...tasks)));
+    await importText(page, '120 items of the file are left out');
+    await importText(page, 'Nothing to import');
+    expect(await rows(page, '.skipped table')).toHaveLength(100);
+    await page.evaluate(() => {
+      document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-import-dialog')?.shadowRoot?.querySelector('details.skipped')?.setAttribute('open', '');
+    });
+    await pressImport(page, 'more');
+    expect((await rows(page, '.skipped table')).at(-1)).toEqual(['480', 'Task 119', 'A task: only events are imported']);
     await pressImport(page, 'cancel');
     await importClosed(page);
     expect(await focused(page)).toBe('button Import…');
