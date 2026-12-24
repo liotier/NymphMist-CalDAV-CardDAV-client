@@ -119,7 +119,7 @@ export class NmContactView extends LitElement {
       margin: 0;
     }
     dt {
-      color: GrayText;
+      color: color-mix(in srgb, CanvasText 70%, Canvas);
     }
     dd {
       margin: 0;

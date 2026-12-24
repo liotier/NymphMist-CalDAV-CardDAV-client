@@ -684,23 +684,24 @@ export class Session {
   }
 
   /**
-   * Reads the event of an occurrence from the cache to edit, delete, copy or
-   * move it, or says why it cannot be changed.
+   * Reads the event of an occurrence from the cache to edit, delete or move
+   * it, or says why it cannot be changed. For a `copy` it is only read, which
+   * any event that can be read allows.
    */
-  async startEventChange(occurrence: Pick<Occurrence, 'collection' | 'resource' | 'uid' | 'original'>): Promise<EventChangeStart> {
+  async startEventChange(occurrence: Pick<Occurrence, 'collection' | 'resource' | 'uid' | 'original'>, use: 'change' | 'copy' = 'change'): Promise<EventChangeStart> {
     const refused = (reason: Extract<EventChangeStart, { status: 'refused' }>['reason']): EventChangeStart => ({ status: 'refused', reason });
     const { collection, resource, uid, original } = occurrence;
     const object = await this.#account?.cache.object(collection, resource);
     if (object === undefined) return refused('missing');
-    if (!this.canWrite(collection)) return refused('read-only');
-    if (object.etag === '') return refused('stale');
+    if (use === 'change' && !this.canWrite(collection)) return refused('read-only');
+    if (use === 'change' && object.etag === '') return refused('stale');
     let calendar: Component;
     try {
       calendar = parseComponent(object.text);
     } catch {
       return refused('unreadable');
     }
-    if (isForeign(calendar)) return refused('foreign');
+    if (use === 'change' && isForeign(calendar)) return refused('foreign');
     const context = this.#eventWrite();
     // The object may have changed since the occurrence was computed.
     const scopes = editScopes(calendar, uid, original, context.names).filter((scope) => openDraft(calendar, { uid, original, scope }, context) !== undefined);

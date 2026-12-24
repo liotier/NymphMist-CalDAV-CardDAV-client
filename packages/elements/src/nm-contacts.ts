@@ -2,7 +2,6 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import {
-  DavError,
   displayName,
   groupKey,
   hrefKey,
@@ -16,12 +15,10 @@ import {
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { collectionName } from './collection-format.js';
 import type { MapLinks } from './contact-format.js';
-import { diagnose, technicalDetail } from './diagnosis.js';
-import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
 import type { ContactSavedDetail, NmContactEditor } from './nm-contact-editor.js';
 import type { ContactSelectDetail } from './nm-contact-list.js';
-import { PROGRESS_DELAY_MS } from './nm-sign-in.js';
+import { noticePanel, noticeStyles, operate, type Notice } from './operation.js';
 import { SessionController } from './session-controller.js';
 
 const NAME_ORDERS: readonly NameOrder[] = ['formatted', 'given-first', 'family-first'];
@@ -29,8 +26,6 @@ const NAME_ORDERS: readonly NameOrder[] = ['formatted', 'given-first', 'family-f
 /** What the contact pane shows. */
 type Mode = { readonly kind: 'view' } | { readonly kind: 'edit'; readonly id: string } | { readonly kind: 'new'; readonly collection: string };
 
-/** A message about the last action, read out politely, or as an alert with the failure's details. */
-type Notice = { readonly message: MessageKey; readonly args?: Readonly<Record<string, string>>; readonly error?: DavError; readonly alert: boolean };
 const SORT_ORDERS: readonly SortOrder[] = ['family', 'given', 'display'];
 
 /**
@@ -69,7 +64,7 @@ export class NmContacts extends LitElement {
     working: { state: true },
   };
 
-  static override styles = css`
+  static override styles = [noticeStyles, css`
     :host {
       display: block;
       container: nm-contacts / inline-size;
@@ -134,14 +129,6 @@ export class NmContacts extends LitElement {
       gap: 0.5rem;
       margin-block-end: 0.5rem;
     }
-    .notice p {
-      margin-block: 0 0.5rem;
-    }
-    .notice[data-alert] {
-      border: 1px solid;
-      padding: 0.5rem 0.5rem 0;
-      margin-block-end: 0.5rem;
-    }
     dialog {
       max-inline-size: min(36rem, 90vw);
     }
@@ -165,7 +152,7 @@ export class NmContacts extends LitElement {
         margin-block-end: 0.5rem;
       }
     }
-  `;
+  `];
 
   declare session: Session | undefined;
   declare messages: Messages | undefined;
@@ -294,7 +281,7 @@ export class NmContacts extends LitElement {
           </div>
         </details>
       </div>
-      ${this.#noticePanel(t)}
+      ${noticePanel(t, this)}
       <div class="panes" data-pane=${this.pane}>
         <nm-contact-list
           .session=${this.session}
@@ -322,24 +309,6 @@ export class NmContacts extends LitElement {
     if (entry !== undefined && session.canWrite(entry.collection)) return entry.collection;
     const book = state.collections.find((c) => c.kind === 'addressbook' && isShown(state.shown, c) && session.canWrite(hrefKey(c.url)));
     return book === undefined ? undefined : hrefKey(book.url);
-  }
-
-  #noticePanel(t: Messages) {
-    const notice = this.notice;
-    const working = this.working === 'shown' ? html`<p role="status">${t.format('contacts.working')}</p>` : nothing;
-    if (notice === undefined) return html`<div class="notice" role="status">${working}</div>`;
-    const error = notice.error;
-    return html`<div class="notice" role=${notice.alert ? 'alert' : 'status'} ?data-alert=${notice.alert}>
-      <p>${t.format(notice.message, notice.args ?? {})}</p>
-      ${error === undefined
-        ? nothing
-        : html`<p>${t.format(diagnose(error).advice)}</p>
-            <details>
-              <summary>${t.format('common.details')}</summary>
-              ${technicalDetail(error, t).map((line) => html`<p>${line}</p>`)}
-            </details>`}
-      ${working}
-    </div>`;
   }
 
   #viewPane(t: Messages) {
@@ -549,7 +518,7 @@ export class NmContacts extends LitElement {
       if (chosen.has(group.id) !== member) changes.push({ group: group.name, member: !member });
     }
     if (added !== '') changes.push({ group: added, member: true });
-    await this.#run(async () => {
+    await operate(this, async () => {
       for (const change of changes) {
         if ((await session.setMembership(id, change.group, change.member)).status === 'gone') {
           this.notice = { message: 'contacts.gone', alert: true };
@@ -567,7 +536,7 @@ export class NmContacts extends LitElement {
     if (session === undefined || id === undefined) return;
     const name = this.#nameOf(id);
     this.notice = undefined;
-    await this.#run(async () => {
+    await operate(this, async () => {
       const outcome = await session.setMembership(id, group, false);
       this.notice = outcome.status === 'gone' ? { message: 'contacts.gone', alert: true } : { message: 'contacts.groups.removed', args: { name, group }, alert: false };
     });
@@ -590,34 +559,13 @@ export class NmContacts extends LitElement {
     this.moving = undefined;
   }
 
-  /**
-   * Runs a deletion or a move: the progress shows after a while (5.4), and a
-   * failure becomes a notice with its details (7.4); `failed` may name it
-   * better.
-   */
-  async #run(task: () => Promise<void>, failed?: (failure: DavError) => Notice | undefined): Promise<void> {
-    this.working = 'quiet';
-    const timer = setTimeout(() => {
-      if (this.working === 'quiet') this.working = 'shown';
-    }, PROGRESS_DELAY_MS);
-    try {
-      await task();
-    } catch (error) {
-      const failure = error instanceof DavError ? error : new DavError('unexpected-response', String(error), { cause: error });
-      this.notice = failed?.(failure) ?? { message: diagnose(failure).message, error: failure, alert: true };
-    } finally {
-      clearTimeout(timer);
-      this.working = 'no';
-    }
-  }
-
   async #delete(): Promise<void> {
     const session = this.session;
     const id = this.selected;
     this.deleting = false;
     if (session === undefined || id === undefined) return;
     const name = this.#nameOf(id);
-    await this.#run(async () => {
+    await operate(this, async () => {
       const start = await session.startChange(id);
       if (start.status === 'refused') {
         this.notice = { message: `editor.refused.${start.reason}`, alert: true };
@@ -644,7 +592,8 @@ export class NmContacts extends LitElement {
     if (session === undefined || id === undefined || target === undefined) return;
     const name = this.#nameOf(id);
     const targetName = this.#bookName(target);
-    await this.#run(
+    await operate(
+      this,
       async () => {
         const start = await session.startChange(id);
         if (start.status === 'refused') {

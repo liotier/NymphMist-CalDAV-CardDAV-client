@@ -24,8 +24,9 @@ type Loaded =
 /**
  * One occurrence of an event, read in full from the session's cache (5.1):
  * its dates in the zone of the display, its repetition in words, its place,
- * people, reminders and description. It is read-only: nothing here offers
- * to edit (5.4), and a task never comes here (R-DATA-20).
+ * people, reminders and description. It only shows: what can
+ * be done with the event is offered around it, by `nm-calendar`, and a task
+ * never comes here (R-DATA-20).
  *
  * Web and e-mail addresses are links, built only with the schemes of
  * R-SEC-3; a click first dispatches `nm-open-url` or `nm-compose-mail`

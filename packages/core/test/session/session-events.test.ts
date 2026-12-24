@@ -127,6 +127,23 @@ describe('Session.startEventChange', () => {
     // Until the refresh, which the save started, has read it.
     expect(await session.startEventChange(find('meeting'))).toEqual({ status: 'refused', reason: 'stale' });
   });
+
+  it('lets an event be copied where it cannot be written, the copy going elsewhere alone (5.1, R-DATA-22)', async () => {
+    const { session, server, requests, shown, find } = await ready();
+    const [theirs, mixed] = [server.objects.get(`${HOME}shared/theirs.ics`), server.objects.get(`${HOME}work/mixed.ics`)];
+    for (const uid of ['theirs', 'mixed']) {
+      const start = await session.startEventChange(find(uid), 'copy');
+      if (start.status !== 'ready') throw new Error(start.reason);
+      const { object, original } = start.change;
+      const draft = session.openEvent(start.change, 'all');
+      if (draft === undefined) throw new Error('Nothing to copy');
+      const resource = await session.createEvent(OTHER, draft, { object, target: { uid, original, scope: 'all' } });
+      expect(server.objects.get(new URL(resource, BASE).pathname)?.text).not.toContain('VTODO');
+    }
+    expect(shown(OTHER).toSorted()).toEqual(['5 Mixed', '5 Theirs']);
+    expect(requests.filter(({ method }) => WRITES.has(method)).map(({ url }) => new URL(url).pathname.startsWith(`${HOME}other/`))).toEqual([true, true]);
+    expect([server.objects.get(`${HOME}shared/theirs.ics`), server.objects.get(`${HOME}work/mixed.ics`)]).toEqual([theirs, mixed]);
+  });
 });
 
 describe('writes of events', () => {

@@ -213,6 +213,16 @@ export abstract class CalendarView extends LitElement {
     target.focus();
   }
 
+  /**
+   * Gives the focus to an entry, for instance once the host has closed what
+   * the entry opened. Returns false when the view does not show it.
+   */
+  focusEntry(id: string): boolean {
+    const target = [...this.renderRoot.querySelectorAll<HTMLElement>('[data-entry]')].find((element) => element.dataset['entry'] === id);
+    target?.focus();
+    return target !== undefined;
+  }
+
   protected get formats(): Formats {
     return (this.#formats ??= new Formats(this.locale ?? navigator.language, this.hourCycle));
   }

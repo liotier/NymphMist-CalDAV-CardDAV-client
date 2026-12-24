@@ -75,6 +75,8 @@ Common properties: `entries`, `day` (the chosen day), `locale`, `hourCycle` (`'h
 
 Events bubble and cross shadow roots.
 
+The views have one method, `focusEntry(id)`: it gives the focus to the button of an entry, for a host that closes what the entry opened, and returns false when the view does not show it.
+
 ### Styles
 
 | Custom property | |

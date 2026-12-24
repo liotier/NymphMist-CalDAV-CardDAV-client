@@ -5,9 +5,9 @@
 // interface, recurrence rules, reminders, and the entries given to the views.
 
 import { Formats } from '@nymphmist/calendar-views';
-import type { CollectionInfo, EventAlarm, Occurrence, RecurrenceRule } from '@nymphmist/core';
+import type { CollectionInfo, DraftTime, EventAlarm, Occurrence, RecurrenceRule, Repeat, RepeatPattern } from '@nymphmist/core';
 import { describe, expect, it } from 'vitest';
-import { alarmText, attendeeText, displayLocale, durationText, entryOf, hourCycleOf, recurrenceTexts } from '../src/calendar-format.js';
+import { alarmText, attendeeText, displayLocale, durationText, entryOf, hourCycleOf, recurrenceTexts, repeatTexts, schedulingText } from '../src/calendar-format.js';
 import { Messages } from '../src/index.js';
 
 /** Without the isolates of messages, and with ordinary spaces. */
@@ -73,6 +73,9 @@ describe('Recurrence in words', () => {
     [{ frequency: 'MONTHLY', byDay: [{ weekday: 1, ordinal: 5 }] }, ['Every month, on the fifth Tuesday, when there is one']],
     [{ frequency: 'YEARLY' }, ['Every year']],
     [{ frequency: 'YEARLY', byMonth: ['3'], byMonthDay: [4] }, ['Every year']],
+    [{ frequency: 'YEARLY', byMonth: ['11'], byDay: [{ weekday: 3, ordinal: 4 }] }, ['Every year, on the fourth Thursday of November']],
+    [{ frequency: 'YEARLY', interval: 2, byMonth: ['5'], byDay: [{ weekday: 0, ordinal: -1 }] }, ['Every 2 years, on the last Monday of May']],
+    [{ frequency: 'MONTHLY', byMonthDay: [-1] }, ['Every month, on the last day']],
   ])('says %j', (rule, expected) => {
     expect(words(rule)).toEqual(expected);
   });
@@ -95,10 +98,13 @@ describe('Recurrence in words', () => {
     { frequency: 'DAILY', byMonth: ['1'] },
     { frequency: 'MONTHLY', byDay: [{ weekday: 0, ordinal: 0 }], bySetPosition: [-1] },
     { frequency: 'MONTHLY', byDay: [{ weekday: 0, ordinal: 0 }] },
-    { frequency: 'MONTHLY', byMonthDay: [-1] },
+    { frequency: 'MONTHLY', byMonthDay: [-2] },
     { frequency: 'MONTHLY', byMonthDay: [1, 15] },
     { frequency: 'YEARLY', byMonth: ['1', '7'], byMonthDay: [1] },
     { frequency: 'YEARLY', byWeekNumber: [20] },
+    { frequency: 'YEARLY', byDay: [{ weekday: 3, ordinal: 4 }] },
+    { frequency: 'YEARLY', byMonth: ['11'], byDay: [{ weekday: 3, ordinal: 4 }], bySetPosition: [1] },
+    { frequency: 'YEARLY', byMonth: ['5L'], byDay: [{ weekday: 3, ordinal: 4 }] },
     { frequency: 'YEARLY', calendar: 'chinese' },
   ])('does not put into words what it would get wrong: %j', (rule) => {
     expect(words(rule)).toEqual([OTHER]);
@@ -176,5 +182,39 @@ describe('Occurrences as the entries of the views (R-ARCH-10)', () => {
   it('prefers the colour of the event, and marks no whole day as free', () => {
     const entry = entryOf({ ...occurrence, color: 'dodgerblue', allDay: true, status: 'confirmed', recurring: false, issues: new Set() }, calendar, t);
     expect(entry).toMatchObject({ color: 'dodgerblue', status: undefined, free: false, notes: [] });
+  });
+});
+
+describe('What the event editor says (M6)', () => {
+  const at = (text: string) => Temporal.PlainDateTime.from(text);
+  const time: DraftTime = { allDay: false, start: at('2027-11-25T09:00'), end: at('2027-11-25T10:00'), startZone: { type: 'zoned', tzid: 'Pacific/Kiritimati' }, endZone: { type: 'utc' } };
+  const pattern: RepeatPattern = { frequency: 'WEEKLY', interval: 1, weekdays: [3], weekStart: 0, on: 'date', end: { type: 'never' } };
+  const said = (repeat: Repeat, when = time) => repeatTexts(repeat, when, t, formats).map(clean);
+
+  it('a repetition, as the view of the event will say it', () => {
+    expect(said({ type: 'none' })).toEqual(['Does not repeat']);
+    expect(said({ type: 'custom', text: 'FREQ=HOURLY' })).toEqual([clean(t.format('recurrence.other'))]);
+    expect(said({ type: 'pattern', pattern: { ...pattern, weekdays: [0, 3], end: { type: 'count', count: 5 } } })).toEqual(['Every week, on Monday, Thursday', '5 times']);
+    expect(said({ type: 'pattern', pattern: { ...pattern, frequency: 'YEARLY', weekdays: [], on: 'weekday' } })).toEqual(['Every year, on the fourth Thursday of November']);
+    expect(said({ type: 'pattern', pattern: { ...pattern, frequency: 'YEARLY', weekdays: [] } })).toEqual(['Every year']);
+  });
+
+  it('the last day of a repetition, whatever the zone of the event', () => {
+    const until: Repeat = { type: 'pattern', pattern: { ...pattern, end: { type: 'until', day: Temporal.PlainDate.from('2027-12-31') } } };
+    expect(said(until)[1]).toMatch(/^Until Friday,? 31 December 2027$/u);
+    const whole: DraftTime = { allDay: true, start: at('2027-11-25T00:00'), end: at('2027-11-26T00:00'), startZone: { type: 'floating' }, endZone: { type: 'floating' } };
+    expect(said(until, whole)[1]).toMatch(/^Until Friday,? 31 December 2027$/u);
+  });
+
+  it('whom the server tells, may tell, or does not (R-PROTO-38)', () => {
+    const people = [
+      { name: 'Lise Meitner', address: 'mailto:lise@example.org' },
+      { name: 'Otto Hahn', address: 'mailto:otto@example.org' },
+    ];
+    const text = (as: 'organizer' | 'attendee', schedules: boolean | undefined) => clean(schedulingText({ as, people }, schedules, t, formats));
+    expect(text('organizer', true)).toBe('The server tells the people invited by itself: Lise Meitner, Otto Hahn.');
+    expect(text('organizer', undefined)).toContain('may tell');
+    expect(text('organizer', false)).toContain('tells nobody');
+    expect(text('attendee', true)).toContain('sends your answer');
   });
 });

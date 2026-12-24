@@ -275,14 +275,17 @@ export {
   emptyDraft,
   eventOperations,
   sameValue,
+  timeValue,
+  wallClockIn,
   type DraftAlarm,
   type DraftTime,
   type DraftZone,
   type EventDraft,
   type EventOperation,
   type Repeat,
+  type SingleField,
 } from './calendar/draft.js';
-export { fitPattern, movePattern, type RepeatEnd, type RepeatPattern } from './calendar/pattern.js';
+export { fitPattern, movePattern, type RepeatEnd, type RepeatPattern, writePattern } from './calendar/pattern.js';
 export {
   deleteEvent,
   editScopes,

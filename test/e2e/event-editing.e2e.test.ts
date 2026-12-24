@@ -1,0 +1,723 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+// M6b: creating and changing events in the browser, against the reference
+// deployment. An event is created with its time zone and reminders
+// (R-DATA-9, R-DATA-27, R-DATA-31); an edit leaves the lines it did not touch
+// as they were (R-DATA-3); a series is changed, copied and deleted by one
+// occurrence, from one on, or whole (R-DATA-25, R-DATA-26); an event is moved
+// to another calendar (R-PROTO-34); what someone else changed meanwhile is
+// merged or settled by the user's explicit choice (R-UX-3 to R-UX-7); the
+// user is told whom the server tells (R-PROTO-38); a resource that also holds
+// a task is never written (R-DATA-22); leaving with unsaved changes asks
+// first (5.4). Nothing breaks the content security policy (R-SEC-10).
+//
+// The account "fiona" gets fresh calendars before each test. Each test signs
+// in within its own browser context, so that its storage starts empty.
+
+import type { Browser, BrowserContext, Page } from 'puppeteer-core';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { dav, escapeXml, hrefs } from '../servers/dav.js';
+import { seedAccount } from '../servers/seed.js';
+import { accessibilityProblems } from './accessibility.js';
+import { refreshed } from './contact-helpers.js';
+import {
+  button, choose, dialogButtons, dialogText, editorOpen, editorText, entries, entryCount, field, focused, goTo, notice, openEvent, pick, press, retype, values, withLookups,
+} from './event-helpers.js';
+import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
+import { applicationUrl, multistatus, prepare, propstat, submitForm, WRITE_METHODS, type Interception } from './sign-in-helpers.js';
+
+const targets = await browserTargets();
+const server = referenceServer();
+const fiona = (() => {
+  const found = server.accounts.find((a) => a.user === 'fiona');
+  if (found === undefined) throw new Error('No account fiona.');
+  return found;
+})();
+const WORK = `${server.origin}${fiona.calendarHome}work/`;
+const HOME = `${server.origin}${fiona.calendarHome}home/`;
+const REVIEW = `${WORK}event-single.ics`;
+const STAND_UP = `${WORK}event-recurring.ics`;
+
+async function removeCalendar(url: string): Promise<void> {
+  // Radicale 3.9 answers 500, not 404, to the DELETE of a collection that does not exist: look first.
+  const found = await dav(url, { method: 'PROPFIND', credentials: fiona, headers: { Depth: '0' } });
+  if (found.status === 404) return;
+  const removed = await dav(url, { method: 'DELETE', credentials: fiona });
+  if (removed.status !== 200 && removed.status !== 204) throw new Error(`DELETE ${url}: HTTP ${String(removed.status)}`);
+}
+
+/** Two fresh calendars: "Work", with a single event and a series one of whose occurrences was moved, and "Home", empty. */
+async function resetCalendars(): Promise<void> {
+  await Promise.all([removeCalendar(WORK), removeCalendar(HOME)]);
+  await seedAccount({ origin: server.origin, calendarHome: fiona.calendarHome, addressbookHome: fiona.addressbookHome, credentials: fiona }, [
+    { name: 'work', kind: 'calendar', displayName: 'Work', color: '#1565C0', components: ['VEVENT', 'VTODO'], items: ['event-single.ics', 'event-recurring.ics'] },
+    { name: 'home', kind: 'calendar', displayName: 'Home', color: '#2E7D32', components: ['VEVENT', 'VTODO'], items: [] },
+  ]);
+}
+
+interface ServerCopy {
+  readonly status: number;
+  readonly text: string;
+  readonly etag: string | null;
+}
+
+async function onServer(url: string): Promise<ServerCopy> {
+  const response = await dav(url, { method: 'GET', credentials: fiona });
+  return { status: response.status, text: await response.text(), etag: response.headers.get('etag') };
+}
+
+/** Puts an object as another client would: under its entity tag when it exists. */
+async function put(url: string, text: string): Promise<void> {
+  const { etag } = await onServer(url);
+  const response = await dav(url, {
+    method: 'PUT',
+    credentials: fiona,
+    headers: { 'Content-Type': 'text/calendar; charset=utf-8', ...(etag === null ? { 'If-None-Match': '*' } : { 'If-Match': etag }) },
+    body: text,
+  });
+  if (response.status !== 204 && response.status !== 201) throw new Error(`PUT ${url}: HTTP ${String(response.status)} ${await response.text()}`);
+}
+
+/** Another client's edit: the server's text with a passage replaced. */
+async function otherClient(url: string, from: string, to: string): Promise<void> {
+  const { text } = await onServer(url);
+  if (!text.includes(from)) throw new Error(`The stored text has no "${from}": ${text}`);
+  await put(url, text.replace(from, to));
+}
+
+/** The objects of a calendar, as the server holds them. */
+async function contents(calendar: string): Promise<string[]> {
+  const listing = await dav(calendar, {
+    method: 'PROPFIND',
+    credentials: fiona,
+    headers: { Depth: '1' },
+    body: '<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/></d:prop></d:propfind>',
+  });
+  const members = hrefs(await listing.text()).filter((href) => href.endsWith('.ics'));
+  return Promise.all(members.map(async (href) => (await onServer(new URL(href, server.origin).href)).text));
+}
+
+const unfold = (text: string): string[] =>
+  text
+    .replaceAll(/\r\n[ \t]/gu, '')
+    .split('\r\n')
+    .filter((line) => line !== '');
+
+/** The lines of the events of an object, one list each. */
+function events(text: string): string[][] {
+  const found: string[][] = [];
+  let current: string[] | undefined;
+  for (const line of unfold(text)) {
+    if (line === 'BEGIN:VEVENT') current = [];
+    else if (line === 'END:VEVENT' && current !== undefined) {
+      found.push(current);
+      current = undefined;
+    } else current?.push(line);
+  }
+  return found;
+}
+
+const OVERRIDE = 'RECURRENCE-ID;TZID=Europe/Paris:20261218T093000';
+
+/** The lines of an object but those that a save maintains (R-DATA-9): what an edit must leave as it is. */
+const untouched = (text: string, ...changed: string[]): string[] => unfold(text).filter((line) => !/^(?:PRODID|DTSTAMP|LAST-MODIFIED|SEQUENCE|CREATED)[;:]/u.test(line) && !changed.includes(line));
+
+const simpleEvent = (uid: string, ...lines: string[]): string =>
+  ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Another client//EN', 'BEGIN:VEVENT', `UID:${uid}`, 'DTSTAMP:20261201T090000Z', ...lines, 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
+
+interface Started {
+  readonly context: BrowserContext;
+  readonly page: Page;
+  readonly errors: readonly string[];
+  readonly methods: string[];
+}
+
+describe.each(targets)('$label', (target) => {
+  let browser: Browser;
+
+  beforeAll(async () => {
+    browser = await launch(target, { timeZone: 'Europe/Paris' });
+  });
+  afterAll(async () => {
+    await browser.close();
+  });
+  beforeEach(async () => {
+    await resetCalendars();
+  });
+
+  /** Signs fiona in, with December 2026 shown and the refresh over. */
+  async function start(interception?: Interception): Promise<Started> {
+    const context = await browser.createBrowserContext();
+    const methods: string[] = [];
+    const { page, errors } = await openApplication(context, applicationUrl, {
+      prepare: async (opened) => {
+        await withLookups(opened);
+        await opened.setViewport({ width: 1400, height: 900 });
+        await prepare(methods, interception)(opened);
+      },
+    });
+    await submitForm(page, { username: fiona.user, password: fiona.password });
+    await goTo(page, '2026-12-15');
+    await refreshed(page);
+    return { context, page, errors, methods };
+  }
+
+  async function finish({ context, page, errors }: Started): Promise<void> {
+    expect(await violations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+    await context.close();
+  }
+
+  const writes = ({ methods }: Started): string[] => methods.filter((method) => WRITE_METHODS.has(method));
+
+  /** Opens an entry and what a button of its dialog starts. */
+  async function act(page: Page, action: string, ...entry: string[]): Promise<void> {
+    await openEvent(page, ...entry);
+    await press(page, action, 'calendar');
+  }
+
+  async function edit(page: Page, scope: string | undefined, ...entry: string[]): Promise<void> {
+    await act(page, 'Edit', ...entry);
+    if (scope !== undefined) await press(page, scope, 'calendar');
+    await editorOpen(page, true);
+  }
+
+  it('creates an event with its time zone, a repetition and a reminder (R-PROTO-30, R-DATA-9, R-DATA-27, R-DATA-31)', async () => {
+    const started = await start();
+    const { page } = started;
+    await press(page, 'New event', 'calendar');
+    await editorOpen(page, true);
+    expect(await editorText(page, 'h2')).toBe('New event');
+    // The day shown, at the start of the working day, in the zone of the browser.
+    expect(await values(page, 'Calendar', 'Title', 'Start date', 'End date', 'Time zone', 'Repeats')).toEqual({
+      Calendar: 'Home', Title: '', 'Start date': '2026-12-15', 'End date': '2026-12-15', 'Time zone': 'Europe/Paris', Repeats: 'Does not repeat',
+    });
+    expect(await focused(page)).toBe('input summary');
+    await page.keyboard.type('Choir');
+    await choose(page, 'Start time', '19:00');
+    await choose(page, 'End time', '21:15');
+    // The end follows the start, so that the event keeps its length.
+    await choose(page, 'Start date', '2026-12-17');
+    expect(await values(page, 'End date')).toEqual({ 'End date': '2026-12-17' });
+    await choose(page, 'Repeats', 'WEEKLY');
+    await choose(page, 'Ends', 'count');
+    await retype(page, 'Number of times', '3');
+    await press(page, 'Add a reminder');
+    await retype(page, 'How long', '2');
+    await choose(page, 'Unit', 'hours');
+    await retype(page, 'Place', 'Salle des fêtes, Courbevoie');
+    await press(page, 'Save');
+    await notice(page, 'The event was created in Home.');
+    await editorOpen(page, false);
+    await entryCount(page, 'Choir', 3);
+    expect(await focused(page)).toContain('Choir');
+
+    const [stored = '', ...others] = await contents(HOME);
+    expect(others).toEqual([]);
+    const [event = []] = events(stored);
+    expect(event).toEqual(
+      expect.arrayContaining([
+        'SUMMARY:Choir',
+        'DTSTART;TZID=Europe/Paris:20261217T190000',
+        'DTEND;TZID=Europe/Paris:20261217T211500',
+        expect.stringMatching(/^RRULE:FREQ=WEEKLY;(?=.*COUNT=3)(?=.*BYDAY=TH)/u),
+        'LOCATION:Salle des fêtes\\, Courbevoie',
+        'BEGIN:VALARM',
+        'ACTION:DISPLAY',
+        'TRIGGER:-PT2H',
+        expect.stringMatching(/^UID:[0-9a-f-]{36}$/u),
+        expect.stringMatching(/^DTSTAMP:\d{8}T\d{6}Z$/u),
+        expect.stringMatching(/^CREATED:\d{8}T\d{6}Z$/u),
+        expect.stringMatching(/^LAST-MODIFIED:\d{8}T\d{6}Z$/u),
+      ]),
+    );
+    expect(unfold(stored)).toEqual(expect.arrayContaining(['BEGIN:VTIMEZONE', 'TZID:Europe/Paris']));
+    expect(writes(started)).toEqual(['PUT']);
+
+    // The next new event goes where the last one went, and an event of whole days has no hours.
+    await press(page, 'New event', 'calendar');
+    await editorOpen(page, true);
+    await pick(page, 'Calendar', 'Work');
+    await retype(page, 'Title', 'Fair');
+    await (await field(page, 'All day')).click();
+    await choose(page, 'First day', '2026-12-04');
+    await choose(page, 'Last day', '2026-12-06');
+    await press(page, 'Save');
+    await notice(page, 'The event was created in Work.');
+    const fair = (await contents(WORK)).find((text) => text.includes('SUMMARY:Fair')) ?? '';
+    // DTEND is the day after the last one.
+    expect(unfold(fair)).toEqual(expect.arrayContaining(['DTSTART;VALUE=DATE:20261204', 'DTEND;VALUE=DATE:20261207']));
+    expect(fair).not.toContain('VTIMEZONE');
+    await press(page, 'New event', 'calendar');
+    expect(await values(page, 'Calendar')).toEqual({ Calendar: 'Work' });
+    await finish(started);
+  });
+
+  it('saves an edit under its entity tag, and leaves the other lines as they were (R-PROTO-31, R-PROTO-32, R-DATA-3)', async () => {
+    const before = (await onServer(REVIEW)).text;
+    const started = await start();
+    const { page } = started;
+    await edit(page, undefined, 'Project review');
+    expect(await editorText(page, 'h2')).toBe('Edit Project review');
+    await retype(page, 'Title', 'Project review, postponed');
+    await choose(page, 'Start date', '2026-12-22');
+    await press(page, 'Save');
+    await notice(page, 'The event was saved.');
+    await entryCount(page, 'Project review, postponed', 1);
+    const after = (await onServer(REVIEW)).text;
+    const [event = []] = events(after);
+    expect(event).toEqual(
+      expect.arrayContaining(['SUMMARY:Project review\\, postponed', 'DTSTART;TZID=Europe/Paris:20261222T100000', 'DTEND;TZID=Europe/Paris:20261222T110000']),
+    );
+    expect(untouched(after, 'SUMMARY:Project review\\, postponed', 'DTSTART;TZID=Europe/Paris:20261222T100000', 'DTEND;TZID=Europe/Paris:20261222T110000')).toEqual(
+      untouched(before, 'SUMMARY:Project review', 'DTSTART;TZID=Europe/Paris:20261215T100000', 'DTEND;TZID=Europe/Paris:20261215T110000'),
+    );
+    expect(writes(started)).toEqual(['PUT']);
+
+    // Saving without a change writes nothing.
+    await edit(page, undefined, 'Project review, postponed');
+    await press(page, 'Save');
+    await editorOpen(page, false);
+    expect(writes(started)).toEqual(['PUT']);
+    expect(await focused(page)).toContain('Project review');
+    await finish(started);
+  });
+
+  it('changes one occurrence, those from one on, or all (R-DATA-25, R-DATA-26)', async () => {
+    const [master = [], moved = []] = events((await onServer(STAND_UP)).text);
+    const started = await start();
+    const { page } = started;
+    await act(page, 'Edit', 'Stand-up', 'December 16');
+    expect(await dialogText(page, 'calendar', 'repeats')).toContain('Stand-up repeats. What do you want to edit ?');
+    await expect.poll(async () => dialogButtons(page)).toEqual(['Only this occurrence', 'This occurrence and those that follow', 'All occurrences', 'Back']);
+    await press(page, 'Back', 'calendar');
+    await expect.poll(async () => dialogButtons(page)).toEqual(['Edit', 'Duplicate', 'Move to…', 'Delete', 'Close']);
+    await press(page, 'Edit', 'calendar');
+    await press(page, 'Only this occurrence', 'calendar');
+    await editorOpen(page, true);
+    await retype(page, 'Title', 'Stand-up with cake');
+    await press(page, 'Save');
+    await notice(page, 'The event was saved.');
+    await entryCount(page, 'Stand-up with cake', 1);
+    const one = events((await onServer(STAND_UP)).text);
+    expect(one).toHaveLength(3);
+    expect(one.find((event) => event.includes(OVERRIDE))).toEqual(moved);
+    expect(one.find((event) => event.includes('RECURRENCE-ID;TZID=Europe/Paris:20261216T093000'))).toEqual(
+      expect.arrayContaining(['SUMMARY:Stand-up with cake', 'DTSTART;TZID=Europe/Paris:20261216T093000']),
+    );
+
+    await edit(page, 'This occurrence and those that follow', 'Stand-up', 'December 21');
+    await choose(page, 'Start time', '10:30');
+    await press(page, 'Save');
+    await notice(page, 'The event was saved.');
+    const objects = await contents(WORK);
+    const [former = []] = events((await onServer(STAND_UP)).text);
+    // The former series ends before the occurrence from which a new one goes on.
+    expect(former.find((line) => line.startsWith('RRULE:'))).toMatch(/UNTIL=20261218T083000Z|UNTIL=20261221T0829\d\dZ/u);
+    const following = objects.flatMap(events).find((event) => event.includes('DTSTART;TZID=Europe/Paris:20261221T103000')) ?? [];
+    expect(following).toEqual(expect.arrayContaining(['SUMMARY:Stand-up', 'DTEND;TZID=Europe/Paris:20261221T104500']));
+    expect(following.find((line) => line.startsWith('UID:'))).not.toBe(master.find((line) => line.startsWith('UID:')));
+    expect(objects).toHaveLength(3);
+    await entryCount(page, '10:30', 5);
+
+    await edit(page, 'All occurrences', 'Stand-up', 'December 9');
+    expect(await editorText(page, 'form > p, .body > p')).toBe('All occurrences');
+    await retype(page, 'Title', 'Daily');
+    await press(page, 'Save');
+    await notice(page, 'The event was saved.');
+    // The occurrences changed on their own keep their titles.
+    const all = events((await onServer(STAND_UP)).text);
+    expect(all.map((event) => event.find((line) => line.startsWith('SUMMARY:')))).toEqual(expect.arrayContaining(['SUMMARY:Daily', 'SUMMARY:Stand-up (moved)', 'SUMMARY:Stand-up with cake']));
+    await finish(started);
+  });
+
+  it('warns before a new repetition loses an occurrence that was changed on its own (R-DATA-26)', async () => {
+    const started = await start();
+    const { page } = started;
+    await edit(page, 'All occurrences', 'Stand-up', 'December 16');
+    expect(await editorText(page, '.repeat .hint, fieldset .hint')).toContain('Monday, Wednesday, Friday');
+    await (await field(page, 'Fri')).click();
+    await press(page, 'Save');
+    expect(await dialogText(page, 'editor', 'lost')).toContain('1 occurrence was changed on its own and does not fit the new repetition. Saving deletes it.');
+    expect(writes(started)).toEqual([]);
+    await press(page, 'Back to editing');
+    await press(page, 'Save');
+    await press(page, 'Save anyway');
+    await notice(page, 'The event was saved.');
+    await entryCount(page, 'moved', 0);
+    const stored = events((await onServer(STAND_UP)).text);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.find((line) => line.startsWith('RRULE:'))).toMatch(/BYDAY=MO,WE(?:;|$)/u);
+    await finish(started);
+  });
+
+  it('duplicates one occurrence, or the whole series with its rule (5.1)', async () => {
+    const started = await start();
+    const { page } = started;
+    await act(page, 'Duplicate', 'Stand-up', 'December 16');
+    await expect.poll(async () => dialogButtons(page)).toEqual(['Only this occurrence', 'The whole series', 'Back']);
+    await press(page, 'Only this occurrence', 'calendar');
+    await editorOpen(page, true);
+    expect(await editorText(page, 'h2')).toBe('Copy of Stand-up');
+    await retype(page, 'Title', 'Retrospective');
+    await press(page, 'Save');
+    await notice(page, 'The event was created in Work.');
+    await entryCount(page, 'Retrospective', 1);
+
+    await act(page, 'Duplicate', 'Stand-up', 'December 16');
+    await press(page, 'The whole series', 'calendar');
+    await editorOpen(page, true);
+    await pick(page, 'Calendar', 'Home');
+    await press(page, 'Save');
+    await notice(page, 'The event was created in Home.');
+    const [copy = ''] = await contents(HOME);
+    const [event = [], ...others] = events(copy);
+    expect(others).toEqual([]);
+    expect(event).toEqual(
+      expect.arrayContaining([
+        'SUMMARY:Stand-up',
+        'DTSTART;TZID=Europe/Paris:20261207T093000',
+        'RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;UNTIL=20270226T083000Z',
+        'EXDATE;TZID=Europe/Paris:20261225T093000',
+      ]),
+    );
+    expect(event).not.toContain('UID:9d4c2e10-3a7b-4b8e-a6f1-7c0d5e2b9a02@nymphmist.test');
+    await finish(started);
+  });
+
+  it('deletes one occurrence, those from one on, then the event (R-PROTO-33, R-DATA-26)', async () => {
+    const started = await start();
+    const { page } = started;
+    const count = async () => (await entries(page)).filter((name) => name.includes('Stand-up')).length;
+    const before = await count();
+    await act(page, 'Delete', 'Stand-up', 'December 16');
+    expect(await dialogText(page, 'calendar', 'Delete Stand-up')).toContain('Delete Stand-up from Work ? It is deleted on the server');
+    expect(await focused(page)).toBe('button Keep it');
+    await press(page, 'Keep it', 'calendar');
+    await press(page, 'Delete', 'calendar');
+    const confirm = async () => { await (await page.waitForSelector('nm-shell >>> nm-calendar >>> dialog[open] button.confirm'))?.click(); };
+    await confirm();
+    await notice(page, 'One occurrence of Stand-up was deleted.');
+    expect(await count()).toBe(before - 1);
+    expect((await onServer(STAND_UP)).text).toContain('20261216T093000');
+
+    await act(page, 'Delete', 'Stand-up', 'December 28');
+    await (await field(page, 'This occurrence and those that follow', { scope: 'calendar' })).click();
+    await confirm();
+    await notice(page, 'Stand-up was deleted from that occurrence on.');
+    await entryCount(page, 'December 28', 0);
+    await entryCount(page, 'December 23', 1);
+
+    await act(page, 'Delete', 'Stand-up', 'December 9');
+    await (await field(page, 'All occurrences', { scope: 'calendar' })).click();
+    await confirm();
+    await notice(page, 'Stand-up was deleted.');
+    await entryCount(page, 'Stand-up', 0);
+    expect((await onServer(STAND_UP)).status).toBe(404);
+    expect(writes(started)).toEqual(['PUT', 'PUT', 'DELETE']);
+
+    // Changed meanwhile: nothing is deleted (R-UX-7).
+    await otherClient(REVIEW, 'SUMMARY:Project review', 'SUMMARY:Project review (room changed)');
+    await act(page, 'Delete', 'Project review');
+    await confirm();
+    await notice(page, 'Someone changed this event meanwhile, so nothing was deleted. Check it, then delete it again if you still want to.');
+    await entryCount(page, 'Project review (room changed)', 1);
+    expect((await onServer(REVIEW)).status).toBe(200);
+    await finish(started);
+  });
+
+  it('moves an event with all its occurrences to another calendar, its text unchanged (R-PROTO-34, R-DATA-3)', async () => {
+    const before = (await onServer(STAND_UP)).text;
+    const started = await start();
+    const { page } = started;
+    await act(page, 'Move to…', 'Stand-up', 'December 16');
+    expect(await dialogText(page, 'calendar', 'Move Stand-up')).toContain('Move Stand-up from Work to another calendar. It moves on the server, for every device and program that uses these calendars. It repeats: all its occurrences move.');
+    await press(page, 'Move', 'calendar');
+    await notice(page, 'Stand-up was moved to Home.');
+    expect((await onServer(STAND_UP)).status).toBe(404);
+    expect(await contents(HOME)).toEqual([before]);
+    await openEvent(page, 'Stand-up', 'December 16');
+    await finish(started);
+  });
+
+  it('merges what was changed elsewhere, and leaves a clash to the user (R-UX-3, R-UX-4, R-UX-6)', async () => {
+    const started = await start();
+    const { page } = started;
+    await edit(page, undefined, 'Project review');
+    await otherClient(REVIEW, 'LOCATION:Room 4\\, second floor', 'LOCATION:Room 5');
+    await retype(page, 'Title', 'Budget review');
+    await press(page, 'Save');
+    await notice(page, 'The event was saved, with the changes someone else made meanwhile.');
+    const merged = (await onServer(REVIEW)).text;
+    expect(unfold(merged)).toEqual(expect.arrayContaining(['SUMMARY:Budget review', 'LOCATION:Room 5']));
+
+    // The same field, in another version, while the time was moved here.
+    await edit(page, undefined, 'Budget review');
+    await otherClient(REVIEW, 'SUMMARY:Budget review', 'SUMMARY:Steering committee');
+    await retype(page, 'Title', 'Annual review');
+    await choose(page, 'Start time', '14:00');
+    await press(page, 'Save');
+    const question = await dialogText(page, 'editor', 'Someone else');
+    expect(question).toContain('Yours: Annual review');
+    expect(question).toContain('Elsewhere: Steering committee');
+    // Nothing is preselected, and nothing is written before the choice.
+    expect(await page.evaluate(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot?.querySelector('nm-event-editor')?.shadowRoot?.querySelectorAll('dialog input:checked').length)).toBe(0);
+    expect((await onServer(REVIEW)).text).toContain('SUMMARY:Steering committee');
+    await (await field(page, 'Elsewhere: Steering committee')).click();
+    await press(page, 'Save with these choices');
+    await notice(page, 'The event was saved, with the changes someone else made meanwhile.');
+    const settled = unfold((await onServer(REVIEW)).text);
+    expect(settled).toEqual(expect.arrayContaining(['SUMMARY:Steering committee', 'DTSTART;TZID=Europe/Paris:20261215T140000', 'LOCATION:Room 5']));
+
+    await edit(page, undefined, 'Steering committee');
+    await otherClient(REVIEW, 'SUMMARY:Steering committee', 'SUMMARY:Board');
+    await retype(page, 'Title', 'My review');
+    await press(page, 'Save');
+    await (await field(page, 'Yours: My review')).click();
+    await press(page, 'Save with these choices');
+    await notice(page, 'The event was saved, with the changes someone else made meanwhile.');
+    expect((await onServer(REVIEW)).text).toContain('SUMMARY:My review');
+    await finish(started);
+  });
+
+  it('re-creates an event deleted elsewhere, and keeps an occurrence that is no longer there as an event of its own (R-UX-5, R-UX-6)', async () => {
+    const started = await start();
+    const { page } = started;
+    await edit(page, undefined, 'Project review');
+    await dav(REVIEW, { method: 'DELETE', credentials: fiona });
+    await retype(page, 'Title', 'Review after all');
+    await press(page, 'Save');
+    expect(await dialogText(page, 'editor', 'deleted elsewhere')).toContain('Re-create it with your changes, or discard them.');
+    await press(page, 'Re-create');
+    await notice(page, 'The event was saved.');
+    await entryCount(page, 'Review after all', 1);
+    expect((await contents(WORK)).filter((text) => text.includes('SUMMARY:Review after all'))).toHaveLength(1);
+
+    await edit(page, 'Only this occurrence', 'Stand-up', 'December 16');
+    await otherClient(STAND_UP, 'EXDATE;TZID=Europe/Paris:20261225T093000', 'EXDATE;TZID=Europe/Paris:20261216T093000\r\nEXDATE;TZID=Europe/Paris:20261225T093000');
+    await retype(page, 'Title', 'Stand-up with guests');
+    await press(page, 'Save');
+    await dialogText(page, 'editor', 'This occurrence is no longer there');
+    await press(page, 'Keep as a new event');
+    await notice(page, 'The event was created in Work.');
+    const kept = (await contents(WORK)).filter((text) => text.includes('SUMMARY:Stand-up with guests'));
+    expect(kept).toHaveLength(1);
+    const [event = []] = events(kept[0] ?? '');
+    expect(event).toContain('DTSTART;TZID=Europe/Paris:20261216T093000');
+    expect(event.some((line) => /^(?:RRULE|RECURRENCE-ID)[;:]/u.test(line))).toBe(false);
+    await finish(started);
+  });
+
+  it('refuses what cannot be, at the field in question, and writes nothing (5.1)', async () => {
+    const started = await start();
+    const { page } = started;
+    await edit(page, undefined, 'Project review');
+    await choose(page, 'End time', '09:00');
+    await press(page, 'Save');
+    expect(await editorText(page, '.problem')).toBe('The event ends before it starts.');
+    expect(await focused(page)).toMatch(/^input end-/u);
+    await choose(page, 'End time', '11:30');
+    await choose(page, 'Repeats', 'DAILY');
+    await choose(page, 'Ends', 'until');
+    await choose(page, 'Until', '2026-12-01');
+    await press(page, 'Save');
+    expect(await editorText(page, '.problem')).toBe('The repetition ends before the event starts.');
+    await choose(page, 'Until', '2026-12-18');
+    await retype(page, 'Every how many days', '0');
+    await press(page, 'Save');
+    expect(await editorText(page, '.problem')).toBe('Enter a whole number, up to 9999.');
+    expect(writes(started)).toEqual([]);
+    await retype(page, 'Every how many days', '2');
+    await press(page, 'Save');
+    await notice(page, 'The event was saved.');
+    await entryCount(page, 'Project review', 2);
+    await finish(started);
+  });
+
+  it('asks before leaving with unsaved changes (5.4)', async () => {
+    const started = await start();
+    const { page } = started;
+    const section = async () => page.evaluate(() => location.hash);
+    await edit(page, undefined, 'Project review');
+    await retype(page, 'Title', 'Unfinished');
+    const contacts = async () => { await (await page.waitForSelector('nm-shell >>> nav a[href="#contacts"]'))?.click(); };
+    await contacts();
+    expect(await dialogText(page, 'editor')).toContain('Discard your changes to this event ?');
+    await press(page, 'Keep editing');
+    expect(await values(page, 'Title')).toEqual({ Title: 'Unfinished' });
+    expect(await section()).toBe('#calendar');
+    // Another event is not opened over it either.
+    await act(page, 'Edit', 'Stand-up', 'December 16');
+    await press(page, 'Only this occurrence', 'calendar');
+    await dialogText(page, 'editor', 'Discard');
+    await press(page, 'Keep editing');
+    expect(await values(page, 'Title')).toEqual({ Title: 'Unfinished' });
+    await (await page.waitForSelector('nm-shell >>> .account button'))?.click();
+    await dialogText(page, 'editor', 'Discard');
+    await press(page, 'Keep editing');
+    await contacts();
+    await dialogText(page, 'editor', 'Discard');
+    await press(page, 'Discard changes');
+    await page.waitForSelector('nm-shell >>> nm-contacts');
+    expect(writes(started)).toEqual([]);
+
+    // Without a change nothing is asked.
+    await (await page.waitForSelector('nm-shell >>> nav a[href="#calendar"]'))?.click();
+    await goTo(page, '2026-12-15');
+    await edit(page, undefined, 'Project review');
+    await contacts();
+    await page.waitForSelector('nm-shell >>> nm-contacts');
+    await finish(started);
+  });
+
+  it('suggests the categories in use, and keeps what the form does not show (R-DATA-28, R-DATA-3)', async () => {
+    const url = `${WORK}annotated.ics`;
+    await put(
+      url,
+      simpleEvent('annotated@nymphmist.test', 'DTSTART:20261210T100000Z', 'DTEND:20261210T110000Z', 'SUMMARY:Annotated', 'CATEGORIES:Travel,Family', 'GEO:48.9;2.25', 'X-OTHER;X-P="a,b":kept', 'BEGIN:VALARM', 'ACTION:EMAIL', 'TRIGGER;RELATED=END:-PT1H', 'SUMMARY:Mail', 'DESCRIPTION:Mail', 'ATTENDEE:mailto:fiona@example.org', 'END:VALARM'),
+    );
+    const before = (await onServer(url)).text;
+    const started = await start();
+    const { page } = started;
+    await edit(page, undefined, 'Project review');
+    const suggested = async () => page.evaluate(() => [...(document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot?.querySelector('nm-event-editor')?.shadowRoot?.querySelectorAll('datalist option') ?? [])].map((option) => option.getAttribute('value')));
+    expect((await suggested()).toSorted()).toEqual(['Family', 'Travel']);
+    await press(page, 'Cancel');
+
+    await edit(page, undefined, 'Annotated');
+    await (await field(page, 'New category')).type('Work');
+    await page.keyboard.press('Enter');
+    await press(page, 'Remove the category Family');
+    await retype(page, 'Description', 'First line\nSecond, line; here');
+    await choose(page, 'Show me as', 'true');
+    await press(page, 'Save');
+    await notice(page, 'The event was saved.');
+    const after = (await onServer(url)).text;
+    const added = ['CATEGORIES:Travel,Work', 'DESCRIPTION:First line\\nSecond\\, line\\; here', 'TRANSP:TRANSPARENT'];
+    expect(unfold(after)).toEqual(expect.arrayContaining(added));
+    expect(untouched(after, ...added)).toEqual(untouched(before, 'CATEGORIES:Travel,Family'));
+    await finish(started);
+  });
+
+  it('never offers to write what a calendar or a resource does not allow (R-DATA-22, R-PROTO-38, 5.4)', async () => {
+    const text = simpleEvent('mixed@nymphmist.test', 'DTSTART:20261211T100000Z', 'DTEND:20261211T110000Z', 'SUMMARY:With a task').replace(
+      'END:VCALENDAR',
+      'BEGIN:VTODO\r\nUID:mixed@nymphmist.test\r\nDTSTAMP:20261201T090000Z\r\nSUMMARY:Pack\r\nEND:VTODO\r\nEND:VCALENDAR',
+    );
+    // RFC 4791 section 4.1 forbids such a resource and Radicale refuses it; other servers hold some.
+    const started = await start({
+      dav: (method, path) =>
+        method === 'REPORT' && path === `${fiona.calendarHome}home/`
+          ? multistatus(
+              propstat(`${fiona.calendarHome}home/mixed.ics`, `<d:getetag>"1"</d:getetag><c:calendar-data>${escapeXml(text)}</c:calendar-data>`) +
+                '<d:sync-token>https://nymphmist.test/sync/1</d:sync-token>',
+            )
+          : undefined,
+    });
+    await openEvent(started.page, 'With a task');
+    expect(await dialogButtons(started.page)).toEqual(['Duplicate', 'Close']);
+    expect(writes(started)).toEqual([]);
+    await finish(started);
+    const readOnly = await start({
+      dav: (method, path, depth) =>
+        method === 'PROPFIND' && path === fiona.calendarHome && depth === '1'
+          ? multistatus(
+              propstat(
+                `${fiona.calendarHome}work/`,
+                '<d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>Shared work</d:displayname>' +
+                  '<c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set>' +
+                  '<d:current-user-privilege-set><d:privilege><d:read/></d:privilege></d:current-user-privilege-set>',
+              ),
+            )
+          : undefined,
+    });
+    await openEvent(readOnly.page, 'Project review');
+    expect(await dialogButtons(readOnly.page)).toEqual(['Close']);
+    expect(await readOnly.page.$('nm-shell >>> nm-calendar >>> .new-event')).toBeNull();
+    await finish(readOnly);
+  });
+
+  it('says whom the server tells, and answers an invitation (R-PROTO-38, R-DATA-28)', async () => {
+    const people = ['ORGANIZER;CN=Fiona:mailto:fiona@example.org', 'ATTENDEE;CN=Fiona;PARTSTAT=ACCEPTED:mailto:fiona@example.org', 'ATTENDEE;CN=Gus;PARTSTAT=NEEDS-ACTION:mailto:gus@example.org'];
+    const invited = ['ORGANIZER;CN=Gus:mailto:gus@example.org', 'ATTENDEE;CN=Fiona;PARTSTAT=NEEDS-ACTION:mailto:fiona@example.org', 'ATTENDEE;CN=Gus;PARTSTAT=ACCEPTED:mailto:gus@example.org'];
+    const invitation = `${WORK}invited.ics`;
+    await put(`${WORK}organised.ics`, simpleEvent('organised@nymphmist.test', 'DTSTART:20261209T100000Z', 'DTEND:20261209T110000Z', 'SUMMARY:Organised', ...people));
+    await put(invitation, simpleEvent('invited@nymphmist.test', 'DTSTART:20261210T100000Z', 'DTEND:20261210T110000Z', 'SUMMARY:Invited', ...invited));
+    // Radicale schedules nothing and knows no address of its users: a server that does is imitated.
+    const started = await start({
+      dav: (method, path, depth) =>
+        method === 'OPTIONS'
+          ? { status: 200, headers: { DAV: '1, 3, calendar-access, addressbook, calendar-auto-schedule' } }
+          : method === 'PROPFIND' && path === fiona.calendarHome && depth === '0'
+            ? multistatus(
+                propstat(
+                  fiona.calendarHome,
+                  `<d:current-user-principal><d:href>${fiona.calendarHome}</d:href></d:current-user-principal><c:calendar-home-set><d:href>${fiona.calendarHome}</d:href></c:calendar-home-set>` +
+                    `<card:addressbook-home-set><d:href>${fiona.addressbookHome}</d:href></card:addressbook-home-set>` +
+                    '<c:calendar-user-address-set><d:href>mailto:fiona@example.org</d:href></c:calendar-user-address-set>',
+                ),
+              )
+            : undefined,
+    });
+    const { page } = started;
+    await edit(page, undefined, 'Organised');
+    await page.waitForFunction(() => (document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot?.querySelector('nm-event-editor')?.shadowRoot?.querySelector('.scheduling')?.textContent ?? '').includes('tells'));
+    expect(await editorText(page, '.scheduling')).toBe('The server tells the people invited by itself: Gus.');
+    await press(page, 'Cancel');
+
+    await edit(page, undefined, 'Invited');
+    expect(await editorText(page, '.body')).toContain('You were invited: the other fields belong to the organiser.');
+    await choose(page, 'Your answer', 'TENTATIVE');
+    await press(page, 'Save');
+    await notice(page, 'The event was saved.');
+    const answered = unfold((await onServer(invitation)).text);
+    expect(answered.find((line) => line.startsWith('ATTENDEE') && line.includes('fiona'))).toContain('PARTSTAT=TENTATIVE');
+    expect(answered).toEqual(expect.arrayContaining(['SUMMARY:Invited', invited[0], invited[2]]));
+
+    // Leaving without a word to the organiser (RFC 6638 section 8.1).
+    const replies: (string | undefined)[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'DELETE') replies.push(request.headers()['schedule-reply']);
+    });
+    await act(page, 'Delete', 'Invited');
+    await (await field(page, 'Tell the organiser, Gus, that you decline', { scope: 'calendar' })).click();
+    await (await page.waitForSelector('nm-shell >>> nm-calendar >>> dialog[open] button.confirm'))?.click();
+    await notice(page, 'Invited was deleted.');
+    expect(replies).toEqual(['F']);
+    await finish(started);
+  });
+
+  it('works by the keyboard, at 360 pixels, and for those who hear the page (R-UX-10, R-UX-11)', async () => {
+    const started = await start();
+    const { page } = started;
+    await edit(page, 'All occurrences', 'Stand-up', 'December 16');
+    await press(page, 'Add a reminder');
+    expect(await accessibilityProblems(page)).toEqual([]);
+    await page.setViewport({ width: 360, height: 740 });
+    // The editor takes the place of the calendar, which nothing reaches behind it.
+    expect(
+      await page.evaluate(() => {
+        const calendar = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot;
+        return [document.documentElement.scrollWidth <= document.documentElement.clientWidth, calendar?.querySelector('.new-event')?.checkVisibility({ visibilityProperty: true })];
+      }),
+    ).toEqual([true, false]);
+    expect(await accessibilityProblems(page)).toEqual([]);
+    await press(page, 'Cancel');
+    await dialogText(page, 'editor', 'Discard');
+    expect(await accessibilityProblems(page)).toEqual([]);
+    // Escape keeps the changes.
+    await page.keyboard.press('Escape');
+    expect(await values(page, 'How long')).toEqual({ 'How long': '15' });
+    await press(page, 'Cancel');
+    await press(page, 'Discard changes');
+    await editorOpen(page, false);
+    await page.setViewport({ width: 1400, height: 900 });
+    await act(page, 'Delete', 'Stand-up', 'December 16');
+    await dialogText(page, 'calendar', 'What to delete');
+    expect(await accessibilityProblems(page)).toEqual([]);
+    await (await button(page, 'Keep it', 'calendar')).click();
+    expect(writes(started)).toEqual([]);
+    await finish(started);
+  });
+});

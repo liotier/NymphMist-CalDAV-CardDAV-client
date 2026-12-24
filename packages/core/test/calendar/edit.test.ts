@@ -6,7 +6,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { eventOperations, type DraftTime, type EventDraft } from '../../src/calendar/draft.js';
+import { eventOperations, wallClockIn, type DraftTime, type EventDraft } from '../../src/calendar/draft.js';
 import { deleteEvent, editScopes, newEvent, openDraft, replayEvent, type EventChoice, type EventTarget, type EventWrite } from '../../src/calendar/edit.js';
 import type { RepeatPattern } from '../../src/calendar/pattern.js';
 import { occurrencesOf, readEvents, type EventSeries } from '../../src/calendar/series.js';
@@ -542,6 +542,31 @@ describe('a new event', () => {
     expect(text).toContain('SUMMARY:Copy');
     expect(withoutZones(text)).not.toMatch(/ORGANIZER|ATTENDEE|SEQUENCE|RRULE|RECURRENCE-ID|EXDATE|UID:one/u);
   });
+
+  it('copied from a whole series keeps its rule as written, custom or not, and its dates, but no occurrence changed on its own (R-DATA-26)', () => {
+    for (const rule of ['FREQ=WEEKLY;X-KEPT=1', 'FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1;UNTIL=20270630T080000Z']) {
+      const source = calendar(
+        ['UID:one', 'DTSTART;TZID=Europe/Paris:20270129T100000', `RRULE:${rule}`, 'EXDATE;TZID=Europe/Paris:20270226T100000', 'SUMMARY:A'],
+        ['UID:one', 'RECURRENCE-ID;TZID=Europe/Paris:20270331T100000', 'DTSTART;TZID=Europe/Paris:20270331T110000', 'SUMMARY:B'],
+      );
+      const copyOf = { calendar: parseComponent(source), target: all };
+      const draft = draftOf(source, all);
+      const same = serialise(newEvent(draft, { ...write, uid: 'fresh', copyOf }));
+      expect(same).toContain(`RRULE:${rule}\r\n`);
+      expect(same).toContain('EXDATE;TZID=Europe/Paris:20270226T100000');
+      expect(same).not.toContain('SUMMARY:B');
+      // Later by an hour, what names occurrences moves too.
+      const later = serialise(newEvent({ ...draft, time: { ...draft.time, start: draft.time.start.add({ hours: 1 }), end: draft.time.end.add({ hours: 1 }) } }, { ...write, uid: 'fresh', copyOf }));
+      expect(later).toContain('DTSTART;TZID=Europe/Paris:20270129T110000');
+      expect(later).toContain('EXDATE;TZID=Europe/Paris:20270226T110000');
+      if (rule.includes('UNTIL')) expect(later).toContain('UNTIL=20270630T090000Z');
+      // Repeating otherwise, it starts afresh.
+      const daily = { frequency: 'DAILY', interval: 1, weekdays: [], weekStart: 0, on: 'date', end: { type: 'never' } } as const;
+      const other = withoutZones(serialise(newEvent({ ...draft, repeat: { type: 'pattern', pattern: daily } }, { ...write, uid: 'fresh', copyOf })));
+      expect(other).toContain('RRULE:FREQ=DAILY\r\n');
+      expect(other).not.toContain('EXDATE');
+    }
+  });
 });
 
 describe('every rule of the recurrence fixtures', () => {
@@ -600,5 +625,25 @@ describe('every rule of the recurrence fixtures', () => {
     const limit = wall(to) - 31 * 24 * HOUR;
     const originals = (object: Component, shift: number) => (occurrences([object], to) ?? []).map(({ original: value }) => value + shift).filter((value) => value < limit);
     expect(originals(moved.calendar, 0)).toEqual(originals(object, 7 * 24 * HOUR));
+  });
+});
+
+describe('A time on the wall clock of another zone (R-DATA-32)', () => {
+  const time: DraftTime = { allDay: false, start: at('2027-01-05T10:00'), end: at('2027-01-05T11:30'), startZone: paris, endZone: { type: 'zoned', tzid: 'America/New_York' } };
+  const inTokyo = (changed: Partial<DraftTime>) => {
+    const there = wallClockIn({ ...time, ...changed }, 'Asia/Tokyo', write.names);
+    return there && [there.start.toString(), there.end.toString()];
+  };
+
+  it('converts each end from its own zone', () => {
+    expect(inTokyo({})).toEqual(['2027-01-05T18:00:00', '2027-01-06T01:30:00']);
+    expect(inTokyo({ endZone: { type: 'utc' } })).toEqual(['2027-01-05T18:00:00', '2027-01-05T20:30:00']);
+  });
+
+  it('says nothing of what is the same everywhere, or of a zone it does not know', () => {
+    expect(inTokyo({ allDay: true })).toBeUndefined();
+    expect(inTokyo({ startZone: { type: 'floating' }, endZone: { type: 'floating' } })).toBeUndefined();
+    expect(inTokyo({ endZone: { type: 'zoned', tzid: 'Mars/Olympus' } })).toBeUndefined();
+    expect(wallClockIn(time, 'Mars/Olympus', write.names)).toBeUndefined();
   });
 });

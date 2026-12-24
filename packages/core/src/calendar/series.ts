@@ -9,7 +9,7 @@
 
 import type { Component, Property } from '../model/content-line.js';
 import { findComponents, findProperties, firstProperty, parameterValues } from '../model/edit.js';
-import { decodeText } from '../model/text.js';
+import { decodeText, splitValue } from '../model/text.js';
 import { DAY_SECONDS, dayOfWall } from './civil.js';
 import { expandRule } from './expand.js';
 import { parseRule, type RecurrenceRule } from './rule.js';
@@ -49,6 +49,8 @@ export interface EventVersion {
   /** Its position among the VEVENT components of the object. */
   readonly index: number;
   readonly summary: EventSummary;
+  /** CATEGORIES, which a view does not show but an editor suggests (R-DATA-28). */
+  readonly categories: readonly string[];
   readonly start: TimeValue;
   /** `undefined` for dates and floating times, which take the zone of the display (R-DATA-24). */
   readonly zone: Zone | undefined;
@@ -149,6 +151,12 @@ export function readSummary(event: Component): EventSummary {
   };
 }
 
+/** The categories of an event, once each. */
+export function readCategories(event: Component): readonly string[] {
+  const names = findProperties(event, 'CATEGORIES').flatMap((property) => splitValue(property.value, ',').map((value) => decodeText(value).trim()));
+  return [...new Set(names)].filter((name) => name !== '');
+}
+
 function readVersion(event: Component, index: number, zones: ObjectZones, issues: Set<EventIssue>): EventVersion | undefined {
   const start = timeOf(firstProperty(event, 'DTSTART'));
   if (start === undefined) return undefined;
@@ -158,6 +166,7 @@ function readVersion(event: Component, index: number, zones: ObjectZones, issues
   return {
     index,
     summary: readSummary(event),
+    categories: readCategories(event),
     start,
     zone,
     span: readSpan(event, start, zones),

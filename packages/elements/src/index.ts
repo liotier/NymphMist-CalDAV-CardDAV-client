@@ -46,6 +46,7 @@ export { type ContactSavedDetail, NmContactEditor } from './nm-contact-editor.js
 export { type ContactSelectDetail, NmContactList } from './nm-contact-list.js';
 export { type ComposeMailDetail, linkTo, type OpenUrlDetail } from './links.js';
 export { type DayChangeDetail, NmCalendar } from './nm-calendar.js';
+export { type EventSavedDetail, type EventTask, NmEventEditor } from './nm-event-editor.js';
 export { NmEventView } from './nm-event-view.js';
 export { NmContactView } from './nm-contact-view.js';
 export { NmContacts } from './nm-contacts.js';

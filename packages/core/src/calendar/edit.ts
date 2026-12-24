@@ -456,10 +456,7 @@ function applyToSeries(
   const shift = newStart.wall - oldStart.wall;
   const renamed = (value: TimeValue): TimeValue => like(newStart, set.wallOf(value) + shift);
 
-  if (moved) {
-    if (!repeats) master = followStart(master, oldStart, newStart, zones);
-    for (const name of ['EXDATE', 'RDATE'] as const) master = moveDates(master, name, renamed, shift);
-  }
+  if (moved) master = datesAlong(repeats ? master : followStart(master, oldStart, newStart, zones), set, oldStart, newStart);
   const changes = new Map<Component, Component | undefined>();
   for (const version of series.overrides) {
     const override = events[version.index];
@@ -522,6 +519,13 @@ function retimed(property: Property, value: TimeValue, text: string): Property {
   if (parameterValues(result, 'TZID')[0] !== value.tzid) result = withParameter(result, 'TZID', value.tzid === undefined ? undefined : [value.tzid]);
   if (parameterValues(result, 'VALUE')[0]?.toUpperCase() !== type?.[0]) result = withParameter(result, 'VALUE', type);
   return withValue(result, text);
+}
+
+/** Moves the lists of dates of a master with its start. */
+function datesAlong(master: Component, set: RecurrenceSet, before: TimeValue, after: TimeValue): Component {
+  const shift = after.wall - before.wall;
+  const renamed = (value: TimeValue): TimeValue => like(after, set.wallOf(value) + shift);
+  return moveDates(moveDates(master, 'EXDATE', renamed, shift), 'RDATE', renamed, shift);
 }
 
 /** Moves the values of a list of dates with the start of the series; a period keeps its length. */
@@ -691,15 +695,18 @@ export function deleteEvent(calendar: Component, target: EventTarget, write: Eve
   return rest(withEvents(calendar, changes), changed);
 }
 
-/** What a copy of an event leaves behind: its identity, its history, its repetition, and the people invited to the other one. */
-const NOT_COPIED = [...SERIES_PROPERTIES, 'UID', 'DTSTAMP', 'CREATED', 'LAST-MODIFIED', 'SEQUENCE', 'ORGANIZER', 'ATTENDEE', 'REQUEST-STATUS'];
+/** What a copy of an event leaves behind: its identity, its history, and the people invited to the other one. */
+const NOT_COPIED = ['RECURRENCE-ID', 'UID', 'DTSTAMP', 'CREATED', 'LAST-MODIFIED', 'SEQUENCE', 'ORGANIZER', 'ATTENDEE', 'REQUEST-STATUS'];
 
 export interface NewEventOptions extends EventWrite {
   /** A UUID from `crypto.randomUUID()` (R-DATA-5). */
   readonly uid: string;
   /**
    * The event that this one is a copy of: what the editor does not show is
-   * copied too, except the invitations, which the copy would send again.
+   * copied too, except the invitations, which the copy would send again. A
+   * series copied whole keeps its rule and its lists of dates as they are
+   * written (R-DATA-26), unless the draft repeats otherwise; occurrences
+   * changed on their own stay with the original.
    */
   readonly copyOf?: { readonly calendar: Component; readonly target: EventTarget } | undefined;
 }
@@ -712,17 +719,22 @@ export function newEvent(draft: EventDraft, options: NewEventOptions): Component
   // Definitions that the platform does not have come along.
   const definitions = source === undefined ? [] : findComponents(source.found.calendar, 'VTIMEZONE');
   const start = timeValue(draft.time, 'start');
+  const repeats = source !== undefined && draft.repeat.type !== 'none' && sameValue(draft.repeat, source.draft.repeat);
   const copied =
     source === undefined
       ? []
-      : removeProperties(source.event, NOT_COPIED).children.filter((child) => child.kind !== 'property' || parameterValues(child, 'MANAGED-ID').length === 0);
+      : removeProperties(source.event, repeats ? NOT_COPIED : [...NOT_COPIED, ...SERIES_PROPERTIES]).children.filter((child) => child.kind !== 'property' || parameterValues(child, 'MANAGED-ID').length === 0);
   let event = component('VEVENT', [newProperty('UID', encodeText(uid)), ...(copied.length === 0 ? [named('DTSTART', start)] : copied)]);
   // An empty calendar tells the zones: those of the platform, and those that come along.
   const zones = find({ ...shell, children: [...shell.children, ...definitions, event] }, uid, options.names)?.series.zones;
   if (zones === undefined) throw new RangeError('The event has no start');
   const time = { ...draft.time, end: draft.time.allDay ? draft.time.start.add({ days: 1 }) : draft.time.start, endZone: draft.time.startZone };
-  const base = source === undefined ? emptyDraft(time) : { ...source.draft, participation: undefined, repeat: { type: 'none' } as const };
+  const base = source === undefined ? emptyDraft(time) : { ...source.draft, participation: undefined, repeat: repeats ? draft.repeat : ({ type: 'none' } as const) };
   event = applyTo(event, base, eventOperations(base, { ...draft, participation: undefined }), zones, options.me);
+  if (repeats) {
+    const before = timeValue(source.draft.time, 'start');
+    if (!sameValue(before, start)) event = datesAlong(followStart(event, before, start, zones), source.found.set, before, start);
+  }
   const calendar = { ...shell, children: [...shell.children, ...definitions.filter((zone) => tzidsOf(event).has(firstProperty(zone, 'TZID')?.value.trim() ?? '')), event] };
   return finish(calendar, undefined, new Map([[event, undefined]]), options);
 }

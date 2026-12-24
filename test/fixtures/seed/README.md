@@ -10,6 +10,7 @@ Data written to every server of the test matrix at the start of the integration 
 - The account "dave" (M4) starts empty: the end-to-end tests of editing (`test/e2e/contact-editing.e2e.test.ts`) give it, before each test, a fresh address book "scratch" holding `contact-v4.vcf` and `contact-v3.vcf`, and write to it.
 - The account "many" (M3) holds the 10,000 generated contacts of the performance budget (specification 9.4), on Radicale only. They are not in this folder: `test/servers/many-contacts.ts` generates them and writes them into Radicale's storage, in the test files that need them.
 - The account "erin" (M5) starts empty: the end-to-end tests of the calendar (`test/e2e/calendar.e2e.test.ts`) give it the events of the corpus, those of `../hostile/`, and the events and tasks of this folder.
+- The account "fiona" (M6) starts empty: the end-to-end tests of the event editor (`test/e2e/event-editing.e2e.test.ts`) give it, before each test, a fresh calendar "work" holding `event-single.ics` and `event-recurring.ics`, and an empty one, "home", and write to both.
 - The account "busy" (M5) holds the 1,000 generated events of the performance budget (specification 9.4), on Radicale only, from `test/servers/many-events.ts`.
 
 Names, addresses and numbers are fictitious; telephone numbers use the reserved French range +33 6 00.

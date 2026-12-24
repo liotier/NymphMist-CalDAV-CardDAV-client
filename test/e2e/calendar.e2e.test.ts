@@ -366,7 +366,7 @@ describe.each(targets)('$label', (target) => {
           const dialog = root?.querySelector('dialog');
           if (calendar == null || root == null || dialog == null) throw new Error('No event open.');
           if (way === 'escape') dialog.requestClose();
-          else dialog.querySelector('button')?.click();
+          else dialog.querySelector<HTMLElement>('button.close')?.click();
           if (what === 'redraw') {
             (calendar as unknown as { requestUpdate: () => void }).requestUpdate();
           } else {

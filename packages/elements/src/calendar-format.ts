@@ -5,7 +5,22 @@
 // the one place where the core's occurrences meet that library.
 
 import type { CalendarEntry, CalendarText, Formats, HourCycle } from '@nymphmist/calendar-views';
-import type { CollectionInfo, EventAlarm, EventIssue, EventRecurrence, Occurrence, Participant, RecurrenceRule, TimeValue } from '@nymphmist/core';
+import {
+  parseRule,
+  timeValue,
+  writePattern,
+  type CollectionInfo,
+  type DraftTime,
+  type EventAlarm,
+  type EventIssue,
+  type EventRecurrence,
+  type Notified,
+  type Occurrence,
+  type Participant,
+  type RecurrenceRule,
+  type Repeat,
+  type TimeValue,
+} from '@nymphmist/core';
 import { collectionName, safeColor } from './collection-format.js';
 import type { MessageKey } from './i18n/en.js';
 import type { Messages } from './i18n/messages.js';
@@ -157,6 +172,12 @@ const ANSWERS: Readonly<Record<string, MessageKey>> = {
   'NEEDS-ACTION': 'event-view.answer.none',
 };
 
+/** An answer to an invitation, in words; one we do not know as written. */
+export function answerText(participation: string, t: Messages): string {
+  const key = ANSWERS[participation];
+  return key === undefined ? participation : t.format(key);
+}
+
 export function participantName(participant: Participant): string {
   const name = participant.name?.trim();
   return name === undefined || name === '' ? participant.address : name;
@@ -164,9 +185,17 @@ export function participantName(participant: Participant): string {
 
 /** An attendee and their answer; an answer we do not know is shown as written. */
 export function attendeeText(attendee: Participant, t: Messages): string {
-  const key = ANSWERS[attendee.participation];
-  const answer = key === undefined ? attendee.participation : t.format(key);
+  const answer = answerText(attendee.participation, t);
   return t.format(attendee.role === 'OPT-PARTICIPANT' ? 'event-view.attendee.optional' : 'event-view.attendee', { name: participantName(attendee), answer });
+}
+
+/**
+ * Whom the server tells of a change by itself (R-PROTO-38); `schedules` is
+ * what `Session.schedules()` answered.
+ */
+export function schedulingText({ as, people }: Notified, schedules: boolean | undefined, t: Messages, formats: Formats): string {
+  const known = schedules === undefined ? 'maybe' : schedules ? 'yes' : 'no';
+  return t.format(`scheduling.${as}.${known}`, { people: formats.list(people.map(({ name }) => name)) });
 }
 
 /** How an event repeats, one line for the pattern and one for its end; patterns beyond the common ones say so. */
@@ -179,6 +208,21 @@ export function recurrenceTexts(recurrence: EventRecurrence, t: Messages, format
   return lines;
 }
 
+/** The repetition of a draft in words, one line for the pattern and one for its end. */
+export function repeatTexts(repeat: Repeat, time: DraftTime, t: Messages, formats: Formats): string[] {
+  if (repeat.type === 'none') return [t.format('event-editor.repeat.none')];
+  if (repeat.type === 'custom') return [t.format('recurrence.other')];
+  // As floating, it ends on the very day that the pattern gives, whatever the zone.
+  const start: TimeValue = { ...timeValue(time, 'start'), type: time.allDay ? 'date' : 'floating', tzid: undefined };
+  return recurrenceTexts({ rules: [parseRule(writePattern(repeat.pattern, start, undefined))], extraDates: false }, t, formats, 'UTC');
+}
+
+/** The name of a weekday, from 0 (Monday) as rules count. */
+export function weekdayName(weekday: number, formats: Formats, width: 'long' | 'short' = 'long'): string {
+  // 5 January 1970 was a Monday.
+  return formats.weekday(new Temporal.PlainDate(1970, 1, 5).add({ days: weekday }), width);
+}
+
 function patternText(rule: RecurrenceRule, t: Messages, formats: Formats): string {
   const { frequency, interval, byDay, byMonthDay } = rule;
   const other = t.format('recurrence.other');
@@ -187,25 +231,29 @@ function patternText(rule: RecurrenceRule, t: Messages, formats: Formats): strin
   if (frequency === 'YEARLY' && rule.byMonth.length === 1 && byMonthDay.length === 1 && byDay.length === 0 && beyond.flat().length === 1) {
     return t.format('recurrence.yearly', { interval });
   }
+  const [only] = byDay;
+  const nth = byDay.length === 1 && byMonthDay.length === 0 && only !== undefined && (only.ordinal === -1 || (only.ordinal >= 1 && only.ordinal <= 5)) ? only : undefined;
+  // "The fourth Thursday of November": without BYMONTH, the ordinal would count from the start of the year.
+  const month = /^\d+$/u.test(rule.byMonth[0] ?? '') ? Number(rule.byMonth[0]) : 0;
+  if (frequency === 'YEARLY' && nth !== undefined && rule.byMonth.length === 1 && month >= 1 && month <= 12 && beyond.flat().length === 1 && rule.calendar === undefined) {
+    const name = new Intl.DateTimeFormat(formats.locale, { month: 'long' }).format(new Temporal.PlainDate(1970, month, 1));
+    return t.format('recurrence.yearly-weekday', { interval, ordinal: nth.ordinal, weekday: weekdayName(nth.weekday, formats), month: name });
+  }
   if (beyond.some((values) => values.length > 0) || rule.calendar !== undefined) return other;
-  // 5 January 1970 was a Monday, the day 0 of a rule.
-  const weekday = (day: number) => formats.weekday(new Temporal.PlainDate(1970, 1, 5).add({ days: day }), 'long');
   switch (frequency) {
     case 'DAILY':
       return byDay.length + byMonthDay.length === 0 ? t.format('recurrence.daily', { interval }) : other;
     case 'WEEKLY':
       if (byMonthDay.length > 0) return other;
       if (byDay.length === 0) return t.format('recurrence.weekly', { interval });
-      return t.format('recurrence.weekly-on', { interval, days: formats.list(byDay.map((day) => weekday(day.weekday))) });
+      return t.format('recurrence.weekly-on', { interval, days: formats.list(byDay.map((day) => weekdayName(day.weekday, formats))) });
     case 'MONTHLY': {
-      const [day] = byDay;
       const [monthDay] = byMonthDay;
-      if (day === undefined && monthDay === undefined) return t.format('recurrence.monthly', { interval });
-      if (day === undefined && monthDay !== undefined && byMonthDay.length === 1 && monthDay > 0) return t.format('recurrence.monthly-day', { interval, day: monthDay });
-      if (day !== undefined && monthDay === undefined && byDay.length === 1 && (day.ordinal === -1 || (day.ordinal >= 1 && day.ordinal <= 5))) {
-        return t.format('recurrence.monthly-weekday', { interval, ordinal: day.ordinal, weekday: weekday(day.weekday) });
-      }
-      return other;
+      if (nth !== undefined) return t.format('recurrence.monthly-weekday', { interval, ordinal: nth.ordinal, weekday: weekdayName(nth.weekday, formats) });
+      if (only !== undefined) return other;
+      if (monthDay === undefined) return t.format('recurrence.monthly', { interval });
+      if (byMonthDay.length > 1 || monthDay < -1) return other;
+      return monthDay === -1 ? t.format('recurrence.monthly-last-day', { interval }) : t.format('recurrence.monthly-day', { interval, day: monthDay });
     }
     case 'YEARLY':
       return byDay.length + byMonthDay.length === 0 ? t.format('recurrence.yearly', { interval }) : other;

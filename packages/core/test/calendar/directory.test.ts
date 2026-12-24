@@ -181,6 +181,15 @@ describe('changes', () => {
     expect(events.drop(HOME)).toBe(false);
     expect(summaries()).toEqual([]);
   });
+
+  it('give the categories in use in a calendar, the most used first, to be suggested (R-DATA-28)', () => {
+    const tagged = (uid: string, ...categories: string[]): StoredObject => object(`${WORK}${uid}.ics`, calendar(vevent(uid, 'DTSTART:20270303T080000Z', ...categories.map((line) => `CATEGORIES:${line}`))));
+    const events = directory(tagged('a', 'Travel,Family'), tagged('b', 'Family', 'Family,Music\\, old'), tagged('c'));
+    expect(events.categories(WORK)).toEqual(['Family', 'Music, old', 'Travel']);
+    expect(events.categories(HOME)).toEqual([]);
+    events.apply(WORK, { upserts: [{ ...tagged('b', 'Travel'), etag: '"2"' }] });
+    expect(events.categories(WORK)).toEqual(['Travel', 'Family']);
+  });
 });
 
 describe('details (R-DATA-27 to R-DATA-29)', () => {

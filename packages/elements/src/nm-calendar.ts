@@ -20,17 +20,26 @@ import {
 import {
   type CalendarPreferences,
   type CalendarViewName,
+  type CollectionInfo,
+  type EditScope,
+  type EventChange,
   hrefKey,
+  isShown,
   isTimeZone,
   type Occurrence,
   type Session,
   type SignedIn,
+  writtenUrl,
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
-import { browserTimeZone, calendarText, displayLocale, entryOf, hourCycleOf } from './calendar-format.js';
+import { browserTimeZone, calendarText, displayLocale, entryOf, hourCycleOf, schedulingText } from './calendar-format.js';
 import { collectionName, sortCollections } from './collection-format.js';
+import { draftZone, newEventTime } from './event-editing.js';
 import { Messages } from './i18n/messages.js';
+import type { EventSavedDetail, EventTask, NmEventEditor } from './nm-event-editor.js';
+import { type Notice, noticePanel, noticeStyles, operate, type Operating } from './operation.js';
 import { SessionController } from './session-controller.js';
+import { zonesByArea } from './time-zones.js';
 
 const VIEWS: readonly CalendarViewName[] = ['month', 'weeks', 'week', 'day', 'agenda'];
 
@@ -45,6 +54,13 @@ export interface DayChangeDetail {
   readonly day: Temporal.PlainDate;
 }
 
+/** What the dialog asks about the event it was opened for, in place of showing it. */
+type Question =
+  | { readonly kind: 'edit' | 'copy'; readonly change: EventChange; readonly scopes: readonly EditScope[] }
+  /** `reply`: someone invited who deletes the event lets the server tell the organiser (R-PROTO-38). */
+  | { readonly kind: 'delete'; readonly change: EventChange; readonly scope: EditScope; readonly reply: boolean }
+  | { readonly kind: 'move'; readonly change: EventChange; readonly target: string };
+
 /** What the preferences, the host and the region come to. */
 interface Display {
   readonly timeZone: string;
@@ -57,25 +73,19 @@ interface Display {
   readonly regionWeek: { readonly firstDay: Weekday; readonly weekend: readonly Weekday[] };
 }
 
-/** The zones to choose from, by continent; those without one, such as UTC, under the empty name. */
-function zonesByArea(): ReadonlyMap<string, readonly string[]> {
-  const areas = new Map<string, string[]>([['', ['UTC']]]);
-  for (const zone of Intl.supportedValuesOf('timeZone')) {
-    const slash = zone.indexOf('/');
-    if (zone === 'UTC') continue;
-    const area = slash === -1 ? '' : zone.slice(0, slash);
-    const zones = areas.get(area);
-    if (zones === undefined) areas.set(area, [zone]);
-    else zones.push(zone);
-  }
-  return areas;
-}
-
 /**
- * The calendar of a signed-in session (5.1), read-only: the events of the
- * calendars shown, by month, by several weeks, by week, by day or as an
- * agenda, with a small month to move about, and the chosen event in a
- * dialog. Calendars are shown and hidden in `nm-collection-list`.
+ * The calendar of a signed-in session (5.1): the events of the calendars
+ * shown, by month, by several weeks, by week, by day or as an agenda, with
+ * a small month to move about, and the chosen event in a dialog. Calendars
+ * are shown and hidden in `nm-collection-list`.
+ *
+ * In calendars that the account may write, events can be created, edited
+ * and duplicated in `nm-event-editor`, moved to another calendar and
+ * deleted, these two after a confirmation (5.4, M6). An event that repeats
+ * asks which occurrences are meant (R-DATA-25). The editor stands beside
+ * the view, or in its place when there is no room for both; opening
+ * another asks before changes are lost, and so does `requestLeave()`, for
+ * a host about to remove the calendar.
  *
  * Times are shown in the zone the user chose, else in the host's
  * (`timeZone`), else in the browser's (R-DATA-32). The first day of the
@@ -96,7 +106,7 @@ function zonesByArea(): ReadonlyMap<string, readonly string[]> {
  * @csspart toolbar - the toolbar
  * @csspart view - the calendar view
  */
-export class NmCalendar extends LitElement {
+export class NmCalendar extends LitElement implements Operating {
   static override properties = {
     session: { attribute: false },
     messages: { attribute: false },
@@ -107,9 +117,14 @@ export class NmCalendar extends LitElement {
     narrow: { state: true },
     opened: { state: true },
     options: { state: true },
+    editing: { state: true },
+    question: { state: true },
+    schedules: { state: true },
+    notice: { state: true },
+    working: { state: true },
   };
 
-  static override styles = css`
+  static override styles = [noticeStyles, css`
     :host {
       display: block;
       container: nm-calendar / inline-size;
@@ -135,6 +150,16 @@ export class NmCalendar extends LitElement {
       display: flex;
       flex-direction: column;
       min-block-size: 0;
+    }
+    .editor {
+      grid-area: 1 / 2;
+      overflow-y: auto;
+      min-block-size: 0;
+      padding-inline: 0.25rem;
+    }
+    /* Under the editor, out of reach: unlike a view that is not displayed, it keeps its scroll position. */
+    .editing > .main {
+      visibility: hidden;
     }
     .toolbar {
       display: flex;
@@ -218,13 +243,59 @@ export class NmCalendar extends LitElement {
       max-block-size: calc(100dvh - 2rem);
       overflow-y: auto;
     }
-    .close {
+    .event-actions {
       display: flex;
-      justify-content: end;
+      flex-wrap: wrap;
+      gap: 0.25rem;
+    }
+    .event-actions .close {
+      margin-inline-start: auto;
+    }
+    .question {
+      overflow-wrap: anywhere;
+    }
+    .question > p:first-child {
+      margin-block-start: 0;
+    }
+    .question fieldset {
+      display: grid;
+      margin-block-end: 1rem;
+    }
+    .question .buttons {
+      margin-block-start: 1rem;
+      gap: 0.5rem;
+    }
+    .question .scopes {
+      flex-direction: column;
+      align-items: start;
+    }
+    @container nm-calendar (inline-size >= 72rem) {
+      .layout.editing {
+        grid-template-columns: 15rem minmax(0, 1fr) minmax(24rem, 30rem);
+      }
+      .editing > .main {
+        visibility: visible;
+      }
+      .editor {
+        grid-area: 1 / 3;
+      }
     }
     @container nm-calendar (inline-size < 48rem) {
       .layout {
         display: block;
+      }
+      .layout.editing {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto auto;
+        block-size: auto;
+      }
+      .editing > .main,
+      .editing > .editor {
+        grid-area: 1 / 1;
+      }
+      .editing > .side {
+        grid-area: 2 / 1;
       }
       .main {
         block-size: var(--nm-calendar-size, 100%);
@@ -246,7 +317,7 @@ export class NmCalendar extends LitElement {
         display: revert;
       }
     }
-  `;
+  `];
 
   declare session: Session | undefined;
   declare messages: Messages | undefined;
@@ -263,6 +334,13 @@ export class NmCalendar extends LitElement {
   declare opened: Occurrence | undefined;
   /** The display options are unfolded. */
   declare options: boolean;
+  /** What the editor is open for. */
+  declare editing: EventTask | undefined;
+  declare question: Question | undefined;
+  /** Whether the server tells people by itself (R-PROTO-38). */
+  declare schedules: boolean | 'asking' | undefined;
+  declare notice: Notice | undefined;
+  declare working: Operating['working'];
 
   readonly #state = new SessionController(this);
   readonly #resize = new ResizeObserver(([entry]) => {
@@ -277,6 +355,10 @@ export class NmCalendar extends LitElement {
   /** The weeks last shown, from which the view of several weeks scrolls as little as it must. */
   #weeks: CalendarRange | undefined;
   #zones: ReadonlyMap<string, readonly string[]> | undefined;
+  /** The calendar that the last new event went to. */
+  #lastCalendar: string | undefined;
+  /** The occurrence that the editor was opened for, which gets the focus back. */
+  #returnTo: string | undefined;
 
   constructor() {
     super();
@@ -285,6 +367,11 @@ export class NmCalendar extends LitElement {
     this.narrow = false;
     this.opened = undefined;
     this.options = false;
+    this.editing = undefined;
+    this.question = undefined;
+    this.schedules = undefined;
+    this.notice = undefined;
+    this.working = 'no';
   }
 
   override connectedCallback(): void {
@@ -303,6 +390,9 @@ export class NmCalendar extends LitElement {
     if (state?.status !== 'signed-in') {
       this.#started = false;
       this.opened = undefined;
+      this.question = undefined;
+      this.editing = undefined;
+      this.notice = undefined;
     } else if (!this.#started) {
       this.#started = true;
       this.chosen = state.calendarPreferences.view;
@@ -313,6 +403,20 @@ export class NmCalendar extends LitElement {
     super.updated(changed);
     const dialog = this.renderRoot.querySelector('dialog');
     if (dialog !== null && !dialog.open) dialog.showModal();
+    // The dialog goes on with a question, or comes back from it.
+    else if (changed.has('question') && changed.get('question')?.kind !== this.question?.kind) dialog?.querySelector<HTMLElement>('[autofocus]')?.focus();
+  }
+
+  /**
+   * Asks before unsaved changes of the editor are lost (5.4): resolves true
+   * at once without any, else true when the user discards them and false
+   * when the user keeps editing.
+   */
+  async requestLeave(): Promise<boolean> {
+    if (this.editing === undefined) return true;
+    const leave = (await this.renderRoot.querySelector<NmEventEditor>('nm-event-editor')?.requestLeave()) ?? true;
+    if (leave) this.editing = undefined;
+    return leave;
   }
 
   #messages(): Messages {
@@ -395,9 +499,11 @@ export class NmCalendar extends LitElement {
     const entries = this.#entriesOf(state, range, timeZone, t);
     const text = this.#textOf(t);
     const loading = !state.eventsLoaded || (entries.length === 0 && state.sync.running && state.sync.lastSuccess === undefined);
-    return html`<div class="layout">
+    const writable = this.#writable(state);
+    return html`<div class=${this.editing === undefined ? 'layout' : 'layout editing'}>
         <div class="main">
           <div class="toolbar" part="toolbar">
+            ${writable.length === 0 ? nothing : html`<button type="button" class="new-event" @click=${() => { void this.#new(day, display, preferences); }}>${t.format('event.new')}</button>`}
             <div class="buttons" role="group" aria-label=${t.format('calendar.move')}>
               <button type="button" class="earlier" @click=${() => { this.#page(view, day, -1); }}>${t.format('calendar.earlier')}</button>
               <button type="button" class="today" @click=${() => { this.#go(Temporal.Now.plainDateISO(timeZone)); }}>${t.format('calendar.today')}</button>
@@ -420,11 +526,26 @@ export class NmCalendar extends LitElement {
             <slot name="toolbar"></slot>
           </div>
           ${timeZone === browserTimeZone() ? nothing : html`<p class="zone">${t.format('calendar.zone', { zone: timeZone })}</p>`}
-          ${this.#unreadable(state, t)}
+          ${noticePanel(t, this)} ${this.#unreadable(state, t)}
           ${loading
             ? html`<p role="status">${t.format('calendar.loading')}</p>`
             : this.#renderView(view, day, range, entries, display, { from: preferences.businessFrom, to: preferences.businessTo }, text)}
         </div>
+        ${this.editing === undefined
+          ? nothing
+          : html`<nm-event-editor
+              class="editor"
+              part="editor"
+              .session=${this.session}
+              .messages=${this.messages}
+              .task=${this.editing}
+              .locale=${formats.locale}
+              .hourCycle=${display.hourCycle}
+              .timeZone=${timeZone}
+              .firstDay=${firstDay}
+              @nm-event-saved=${this.#saved}
+              @nm-event-closed=${this.#left}
+            ></nm-event-editor>`}
         <div class="side">
           <div class="picker" id="picker" popover>
             <calendar-picker
@@ -440,7 +561,7 @@ export class NmCalendar extends LitElement {
           <slot name="side"></slot>
         </div>
       </div>
-      ${this.#dialog(t, display)}`;
+      ${this.#dialog(t, state, display)}`;
   }
 
   #title(view: CalendarViewName, day: Temporal.PlainDate, range: CalendarRange, formats: Formats): string {
@@ -525,20 +646,121 @@ export class NmCalendar extends LitElement {
     });
   }
 
-  #dialog(t: Messages, { formats, hourCycle, timeZone }: Display) {
-    const opened = this.opened;
+  /** The event opened, or a question about it: one dialog, so that Escape always leaves both. */
+  #dialog(t: Messages, state: SignedIn, display: Display) {
+    const { opened, question } = this;
     if (opened === undefined) return nothing;
-    return html`<dialog closedby="any" aria-label=${opened.summary === '' ? t.format('calendar.untitled') : opened.summary} @cancel=${this.#close} @close=${this.#closed}>
-      <div class="close"><button type="button" autofocus @click=${this.#close}>${t.format('event-view.close')}</button></div>
-      <nm-event-view
-        .session=${this.session}
-        .messages=${this.messages}
-        .occurrence=${opened}
-        .locale=${formats.locale}
-        .hourCycle=${hourCycle}
-        .timeZone=${timeZone}
-      ></nm-event-view>
+    const { formats, hourCycle, timeZone } = display;
+    return html`<dialog closedby="any" aria-label=${this.#nameOf(opened, t)} @cancel=${this.#close} @close=${this.#closed}>
+      ${question === undefined
+        ? html`${this.#actions(t, state, opened)}
+            <nm-event-view
+              .session=${this.session}
+              .messages=${this.messages}
+              .occurrence=${opened}
+              .locale=${formats.locale}
+              .hourCycle=${hourCycle}
+              .timeZone=${timeZone}
+            ></nm-event-view>`
+        : html`<div class=${`question ${question.kind}`} role="group" aria-labelledby="question">${this.#question(t, state, opened, question, formats)}</div>`}
     </dialog>`;
+  }
+
+  #nameOf(occurrence: Occurrence, t: Messages): string {
+    return occurrence.summary === '' ? t.format('calendar.untitled') : occurrence.summary;
+  }
+
+  #calendarName(state: SignedIn, key: string): string {
+    const calendar = state.collections.find((collection) => hrefKey(collection.url) === key);
+    return calendar === undefined ? '' : collectionName(calendar);
+  }
+
+  /** The calendars that events may be written to, in their order. */
+  #writable(state: SignedIn): readonly CollectionInfo[] {
+    return sortCollections(
+      state.collections.filter((collection) => collection.eventCalendar && this.session?.canWrite(hrefKey(collection.url)) === true),
+      this.#messages().locale,
+    );
+  }
+
+  /** What can be done with the event opened. What may not be changed offers nothing of it (5.4). */
+  #actions(t: Messages, state: SignedIn, { collection, resource }: Occurrence) {
+    const session = this.session;
+    const writable = session?.canWrite(collection) === true && session.events?.get(collection, resource)?.foreign !== true;
+    const button = (kind: Question['kind'], label: string) => html`<button type="button" class=${kind} @click=${() => { void this.#ask(kind); }}>${label}</button>`;
+    return html`<div class="event-actions" role="group" aria-label=${t.format('event.actions')}>
+      ${writable ? button('edit', t.format('event.edit')) : nothing}
+      ${this.#writable(state).length > 0 ? button('copy', t.format('event.duplicate')) : nothing}
+      ${writable && session.moveTargets(collection).length > 0 ? button('move', t.format('event.move')) : nothing}
+      ${writable ? button('delete', t.format('event.delete')) : nothing}
+      <button type="button" class="close" autofocus @click=${this.#close}>${t.format('event-view.close')}</button>
+    </div>`;
+  }
+
+  #question(t: Messages, state: SignedIn, opened: Occurrence, question: Question, formats: Formats) {
+    const name = this.#nameOf(opened, t);
+    const calendar = this.#calendarName(state, opened.collection);
+    const { change } = question;
+    switch (question.kind) {
+      case 'edit':
+      case 'copy': {
+        const { kind, scopes } = question;
+        const label = (scope: EditScope) => t.format(kind === 'edit' ? `event.scope.${scope}` : scope === 'this' ? 'event.duplicate.this' : 'event.duplicate.all');
+        return html`<p id="question">${t.format(kind === 'edit' ? 'event.edit.question' : 'event.duplicate.question', { name })}</p>
+          <div class="buttons scopes">
+            ${scopes.map(
+              (scope, index) =>
+                html`<button type="button" class=${scope} ?autofocus=${index === 0} @click=${() => { void this.#edit(kind, change, scope); }}>${label(scope)}</button>`,
+            )}
+          </div>
+          <div class="buttons"><button type="button" class="back" @click=${this.#back}>${t.format('event.back')}</button></div>`;
+      }
+      case 'delete': {
+        const { notified, scopes } = change;
+        const asking = this.schedules === 'asking';
+        const invited = notified?.as === 'attendee';
+        const told = notified === undefined ? '' : this.schedules === 'asking' ? t.format('scheduling.asking') : schedulingText(notified, this.schedules, t, formats);
+        return html`<p id="question">${t.format('event.delete.question', { name, calendar })}</p>
+          ${scopes.length < 2
+            ? nothing
+            : html`<fieldset>
+                <legend>${t.format('event.delete.which')}</legend>
+                ${scopes.map(
+                  (scope) =>
+                    html`<label
+                      ><input type="radio" name="scope" value=${scope} .checked=${scope === question.scope} @change=${() => { this.question = { ...question, scope }; }} />${t.format(`event.scope.${scope}`)}</label
+                    >`,
+                )}
+              </fieldset>`}
+          ${notified === undefined || (invited && !asking && this.schedules !== false) ? nothing : html`<p class="scheduling" role="status">${told}</p>`}
+          ${invited && !asking && this.schedules !== false
+            ? html`<label class="check"
+                ><input type="checkbox" class="reply" .checked=${question.reply} @change=${(event: Event) => { this.question = { ...question, reply: (event.target as HTMLInputElement).checked }; }} />${t.format(
+                  'event.delete.reply',
+                  { people: formats.list(notified.people.map((person) => person.name)) },
+                )}</label
+              >`
+            : nothing}
+          <div class="buttons">
+            <button type="button" class="confirm" @click=${() => { void this.#delete(question); }}>${t.format('event.delete.confirm')}</button>
+            <button type="button" class="back" autofocus @click=${this.#back}>${t.format('event.delete.cancel')}</button>
+          </div>`;
+      }
+      case 'move': {
+        const targets = sortCollections(this.session?.moveTargets(change.collection) ?? [], t.locale);
+        return html`<p id="question">${t.format('event.move.question', { name, calendar })} ${opened.recurring ? t.format('event.move.all') : nothing}</p>
+          <label
+            >${t.format('event.move.target')}
+            <select class="target" autofocus @change=${(event: Event) => { this.question = { ...question, target: (event.target as HTMLSelectElement).value }; }}>
+              ${targets.map((target) => this.#option(hrefKey(target.url), collectionName(target), hrefKey(target.url) === question.target))}
+            </select></label
+          >
+          <div class="buttons">
+            <button type="button" class="confirm" @click=${() => { void this.#move(question); }}>${t.format('event.move.confirm')}</button>
+            <button type="button" class="back" @click=${this.#back}>${t.format('event.move.cancel')}</button>
+          </div>`;
+      }
+    }
   }
 
   // ----- Moving about -----
@@ -586,6 +808,8 @@ export class NmCalendar extends LitElement {
   }
 
   #entryOpened(event: CustomEvent<CalendarEntryDetail>): void {
+    this.notice = undefined;
+    this.question = undefined;
     this.opened = this.#occurrences.find((occurrence) => occurrence.id === event.detail.id);
   }
 
@@ -597,11 +821,185 @@ export class NmCalendar extends LitElement {
   #close(): void {
     this.renderRoot.querySelector('dialog')?.close();
     this.opened = undefined;
+    this.question = undefined;
   }
 
   /** Closed otherwise than by the user: that of an earlier event says nothing of the one now open. */
   #closed(event: Event): void {
-    if (!(event.currentTarget as HTMLDialogElement).open) this.opened = undefined;
+    const dialog = this.renderRoot.querySelector('dialog');
+    if (dialog?.open === false && event.currentTarget === dialog) this.#close();
+  }
+
+  // ----- Creating and changing events (M6) -----
+
+  /** From a question back to the event. */
+  #back(): void {
+    this.question = undefined;
+  }
+
+  /** Reads the event opened to change it, then asks what must be asked first. */
+  async #ask(kind: Question['kind']): Promise<void> {
+    const { session, opened } = this;
+    if (session === undefined || opened === undefined) return;
+    const start = await session.startEventChange(opened, kind === 'copy' ? 'copy' : 'change');
+    if (this.opened !== opened) return;
+    if (start.status === 'refused') {
+      this.#close();
+      this.notice = { message: `event.refused.${start.reason}`, alert: true };
+      return;
+    }
+    const { change } = start;
+    const [narrowest = 'all'] = change.scopes;
+    switch (kind) {
+      case 'edit':
+      case 'copy': {
+        // Copying "this and the following" would be a series that begins in the middle of another.
+        const scopes = kind === 'copy' ? change.scopes.filter((scope) => scope !== 'following') : change.scopes;
+        if (scopes.length > 1) this.question = { kind, change, scopes };
+        else await this.#edit(kind, change, narrowest);
+        return;
+      }
+      case 'delete':
+        this.question = { kind, change, scope: narrowest, reply: true };
+        if (change.notified !== undefined) {
+          this.schedules = 'asking';
+          this.schedules = await session.schedules();
+        }
+        return;
+      case 'move': {
+        const [target] = sortCollections(session.moveTargets(change.collection), this.#messages().locale);
+        if (target !== undefined) this.question = { kind, change, target: hrefKey(target.url) };
+        return;
+      }
+    }
+  }
+
+  /** Where a new event goes until the user says otherwise: where the last one went, else to the first calendar shown. */
+  #usualCalendar(): string | undefined {
+    const state = this.#state.state;
+    if (state?.status !== 'signed-in') return undefined;
+    const writable = this.#writable(state);
+    const calendar =
+      writable.find((collection) => hrefKey(collection.url) === this.#lastCalendar) ?? writable.find((collection) => isShown(state.shown, collection)) ?? writable[0];
+    return calendar && hrefKey(calendar.url);
+  }
+
+  async #new(day: Temporal.PlainDate, { timeZone }: Display, { businessFrom }: CalendarPreferences): Promise<void> {
+    const collection = this.#usualCalendar();
+    if (collection === undefined || !(await this.requestLeave())) return;
+    this.#returnTo = undefined;
+    this.notice = undefined;
+    this.editing = { kind: 'new', collection, time: newEventTime(day, Temporal.Now.plainDateTimeISO(timeZone), businessFrom, draftZone(timeZone)) };
+  }
+
+  /** Opens the editor, once the user agrees to lose the changes of the one already open. */
+  async #edit(kind: 'edit' | 'copy', change: EventChange, scope: EditScope): Promise<void> {
+    const returnTo = this.opened?.id;
+    this.#close();
+    if (!(await this.requestLeave())) return;
+    this.#returnTo = returnTo;
+    this.notice = undefined;
+    if (kind === 'edit') {
+      this.editing = { kind, change, scope };
+      return;
+    }
+    const collection = this.session?.canWrite(change.collection) === true ? change.collection : this.#usualCalendar();
+    if (collection !== undefined) this.editing = { kind, change, scope, collection };
+  }
+
+  async #delete({ change, scope, reply }: Extract<Question, { kind: 'delete' }>): Promise<void> {
+    const { session, opened } = this;
+    if (session === undefined || opened === undefined) return;
+    const name = this.#nameOf(opened, this.#messages());
+    this.#close();
+    this.notice = undefined;
+    await operate(this, async () => {
+      const outcome = await session.deleteEvent(change, scope, change.notified?.as === 'attendee' && !reply ? { scheduleReply: false } : {});
+      if (outcome.status === 'changed') {
+        // Nothing deleted: the calendar shows the newer version (R-UX-7).
+        this.notice = { message: 'event.delete.changed', alert: true };
+      } else {
+        const some = outcome.status === 'saved' && scope !== 'all' ? (`event.deleted.${scope}` as const) : 'event.deleted';
+        this.notice = { message: some, args: { name }, alert: false };
+      }
+    });
+    await this.#focusView(opened.id);
+  }
+
+  /** Moves the event, all its occurrences with it, to the chosen calendar (R-PROTO-34). */
+  async #move({ change, target }: Extract<Question, { kind: 'move' }>): Promise<void> {
+    const { session, opened } = this;
+    const state = this.#state.state;
+    if (session === undefined || opened === undefined || state?.status !== 'signed-in') return;
+    const name = this.#nameOf(opened, this.#messages());
+    const calendar = this.#calendarName(state, change.collection);
+    const targetName = this.#calendarName(state, target);
+    this.#close();
+    this.notice = undefined;
+    await operate(
+      this,
+      async () => {
+        const outcome = await session.moveEvent(change, target);
+        switch (outcome.status) {
+          case 'moved': {
+            const listed = session.events?.get(target, hrefKey(writtenUrl(outcome.written))) !== undefined;
+            this.notice = { message: listed ? 'event.moved' : 'event.moved.hidden', args: { name, calendar: targetName }, alert: false };
+            return;
+          }
+          case 'copied':
+            this.notice = { message: 'event.move.copied', args: { name, target: targetName, calendar }, error: outcome.cause, alert: true };
+            return;
+          case 'changed':
+            this.notice = { message: 'event.move.changed', alert: true };
+            return;
+          case 'gone':
+            this.notice = { message: 'event.move.gone', alert: true };
+            return;
+        }
+      },
+      (failure) => (failure.kind === 'conflict' ? { message: 'event.move.refused', args: { target: targetName }, error: failure, alert: true } : undefined),
+    );
+    await this.#focusView(opened.id);
+  }
+
+  async #saved(event: CustomEvent<EventSavedDetail>): Promise<void> {
+    const { collection, resource, created, merged, stale, day } = event.detail;
+    const state = this.#state.state;
+    this.editing = undefined;
+    if (state?.status !== 'signed-in') return;
+    const calendar = this.#calendarName(state, collection);
+    const shown = state.collections.some((candidate) => hrefKey(candidate.url) === collection && isShown(state.shown, candidate));
+    if (created) this.#lastCalendar = collection;
+    this.notice = {
+      message: stale && shown ? 'event.saved.stale' : created ? (shown ? 'event.created' : 'event.created.hidden') : merged ? 'event.saved.merged' : 'event.saved',
+      args: { calendar },
+      alert: false,
+    };
+    await this.updateComplete;
+    // The calendar goes where the event went, unless it is in sight.
+    if (shown && !stale && !this.#occurrences.some((occurrence) => occurrence.resource === resource)) {
+      this.#go(day);
+      await this.updateComplete;
+    }
+    const own = this.#occurrences.filter((occurrence) => occurrence.resource === resource);
+    await this.#focusView((own.find((occurrence) => occurrence.start.toPlainDate().equals(day)) ?? own[0])?.id);
+  }
+
+  /** The editor was left without saving. */
+  #left(): void {
+    this.editing = undefined;
+    void this.#focusView(this.#returnTo);
+  }
+
+  /** Gives the focus to an entry, else to what a new event is made with, else to the view. */
+  async #focusView(id: string | undefined): Promise<void> {
+    await this.updateComplete;
+    // Meanwhile the user may have gone on: the focus is given only when nothing has it.
+    if (this.shadowRoot?.activeElement != null) return;
+    const view = this.renderRoot.querySelector<HTMLElement & { focusEntry(id: string): boolean; updateComplete: Promise<boolean> }>('.view');
+    await view?.updateComplete;
+    if (id !== undefined && view?.focusEntry(id) === true) return;
+    (this.renderRoot.querySelector<HTMLElement>('.new-event') ?? view)?.focus();
   }
 
   // ----- Display options -----

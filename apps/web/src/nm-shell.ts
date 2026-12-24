@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import { indexedDbCacheProvider, Session, webTabs } from '@nymphmist/core';
-import { type DayChangeDetail, domXmlParser, type MapLinks, Messages, type NmContacts, SessionController } from '@nymphmist/elements';
+import { type DayChangeDetail, domXmlParser, type MapLinks, Messages, type NmCalendar, type NmContacts, SessionController } from '@nymphmist/elements';
 import { css, html, LitElement, nothing } from 'lit';
 import { type AppConfig, type ConfigLoad, DEFAULT_TITLE, loadConfig } from './config.js';
 import { tabCredentialStore } from './credential-store.js';
@@ -376,17 +376,17 @@ export class NmShell extends LitElement {
     const wanted = sectionOf(location.hash);
     const current = this.section;
     if (wanted === undefined || current === undefined || wanted === current) return;
-    if (await this.#leaveContacts()) {
+    if (await this.#leaveSection()) {
       this.section = wanted;
     } else {
       history.replaceState(history.state, '', `#${current}`);
     }
   }
 
-  /** Whether the contacts may be left: at once, unless there are unsaved changes and the user keeps them. */
-  async #leaveContacts(): Promise<boolean> {
-    const contacts = this.renderRoot.querySelector<NmContacts>('nm-contacts');
-    return contacts === null || (await contacts.requestLeave());
+  /** Whether the calendar or the contacts may be left: at once, unless there are unsaved changes and the user keeps them. */
+  async #leaveSection(): Promise<boolean> {
+    const section = this.renderRoot.querySelector<NmCalendar | NmContacts>('nm-calendar, nm-contacts');
+    return section === null || (await section.requestLeave());
   }
 
   #renderAccount() {
@@ -420,9 +420,9 @@ export class NmShell extends LitElement {
     `;
   }
 
-  /** Signs out, once the user has confirmed that unsaved changes of a contact are discarded (5.4). */
+  /** Signs out, once the user has confirmed that unsaved changes are discarded (5.4). */
   async #signOut(): Promise<void> {
-    if (!(await this.#leaveContacts())) return;
+    if (!(await this.#leaveSection())) return;
     this.forgetting = undefined;
     this.session?.signOut();
   }

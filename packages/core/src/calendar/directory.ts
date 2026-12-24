@@ -129,6 +129,16 @@ export class EventDirectory {
     return [...(this.#collections.get(collection)?.values() ?? [])].filter((entry) => entry.unreadable);
   }
 
+  /** The categories of the events of a calendar, the most used first, to be suggested (R-DATA-28). */
+  categories(collection: string): readonly string[] {
+    const uses = new Map<string, number>();
+    for (const { series } of this.#collections.get(collection)?.values() ?? []) {
+      const names = new Set(series.flatMap(({ master, overrides }) => [...(master === undefined ? [] : [master]), ...overrides].flatMap(({ categories }) => categories)));
+      for (const name of names) uses.set(name, (uses.get(name) ?? 0) + 1);
+    }
+    return [...uses].sort(([a, m], [b, n]) => n - m || (a < b ? -1 : 1)).map(([name]) => name);
+  }
+
   /**
    * Replaces a calendar's entries with its objects as the cache holds them
    * (keyed by `hrefKey`); only objects whose ETag changed are read again.

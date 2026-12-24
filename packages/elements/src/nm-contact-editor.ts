@@ -43,8 +43,10 @@ import {
 } from './contact-editing.js';
 import { labelText, propertyCaption } from './contact-format.js';
 import { diagnose, technicalDetail } from './diagnosis.js';
+import { formStyles } from './form-styles.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
+import { LeaveGuard } from './leave-guard.js';
 import { PROGRESS_DELAY_MS } from './nm-sign-in.js';
 import { drawRegion, encodePhoto, initialCrop, loadPicture, MAX_ZOOM, moved, workingCopy, zoomed, zoomOf, type Crop, type Size } from './photo-editing.js';
 import { SessionController } from './session-controller.js';
@@ -154,89 +156,13 @@ export class NmContactEditor extends LitElement {
     phase: { state: true },
     error: { state: true },
     slow: { state: true },
-    discarding: { state: true },
     framing: { state: true },
     unreadable: { state: true },
   };
 
-  static override styles = css`
+  static override styles = [formStyles, css`
     :host {
       display: block;
-    }
-    h2 {
-      font-size: 1.5rem;
-      margin-block: 0.25rem 1rem;
-    }
-    fieldset {
-      border: 1px solid GrayText;
-      border-radius: 0.25rem;
-      margin-block: 0 1rem;
-      padding: 0.5rem 0.75rem 0.75rem;
-    }
-    legend {
-      font-weight: bold;
-    }
-    .fields {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem 1rem;
-      align-items: end;
-    }
-    label {
-      display: grid;
-      font-size: 0.875rem;
-      gap: 0.125rem;
-    }
-    label.check {
-      display: flex;
-      align-items: center;
-      gap: 0.25rem;
-    }
-    input:not([type='checkbox'], [type='radio']),
-    select,
-    textarea {
-      font: inherit;
-      min-inline-size: 10rem;
-    }
-    textarea {
-      min-block-size: 3rem;
-    }
-    .item {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem 1rem;
-      align-items: end;
-      padding-block: 0.5rem;
-      border-block-end: 1px dotted GrayText;
-    }
-    .hint {
-      font-size: 0.8125rem;
-      color: GrayText;
-      margin: 0.25rem 0 0;
-    }
-    .actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem;
-      align-items: center;
-      position: sticky;
-      inset-block-end: 0;
-      background: Canvas;
-      padding-block: 0.5rem;
-    }
-    [role='alert'] {
-      border: 1px solid;
-      padding: 0.5rem;
-      margin-block-end: 1rem;
-    }
-    dialog {
-      max-inline-size: min(40rem, 90vw);
-    }
-    dialog fieldset label {
-      display: flex;
-      align-items: baseline;
-      gap: 0.25rem;
-      font-size: 1rem;
     }
     .photo {
       inline-size: 6rem;
@@ -259,7 +185,7 @@ export class NmContactEditor extends LitElement {
       cursor: move;
       margin-block-end: 0.5rem;
     }
-  `;
+  `];
 
   declare session: Session | undefined;
   declare messages: Messages | undefined;
@@ -272,8 +198,6 @@ export class NmContactEditor extends LitElement {
   declare error: DavError | undefined;
   /** The operation in progress has run long enough to be shown (5.4). */
   declare slow: boolean;
-  /** The confirmation that discards the changes is open. */
-  declare discarding: boolean;
   /** A picture chosen, being framed. */
   declare framing: Framing | undefined;
   /** The file chosen as a photo could not be read as a picture. */
@@ -289,12 +213,9 @@ export class NmContactEditor extends LitElement {
   /** FN follows N while the user has not typed it, and it was N's form or empty (R-DATA-16). */
   #nameFollows = true;
   #slowTimer: ReturnType<typeof setTimeout> | undefined;
-  #leaving: ((leave: boolean) => void) | undefined;
   /** The pointer dragging the picture in the frame, and where it was. */
   #drag: { readonly pointer: number; x: number; y: number } | undefined;
-  readonly #beforeUnload = (event: BeforeUnloadEvent) => {
-    if (this.dirty) event.preventDefault();
-  };
+  readonly #guard = new LeaveGuard(this, () => this.dirty);
 
   constructor() {
     super();
@@ -304,19 +225,12 @@ export class NmContactEditor extends LitElement {
     this.phase = { kind: 'idle' };
     this.error = undefined;
     this.slow = false;
-    this.discarding = false;
     this.framing = undefined;
     this.unreadable = false;
   }
 
-  override connectedCallback(): void {
-    super.connectedCallback();
-    window.addEventListener('beforeunload', this.#beforeUnload);
-  }
-
   override disconnectedCallback(): void {
     super.disconnectedCallback();
-    window.removeEventListener('beforeunload', this.#beforeUnload);
     clearTimeout(this.#slowTimer);
   }
 
@@ -333,12 +247,7 @@ export class NmContactEditor extends LitElement {
    * discarded, and false when the user keeps editing.
    */
   requestLeave(): Promise<boolean> {
-    if (!this.dirty) return Promise.resolve(true);
-    this.#leaving?.(false);
-    this.discarding = true;
-    return new Promise((resolve) => {
-      this.#leaving = resolve;
-    });
+    return this.#guard.request();
   }
 
   #messages(): Messages {
@@ -889,15 +798,8 @@ export class NmContactEditor extends LitElement {
 
   #dialogs(t: Messages): TemplateResult | typeof nothing {
     const phase = this.phase;
-    if (this.discarding) {
-      return html`<dialog aria-labelledby="discard-question" @cancel=${this.#keepEditing}>
-        <p id="discard-question">${t.format('editor.discard.question')}</p>
-        <div class="actions">
-          <button type="button" @click=${this.#discard}>${t.format('editor.discard.confirm')}</button>
-          <button type="button" autofocus @click=${this.#keepEditing}>${t.format('editor.discard.keep')}</button>
-        </div>
-      </dialog>`;
-    }
+    const question = this.#guard.dialog(t, 'editor.discard.question', () => { this.#close(); });
+    if (question !== nothing) return question;
     if (this.framing !== undefined) return this.#framingDialog(t, this.framing);
     if (phase.kind === 'conflict') return this.#conflictDialog(t, phase);
     if (phase.kind === 'deleted') {
@@ -913,7 +815,7 @@ export class NmContactEditor extends LitElement {
           >
             ${t.format('conflict.recreate')}
           </button>
-          <button type="button" @click=${this.#discard}>${t.format('conflict.discard')}</button>
+          <button type="button" @click=${this.#close}>${t.format('conflict.discard')}</button>
         </div>
       </dialog>`;
     }
@@ -1208,9 +1110,7 @@ export class NmContactEditor extends LitElement {
   }
 
   #close(): void {
-    this.#leaving?.(true);
-    this.#leaving = undefined;
-    this.discarding = false;
+    this.#guard.closed();
     this.#editing = undefined;
     this.rows = [];
     this.phase = { kind: 'idle' };
@@ -1218,22 +1118,7 @@ export class NmContactEditor extends LitElement {
   }
 
   #cancelled(): void {
-    if (!this.dirty) {
-      this.#close();
-      return;
-    }
-    this.discarding = true;
-  }
-
-  #discard(): void {
-    this.#close();
-  }
-
-  #keepEditing(event?: Event): void {
-    event?.preventDefault();
-    this.discarding = false;
-    this.#leaving?.(false);
-    this.#leaving = undefined;
+    if (this.#guard.cancel()) this.#close();
   }
 
   #backToEditing(event?: Event): void {

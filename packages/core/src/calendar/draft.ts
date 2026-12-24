@@ -10,13 +10,14 @@
 
 import type { Component } from '../model/content-line.js';
 import { findComponents, findProperties, firstProperty, parameterValues } from '../model/edit.js';
-import { decodeText, splitValue } from '../model/text.js';
+import { decodeText } from '../model/text.js';
 import { DAY_SECONDS, dateTimeToWall, wallToDateTime } from './civil.js';
 import { readDetails, type EventAlarm } from './details.js';
 import { readPattern, type RepeatPattern } from './pattern.js';
 import { parseRule } from './rule.js';
+import { readCategories } from './series.js';
 import { readDuration, readTime, type TimeValue } from './values.js';
-import { UTC, type ObjectZones } from './zones.js';
+import { UTC, type ObjectZones, type ZoneNames } from './zones.js';
 
 /** What the times of an event refer to: a zone, by its TZID as written; UTC; or whatever zone the reader is in. */
 export type DraftZone = { readonly type: 'floating' | 'utc' } | { readonly type: 'zoned'; readonly tzid: string };
@@ -158,6 +159,22 @@ export function timeValue(time: DraftTime, end: 'start' | 'end'): TimeValue {
   return zone.type === 'zoned' ? { type: 'zoned', wall, tzid: zone.tzid } : { type: zone.type, wall, tzid: undefined };
 }
 
+/**
+ * The start and end on the wall clock of another zone, to show a user what
+ * they mean there; `undefined` for whole days and floating times, which are
+ * the same everywhere, and for zones that the platform does not know.
+ */
+export function wallClockIn(time: DraftTime, timeZone: string, names: ZoneNames): { readonly start: Temporal.PlainDateTime; readonly end: Temporal.PlainDateTime } | undefined {
+  const there = names.find(timeZone);
+  const convert = (end: 'start' | 'end'): Temporal.PlainDateTime | undefined => {
+    const value = timeValue(time, end);
+    const zone = value.type === 'utc' ? UTC : value.tzid === undefined ? undefined : names.find(value.tzid);
+    return zone === undefined || there === undefined ? undefined : wallToDateTime(there.toWall(zone.toInstant(value.wall)));
+  };
+  const [start, end] = [convert('start'), convert('end')];
+  return start === undefined || end === undefined ? undefined : { start, end };
+}
+
 /** The start of an event, `undefined` when it has none that can be read. */
 export function readStart(event: Component): TimeValue | undefined {
   const start = firstProperty(event, 'DTSTART');
@@ -256,9 +273,7 @@ export function readDraft(event: Component, zones: ObjectZones, me: readonly str
     participation: own === undefined ? undefined : (parameterValues(own, 'PARTSTAT')[0]?.trim().toUpperCase() ?? 'NEEDS-ACTION'),
     time,
     repeat: readRepeat(event, zones),
-    categories: [...new Set(findProperties(event, 'CATEGORIES').flatMap((property) => splitValue(property.value, ',').map((value) => decodeText(value).trim())))].filter(
-      (category) => category !== '',
-    ),
+    categories: readCategories(event),
     alarms: readAlarms(event),
   };
 }

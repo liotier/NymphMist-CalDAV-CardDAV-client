@@ -7,9 +7,9 @@
 
 import type { Component, Property } from '../model/content-line.js';
 import { findComponents, findProperties, firstProperty, parameterValues } from '../model/edit.js';
-import { decodeText, splitValue } from '../model/text.js';
+import { decodeText } from '../model/text.js';
 import { parseRule, type RecurrenceRule } from './rule.js';
-import { readSummary, type EventSummary } from './series.js';
+import { readCategories, readSummary, type EventSummary } from './series.js';
 import { readDuration, readTime, type DurationValue, type TimeValue } from './values.js';
 
 /** ORGANIZER or ATTENDEE (R-DATA-29). */
@@ -119,12 +119,7 @@ export function readDetails(event: Component): EventDetails {
     ...readSummary(event),
     description: decodeText(firstProperty(event, 'DESCRIPTION')?.value ?? '').trim(),
     url: url === undefined || url === '' ? undefined : url,
-    categories: findProperties(event, 'CATEGORIES').flatMap((property) =>
-      splitValue(property.value, ',').flatMap((text) => {
-        const category = decodeText(text).trim();
-        return category === '' ? [] : [category];
-      }),
-    ),
+    categories: readCategories(event),
     classification: firstProperty(event, 'CLASS')?.value.trim().toUpperCase() ?? 'PUBLIC',
     conferences: findProperties(event, 'CONFERENCE').map((property) => ({ uri: property.value.trim(), label: parameterOf(property, 'LABEL') })),
     attachments: findProperties(event, 'ATTACH').map((property) => ({

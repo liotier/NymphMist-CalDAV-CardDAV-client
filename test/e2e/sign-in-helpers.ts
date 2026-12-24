@@ -14,6 +14,7 @@ export const WRITE_METHODS = new Set(['PUT', 'DELETE', 'MOVE', 'COPY', 'PROPPATC
 export interface Canned {
   readonly status: number;
   readonly contentType?: string;
+  readonly headers?: Readonly<Record<string, string>>;
   readonly body?: string;
 }
 
@@ -55,7 +56,7 @@ async function answer(request: HTTPRequest, interception: Interception, document
   }
   const canned = url.pathname.startsWith('/dav/') ? interception.dav?.(request.method(), url.pathname, request.headers()['depth']) : undefined;
   if (canned !== undefined) {
-    await request.respond({ status: canned.status, contentType: canned.contentType ?? 'application/xml; charset=utf-8', body: canned.body ?? '' });
+    await request.respond({ status: canned.status, contentType: canned.contentType ?? 'application/xml; charset=utf-8', headers: { ...canned.headers }, body: canned.body ?? '' });
     return;
   }
   await request.continue();
