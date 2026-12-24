@@ -14,13 +14,16 @@
  * every change increments `version`.
  */
 
+import { foldText, matchesTerms } from '../contacts/search.js';
 import { hrefKey } from '../dav/href.js';
 import { parseComponent, sameName } from '../model/content-line.js';
+import { findComponents } from '../model/edit.js';
 import type { StoreChange, StoredObject } from '../sync/store.js';
 import { dayOf, dayOfWall, wallOf, wallToDateTime } from './civil.js';
 import { isForeign } from './edit.js';
-import { isRecurring, occurrencesOf, readEvents, type EventIssue, type EventSeries, type EventSummary } from './series.js';
-import { platformZone, ZoneNames } from './zones.js';
+import { eventSearchText, eventTerms, nearestOccurrences } from './search.js';
+import { isRecurring, occurrencesOf, readEvents, type EventIssue, type EventSeries, type EventSummary, type SeriesOccurrence } from './series.js';
+import { platformZone, ZoneNames, type Zone } from './zones.js';
 
 /** What a calendar object holds. */
 export interface EventEntry {
@@ -30,6 +33,8 @@ export interface EventEntry {
   readonly collection: string;
   readonly etag: string;
   readonly series: readonly EventSeries[];
+  /** What a search looks through, for each VEVENT of the resource in its order. */
+  readonly texts: readonly string[];
   /** It holds components other than events: never edited, moved or deleted (R-DATA-22, R-DATA-23). */
   readonly foreign: boolean;
   /** It should hold an event, but none could be read. */
@@ -70,6 +75,28 @@ export interface EventQuery {
   readonly timeZone: string;
 }
 
+export interface EventSearch {
+  /** What the user typed: each of its words must be in the event, whatever the case and the accents. */
+  readonly text: string;
+  readonly timeZone: string;
+  /** The instant that parts what is to come from the past, in milliseconds since 1970. */
+  readonly now: number;
+}
+
+/**
+ * The events that a search finds. One that repeats is there once in each
+ * list, by its next occurrence and by its last; occurrences changed on
+ * their own, when only they match, are there each.
+ */
+export interface EventsFound {
+  /** What is not over yet, the soonest first. */
+  readonly coming: readonly Occurrence[];
+  /** What is over, the latest first. */
+  readonly past: readonly Occurrence[];
+  /** How many events these are, each with all its occurrences. */
+  readonly events: number;
+}
+
 const COMPONENTS_BESIDE_EVENTS: readonly string[] = ['VTODO', 'VJOURNAL', 'VFREEBUSY', 'VAVAILABILITY', 'VPOLL'];
 
 export function eventEntryOf(collection: string, object: StoredObject, names: ZoneNames): EventEntry {
@@ -80,9 +107,10 @@ export function eventEntryOf(collection: string, object: StoredObject, names: Zo
     const foreign = isForeign(calendar);
     const series = readEvents(calendar, names);
     const onlyOther = children.length > 0 && children.every(({ name }) => sameName(name, 'VTIMEZONE') || COMPONENTS_BESIDE_EVENTS.some((other) => sameName(name, other)));
-    return { ...base, series, foreign, unreadable: series.length === 0 && !onlyOther };
+    const texts = findComponents(calendar, 'VEVENT').map(eventSearchText);
+    return { ...base, series, texts, foreign, unreadable: series.length === 0 && !onlyOther };
   } catch {
-    return { ...base, series: [], foreign: false, unreadable: true };
+    return { ...base, series: [], texts: [], foreign: false, unreadable: true };
   }
 }
 
@@ -100,11 +128,39 @@ function byTime(a: Placed, b: Placed): number {
   return one.startsAt - other.startsAt || other.endsAt - one.endsAt || (one.summary < other.summary ? -1 : one.summary > other.summary ? 1 : one.id < other.id ? -1 : 1);
 }
 
+function placedOf(entry: EventEntry, position: number, series: EventSeries, found: SeriesOccurrence, issues: ReadonlySet<EventIssue>, display: Zone): Placed {
+  const { key, original, version, allDay, start, end } = found;
+  const from = allDay ? start : display.toWall(start);
+  return {
+    day: dayOfWall(from),
+    occurrence: {
+      ...version.summary,
+      id: `${entry.id}#${String(position)}.${String(key)}`,
+      resource: entry.id,
+      collection: entry.collection,
+      etag: entry.etag,
+      index: version.index,
+      uid: series.uid,
+      original,
+      allDay,
+      start: wallToDateTime(from),
+      end: wallToDateTime(allDay ? end : display.toWall(end)),
+      startsAt: (allDay ? display.toInstant(start) : start) * 1000,
+      endsAt: (allDay ? display.toInstant(end) : end) * 1000,
+      recurring: isRecurring(series),
+      issues,
+    },
+  };
+}
+
 export class EventDirectory {
   readonly #collections = new Map<string, Map<string, EventEntry>>();
   readonly #names = new ZoneNames();
   #version = 0;
   #listing: { readonly key: string; readonly occurrences: readonly Occurrence[] } | undefined;
+  /** The texts folded for comparison, at the first search: folding all of them would double the time to load a calendar. */
+  readonly #folded = new WeakMap<EventEntry, readonly string[]>();
+  #found: { readonly key: string; readonly found: EventsFound } | undefined;
 
   /** Grows at every change. */
   get version(): number {
@@ -209,31 +265,8 @@ export class EventDirectory {
     for (const entries of this.#collections.values()) {
       for (const entry of entries.values()) {
         for (const [position, series] of entry.series.entries()) {
-          const found = occurrencesOf(series, range);
-          const recurring = isRecurring(series);
-          for (const { key: name, original, version, allDay, start, end } of found.occurrences) {
-            const from = allDay ? start : display.toWall(start);
-            placed.push({
-              day: dayOfWall(from),
-              occurrence: {
-                ...version.summary,
-                id: `${entry.id}#${String(position)}.${String(name)}`,
-                resource: entry.id,
-                collection: entry.collection,
-                etag: entry.etag,
-                index: version.index,
-                uid: series.uid,
-                original,
-                allDay,
-                start: wallToDateTime(from),
-                end: wallToDateTime(allDay ? end : display.toWall(end)),
-                startsAt: (allDay ? display.toInstant(start) : start) * 1000,
-                endsAt: (allDay ? display.toInstant(end) : end) * 1000,
-                recurring,
-                issues: found.issues,
-              },
-            });
-          }
+          const { occurrences, issues } = occurrencesOf(series, range);
+          for (const occurrence of occurrences) placed.push(placedOf(entry, position, series, occurrence, issues, display));
         }
       }
     }
@@ -242,8 +275,48 @@ export class EventDirectory {
     return occurrences;
   }
 
+  /**
+   * The events of the calendars held whose text has every word of a query
+   * (5.1). A query without a word finds nothing.
+   *
+   * @throws RangeError when the platform does not know the zone
+   */
+  search({ text, timeZone, now }: EventSearch): EventsFound {
+    const terms = eventTerms(text);
+    const key = `${String(this.#version)} ${String(now)} ${timeZone} ${terms.join(' ')}`;
+    if (this.#found?.key === key) return this.#found.found;
+    const display = platformZone(timeZone);
+    const coming: Placed[] = [];
+    const past: Placed[] = [];
+    let events = 0;
+    for (const entries of this.#collections.values()) {
+      for (const entry of terms.length === 0 ? [] : entries.values()) {
+        const matches = this.#foldedTexts(entry).map((folded) => matchesTerms(folded, terms));
+        if (!matches.includes(true)) continue;
+        for (const [position, series] of entry.series.entries()) {
+          const nearest = nearestOccurrences(series, Math.floor(now / 1000), display, ({ index }) => matches[index] === true);
+          const place = (found: SeriesOccurrence): Placed => placedOf(entry, position, series, found, nearest.issues, display);
+          coming.push(...nearest.coming.map(place));
+          past.push(...nearest.past.map(place));
+          if (nearest.coming.length + nearest.past.length > 0) events += 1;
+        }
+      }
+    }
+    const listed = (placed: Placed[]): Occurrence[] => placed.sort(byTime).map(({ occurrence }) => occurrence);
+    const found = { coming: listed(coming), past: listed(past).reverse(), events };
+    this.#found = { key, found };
+    return found;
+  }
+
+  #foldedTexts(entry: EventEntry): readonly string[] {
+    let folded = this.#folded.get(entry);
+    if (folded === undefined) this.#folded.set(entry, (folded = entry.texts.map(foldText)));
+    return folded;
+  }
+
   #changed(): void {
     this.#version += 1;
     this.#listing = undefined;
+    this.#found = undefined;
   }
 }

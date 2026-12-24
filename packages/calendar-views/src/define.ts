@@ -4,12 +4,14 @@
 import { CalendarAgenda } from './agenda.js';
 import { CalendarDays } from './days.js';
 import { CalendarPicker } from './picker.js';
+import { CalendarResults } from './results.js';
 import { CalendarWeeks } from './weeks.js';
 
 const ELEMENTS: ReadonlyArray<readonly [string, CustomElementConstructor]> = [
   ['calendar-agenda', CalendarAgenda],
   ['calendar-days', CalendarDays],
   ['calendar-picker', CalendarPicker],
+  ['calendar-results', CalendarResults],
   ['calendar-weeks', CalendarWeeks],
 ];
 

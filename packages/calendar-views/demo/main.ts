@@ -15,6 +15,7 @@ import {
   type CalendarEntryDetail,
   type CalendarMoveDetail,
   type CalendarRange,
+  type CalendarSection,
   daysRange,
   epochDay,
   monthRange,
@@ -25,7 +26,7 @@ import {
 
 defineCalendarViews();
 
-const VIEWS = ['month', 'weeks', 'week', 'day', 'agenda'] as const;
+const VIEWS = ['month', 'weeks', 'week', 'day', 'agenda', 'results'] as const;
 type View = (typeof VIEWS)[number];
 
 const parameters = new URLSearchParams(location.search);
@@ -69,6 +70,7 @@ function rangeOf(current: CalendarRange | undefined): CalendarRange {
     case 'day':
       return daysRange(day, 1);
     case 'agenda':
+    case 'results':
       return daysRange(day, 28);
   }
 }
@@ -135,7 +137,20 @@ function current() {
       ></calendar-days>`;
     case 'agenda':
       return html`<calendar-agenda class="view" .entries=${entries} .from=${range.from} .days=${days} locale=${locale} @calendar-entry-open=${entryOpened}></calendar-agenda>`;
+    case 'results':
+      return html`<calendar-results class="view" .sections=${sections()} locale=${locale} @calendar-entry-open=${entryOpened}></calendar-results>`;
   }
+}
+
+/** What a search for "e" could give: the entries from the day on, then the others, the latest first. */
+function sections(): readonly CalendarSection[] {
+  const found = entries.filter(({ title }) => title.includes('e')).sort((a, b) => Temporal.PlainDateTime.compare(a.start, b.start));
+  const coming = ({ end }: CalendarEntry) => Temporal.PlainDateTime.compare(end, day.toPlainDateTime()) > 0;
+  return [
+    { heading: 'Upcoming', entries: found.filter(coming) },
+    { heading: 'Past', entries: found.filter((entry) => !coming(entry)).reverse() },
+    { heading: 'Nothing here', entries: [] },
+  ];
 }
 
 function draw(): void {

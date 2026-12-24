@@ -336,6 +336,19 @@ one {{{$count} event}}
   'calendar.view.day': 'Day',
   'calendar.view.agenda': 'Agenda',
   'calendar.loading': 'Loading events…',
+  'calendar.search': 'Search events',
+  'calendar.search.found': `.input {$count :number}
+.match $count
+0 {{No event found}}
+one {{{$count} event found}}
+* {{{$count} events found}}`,
+  'calendar.search.none': 'No event of the calendars shown has all these words.',
+  'calendar.search.coming': 'Upcoming',
+  'calendar.search.past': 'Past',
+  'calendar.search.more': 'Show more ({$count :number} left)',
+  'calendar.search.back': 'Back to the calendar',
+  'calendar.search.export': 'Export these events',
+  'calendar.search.show': 'Show in the calendar',
   'calendar.unreadable': `.input {$count :number}
 .match $count
 one {{{$count} event in {$name} cannot be read, and is not shown.}}
@@ -984,6 +997,8 @@ export const EN_EXAMPLES: Readonly<Partial<Record<MessageKey, Readonly<Record<st
   'calendar.more': { count: 3 },
   'calendar.count': { count: 3 },
   'calendar.unreadable': { count: 2, name: 'Work' },
+  'calendar.search.found': { count: 3 },
+  'calendar.search.more': { count: 150 },
   'calendar.zone': { zone: 'Asia/Tokyo' },
   'calendar.option.zone.default': { zone: 'Europe/Paris' },
   'calendar.option.as-region': { value: 'Monday' },

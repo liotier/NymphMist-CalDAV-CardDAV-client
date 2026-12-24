@@ -272,7 +272,7 @@ export {
   type CalendarPreferences,
   type CalendarViewName,
 } from './calendar/preferences.js';
-export { EventDirectory, eventEntryOf, type EventEntry, type EventQuery, type Occurrence } from './calendar/directory.js';
+export { EventDirectory, eventEntryOf, type EventEntry, type EventQuery, type EventSearch, type EventsFound, type Occurrence } from './calendar/directory.js';
 export {
   emptyDraft,
   eventOperations,

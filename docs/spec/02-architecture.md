@@ -46,7 +46,7 @@
 
 ## 2.3 Elements
 
-Custom elements named `nm-*`, for example `nm-sign-in`, `nm-calendar` (toolbar, views, chosen event), `nm-event-view`, `nm-event-editor`, `nm-collection-list`, `nm-contacts` (search, groups, list and view), `nm-contact-list`, `nm-contact-view`, `nm-contact-editor`, `nm-conflict-dialog`, `nm-import-dialog`. The list is indicative; the elements are specified with the milestones. The views that `nm-calendar` shows are the `calendar-weeks`, `calendar-days`, `calendar-agenda` and `calendar-picker` of the calendar library (R-ARCH-10).
+Custom elements named `nm-*`, for example `nm-sign-in`, `nm-calendar` (toolbar, search, views, chosen event), `nm-event-view`, `nm-event-editor`, `nm-collection-list`, `nm-contacts` (search, groups, list and view), `nm-contact-list`, `nm-contact-view`, `nm-contact-editor`, `nm-conflict-dialog`, `nm-import-dialog`. The list is indicative; the elements are specified with the milestones. The views that `nm-calendar` shows are the `calendar-weeks`, `calendar-days`, `calendar-agenda`, `calendar-results` and `calendar-picker` of the calendar library (R-ARCH-10).
 
 `nm-calendar` takes a `Session`, and its host may add controls to it through two slots, `toolbar` and `side` (the shell puts the refresh and the list of collections there). It scrolls inside the height its host gives it; where the host lets it grow with the page, as the shell does when narrow, `--nm-calendar-size` sets the height of the view. Its property `day` is the day it is on, and `nm-day-change` (detail: `day`, a `Temporal.PlainDate`) tells the host when the user moves: the shell keeps it to find the same days again after a visit to the contacts.
 

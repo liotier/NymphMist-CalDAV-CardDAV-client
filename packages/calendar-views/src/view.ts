@@ -294,7 +294,8 @@ export abstract class CalendarView extends LitElement {
     const classes = ['entry', ...options.classes, entry.status ?? '', entry.free === true ? 'free' : ''].filter((name) => name !== '').join(' ');
     const visible = options.visible.filter((part) => part !== undefined && part !== '');
     const calendar = visible.includes(entry.calendar) ? undefined : entry.calendar;
-    const label = this.formats.list([visible.join(' '), ...options.rest, calendar, ...(entry.notes ?? [])]);
+    const notes = (entry.notes ?? []).filter((note) => !visible.includes(note));
+    const label = this.formats.list([visible.join(' '), ...options.rest, calendar, ...notes]);
     return html`<button
       type="button"
       part="entry"

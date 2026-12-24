@@ -434,7 +434,7 @@ describe.each(targets)('$label', (target) => {
     await finish(started);
   });
 
-  it('exports one event, one contact, a search and a group (R-DATA-50)', async () => {
+  it('exports one event, the events found, one contact, a search and a group (R-DATA-50)', async () => {
     const started = await start();
     const { page } = started;
     await goTo(page, '2026-12-15');
@@ -444,6 +444,17 @@ describe.each(targets)('$label', (target) => {
     const single = await saved('Project review.ics');
     expect(single.match(/BEGIN:VEVENT/gu)).toHaveLength(1);
     expect(single).toContain('BEGIN:VTIMEZONE');
+
+    // The events found, each once and with all its occurrences, whatever the days shown.
+    const box = await page.waitForSelector('nm-shell >>> nm-calendar >>> input[type="search"]');
+    await box?.type('e');
+    await (await page.waitForSelector('nm-shell >>> nm-calendar >>> button.export-found:not(:disabled)'))?.click();
+    await notice(page, 'Exported to Events.ics.');
+    const several = await saved('Events.ics');
+    const found = await page.$eval('nm-shell >>> nm-calendar >>> h2', (heading) => Number.parseInt(heading.textContent.trim(), 10));
+    expect(found).toBeGreaterThan(1);
+    expect(new Set(several.match(/^UID:.*$/gmu)).size).toBe(found);
+    expect(several).toContain('RRULE:');
 
     await page.evaluate(() => { location.hash = '#contacts'; });
     await waitForCount(page, '2 contacts');

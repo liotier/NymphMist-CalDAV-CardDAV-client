@@ -112,9 +112,9 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
       return day?.dataset['day'];
     });
 
-  it.each(['month', 'weeks', 'week', 'day', 'agenda'])('shows its entries (%s), without a violation, an error or an accessibility problem', async (view) => {
+  it.each(['month', 'weeks', 'week', 'day', 'agenda', 'results'])('shows its entries (%s), without a violation, an error or an accessibility problem', async (view) => {
     const page = await open(`view=${view}&day=2027-03-04`);
-    expect(await entries(page)).toEqual(expect.arrayContaining(['holiday', 'conference', 'lunch']));
+    expect(await entries(page)).toEqual(expect.arrayContaining(view === 'results' ? ['conference', 'review-0'] : ['holiday', 'conference', 'lunch']));
     expect(await accessibilityProblems(page)).toEqual([]);
     expect(await violations(page)).toEqual([]);
     expect(errors).toEqual([]);
@@ -332,6 +332,32 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
     expect(await stops(page)).toHaveLength(1);
     await press(page, 'Home');
     expect((await focus(page)).entry).toBe('conference');
+    await page.close();
+  });
+
+  it('lists the entries found under the headings of the host, in its order, each with its date', async () => {
+    const page = await open('view=results&day=2027-03-04');
+    const found = await page.evaluate(() =>
+      [...(document.querySelector('.view')?.shadowRoot?.querySelectorAll('section') ?? [])].map((section) => [
+        section.querySelector('h3')?.textContent,
+        ...[...section.querySelectorAll<HTMLElement>('[data-entry]')].map((entry) => entry.dataset['entry']),
+      ]),
+    );
+    expect(found).toEqual([
+      ['Upcoming', 'conference', 'review-4', 'hostile', ...[5, 6, 7, 8, 9].map((week) => `review-${String(week)}`)],
+      ['Past', 'review-3', 'review-2', 'review-1', 'review-0'],
+    ]);
+    const [name] = await stops(page);
+    expect(name).toMatch(/^Tue, 2 March\s?–\s?Thu, 4 March 2027 Conference Work$/u);
+    await page.evaluate(() => {
+      document.querySelector('.view')?.shadowRoot?.querySelector<HTMLElement>('[tabindex="0"]')?.focus();
+    });
+    await press(page, 'End');
+    expect((await focus(page)).entry).toBe('review-0');
+    // It may stand for others: that it repeats is shown, and said once.
+    expect((await stops(page))[0]).toMatch(/^Mon, 8 February 2027, 09:00\s?–\s?10:00 Weekly review Room 1 Repeats Work$/u);
+    await press(page, 'Enter');
+    expect(await page.$eval('.opened', (output) => output.textContent)).toBe('review-0');
     await page.close();
   });
 
@@ -629,7 +655,7 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
   });
 
   it('stays usable 360 px wide (R-UX-30)', async () => {
-    for (const view of ['month', 'day', 'agenda']) {
+    for (const view of ['month', 'day', 'agenda', 'results']) {
       const page = await open(`view=${view}&day=2027-03-04`, { width: 360, height: 740 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth), view).toBeLessThanOrEqual(360);
       await page.close();

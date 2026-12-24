@@ -353,6 +353,80 @@ describe.each(targets)('$label', (target) => {
     expect(errors).toEqual([]);
   });
 
+  it('finds events by their words, whatever the days shown, and leads to their place in the calendar (5.1)', async () => {
+    const { page, errors } = await calendar();
+    const box = await page.waitForSelector(`${CALENDAR}input[type="search"]`);
+    if (box === null) throw new Error('No search.');
+    const search = async (text: string) => {
+      await box.evaluate((input) => { input.select(); });
+      await box.type(text);
+    };
+    const active = () =>
+      page.evaluate(() => {
+        let element = document.activeElement;
+        while (element?.shadowRoot?.activeElement != null) element = element.shadowRoot.activeElement;
+        return element?.getAttribute('aria-label') ?? (element instanceof HTMLInputElement ? element.type : (element?.textContent ?? ''));
+      });
+
+    // Two words of the title in another order, without accents.
+    await search('lancement REUNION');
+    await expect.poll(() => title(page)).toBe('1 event found');
+    const [found, ...others] = await entries(page);
+    expect(others).toEqual([]);
+    expect(found).toMatch(/2026.*Réunion de lancement.*Work/u);
+    // What moves among days has no use here.
+    expect(await page.$(`${CALENDAR}.later, ${CALENDAR}.view-month`)).toBeNull();
+    expect(await accessibilityProblems(page)).toEqual([]);
+
+    // By the keyboard alone, from the field to the event and to its day.
+    await page.keyboard.press('Enter');
+    await expect.poll(active).toContain('Réunion de lancement');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(`${EVENT}h2`);
+    await press(page, 'dialog .show');
+    await expect.poll(() => title(page)).toBe('December 2026');
+    expect(await box.evaluate((input) => input.value)).toBe('');
+    await expect.poll(async () => clean(await active())).toContain('Réunion de lancement');
+
+    // Someone invited, by the address; one line at most for what is to come and one for the past.
+    await search('paul.dupont@');
+    await expect.poll(() => title(page)).toBe('1 event found');
+    expect((await entries(page)).every((name) => name.includes("Point d'équipe"))).toBe(true);
+
+    // An occurrence changed on its own is found by its own title.
+    await search('stand-up moved');
+    await expect.poll(async () => (await entries(page)).map((name) => name.includes('December 18, 2026') && name.includes('Stand-up (moved)'))).toEqual([true]);
+
+    // Tasks are not events (R-DATA-21); a calendar that is not shown is not searched.
+    await search('water the plants');
+    await expect.poll(() => title(page)).toBe('No event found');
+    expect(await page.$eval(`${CALENDAR}calendar-results >>> .list`, (list) => list.textContent.trim())).toBe('No event of the calendars shown has all these words.');
+    await search('reunion');
+    await expect.poll(() => title(page)).toBe('1 event found');
+    const work = await page.waitForSelector('nm-shell >>> nm-collection-list >>> li:nth-child(3) input');
+    await work?.click();
+    await expect.poll(() => title(page)).toBe('No event found');
+    await work?.click();
+    await expect.poll(() => title(page)).toBe('1 event found');
+
+    // Escape empties the field; the calendar is where it was.
+    await box.focus();
+    await page.keyboard.press('Escape');
+    await expect.poll(() => title(page)).toBe('December 2026');
+    await search('reunion');
+    await press(page, '.leave-search');
+    await expect.poll(() => title(page)).toBe('December 2026');
+    await expect.poll(active).toBe('search');
+
+    await page.setViewport({ width: 360, height: 740 });
+    await search('reunion');
+    await expect.poll(() => title(page)).toBe('1 event found');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await violations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
   it('opens another event, or none, in the time a dialog takes to say that it closed', async () => {
     const { page } = await start();
     await goTo(page, '2026-12-30');
@@ -558,13 +632,28 @@ describe.each(targets)('$label', (target) => {
         }
         return durations;
       });
+      // From a letter typed to the frame that shows what it finds.
+      const searched = await page.evaluate(async () => {
+        const calendar = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot;
+        const input = calendar?.querySelector<HTMLInputElement>('input[type="search"]');
+        const durations: number[] = [];
+        for (const text of ['r', 'review', '']) {
+          const start = performance.now();
+          if (input != null) input.value = text;
+          input?.dispatchEvent(new Event('input'));
+          await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+          if ((calendar?.querySelector('calendar-results')?.shadowRoot?.querySelector('.entry') != null) !== (text !== '')) throw new Error(`Search for "${text}".`);
+          durations.push(performance.now() - start);
+        }
+        return durations;
+      });
       console.info(
-        `${target.label}: first events after ${first.toFixed(0)} ms, the month after ${complete.toFixed(0)} ms; after a reload, ${reloaded.toFixed(0)} ms; views in ${changes
+        `${target.label}: searches in ${searched.map((ms) => ms.toFixed(0)).join(', ')} ms; first events after ${first.toFixed(0)} ms, the month after ${complete.toFixed(0)} ms; after a reload, ${reloaded.toFixed(0)} ms; views in ${changes
           .map(([view, ms]) => `${view} ${ms.toFixed(0)}`)
           .join(', ')} ms.`,
       );
       expect(complete).toBeLessThan(BUDGET_MS);
-      for (const [, ms] of changes) expect(ms).toBeLessThan(500);
+      for (const ms of [...changes.map(([, duration]) => duration), ...searched]) expect(ms).toBeLessThan(500);
       expect(await violations(page)).toEqual([]);
       expect(errors).toEqual([]);
     });

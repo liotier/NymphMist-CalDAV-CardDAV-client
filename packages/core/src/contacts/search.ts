@@ -8,6 +8,8 @@
 
 /** Text folded for comparison: compatibility decomposition, combining marks removed, lower case. */
 export function foldText(text: string): string {
+  // Nothing to decompose in ASCII.
+  if (/^[\0-\x7F]*$/u.test(text)) return text.toLowerCase();
   return text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
 }
 

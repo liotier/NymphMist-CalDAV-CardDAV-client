@@ -1,6 +1,6 @@
 # Calendar views
 
-Calendar views as custom elements, built with [Lit](https://lit.dev/): weeks (a month, or any number of weeks), a time grid (a week, or any number of days), an agenda, and a small month to choose a date from.
+Calendar views as custom elements, built with [Lit](https://lit.dev/): weeks (a month, or any number of weeks), a time grid (a week, or any number of days), an agenda, a list of entries of any days (the results of a search), and a small month to choose a date from.
 
 They draw entries and report what the user does. They know no calendar protocol or file format, store nothing, send no request and never touch the address bar. Recurrences are expanded, and times put on the wall clock to display, before the entries reach them.
 
@@ -67,6 +67,7 @@ Give each view a height: its content scrolls within.
 | `calendar-weeks` | `from`, `weeks`, `month` (sets back the days of other months), `weekend` | day change, day open, entry open, entry move |
 | `calendar-days` | `from`, `days`, `weekend`, `businessHours` (`{ from, to }`, in hours) | day change, day open, entry open, entry move |
 | `calendar-agenda` | `from`, `days` | entry open |
+| `calendar-results` | `sections` (`{ heading, entries }`, in the order to show), in place of `entries` | entry open |
 | `calendar-picker` | `range` (days to mark), `firstDay` | day change |
 
 Common properties: `entries`, `day` (the chosen day), `locale`, `hourCycle` (`'h12'` or `'h23'`), `timeZone` (only to tell the present), `text` (the words, English by default; see [`src/text.ts`](src/text.ts)). The date picker takes no entries and no hour cycle.

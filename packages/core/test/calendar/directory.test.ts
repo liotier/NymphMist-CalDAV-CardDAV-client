@@ -192,6 +192,130 @@ describe('changes', () => {
   });
 });
 
+describe('search (5.1)', () => {
+  /** Noon in Paris on Wednesday 3 March 2027, and a little: a clock does not stop at whole seconds. */
+  const NOW = Date.UTC(2027, 2, 3, 11) + 250.5;
+  const search = (events: EventDirectory, text: string, now = NOW, timeZone = 'Europe/Paris'): { coming: string[]; past: string[]; events: number } => {
+    const found = events.search({ text, timeZone, now });
+    return { ...found, coming: found.coming.map(brief), past: found.past.map(brief) };
+  };
+  const at = (text: string): string => `DTSTART;TZID=Europe/Paris:${text}`;
+
+  it('finds every word of the query, in any order, whatever the case and the accents', () => {
+    const events = directory(
+      object(`${WORK}1.ics`, calendar(vevent('1', at('20270310T090000'), 'SUMMARY:Déjeuner avec Émilie', 'LOCATION:Café du Marché'))),
+      object(`${WORK}2.ics`, calendar(vevent('2', at('20270311T090000'), 'SUMMARY:Déjeuner'))),
+    );
+    expect(search(events, 'dejeuner').events).toBe(2);
+    expect(search(events, '  CAFE emilie ').coming).toEqual(['Déjeuner avec Émilie 2027-03-10T09:00:00 2027-03-10T09:00:00']);
+    expect(search(events, 'dejeuner dentiste')).toEqual({ coming: [], past: [], events: 0 });
+    expect(search(events, ' ')).toEqual({ coming: [], past: [], events: 0 });
+  });
+
+  it('looks through what an event shows, and nothing else of it', () => {
+    const lines = [
+      'SUMMARY:Review',
+      'LOCATION:Room 12\\, north wing',
+      'DESCRIPTION:Bring the\\nblueprints',
+      'CATEGORIES:Project X,Travel',
+      'ORGANIZER;CN="Curie, Marie":mailto:marie@example.org',
+      'ATTENDEE;CN=Lise Meitner;PARTSTAT=ACCEPTED:mailto:lise@example.org',
+      'URL:https://example.org/agenda',
+      'CONFERENCE;VALUE=URI;LABEL=Video call:https://meet.example.org/abc',
+      'ATTACH;FILENAME=plan.pdf:https://example.org/files/1',
+      'X-VENDOR:secret',
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      'TRIGGER:-PT5M',
+      'DESCRIPTION:ringing',
+      'END:VALARM',
+    ];
+    const events = directory(object(`${WORK}1.ics`, calendar(vevent('1', at('20270310T090000'), ...lines))));
+    for (const text of ['12, north', 'blueprints', 'project travel', 'curie', 'lise@example.org', 'agenda', 'video', 'meet.example.org/abc', 'plan.pdf']) {
+      expect(search(events, text).events, text).toBe(1);
+    }
+    for (const text of ['mailto', 'accepted', 'secret', 'ringing', 'nblueprints']) expect(search(events, text).events, text).toBe(0);
+  });
+
+  it('parts what is to come, the soonest first, from the past, the latest first', () => {
+    const events = directory(
+      ...['20250103T090000', '20270302T090000', '20270303T113000', '20270303T120000', '20290101T090000', '20270304T090000'].map((start, index) =>
+        object(`${WORK}${String(index)}.ics`, calendar(vevent(String(index), at(start), 'DURATION:PT45M', `SUMMARY:Dentist ${String(index)}`))),
+      ),
+      object(`${WORK}today.ics`, calendar(vevent('today', 'DTSTART;VALUE=DATE:20270303', 'SUMMARY:Dentist all day'))),
+      object(`${WORK}yesterday.ics`, calendar(vevent('yesterday', 'DTSTART;VALUE=DATE:20270302', 'SUMMARY:Dentist all day before'))),
+    );
+    const names = (list: string[]): string[] => list.map((text) => text.slice('Dentist '.length, text.indexOf(' 20')));
+    const found = search(events, 'dentist');
+    // The one from 11:30 to 12:15 is not over at noon.
+    expect(names(found.coming)).toEqual(['all day', '2', '3', '5', '4']);
+    expect(names(found.past)).toEqual(['1', 'all day before', '0']);
+    expect(found.events).toBe(8);
+  });
+
+  it('shows an event that repeats by its next occurrence and by its last one, however rare', () => {
+    const daily = object(`${WORK}daily.ics`, calendar(vevent('daily', at('20200101T080000'), 'DURATION:PT10M', 'RRULE:FREQ=DAILY', 'SUMMARY:Pill')));
+    const leap = object(`${WORK}leap.ics`, calendar(vevent('leap', 'DTSTART;VALUE=DATE:20000229', 'RRULE:FREQ=YEARLY', 'SUMMARY:Leap day')));
+    const ended = object(`${WORK}ended.ics`, calendar(vevent('ended', at('20100104T080000'), 'RRULE:FREQ=WEEKLY;COUNT=3', 'SUMMARY:Course')));
+    const later = object(`${WORK}later.ics`, calendar(vevent('later', at('20300107T080000'), 'RRULE:FREQ=WEEKLY', 'SUMMARY:Later')));
+    const listed = object(`${WORK}listed.ics`, calendar(vevent('listed', at('20270101T080000'), 'RDATE;TZID=Europe/Paris:20270201T080000,20270401T080000', 'SUMMARY:Listed')));
+    const events = directory(daily, leap, ended, later, listed);
+    expect(search(events, 'pill')).toEqual({
+      coming: ['Pill 2027-03-04T08:00:00 2027-03-04T08:10:00'],
+      past: ['Pill 2027-03-03T08:00:00 2027-03-03T08:10:00'],
+      events: 1,
+    });
+    expect(search(events, 'leap')).toEqual({ coming: ['Leap day 2028-02-29T00:00:00 2028-03-01T00:00:00'], past: ['Leap day 2024-02-29T00:00:00 2024-03-01T00:00:00'], events: 1 });
+    expect(search(events, 'course')).toEqual({ coming: [], past: ['Course 2010-01-18T08:00:00 2010-01-18T08:00:00'], events: 1 });
+    expect(search(events, 'later')).toEqual({ coming: ['Later 2030-01-07T08:00:00 2030-01-07T08:00:00'], past: [], events: 1 });
+    expect(search(events, 'listed')).toEqual({ coming: ['Listed 2027-04-01T08:00:00 2027-04-01T08:00:00'], past: ['Listed 2027-02-01T08:00:00 2027-02-01T08:00:00'], events: 1 });
+  });
+
+  it('shows each occurrence changed on its own when only they match, and leaves out those that do not', () => {
+    const series = object(
+      `${WORK}team.ics`,
+      calendar(
+        vevent('team', at('20270101T100000'), 'RRULE:FREQ=WEEKLY', 'SUMMARY:Team meeting'),
+        ...['20270108', '20270115', '20270312'].map((date) =>
+          vevent('team', `RECURRENCE-ID;TZID=Europe/Paris:${date}T100000`, at(`${date}T140000`), 'SUMMARY:Offsite'),
+        ),
+      ),
+    );
+    const events = directory(series);
+    expect(search(events, 'offsite')).toEqual({
+      coming: ['Offsite 2027-03-12T14:00:00 2027-03-12T14:00:00'],
+      past: ['Offsite 2027-01-15T14:00:00 2027-01-15T14:00:00', 'Offsite 2027-01-08T14:00:00 2027-01-08T14:00:00'],
+      events: 1,
+    });
+    expect(search(events, 'team')).toEqual({ coming: ['Team meeting 2027-03-05T10:00:00 2027-03-05T10:00:00'], past: ['Team meeting 2027-02-26T10:00:00 2027-02-26T10:00:00'], events: 1 });
+    // Named as in the views, so that a result leads to its occurrence there.
+    const [found] = events.search({ text: 'offsite', timeZone: 'Europe/Paris', now: NOW }).coming;
+    expect(week(events, 'Europe/Paris', '2027-03-08', '2027-03-15').map(({ id }) => id)).toEqual([found?.id]);
+  });
+
+  it('finds no task, and nothing of a calendar no longer shown (R-DATA-21)', () => {
+    const task = ['BEGIN:VTODO', 'UID:todo', 'SUMMARY:Call the dentist', 'END:VTODO'];
+    const events = directory(object(`${WORK}task.ics`, calendar(task)), object(`${WORK}event.ics`, calendar(vevent('1', at('20270310T090000'), 'SUMMARY:Dentist'))));
+    expect(search(events, 'dentist').events).toBe(1);
+    events.drop(WORK);
+    expect(search(events, 'dentist').events).toBe(0);
+  });
+
+  it('ends on a rule made to keep it busy (R-SEC-24)', () => {
+    const events = directory(
+      object(`${WORK}1.ics`, calendar(vevent('1', at('19700101T000000'), 'RRULE:FREQ=SECONDLY', 'SUMMARY:Busy'))),
+      object(`${WORK}2.ics`, calendar(vevent('2', at('19700101T000000'), 'RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30', 'SUMMARY:Busy'))),
+    );
+    const started = performance.now();
+    // Too often to be followed to the present: found all the same, at the last occurrence computed, with a warning.
+    expect(events.search({ text: 'busy', timeZone: 'Europe/Paris', now: NOW }).past.map(({ index, startsAt, issues }) => [index, startsAt, ...issues])).toEqual([
+      [0, 1_399_000, 'incomplete'],
+      [0, -3_600_000],
+    ]);
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+});
+
 describe('details (R-DATA-27 to R-DATA-29)', () => {
   const read = (name: string) => {
     const [event] = findComponents(parseComponent(fixture(name)), 'VEVENT');

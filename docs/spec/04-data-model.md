@@ -71,7 +71,7 @@
 
 ## 4.7 Export
 
-- **R-DATA-50** A single event (with all its occurrences) or contact, a selection, or a whole collection. The selection of contacts is what the list shows: an address book, a group, the result of a search. A selection of events waits for the search of M8.
+- **R-DATA-50** A single event (with all its occurrences) or contact, a selection, or a whole collection. The selection is what the list shows: for contacts an address book, a group or the result of a search; for events the result of a search (5.1), each event found with all its occurrences.
 - **R-DATA-51** A calendar exports as one `.ics` VCALENDAR containing every object's components and the VTIMEZONEs they need, with `NAME` (RFC 7986) and `X-WR-CALNAME` set to the calendar name. Each zone is defined once ([RFC 5545 section 3.6.5](https://www.rfc-editor.org/rfc/rfc5545#section-3.6.5)): as the objects define it when they agree; when they do not, or when one of them defines nothing (RFC 7809), from the platform's database, which is what the views use (R-DATA-30); a name that the platform does not know and that stands for several zones is made several names. An address book exports as one `.vcf` with every vCard concatenated, in their stored versions. Lines end with CRLF whatever the server gave: the XML of a report turns CRLF into LF ([XML 1.0 section 2.11](https://www.w3.org/TR/xml/#sec-line-ends)). An object that cannot be read as a calendar or a vCard is left out, and counted.
 - **R-DATA-52** Export never includes components NymphMist cannot interpret, unless the user exports a whole collection, in which case everything is included.
 

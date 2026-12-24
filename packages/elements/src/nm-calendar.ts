@@ -9,7 +9,9 @@ import {
   type CalendarMoveDetail,
   type CalendarPlacement,
   type CalendarRange,
+  type CalendarSection,
   type CalendarText,
+  type CalendarView,
   daysRange,
   Formats,
   type HourCycle,
@@ -26,6 +28,7 @@ import {
   type DavError,
   type EditScope,
   type EventChange,
+  type EventsFound,
   hrefKey,
   isShown,
   isTimeZone,
@@ -50,6 +53,9 @@ const VIEWS: readonly CalendarViewName[] = ['month', 'weeks', 'week', 'day', 'ag
 
 /** How many days the agenda lists. */
 const AGENDA_DAYS = 28;
+
+/** How many of the events found are listed at first, to come and past alike; as many more are at each "Show more". */
+const SHOWN_RESULTS = 100;
 
 /** Under this width, in CSS pixels, days side by side are too narrow to read: the agenda, unless the user chose (R-UX-30). */
 const NARROW = 640;
@@ -110,6 +116,10 @@ interface Display {
  * another asks before changes are lost, and so does `requestLeave()`, for
  * a host about to remove the calendar.
  *
+ * A search takes the place of the view with the events that it finds in
+ * the calendars shown, those to come before the past ones; from each, the
+ * calendar can be shown at its day.
+ *
  * Times are shown in the zone the user chose, else in the host's
  * (`timeZone`), else in the browser's (R-DATA-32). The first day of the
  * week, the weekend and the clock follow the region of `locale`, the
@@ -144,6 +154,8 @@ export class NmCalendar extends LitElement implements Operating {
     question: { state: true },
     placing: { state: true },
     schedules: { state: true },
+    search: { state: true },
+    shownResults: { state: true },
     notice: { state: true },
     working: { state: true },
   };
@@ -159,30 +171,35 @@ export class NmCalendar extends LitElement implements Operating {
     .layout {
       display: grid;
       grid-template-columns: 15rem minmax(0, 1fr);
-      grid-template-rows: minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
       gap: 1rem;
       block-size: 100%;
     }
+    search {
+      grid-area: 1 / 1;
+      font-size: 0.875rem;
+    }
     /* The calendar comes first for the keyboard and when narrow; beside it, the rest is where the contacts have it. */
     .side {
-      grid-area: 1 / 1;
+      grid-area: 2 / 1;
       overflow-y: auto;
       min-block-size: 0;
     }
     .main {
-      grid-area: 1 / 2;
+      grid-area: 1 / 2 / span 2;
       display: flex;
       flex-direction: column;
       min-block-size: 0;
     }
     .editor {
-      grid-area: 1 / 2;
+      grid-area: 1 / 2 / span 2;
       overflow-y: auto;
       min-block-size: 0;
       padding-inline: 0.25rem;
     }
     /* Under the editor, out of reach: unlike a view that is not displayed, it keeps its scroll position. */
-    .editing > .main {
+    .editing > .main,
+    .editing > search {
       visibility: hidden;
     }
     .toolbar {
@@ -213,6 +230,10 @@ export class NmCalendar extends LitElement implements Operating {
     .view {
       flex: 1 1 0;
       min-block-size: 0;
+    }
+    .more {
+      align-self: start;
+      margin-block-start: 0.5rem;
     }
     /* The date picker is a popover for narrow widths only: beside the view, it is always there. */
     .picker {
@@ -300,16 +321,23 @@ export class NmCalendar extends LitElement implements Operating {
       .layout.editing {
         grid-template-columns: 15rem minmax(0, 1fr) minmax(24rem, 30rem);
       }
-      .editing > .main {
+      .editing > .main,
+      .editing > search {
         visibility: visible;
       }
       .editor {
-        grid-area: 1 / 3;
+        grid-area: 1 / 3 / span 2;
       }
     }
     @container nm-calendar (inline-size < 48rem) {
       .layout {
         display: block;
+      }
+      search {
+        margin-block-end: 0.5rem;
+      }
+      .editing > search {
+        display: none;
       }
       .layout.editing {
         display: grid;
@@ -368,6 +396,9 @@ export class NmCalendar extends LitElement implements Operating {
   declare placing: (CalendarPlacement & { readonly id: string }) | undefined;
   /** Whether the server tells people by itself (R-PROTO-38). */
   declare schedules: boolean | 'asking' | undefined;
+  /** What the user searches for; the view is back once it is empty. */
+  declare search: string;
+  declare shownResults: number;
   declare notice: Notice | undefined;
   declare working: Operating['working'];
 
@@ -380,6 +411,8 @@ export class NmCalendar extends LitElement implements Operating {
   #display: { readonly key: string; readonly value: Display } | undefined;
   #text: { readonly messages: Messages; readonly value: CalendarText } | undefined;
   #entries: { readonly of: readonly unknown[]; readonly value: readonly CalendarEntry[] } | undefined;
+  #results: { readonly of: readonly unknown[]; readonly sections: readonly CalendarSection[]; readonly text: CalendarText } | undefined;
+  /** What the view, or the list of results, shows. */
   #occurrences: readonly Occurrence[] = [];
   /** The weeks last shown, from which the view of several weeks scrolls as little as it must. */
   #weeks: CalendarRange | undefined;
@@ -400,6 +433,8 @@ export class NmCalendar extends LitElement implements Operating {
     this.question = undefined;
     this.placing = undefined;
     this.schedules = undefined;
+    this.search = '';
+    this.shownResults = SHOWN_RESULTS;
     this.notice = undefined;
     this.working = 'no';
   }
@@ -423,6 +458,7 @@ export class NmCalendar extends LitElement implements Operating {
       this.question = undefined;
       this.placing = undefined;
       this.editing = undefined;
+      this.search = '';
       this.notice = undefined;
     } else if (!this.#started) {
       this.#started = true;
@@ -519,6 +555,46 @@ export class NmCalendar extends LitElement implements Operating {
     return this.#entries.value;
   }
 
+  /** What the search finds, in the calendars shown; undefined without one. */
+  #found(timeZone: string): EventsFound | undefined {
+    if (this.search.trim() === '') return undefined;
+    // By the minute: what is found stays the same from one drawing to the next.
+    const now = Math.floor(Date.now() / 60_000) * 60_000;
+    return this.session?.events?.search({ text: this.search, timeZone, now });
+  }
+
+  #renderResults(state: SignedIn, found: EventsFound, { formats, hourCycle, timeZone }: Display, t: Messages) {
+    const { shownResults } = this;
+    const of = [found, state.collections, t, shownResults];
+    if (this.#results?.of.every((value, index) => value === of[index]) !== true) {
+      const calendars = new Map(state.collections.map((collection) => [hrefKey(collection.url), collection]));
+      const coming = found.coming.slice(0, shownResults);
+      const past = found.past.slice(0, shownResults);
+      const entries = (list: readonly Occurrence[]) => list.map((occurrence) => entryOf(occurrence, calendars.get(occurrence.collection), t));
+      this.#occurrences = [...coming, ...past];
+      this.#results = {
+        of,
+        sections: [
+          { heading: t.format('calendar.search.coming'), entries: entries(coming) },
+          { heading: t.format('calendar.search.past'), entries: entries(past) },
+        ],
+        text: { ...this.#textOf(t), empty: t.format('calendar.search.none') },
+      };
+    }
+    const left = found.coming.length + found.past.length - this.#occurrences.length;
+    return html`<calendar-results
+        class="view"
+        part="view"
+        .sections=${this.#results.sections}
+        .locale=${formats.locale}
+        .hourCycle=${hourCycle}
+        .timeZone=${timeZone}
+        .text=${this.#results.text}
+        @calendar-entry-open=${this.#entryOpened}
+      ></calendar-results>
+      ${left === 0 ? nothing : html`<button type="button" class="more" @click=${() => { this.shownResults += SHOWN_RESULTS; }}>${t.format('calendar.search.more', { count: left })}</button>`}`;
+  }
+
   override render() {
     const state = this.#state.state;
     if (state?.status !== 'signed-in') return nothing;
@@ -529,29 +605,36 @@ export class NmCalendar extends LitElement implements Operating {
     const day = this.day ?? Temporal.Now.plainDateISO(timeZone);
     const view = this.#view();
     const range = this.#rangeOf(view, day, preferences.weeks, firstDay);
-    const entries = this.#entriesOf(state, range, timeZone, t);
     const text = this.#textOf(t);
-    const loading = !state.eventsLoaded || (entries.length === 0 && state.sync.running && state.sync.lastSuccess === undefined);
+    const found = this.#found(timeZone);
+    const entries = found === undefined ? this.#entriesOf(state, range, timeZone, t) : [];
+    const loading = !state.eventsLoaded || ((found?.events ?? entries.length) === 0 && state.sync.running && state.sync.lastSuccess === undefined);
     const writable = this.#writable(state);
     return html`<div class=${this.editing === undefined ? 'layout' : 'layout editing'}>
+        <search>
+          <label>${t.format('calendar.search')} <input type="search" .value=${this.search} @input=${this.#searched} @keydown=${this.#searchKey} /></label>
+        </search>
         <div class="main">
           <div class="toolbar" part="toolbar">
             ${writable.length === 0 ? nothing : html`<button type="button" class="new-event" @click=${() => { void this.#new(day, display, preferences); }}>${t.format('event.new')}</button>`}
-            <div class="buttons" role="group" aria-label=${t.format('calendar.move')}>
+            ${found === undefined ? html`<div class="buttons" role="group" aria-label=${t.format('calendar.move')}>
               <button type="button" class="earlier" @click=${() => { this.#page(view, day, -1); }}>${t.format('calendar.earlier')}</button>
               <button type="button" class="today" @click=${() => { this.#go(Temporal.Now.plainDateISO(timeZone)); }}>${t.format('calendar.today')}</button>
               <button type="button" class="later" @click=${() => { this.#page(view, day, 1); }}>${t.format('calendar.later')}</button>
               <button type="button" class="choose-date" popovertarget="picker">${t.format('calendar.picker')}</button>
-            </div>
-            <h2><span aria-live="polite">${this.#title(view, day, range, formats)}</span></h2>
-            <div class="buttons" role="group" aria-label=${t.format('calendar.view')}>
+            </div>` : html`<div class="buttons">
+              <button type="button" class="leave-search" @click=${this.#leaveSearch}>${t.format('calendar.search.back')}</button>
+              ${found.events === 0 ? nothing : html`<button type="button" class="export-found" ?disabled=${this.working !== 'no'} @click=${() => { void this.#exportFound(found); }}>${t.format('calendar.search.export')}</button>`}
+            </div>`}
+            <h2><span aria-live="polite">${found === undefined ? this.#title(view, day, range, formats) : t.format('calendar.search.found', { count: found.events })}</span></h2>
+            ${found === undefined ? html`<div class="buttons" role="group" aria-label=${t.format('calendar.view')}>
               ${VIEWS.map(
                 (name) =>
                   html`<button type="button" class=${`view-${name}`} aria-pressed=${name === view} @click=${() => { this.#choose(name); }}>
                     ${t.format(`calendar.view.${name}`)}
                   </button>`,
               )}
-            </div>
+            </div>` : nothing}
             <details @toggle=${(event: Event) => { this.options = (event.currentTarget as HTMLDetailsElement).open; }}>
               <summary>${t.format('calendar.options')}</summary>
               ${this.options ? this.#options(t, preferences, display) : nothing}
@@ -562,7 +645,9 @@ export class NmCalendar extends LitElement implements Operating {
           ${noticePanel(t, this)} ${this.#unreadable(state, t)}
           ${loading
             ? html`<p role="status">${t.format('calendar.loading')}</p>`
-            : this.#renderView(view, day, range, entries, display, { from: preferences.businessFrom, to: preferences.businessTo }, text)}
+            : found !== undefined
+              ? this.#renderResults(state, found, display, t)
+              : this.#renderView(view, day, range, entries, display, { from: preferences.businessFrom, to: preferences.businessTo }, text)}
         </div>
         ${this.editing === undefined
           ? nothing
@@ -730,6 +815,7 @@ export class NmCalendar extends LitElement implements Operating {
     const movable = writable && (this.session?.moveTargets(occurrence.collection).length ?? 0) > 0;
     const button = (kind: Action, label: string) => html`<button type="button" class=${kind} @click=${() => { void this.#ask(kind); }}>${label}</button>`;
     return html`<div class="event-actions" role="group" aria-label=${t.format('event.actions')}>
+      ${this.search.trim() === '' ? nothing : html`<button type="button" class="show" @click=${() => { void this.#showInCalendar(occurrence); }}>${t.format('calendar.search.show')}</button>`}
       ${writable ? button('edit', t.format('event.edit')) : nothing}
       ${this.#writable(state).length > 0 ? button('copy', t.format('event.duplicate')) : nothing}
       ${movable ? button('move', t.format('event.move')) : nothing}
@@ -834,8 +920,10 @@ export class NmCalendar extends LitElement implements Operating {
 
   // ----- Moving about -----
 
+  /** Shows a day, and so leaves the search. */
   #go(day: Temporal.PlainDate): void {
     this.day = day;
+    this.search = '';
     this.dispatchEvent(new CustomEvent<DayChangeDetail>('nm-day-change', { detail: { day }, bubbles: true, composed: true }));
   }
 
@@ -874,6 +962,54 @@ export class NmCalendar extends LitElement implements Operating {
   #dayOpened(event: CustomEvent<CalendarDayDetail>): void {
     this.chosen = 'day';
     this.#go(event.detail.day);
+  }
+
+  // ----- The search (5.1) -----
+
+  #searched(event: Event): void {
+    this.search = (event.target as HTMLInputElement).value;
+    this.shownResults = SHOWN_RESULTS;
+  }
+
+  #searchKey(event: KeyboardEvent): void {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing || this.search === '') return;
+    if (event.key === 'Escape') {
+      // Not every browser empties the field by itself.
+      event.preventDefault();
+      this.search = '';
+    } else if ((event.key === 'Enter' || event.key === 'ArrowDown') && this.search.trim() !== '') {
+      const [first] = this.#occurrences;
+      event.preventDefault();
+      if (first !== undefined) this.#viewElement()?.focusEntry(first.id);
+    }
+  }
+
+  /** Back to the days shown before. */
+  async #leaveSearch(): Promise<void> {
+    this.search = '';
+    await this.updateComplete;
+    this.renderRoot.querySelector<HTMLElement>('input[type="search"]')?.focus();
+  }
+
+  /** From an event found to its place in the calendar. */
+  async #showInCalendar({ id, start }: Occurrence): Promise<void> {
+    this.#close();
+    this.#go(start.toPlainDate());
+    if (await this.#focusEntry(id)) return;
+    // Among those that a full day of a month only counts: the day alone has room for all.
+    this.chosen = 'day';
+    await this.#focusView(id);
+  }
+
+  /** Exports the events found, each with all its occurrences (R-DATA-50). */
+  async #exportFound({ coming, past }: EventsFound): Promise<void> {
+    const { session } = this;
+    if (session === undefined) return;
+    const items = new Map([...coming, ...past].map(({ collection, resource }) => [resource, { collection, id: resource }]));
+    this.notice = undefined;
+    await operate(this, async () => {
+      this.notice = saveExport(await session.exportItems('calendar', [...items.values()]), 'calendar', this.#messages().format('calendar.label'));
+    });
   }
 
   #entryOpened(event: CustomEvent<CalendarEntryDetail>): void {
@@ -1182,10 +1318,20 @@ export class NmCalendar extends LitElement implements Operating {
     await this.updateComplete;
     // Meanwhile the user may have gone on: the focus is given only when nothing has it.
     if (this.shadowRoot?.activeElement != null) return;
-    const view = this.renderRoot.querySelector<HTMLElement & { focusEntry(id: string): boolean; updateComplete: Promise<boolean> }>('.view');
+    if (id !== undefined && (await this.#focusEntry(id))) return;
+    (this.renderRoot.querySelector<HTMLElement>('.new-event') ?? this.#viewElement())?.focus();
+  }
+
+  /** Gives the focus to an entry of the view, once drawn; false when the view does not show it. */
+  async #focusEntry(id: string): Promise<boolean> {
+    await this.updateComplete;
+    const view = this.#viewElement();
     await view?.updateComplete;
-    if (id !== undefined && view?.focusEntry(id) === true) return;
-    (this.renderRoot.querySelector<HTMLElement>('.new-event') ?? view)?.focus();
+    return view?.focusEntry(id) ?? false;
+  }
+
+  #viewElement(): CalendarView | null {
+    return this.renderRoot.querySelector<CalendarView>('.view');
   }
 
   // ----- Display options -----
