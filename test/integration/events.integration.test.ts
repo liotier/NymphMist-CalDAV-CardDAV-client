@@ -210,8 +210,10 @@ describe.each(servers.map((server) => [server.name, server] as const))('writing 
         xml: nodeXmlParser,
       });
       const after = saved(await saveEvent(recording, change, WRITE)).object;
-      const remaining = (sent[0] ?? '').split('\r\n');
-      const lost = object.text.split(/\r?\n/u).filter((line) => {
+      // Whole content lines, with their folds: some servers keep these, and a maintained property may have some.
+      const lines = (text: string): string[] => text.split(/\r?\n(?![ \t])/u);
+      const remaining = lines(sent[0] ?? '');
+      const lost = lines(object.text).filter((line) => {
         const index = remaining.indexOf(line);
         if (index !== -1) remaining.splice(index, 1);
         return index === -1 && !MAINTAINED.test(line) && !/^URL[:;]/u.test(line);
