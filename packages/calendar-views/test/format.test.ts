@@ -22,6 +22,17 @@ describe('Formats (R-UX-21)', () => {
     expect(plain(british.times(entry('2027-03-04T09:00/2027-03-04T10:30')))).toBe('09:00-10:30');
   });
 
+  it('writes the times of an entry that ends on another day without numeric dates', () => {
+    expect(plain(british.times(entry('2027-01-02T20:00/2027-01-03T00:00')))).toBe('20:00-00:00');
+    expect(plain(new Formats('en-US', 'h12').times(entry('2027-01-02T20:00/2027-01-03T00:00')))).toBe('8:00 PM-12:00 AM');
+    for (const locale of ['en-GB', 'en-US', 'fr-FR', 'de']) {
+      const night = entry('2027-01-02T22:00/2027-01-03T06:00');
+      const formats = new Formats(locale);
+      expect(formats.times(night)).toBe(formats.when(night));
+      expect(formats.times(night)).toMatch(/jan/iu);
+    }
+  });
+
   it('writes the last day of whole days, not the day after', () => {
     expect(plain(british.when(entry('2027-03-04/2027-03-05')))).toBe('Thu 4 March');
     expect(plain(british.when(entry('2027-03-04/2027-03-07')))).toMatch(/^Thu 4 (?:March ?)?-?Sat 6 March$/u);

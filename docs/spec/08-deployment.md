@@ -108,7 +108,7 @@ Needed only for read-only subscriptions to third-party feeds (R-DATA-61). nginx 
 
 `deploy/compose/` runs the reference deployment with Docker Compose, for those who start from nothing (moved forward after M3, at the owner's request):
 
-- **Two containers.** `web` is built from the repository: the application, served by Caddy with a Caddyfile derived at build time from the reference one (8.2) - only the two host names, which become environment variables, and Radicale's address change, and the build fails if the reference no longer contains what it replaces. `radicale` is the image the Radicale project publishes, at the version of the test stack. No NymphMist image is published: an image built from the source in hand is one less artefact to trust and to keep current.
+- **Two containers.** `web` is built from the repository: the application, served by Caddy with a Caddyfile derived at build time from the reference one (8.2) - only the two host names, which become environment variables, and Radicale's address change, and the build fails if the reference no longer contains what it replaces. `radicale` is the image the Radicale project publishes, at the version of the test stack. No NymphMist image is published yet (8.7): an image built from the source in hand is one less artefact to trust and to keep current.
 - **A trial without settings.** By default the application is served at `http://localhost:8080/` (a secure context) and Radicale's host for native clients at `http://localhost:8081/`, both on the loopback interface only; four variables give the public host names and ports, and Caddy obtains the certificates.
 - **No default account.** The operator creates the htpasswd file (bcrypt) with the `htpasswd` of the Radicale image; Radicale publishes no port (R-SEC-30).
 - **Least privilege.** Both containers run as unprivileged users, with a read-only file system, no capability and `no-new-privileges`.
@@ -118,4 +118,19 @@ Radicale 3.9 logs that its built-in server is meant for testing; its 3.9.3 image
 
 ## 8.7 Later
 
-A published container image, a configuration for Traefik, and packaging of the feed fetcher. (Changed in M3: the Caddy configuration and the Compose stack were moved forward, at the owner's request.)
+**Packaging**, planned on 2026-12-24 with the owner, to be done before NymphMist is announced ([milestones](10-milestones.md#packaging-before-the-announcement)). Until then, the only deployment is built from the source. Four audiences, three artefacts:
+
+| Audience | What is offered |
+|---|---|
+| Someone who tries NymphMist, or starts from nothing, with Portainer as well | A stack of two images: ours, and the one the Radicale project publishes |
+| A DAV server exists, and everything runs in containers | A stack of our image alone, with the address of the DAV server as a setting |
+| A DAV server and a web server exist | A release archive of the built application, with its checksum, and the reference configurations for Caddy and nginx (8.2): no Node.js, no container, no second proxy behind the first |
+| Development | The present build from the source |
+
+- **One image**, the present `web`, published in GitHub's registry for amd64 and arm64. No image of Radicale is ours: NymphMist bundles no DAV server (N1).
+- **Stacks in one file.** The present one mounts `./radicale` by a relative path, which Portainer supports in its [Business Edition](https://docs.portainer.io/user/docker/stacks/add#relative-path-volumes) only. Radicale's configuration goes [inline](https://docs.docker.com/reference/compose-file/configs/) in the stack (Docker Compose 2.23.1 or later), and the accounts into a volume.
+- **The stack without a DAV server** supports Radicale first: Baïkal is mounted differently (3.8), and only the nginx configuration is tested with it.
+- **Keeping the image current.** Dependabot suffices, on conditions. The images we build on are official ones, rebuilt under the same tag when their own base changes ([library definition files](https://github.com/docker-library/official-images#library-definition-files)): a tag alone would hide those updates. Pinned by digest, a tag that is rebuilt [gets a pull request](https://github.com/dependabot/dependabot-core/blob/main/docker/lib/dependabot/docker/update_checker.rb); its merge publishes a new image. Dependabot must follow the `docker` and `docker-compose` ecosystems, and it reads its configuration on the [default branch](https://docs.github.com/en/code-security/dependabot/dependabot-version-updates/configuring-dependabot-version-updates).
+- **Versions.** The first release brings version numbers and a change log.
+
+Also later: a configuration for Traefik, and packaging of the feed fetcher. (Changed in M3: the Caddy configuration and the Compose stack were moved forward, at the owner's request.)

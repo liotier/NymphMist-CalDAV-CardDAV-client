@@ -85,9 +85,16 @@ Each milestone is a vertical slice sized for one implementation session, two at 
 
 - Documented element API and theming tokens (2.4); an example host page; optionally a proof of concept inside a mail client such as Roundcube.
 
+## Packaging, before the announcement
+
+Not numbered: it waits for the owner's decision to announce NymphMist, not for its turn.
+
+- The published image, the two stacks, the release archive, versions, and the updates of the images (8.7).
+- **Accepted when** each audience of 8.7 goes from nothing to a sign-in by following its guide, in CI, from the published artefacts; the stack with Radicale starts from Portainer Community Edition, by hand; a rebuilt base image leads to a pull request without anyone looking for it.
+
 ## Later
 
-MCP server on the headless core; JMAP transport; a published container image and other proxies (Traefik); contact deduplication; delegated calendars.
+MCP server on the headless core; JMAP transport; other proxies (Traefik); contact deduplication; delegated calendars.
 
 ## Open questions
 

@@ -278,6 +278,48 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
     await page.close();
   });
 
+  it.each(['week', 'day'])('starts the text with the entry, breaks no word and cuts no time in a %s', async (name) => {
+    const page = await open(`view=${name}&day=2027-03-04`);
+    const shown = await page.evaluate(async () => {
+      const view = document.querySelector<HTMLElement & { updateComplete: Promise<boolean> }>('.view');
+      const entry = (id: string, start: string, end: string) => {
+        const at = (time: string) => Temporal.PlainDateTime.from(`2027-03-04T${time}`);
+        return { id, title: id, start: at(start), end: at(end), allDay: false };
+      };
+      const entries = [
+        ...['Infrastructure', 'Recruitment', 'Budgeting'].map((id) => entry(id, '10:00', '12:00')),
+        ...['Call', 'Telephone conference'].map((id) => entry(id, '14:00', '14:30')),
+        entry('Coffee', '16:00', '16:15'),
+      ];
+      if (view === null) throw new Error('No view.');
+      Object.assign(view, { entries });
+      await view.updateComplete;
+      return entries.map(({ id }) => {
+        const element = view.shadowRoot?.querySelector(`[data-entry="${id}"]`);
+        const title = element?.querySelector('.title');
+        const time = element?.querySelector('.time')?.getBoundingClientRect() ?? new DOMRect();
+        const box = element?.getBoundingClientRect() ?? new DOMRect();
+        const text = document.createRange();
+        if (title != null) text.selectNodeContents(title);
+        const lines = new Set([...text.getClientRects()].map((line) => Math.round(line.top))).size;
+        const whole = time.left >= box.left && time.right <= box.right + 1 && time.top < box.bottom - 2;
+        return { id, width: box.width, lines, above: (title?.getBoundingClientRect().top ?? 0) - box.top, time: whole ? 'whole' : time.top >= box.bottom - 2 ? 'out of sight' : 'cut', short: element?.classList.contains('line') };
+      });
+    });
+    for (const { id, width, lines, above } of shown.slice(0, 3)) {
+      expect(above, id).toBeLessThan(5);
+      if (name === 'week') expect(width, id).toBeLessThan(70);
+      expect(lines, id).toBe(1);
+    }
+    for (const { id, short, time } of shown.slice(3)) {
+      expect(short, id).toBe(true);
+      // The times go first where there is no room, and come back whole where there is.
+      if (name === 'week') expect(time, id).not.toBe('cut');
+      else expect(time, id).toBe('whole');
+    }
+    await page.close();
+  });
+
   it('moves in the agenda with the arrow keys, from a single tab stop', async () => {
     const page = await open('view=agenda&day=2027-03-04');
     expect(await stops(page)).toHaveLength(1);

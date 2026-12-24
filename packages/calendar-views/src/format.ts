@@ -88,10 +88,28 @@ export class Formats {
     return this.#range(format, start, end, Temporal.PlainDateTime.compare(start, end) < 0);
   }
 
-  /** The times of an entry within a day: "09:00 - 10:00". */
+  /**
+   * The times of an entry: "09:00 - 10:00". Midnight at its end is 00:00;
+   * any other end on another day is written with both days. Intl alone
+   * would put numeric dates before the times, "02/01/2027", which English
+   * reads in two ways.
+   */
   times(entry: CalendarEntry): string {
     const { start, end } = entry;
-    return this.#range(this.#format('time', { hour: this.#hour, minute: '2-digit' }), start, end, Temporal.PlainDateTime.compare(start, end) < 0);
+    const day = start.toPlainDate();
+    if (day.equals(end.toPlainDate())) {
+      return this.#range(this.#format('time', { hour: this.#hour, minute: '2-digit' }), start, end, Temporal.PlainDateTime.compare(start, end) < 0);
+    }
+    if (!end.equals(day.add({ days: 1 }).toPlainDateTime())) return this.when(entry);
+    return `${this.time(start)}${this.#timeSeparator()}${this.time(end)}`;
+  }
+
+  /** What the locale writes between two times. */
+  #timeSeparator(): string {
+    const noon = Temporal.PlainDateTime.from('2027-03-04T12:00');
+    const parts = this.#format('time', { hour: this.#hour, minute: '2-digit' }).formatRangeToParts(noon.subtract({ hours: 1 }), noon);
+    const end = parts.findIndex((part) => part.source === 'endRange');
+    return parts.slice(0, end).findLast((part) => part.source === 'shared')?.value ?? ' - ';
   }
 
   /** Joins the parts of a description as the locale does; empty ones are left out. */

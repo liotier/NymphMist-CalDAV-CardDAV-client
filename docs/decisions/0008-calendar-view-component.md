@@ -64,6 +64,8 @@ Own Lit views, in a package that is a library of its own.
 
 **Licence.** The library is under AGPL-3.0-or-later like the rest ([ADR 0012](0012-licence.md)). Few projects can adopt a component under the AGPL, so offering it widely would probably mean another licence for this package, a decision for that day. To keep it possible, **no borrowed code enters this package**, so that its copyright stays with its contributors; and once it has outside contributors, their agreement will be needed too, unless contribution terms provide for it.
 
+**No project of its own for now** (owner, 2026-12-24). The library is a young dependency: production is what hardens such a thing, and it has seen none. It stays in this repository, where a change of its interface and of its one user is a single commit, and is not advertised. `git subtree split` extracts it with its history the day it deserves better; an npm package can also be published from here, as [Lit does](https://github.com/lit/lit#lit-monorepo). The owner is content with the AGPL for it, then too: the rule against borrowed code stays because it costs nothing and keeps the choice open, not because another licence is planned.
+
 ## Consequences
 
 - The library is not published: the package stays private, without a build of its own, without a promise of stable interfaces. Publishing it would add a compiled distribution, type declarations, versioning, and the choice of licence above.

@@ -151,16 +151,31 @@ export class CalendarDays extends CalendarView {
         inset-inline-start: calc(var(--column) + 1px);
         inline-size: calc(var(--width) - 3px);
       }
+      /* Words are cut at the edge, not broken over several lines: side by
+         side, entries are narrow, and "Infrastr" reads better than
+         "Infr-astr-uct-ure". */
       .hours .entry:not(.line) {
         white-space: normal;
-        overflow-wrap: anywhere;
         line-height: 1.25;
-        align-content: start;
+        /* The text starts where the entry does; browsers centre the
+           content of a button that is not a flex container. */
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
       }
-      .hours .entry:not(.line) span {
-        display: block;
+      .hours .entry:not(.line) > * {
+        flex: none;
       }
-      /* The title comes first here: the times give way. */
+      /* The title comes first here: the times give way, whole. Where they
+         do not fit they wrap to a second line, which is out of sight. */
+      .hours .entry.line {
+        flex-wrap: wrap;
+        row-gap: 0;
+      }
+      .hours .entry.line > * {
+        block-size: 100%;
+        align-content: center;
+      }
       .hours .entry.line > .title {
         flex: none;
         max-inline-size: 100%;

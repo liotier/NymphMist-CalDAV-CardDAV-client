@@ -16,6 +16,9 @@
 #                          and check each
 #   m4.sh check STEP...    check the server after each STEP: round0, G1, G2,
 #                          G3, G4, G5, D1, D2, D3, T2, C2
+#   m4.sh calendars        create the calendars of the M5 review around the
+#                          present week, and print what to look for
+#                          (docs/acceptance/m5.md, section 6)
 #   m4.sh show             the groups as the server holds them now
 #   m4.sh dump             save the stored cards in a new folder here
 #   m4.sh down             stop the stack and delete everything it made
@@ -258,11 +261,11 @@ down() {
 	echo "The stack, its data, its images and $user's account are gone."
 }
 
-usage='usage: m4.sh up [ADDRESS...] | seed | edit STEP... | check STEP... | show | dump | down'
+usage='usage: m4.sh up [ADDRESS...] | seed | edit STEP... | check STEP... | calendars | show | dump | down'
 command=${1:-}
 [ $# -gt 0 ] && shift
 case $command in
-up | seed | edit | check | show | dump | down) docker_ready ;;
+up | seed | edit | check | calendars | show | dump | down) docker_ready ;;
 *) die "$usage" ;;
 esac
 case $command in
@@ -288,6 +291,7 @@ check)
 	done
 	exit "$failed"
 	;;
+calendars) tool calendars.ts ;;
 show) tool m4.ts show ;;
 dump) dump ;;
 down) down ;;
