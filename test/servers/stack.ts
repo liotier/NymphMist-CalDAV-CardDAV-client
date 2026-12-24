@@ -34,8 +34,8 @@ const CADDYFILE = join(REPOSITORY, 'deploy', 'caddy', 'Caddyfile');
 const BAIKAL_FILES = join(REPOSITORY, 'test', 'servers', 'baikal');
 // "dave" begins with the mount point's name, which the reference proxy
 // configurations must survive (specification 8.2); the tests of editing
-// write to its account.
-const USERS = ['alice', 'bob', 'carol', 'many', 'dave'] as const;
+// write to its account. The tests of the calendar give "erin" hers.
+const USERS = ['alice', 'bob', 'carol', 'many', 'dave', 'erin', 'busy'] as const;
 const REALM = 'NymphMist test';
 
 export interface Account extends Credentials {
@@ -54,7 +54,7 @@ export interface DavServer {
   /** The same context on the DAV server itself, bypassing nginx (for controls). */
   readonly upstream: string;
   readonly accounts: readonly Account[];
-  /** Radicale's storage folder, for test data too large to write through the proxy (many-contacts.ts). */
+  /** Radicale's storage folder, for test data too large to write through the proxy (generated.ts). */
   readonly storage?: string;
 }
 

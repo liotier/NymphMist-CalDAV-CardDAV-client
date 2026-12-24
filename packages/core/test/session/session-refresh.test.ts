@@ -14,6 +14,7 @@ import {
   Session,
   SHOWN_COLLECTIONS,
   CONTACT_PREFERENCES,
+  DEFAULT_CALENDAR_PREFERENCES,
   DEFAULT_CONTACT_PREFERENCES,
   PROGRESS_INTERVAL_MS,
   singleTab,
@@ -644,8 +645,19 @@ describe('Contacts of the shown address books (5.2)', () => {
       expect(signedIn(two.session.state).contactPreferences).toEqual(expected);
     });
 
+    await one.session.setCalendarPreferences({ view: 'week', timeZone: 'Asia/Tokyo' });
+    const calendar = { ...DEFAULT_CALENDAR_PREFERENCES, view: 'week', timeZone: 'Asia/Tokyo' };
+    expect(signedIn(one.session.state).calendarPreferences).toEqual(calendar);
+    await vi.waitFor(() => {
+      expect(signedIn(two.session.state).calendarPreferences).toEqual(calendar);
+    });
+    await one.session.setCalendarPreferences({ timeZone: undefined });
+    expect(signedIn(one.session.state).calendarPreferences.timeZone).toBeUndefined();
+
     const third = session(server.fetch, { cache });
-    expect(signedIn(await third.session.signIn(ALICE())).contactPreferences).toEqual(expected);
+    const state = signedIn(await third.session.signIn(ALICE()));
+    expect(state.contactPreferences).toEqual(expected);
+    expect(state.calendarPreferences).toEqual({ ...calendar, timeZone: undefined });
     await third.session.refresh();
   });
 });

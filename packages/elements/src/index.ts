@@ -44,7 +44,10 @@ export { type Catalogue, type MessageArguments, Messages, type MessagesOptions }
 export { NmCollectionList } from './nm-collection-list.js';
 export { type ContactSavedDetail, NmContactEditor } from './nm-contact-editor.js';
 export { type ContactSelectDetail, NmContactList } from './nm-contact-list.js';
-export { type ComposeMailDetail, NmContactView, type OpenUrlDetail } from './nm-contact-view.js';
+export { type ComposeMailDetail, linkTo, type OpenUrlDetail } from './links.js';
+export { type DayChangeDetail, NmCalendar } from './nm-calendar.js';
+export { NmEventView } from './nm-event-view.js';
+export { NmContactView } from './nm-contact-view.js';
 export { NmContacts } from './nm-contacts.js';
 export { NmSignIn, PROGRESS_DELAY_MS } from './nm-sign-in.js';
 export { NmSourceLink } from './nm-source-link.js';

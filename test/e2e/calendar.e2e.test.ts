@@ -1,0 +1,508 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+// The calendar in the application (5.1, M5), against Radicale: the views,
+// moving about, the display options, an event in full, hostile events, the
+// two parts of the workspace, and the budgets of 9.4. The account "erin" gets the events of the
+// corpus, as their producers write them, on known days of December 2026;
+// the tests go to those days, whatever the present one.
+
+import { readdir, readFile } from 'node:fs/promises';
+import { gzipSync } from 'node:zlib';
+import type { Browser, BrowserContext, Page } from 'puppeteer-core';
+import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it } from 'vitest';
+import { provideManyEvents } from '../servers/many-events.js';
+import { seedAccount } from '../servers/seed.js';
+import { accessibilityProblems } from './accessibility.js';
+import { clean, open as openContact, refreshed, waitForCount } from './contact-helpers.js';
+import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
+import { applicationUrl, multistatus, outcome, prepare, propstat, submitForm, WRITE_METHODS } from './sign-in-helpers.js';
+
+const targets = await browserTargets();
+const server = referenceServer();
+const account = (user: string) => {
+  const found = server.accounts.find((a) => a.user === user);
+  if (found === undefined) throw new Error(`No account ${user}.`);
+  return found;
+};
+const erin = account('erin');
+const alice = account('alice');
+const busy = account('busy');
+
+/** Sign-in to calendar displayed, for 1,000 events, and the compressed JavaScript of the first screen (9.4). */
+const BUDGET_MS = 3000;
+const BUDGET_BYTES = 200_000;
+
+const CALENDAR = 'nm-shell >>> nm-calendar >>> ';
+const EVENT = `${CALENDAR}dialog[open] nm-event-view >>> `;
+
+beforeAll(async () => {
+  const corpus = ['apple', 'evolution', 'google', 'kde', 'outlook', 'thunderbird-legacy'].map((name) => `../corpus/${name}-event.ics`);
+  await seedAccount({ origin: server.origin, calendarHome: erin.calendarHome, addressbookHome: erin.addressbookHome, credentials: erin }, [
+    { name: 'work', kind: 'calendar', displayName: 'Work', color: '#1565C0', components: ['VEVENT'], items: [...corpus, '../corpus/rfc7986-properties.ics'] },
+    {
+      name: 'personal',
+      kind: 'calendar',
+      displayName: 'Personal',
+      color: '#2E7D32',
+      components: ['VEVENT', 'VTODO'],
+      items: ['event-single.ics', 'event-recurring.ics', 'task-in-mixed-calendar.ics'],
+    },
+    { name: 'tasks', kind: 'calendar', displayName: 'Tasks', components: ['VTODO'], items: ['task-only.ics'] },
+    {
+      name: 'hostile',
+      kind: 'calendar',
+      displayName: 'Hostile',
+      color: '#B71C1C',
+      components: ['VEVENT'],
+      items: ['../hostile/script-in-summary.ics', '../hostile/event-fields.ics'],
+    },
+  ]);
+});
+
+/** Goes to a day without counting clicks from the present one. */
+async function goTo(page: Page, day: string): Promise<void> {
+  await page.evaluate((iso) => {
+    const calendar = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar');
+    if (calendar == null) throw new Error('No calendar.');
+    Object.assign(calendar, { day: Temporal.PlainDate.from(iso) });
+  }, day);
+}
+
+async function press(page: Page, selector: string): Promise<void> {
+  await (await page.waitForSelector(`${CALENDAR}${selector}`))?.click();
+}
+
+const title = async (page: Page): Promise<string> => clean(await page.$eval(`${CALENDAR}h2`, (heading) => heading.textContent));
+
+/** The accessible names of the entries that the view shows, in order. */
+async function entries(page: Page): Promise<string[]> {
+  const names = await page.evaluate(() => {
+    const view = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot?.querySelector('.view')?.shadowRoot;
+    return [...(view?.querySelectorAll('.entry') ?? [])].map((entry) => entry.getAttribute('aria-label') ?? entry.textContent);
+  });
+  return names.map(clean);
+}
+
+/** Opens the entry whose name starts so, by the keyboard. */
+async function openEvent(page: Page, start: string): Promise<void> {
+  await page.evaluate((wanted) => {
+    const view = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot?.querySelector('.view')?.shadowRoot;
+    const entry = [...(view?.querySelectorAll<HTMLElement>('.entry') ?? [])].find((candidate) =>
+      (candidate.getAttribute('aria-label') ?? candidate.textContent).includes(wanted),
+    );
+    if (entry === undefined) throw new Error(`No entry ${wanted}.`);
+    entry.focus();
+  }, start);
+  await page.keyboard.press('Enter');
+  await page.waitForSelector(`${EVENT}h2`);
+}
+
+/** The captions of the open event, each with its lines. */
+async function event(page: Page): Promise<Record<string, string[]>> {
+  const rows = await page.evaluate(() => {
+    const view = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot?.querySelector('nm-event-view')?.shadowRoot;
+    return [...(view?.querySelectorAll('dt') ?? [])].map((term) => {
+      const value = term.nextElementSibling;
+      const lines = [...(value?.querySelectorAll('li') ?? [])];
+      return [term.textContent, (lines.length === 0 && value !== null ? [value] : lines).map((line) => line.textContent)] as const;
+    });
+  });
+  return Object.fromEntries(rows.map(([caption, lines]) => [clean(caption), lines.map(clean)]));
+}
+
+/** The links of the open event: text and address. */
+async function links(page: Page): Promise<string[][]> {
+  return page.evaluate(() => {
+    const view = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot?.querySelector('nm-event-view')?.shadowRoot;
+    return [...(view?.querySelectorAll('a') ?? [])].map((link) => [link.textContent.trim(), link.getAttribute('href') ?? '']);
+  });
+}
+
+async function section(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const shell = document.querySelector('nm-shell')?.shadowRoot;
+    return [location.hash, shell?.querySelector('nav [aria-current]')?.textContent.trim() ?? '', shell?.querySelector('nm-calendar, nm-contacts')?.localName ?? ''];
+  });
+}
+
+describe.each(targets)('$label', (target) => {
+  let browser: Browser;
+  let context: BrowserContext;
+
+  beforeAll(async () => {
+    browser = await launch(target, { timeZone: 'Europe/Paris' });
+  });
+  afterAll(async () => {
+    await browser.close();
+  });
+  /** The methods of all the requests of the test, checked after it: M5 writes nothing (R-PROTO-21). */
+  let methods: string[] = [];
+  beforeEach(async () => {
+    methods = [];
+    context = await browser.createBrowserContext();
+  });
+  afterEach(async () => {
+    await context.close();
+    expect(methods).toContain('PROPFIND');
+    expect(methods.filter((method) => WRITE_METHODS.has(method))).toEqual([]);
+  });
+
+  /** Signs erin in, at the week of 16 December 2026, with the refresh over. */
+  async function start(url = applicationUrl) {
+    const requested: string[] = [];
+    const { page, errors } = await openApplication(context, url, {
+      prepare: async (opened) => {
+        opened.on('request', (request) => requested.push(request.url()));
+        await prepare(methods)(opened);
+      },
+    });
+    await page.setViewport({ width: 1280, height: 820 });
+    await submitForm(page, { username: erin.user, password: erin.password });
+    await refreshed(page);
+    return { page, errors, requested };
+  }
+
+  async function calendar() {
+    const started = await start();
+    await goTo(started.page, '2026-12-16');
+    await started.page.waitForSelector(`${CALENDAR}calendar-weeks >>> .entry`);
+    return started;
+  }
+
+  it('opens on the calendar: events of every calendar shown, never a task, and nothing written (R-PROTO-21, R-DATA-20, R-DATA-21)', async () => {
+    const { page, errors } = await calendar();
+    expect((await outcome(page)).collections).toMatchObject({ Calendars: ['Hostile', 'Personal', 'Work'], 'Not event calendars': ['Tasks'] });
+    expect(await title(page)).toBe('December 2026');
+
+    await press(page, '.view-agenda');
+    await goTo(page, '2026-12-16');
+    await expect.poll(async () => title(page)).toContain('December 16, 2026');
+    const listed = await entries(page);
+    // 09:30 in Paris on Wednesdays; the occurrence of the 18th was moved, that of the 25th deleted.
+    expect(listed.filter((name) => name.includes('Stand-up (moved)'))).toHaveLength(1);
+    expect(listed.some((name) => name.includes('Réunion de lancement'))).toBe(true);
+    expect(listed.some((name) => name.includes("Point d'équipe") && name.includes('10:00'))).toBe(true);
+    // One task is due on the 20th, the other has no date.
+    for (const view of ['month', 'weeks', 'week', 'day', 'agenda']) {
+      await press(page, `.view-${view}`);
+      await goTo(page, '2026-12-20');
+      await page.waitForSelector(`${CALENDAR}.view`);
+      if (view !== 'day') await expect.poll(async () => (await entries(page)).length).toBeGreaterThan(0);
+      expect((await entries(page)).join('\n')).not.toMatch(/Renew the domain name|Water the plants/u);
+    }
+    expect(await violations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it('moves by the toolbar, the date picker and the keyboard, and starts again with the view last chosen', async () => {
+    const { page } = await calendar();
+    await press(page, '.later');
+    expect(await title(page)).toBe('January 2027');
+    await press(page, '.earlier');
+    await press(page, '.view-week');
+    await expect.poll(async () => title(page)).toBe('December 13 – 19, 2026');
+    await press(page, 'calendar-picker >>> [data-day="2026-12-22"]');
+    await expect.poll(async () => title(page)).toBe('December 20 – 26, 2026');
+    await page.evaluate(() => {
+      const view = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot?.querySelector('calendar-days')?.shadowRoot;
+      view?.querySelector<HTMLElement>('[data-day="2026-12-22"]')?.focus();
+    });
+    await page.keyboard.press('PageDown');
+    await expect.poll(async () => title(page)).toBe('December 27, 2026 – January 2, 2027');
+
+    // Four weeks, one page earlier and back: the same four weeks.
+    await press(page, '.view-weeks');
+    const weeks = await title(page);
+    await press(page, '.earlier');
+    expect(await title(page)).not.toBe(weeks);
+    await press(page, '.later');
+    expect(await title(page)).toBe(weeks);
+
+    await page.reload();
+    await page.waitForSelector(`${CALENDAR}.view-weeks[aria-pressed="true"]`);
+    await press(page, '.today');
+    expect(await page.$eval(`${CALENDAR}calendar-weeks >>> .day[aria-current="date"]`, (day) => day.getAttribute('data-day'))).toBe(
+      Temporal.Now.plainDateISO('Europe/Paris').toString(),
+    );
+  });
+
+  it('hides and shows the events of a calendar', async () => {
+    const { page } = await calendar();
+    const box = await page.waitForSelector('nm-shell >>> nm-collection-list >>> li:nth-child(3) input');
+    expect((await entries(page)).some((name) => name.includes('Work'))).toBe(true);
+    await box?.click();
+    await expect.poll(async () => (await entries(page)).filter((name) => name.includes('Work'))).toEqual([]);
+    expect((await entries(page)).some((name) => name.includes('Stand-up'))).toBe(true);
+    await box?.click();
+    await expect.poll(async () => (await entries(page)).some((name) => name.includes('Work'))).toBe(true);
+  });
+
+  it('follows the display options, and keeps them (R-DATA-32, R-UX-21)', async () => {
+    const { page } = await calendar();
+    await press(page, 'summary');
+    const choose = async (name: string, value: string) => {
+      const select = await page.waitForSelector(`${CALENDAR}select.${name}`);
+      expect(await select?.select(value)).toEqual([value]);
+    };
+    const review = async () => (await entries(page)).find((name) => name.includes('Project review'));
+    expect(await review()).toContain('10:00 – 11:00 AM');
+    expect(await page.$(`${CALENDAR}p.zone`)).toBeNull();
+    await choose('clock', 'h23');
+    await choose('zone', 'Asia/Tokyo');
+    await expect.poll(review).toContain('18:00 – 19:00');
+    expect(clean(await page.$eval(`${CALENDAR}p.zone`, (line) => line.textContent))).toBe('Times in Asia/Tokyo');
+
+    const headers = async () =>
+      page.evaluate(() => {
+        const view = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot?.querySelector('.view')?.shadowRoot;
+        return [...(view?.querySelectorAll('[role="columnheader"]') ?? [])].map((header) => header.textContent.trim());
+      });
+    const first = (await headers())[0];
+    expect(first).toContain('Sun');
+    await choose('first-day', '1');
+    await expect.poll(async () => (await headers())[0]).toContain('Mon');
+
+    await page.reload();
+    await page.waitForSelector(`${CALENDAR}h2`);
+    await goTo(page, '2026-12-16');
+    await expect.poll(review).toContain('18:00 – 19:00');
+    await press(page, 'summary');
+    await choose('zone', '');
+    await expect.poll(review).toContain('10:00 – 11:00');
+  });
+
+  it('takes the region and the time zone from the configuration, until the user chooses (7.6, R-UX-21, R-DATA-32)', async () => {
+    const config = { dav: { mode: 'pinned', base: '/dav/' }, sourceUrl: 'https://example.org/source', defaults: { locale: 'fr-FR', timeZone: 'Asia/Tokyo' } };
+    const { page } = await openApplication(context, applicationUrl, { prepare: prepare(methods, { config }) });
+    await page.setViewport({ width: 1280, height: 820 });
+    await submitForm(page, { username: erin.user, password: erin.password });
+    await refreshed(page);
+    await goTo(page, '2026-12-16');
+    await press(page, '.view-week');
+    // English words, as the interface, in the order and on the clock that France uses; weeks from Monday.
+    await expect.poll(async () => title(page)).toMatch(/^14\D+20 December 2026$/u);
+    await expect.poll(async () => (await entries(page)).find((name) => name.includes('Project review'))).toMatch(/18:00\D+19:00, Tuesday, 15 December 2026/u);
+    expect(clean(await page.$eval(`${CALENDAR}p.zone`, (line) => line.textContent))).toBe('Times in Asia/Tokyo');
+  });
+
+  it('shows an event in full in a dialog, and gives the focus back (R-UX-10, R-EMB-3)', async () => {
+    const { page, errors } = await calendar();
+    await openEvent(page, "Point d'équipe");
+    expect(await event(page)).toMatchObject({
+      When: ['Wed, December 16, 2026, 10:00 – 11:00 AM'],
+      Organiser: ['Jeanne Martin (jeanne.martin@example.org)'],
+      Attendees: ['Jeanne Martin: accepted (jeanne.martin@example.org)', 'Dupont, Paul: no answer yet (paul.dupont@example.org)'],
+      Calendar: ['Work'],
+    });
+    expect(await links(page)).toContainEqual(['paul.dupont@example.org', 'mailto:paul.dupont@example.org']);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(`${CALENDAR}dialog`, { hidden: true });
+    const focused = await page.evaluate(() => {
+      let active = document.activeElement;
+      while (active?.shadowRoot?.activeElement != null) active = active.shadowRoot.activeElement;
+      return active?.getAttribute('aria-label') ?? active?.textContent ?? '';
+    });
+    expect(clean(focused)).toContain("Point d'équipe");
+
+    await openEvent(page, 'Stand-up');
+    expect(await event(page)).toMatchObject({ Repeats: ['Every week, on Monday, Wednesday, Friday', 'Until Friday, February 26, 2027'], Calendar: ['Personal'] });
+    await page.keyboard.press('Escape');
+
+    await openEvent(page, 'Assemblée générale');
+    expect(await links(page)).toEqual([
+      ['Join', 'https://meet.example.org/ag-2026'],
+      ['Par téléphone, code 1234', 'tel:+33-1-00-00-00-07,,1234'],
+    ]);
+    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await violations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it('renders hostile events inert, and loads nothing they name (R-SEC-1, R-SEC-3, R-SEC-21)', async () => {
+    const { page, errors, requested } = await calendar();
+    let dialogs = 0;
+    page.on('dialog', (dialog) => {
+      dialogs++;
+      void dialog.dismiss();
+    });
+    for (const view of ['month', 'week', 'day', 'agenda']) {
+      await press(page, `.view-${view}`);
+      await goTo(page, '2026-12-30');
+      await expect.poll(async () => (await entries(page)).filter((name) => name.includes('Hostile fields')).length).toBeGreaterThan(0);
+    }
+    await openEvent(page, 'Hostile fields');
+    const shown = await event(page);
+    expect(shown).toMatchObject({
+      Place: ['javascript:alert(document.domain)'],
+      Conference: ['Join <b>now</b>'],
+      Web: ['data:text/html,<script>alert(1)</script>'],
+      Organiser: ['<img src=x onerror=alert(4)> (javascript:alert(4))'],
+      Attendees: ['Eve?bcc=victim@example.org: <B> (eve@example.org?bcc=victim@example.org)'],
+      Attachments: ['<script>alert(3)</script>', 'https://evil.example/drawing.svg'],
+      Categories: ['<svg onload=alert(5)>'],
+    });
+    // The only link is one the user must click: the drawing named by the event.
+    expect(await links(page)).toEqual([['https://evil.example/drawing.svg', 'https://evil.example/drawing.svg']]);
+    expect(await page.$eval(`${EVENT}.issue`, (issue) => issue.textContent)).toContain('time zone');
+    await page.keyboard.press('Escape');
+    await openEvent(page, '<script>');
+    expect((await event(page))['Description']).toEqual(['<b>bold</b> &amp; </d:href></d:response><!-- -->']);
+    expect(await links(page)).toEqual([]);
+
+    expect(dialogs).toBe(0);
+    // Firefox reports its own font for list bullets, a data: URL of its style sheet (chrome/toolkit/res/html.css).
+    const elsewhere = requested.filter((url) => new URL(url).origin !== server.origin && !url.startsWith('data:font/woff2'));
+    expect(elsewhere).toEqual([]);
+    expect(await violations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it('fits 360 px, with the agenda first and the date picker on demand (R-UX-30), and passes axe-core in every view (R-UX-10)', async () => {
+    const { page } = await start();
+    await goTo(page, '2026-12-16');
+    for (const view of ['month', 'week', 'agenda']) {
+      await press(page, `.view-${view}`);
+      expect(await accessibilityProblems(page)).toEqual([]);
+    }
+    await context.close();
+    context = await browser.createBrowserContext();
+    const narrow = await start();
+    await narrow.page.setViewport({ width: 360, height: 740 });
+    await narrow.page.waitForSelector(`${CALENDAR}.view-agenda[aria-pressed="true"]`);
+    await goTo(narrow.page, '2026-12-16');
+    expect(await narrow.page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    await press(narrow.page, '.choose-date');
+    await press(narrow.page, 'calendar-picker >>> [data-day="2026-12-20"]');
+    await expect.poll(async () => title(narrow.page)).toContain('December 20, 2026');
+    expect(await narrow.page.$(`${CALENDAR}#picker:popover-open`)).toBeNull();
+    expect(await accessibilityProblems(narrow.page)).toEqual([]);
+  });
+
+  it('goes from the calendar to the contacts and back by the address, and finds the same days again (R-EMB-4)', async () => {
+    const { page } = await calendar();
+    expect(await section(page)).toEqual(['', 'Calendar', 'nm-calendar']);
+    await press(page, '.later');
+    await (await page.waitForSelector('nm-shell >>> nav a[href="#contacts"]'))?.click();
+    await page.waitForSelector('nm-shell >>> nm-contacts');
+    expect(await section(page)).toEqual(['#contacts', 'Contacts', 'nm-contacts']);
+    await (await page.waitForSelector('nm-shell >>> nav a[href="#calendar"]'))?.click();
+    await page.waitForSelector(`${CALENDAR}h2`);
+    expect(await title(page)).toBe('January 2027');
+    await page.goBack();
+    await page.waitForSelector('nm-shell >>> nm-contacts');
+    await page.reload();
+    await page.waitForSelector('nm-shell >>> nm-contacts');
+    expect(await section(page)).toEqual(['#contacts', 'Contacts', 'nm-contacts']);
+  });
+
+  it('tells a calendar that its privileges make read-only (5.1, 5.4)', async () => {
+    const { page } = await openApplication(context, applicationUrl, {
+      prepare: prepare(methods, {
+        dav: (method, path, depth) =>
+          method === 'PROPFIND' && path === erin.calendarHome && depth === '1'
+            ? multistatus(
+                propstat(
+                  `${erin.calendarHome}work/`,
+                  '<d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>Shared work</d:displayname>' +
+                    '<c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set>' +
+                    '<d:current-user-privilege-set><d:privilege><d:read/></d:privilege></d:current-user-privilege-set>',
+                ),
+              )
+            : undefined,
+      }),
+    });
+    await submitForm(page, { username: erin.user, password: erin.password });
+    await refreshed(page);
+    expect((await outcome(page)).collections['Calendars']).toEqual(['Shared work (read-only)']);
+    await goTo(page, '2026-12-16');
+    await openEvent(page, "Point d'équipe");
+    expect((await event(page))['Calendar']).toEqual(['Shared work (read-only)']);
+  });
+
+  it('asks before leaving a contact with unsaved changes for the calendar (5.4)', async () => {
+    const { page } = await openApplication(context, `${applicationUrl}#contacts`, { prepare: prepare(methods) });
+    await submitForm(page, { username: alice.user, password: alice.password });
+    await waitForCount(page, '2 contacts');
+    await openContact(page, 'Ada Lovelace');
+    await (await page.waitForSelector('nm-shell >>> nm-contacts >>> button.edit'))?.click();
+    const field = await page.waitForSelector('nm-shell >>> nm-contacts >>> nm-contact-editor >>> input');
+    await field?.type('x');
+    const leave = async (answer: string) => {
+      await (await page.waitForSelector('nm-shell >>> nav a[href="#calendar"]'))?.click();
+      await (await page.waitForSelector(`nm-shell >>> nm-contact-editor >>> dialog[open] ${answer}`))?.click();
+    };
+    await leave('button[autofocus]');
+    await expect.poll(async () => section(page)).toEqual(['#contacts', 'Contacts', 'nm-contacts']);
+    expect(await page.$('nm-shell >>> nm-contact-editor')).not.toBeNull();
+    await leave('button:not([autofocus])');
+    await expect.poll(async () => section(page)).toEqual(['#calendar', 'Calendar', 'nm-calendar']);
+  });
+
+  describe('1,000 events (9.4)', () => {
+    beforeAll(async () => {
+      await provideManyEvents(server, Temporal.Now.plainDateISO('Europe/Paris'));
+    }, 120_000);
+
+    it('shows the month within the budget, again from the cache after a reload, and changes views at once', async () => {
+      const { page, errors } = await openApplication(context, applicationUrl, { prepare: prepare(methods) });
+      await page.setViewport({ width: 1280, height: 820 });
+      const shown = async () => {
+        await page.waitForSelector(`${CALENDAR}calendar-weeks >>> .entry`);
+      };
+      const started = performance.now();
+      await submitForm(page, { username: busy.user, password: busy.password });
+      await shown();
+      const first = performance.now() - started;
+      await refreshed(page);
+      const complete = performance.now() - started;
+      const month = await entries(page);
+      // What fits in the cells of the month; the others are behind "3 more".
+      expect(month.length).toBeGreaterThan(30);
+
+      // The agenda lists every occurrence of its 28 days: about 80 single events and 100 repeated ones.
+      await press(page, '.view-agenda');
+      await expect.poll(async () => (await entries(page)).length).toBeGreaterThan(120);
+      expect(await page.$(`${CALENDAR}.unreadable`)).toBeNull();
+      await press(page, '.view-month');
+
+      const reloading = performance.now();
+      await page.reload({ waitUntil: 'load' });
+      await expect.poll(async () => (await entries(page)).length, { interval: 20 }).toBe(month.length);
+      const reloaded = performance.now() - reloading;
+      await refreshed(page);
+
+      // From the click to the frame that shows the other view, its events included.
+      const changes = await page.evaluate(async () => {
+        const calendar = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot;
+        const durations: [string, number][] = [];
+        for (const view of ['week', 'weeks', 'agenda', 'day', 'month']) {
+          const start = performance.now();
+          calendar?.querySelector<HTMLElement>(`.view-${view}`)?.click();
+          await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+          if (calendar?.querySelector('.view')?.shadowRoot?.querySelector('.entry') == null && view !== 'day') throw new Error(`Nothing shown by ${view}.`);
+          durations.push([view, performance.now() - start]);
+        }
+        return durations;
+      });
+      console.info(
+        `${target.label}: first events after ${first.toFixed(0)} ms, the month after ${complete.toFixed(0)} ms; after a reload, ${reloaded.toFixed(0)} ms; views in ${changes
+          .map(([view, ms]) => `${view} ${ms.toFixed(0)}`)
+          .join(', ')} ms.`,
+      );
+      expect(complete).toBeLessThan(BUDGET_MS);
+      for (const [, ms] of changes) expect(ms).toBeLessThan(500);
+      expect(await violations(page)).toEqual([]);
+      expect(errors).toEqual([]);
+    });
+  });
+});
+
+it('keeps the JavaScript of the first screen within the budget (9.4)', async () => {
+  const assets = new URL('../../apps/web/dist/assets/', import.meta.url);
+  let size = 0;
+  for (const name of await readdir(assets)) if (name.endsWith('.js')) size += gzipSync(await readFile(new URL(name, assets))).length;
+  console.info(`Compressed JavaScript: ${String(Math.round(size / 1000))} KB.`);
+  expect(size).toBeGreaterThan(10_000);
+  expect(size).toBeLessThan(BUDGET_BYTES);
+});

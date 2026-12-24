@@ -266,6 +266,14 @@ export {
   type EventRecurrence,
   type Participant,
 } from './calendar/details.js';
+export {
+  CALENDAR_PREFERENCES,
+  DEFAULT_CALENDAR_PREFERENCES,
+  isTimeZone,
+  readCalendarPreferences,
+  type CalendarPreferences,
+  type CalendarViewName,
+} from './calendar/preferences.js';
 export { EventDirectory, eventEntryOf, type EventEntry, type EventQuery, type Occurrence } from './calendar/directory.js';
 
 // Session and coordination between tabs (R-ARCH-3, R-ARCH-5, R-ARCH-8).

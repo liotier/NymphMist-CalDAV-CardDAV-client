@@ -60,6 +60,18 @@
 - The list is sorted again at each publication of the synchronisation's progress (5.2, about every 300 ms): about 70 ms for 10,000 contacts under Node.js. An incremental sort is left for when a measurement calls for it.
 - The first screen loads 47 KB of compressed JavaScript.
 
+**Measured at M5.** The calendar budget is an end-to-end test (`test/e2e/calendar.e2e.test.ts`), likewise run in CI in every browser. The account holds 1,000 generated events (`test/servers/many-events.ts`) spread over the year around the day of the run, a quarter of them recurring, each with the definition of its time zone, on the same server; two runs on the developer's machine:
+
+| | Chromium 159 | Firefox ESR 153 | Firefox 162 |
+|---|---|---|---|
+| First events of the month after sign-in | 0.5 to 0.7 s | 0.6 s | 0.6 to 0.7 s |
+| The month complete, fresh profile | 0.7 to 1.1 s | 0.9 s | 0.9 s |
+| The month complete after a reload, from the cache | 0.3 to 0.4 s | 0.3 to 0.4 s | 0.4 s |
+| Another view, from the click to the frame that shows it | 15 to 166 ms | 11 to 93 ms | 8 to 64 ms |
+
+- A view changes in one to ten frames of 60 Hz, the agenda of some 200 occurrences being the slowest in most runs: "without dropped frames" is not met to the letter when changing views. Nothing moves on the screen meanwhile, and about [0.1 s](https://www.nngroup.com/articles/response-times-3-important-limits/) is the limit under which a reaction feels instantaneous (Chrome's own metric calls an interaction good [below 200 ms](https://web.dev/articles/inp)); an effort is left for when someone sees a delay.
+- The application loads 102 KB of compressed JavaScript, half the budget, which a test now checks.
+
 ## 9.5 Definition of done for a slice
 
 Requirements cited by identifier in tests; unit, integration and end-to-end tests green in Firefox and Chromium; no CSP violation; accessibility checks green; documentation and decision records updated; no new runtime dependency without justification.

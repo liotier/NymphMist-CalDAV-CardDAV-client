@@ -6,6 +6,7 @@ import { EventDirectory, type Occurrence } from '../calendar/directory.js';
 import { ContactDirectory, type ContactEntry } from '../contacts/directory.js';
 import { draftItems, type DraftItem } from '../contacts/edit.js';
 import { cardModels, groupKey, newGroupCard, withCategory, withMember, type GroupModel } from '../contacts/groups.js';
+import { CALENDAR_PREFERENCES, readCalendarPreferences, type CalendarPreferences } from '../calendar/preferences.js';
 import { CONTACT_PREFERENCES, readContactPreferences, type ContactPreferences } from '../contacts/names.js';
 import {
   createContact as createOnServer,
@@ -122,6 +123,7 @@ export interface SignedIn {
   /** The events of the cache are in `Session.events`; until then, the calendar is loading. */
   readonly eventsLoaded: boolean;
   readonly contactPreferences: ContactPreferences;
+  readonly calendarPreferences: CalendarPreferences;
 }
 
 /** A contact read from the cache for display (5.2). */
@@ -349,6 +351,19 @@ export class Session {
     const preferences = readContactPreferences({ ...state.contactPreferences, ...change });
     this.#update(account, (current) => ({ ...current, contactPreferences: preferences }));
     await account.cache.setPreference(CONTACT_PREFERENCES, preferences);
+    this.#tabs.announce({ type: 'changed', cache: account.cache.name });
+  }
+
+  /** Records the user's choices for the calendar (5.1), likewise; `undefined` goes back to the default. */
+  async setCalendarPreferences(change: Partial<CalendarPreferences>): Promise<void> {
+    const account = this.#account;
+    const state = this.#state;
+    if (account === undefined || state.status !== 'signed-in') {
+      return;
+    }
+    const preferences = readCalendarPreferences({ ...state.calendarPreferences, ...change });
+    this.#update(account, (current) => ({ ...current, calendarPreferences: preferences }));
+    await account.cache.setPreference(CALENDAR_PREFERENCES, preferences);
     this.#tabs.announce({ type: 'changed', cache: account.cache.name });
   }
 
@@ -815,6 +830,7 @@ export class Session {
       const cache = await this.#openCache(credentials.username);
       const shown = readShown(await cache.preference(SHOWN_COLLECTIONS).catch(() => undefined));
       const contactPreferences = readContactPreferences(await cache.preference(CONTACT_PREFERENCES).catch(() => undefined));
+      const calendarPreferences = readCalendarPreferences(await cache.preference(CALENDAR_PREFERENCES).catch(() => undefined));
       if (attempt.signal.aborted) {
         cache.close();
         return this.#state;
@@ -848,6 +864,7 @@ export class Session {
         contactsLoaded: false,
         eventsLoaded: false,
         contactPreferences,
+        calendarPreferences,
       });
       void this.#serial(account, () => this.#loadDirectories(account, 'all'));
       void this.refresh();
@@ -1151,10 +1168,12 @@ export class Session {
     }
     const shown = readShown(await account.cache.preference(SHOWN_COLLECTIONS).catch(() => undefined));
     const stored = await account.cache.preference(CONTACT_PREFERENCES).catch(() => undefined);
+    const calendar = await account.cache.preference(CALENDAR_PREFERENCES).catch(() => undefined);
     this.#update(account, (state) => ({
       ...state,
       shown: shown ?? state.shown,
       contactPreferences: stored === undefined ? state.contactPreferences : readContactPreferences(stored),
+      calendarPreferences: calendar === undefined ? state.calendarPreferences : readCalendarPreferences(calendar),
       revision: state.revision + 1,
     }));
     await this.#serial(account, () => this.#loadDirectories(account, 'all'));

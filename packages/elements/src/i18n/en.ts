@@ -17,6 +17,9 @@ export const en = {
 
   'shell.signed-in-as': 'Signed in as {$user}',
   'shell.sign-out': 'Sign out',
+  'shell.sections': 'Sections',
+  'shell.section.calendar': 'Calendar',
+  'shell.section.contacts': 'Contacts',
   'shell.forget': 'Forget data on this browser',
   'shell.forget.hint': 'Erases the calendars and contacts kept on this browser, and signs out every tab of this application. Advisable on a shared computer.',
   'shell.forget.done': 'The data kept on this browser was erased.',
@@ -113,6 +116,146 @@ one {{Delete the address book {$name} and its contact\u00A0?}}
   'sync.refresh': 'Refresh',
   'sync.progress': 'Refreshing…',
   'sync.failed': 'The last refresh failed.',
+
+  'calendar.label': 'Events',
+  'calendar.picker': 'Choose a date',
+  'calendar.untitled': 'No title',
+  'calendar.all-day': 'All day',
+  'calendar.timed': 'By time',
+  'calendar.time': 'Time',
+  'calendar.empty': 'No events in these days.',
+  'calendar.previous-month': 'Previous month',
+  'calendar.next-month': 'Next month',
+  'calendar.more': '{$count :number} more',
+  'calendar.count': `.input {$count :number}
+.match $count
+one {{{$count} event}}
+* {{{$count} events}}`,
+  'calendar.earlier': 'Earlier',
+  'calendar.later': 'Later',
+  'calendar.today': 'Today',
+  'calendar.move': 'Dates',
+  'calendar.view': 'View',
+  'calendar.view.month': 'Month',
+  'calendar.view.weeks': 'Weeks',
+  'calendar.view.week': 'Week',
+  'calendar.view.day': 'Day',
+  'calendar.view.agenda': 'Agenda',
+  'calendar.loading': 'Loading events…',
+  'calendar.unreadable': `.input {$count :number}
+.match $count
+one {{{$count} event in {$name} cannot be read, and is not shown.}}
+* {{{$count} events in {$name} cannot be read, and are not shown.}}`,
+  'calendar.zone': 'Times in {$zone}',
+  'calendar.options': 'Display options',
+  'calendar.option.zone': 'Time zone',
+  'calendar.option.zone.default': 'Default ({$zone})',
+  'calendar.option.weeks': 'Weeks shown in the view of several weeks',
+  'calendar.option.first-day': 'Weeks start on',
+  'calendar.option.as-region': 'As in your region ({$value})',
+  'calendar.option.weekend': 'Weekend',
+  'calendar.option.hours': 'Business hours',
+  'calendar.option.hours.from': 'From',
+  'calendar.option.hours.to': 'To',
+  'calendar.option.clock': 'Clock',
+  'calendar.option.clock.h12': '12 hours',
+  'calendar.option.clock.h23': '24 hours',
+  'calendar.note.repeats': 'repeats',
+  'calendar.note.tentative': 'tentative',
+  'calendar.note.cancelled': 'cancelled',
+  'calendar.note.free': 'does not make you busy',
+  'calendar.issue.unknown-zone': 'Its time zone is not known: the time shown may be wrong.',
+  'calendar.issue.rule': 'Its repetition could not be read: only its first date is shown.',
+  'calendar.issue.incomplete': 'It repeats too often: some of its dates are not shown.',
+
+  'event-view.loading': 'Loading…',
+  'event-view.missing': 'This event has changed or was deleted. Close this window to see the calendar as it is now.',
+  'event-view.close': 'Close',
+  'event-view.when': 'When',
+  'event-view.own-zone': 'Entered in the time zone {$zone}',
+  'event-view.repeats': 'Repeats',
+  'event-view.calendar': 'Calendar',
+  'event-view.status': 'Status',
+  'event-view.location': 'Place',
+  'event-view.conference': 'Conference',
+  'event-view.url': 'Web',
+  'event-view.organizer': 'Organiser',
+  'event-view.attendees': 'Attendees',
+  'event-view.attendee': '{$name}: {$answer}',
+  'event-view.attendee.optional': '{$name} (optional): {$answer}',
+  'event-view.answer.accepted': 'accepted',
+  'event-view.answer.declined': 'declined',
+  'event-view.answer.tentative': 'perhaps',
+  'event-view.answer.delegated': 'delegated to someone else',
+  'event-view.answer.none': 'no answer yet',
+  'event-view.alarms': 'Reminders',
+  'event-view.description': 'Description',
+  'event-view.attachments': 'Attachments',
+  'event-view.attachment.inside': '{$name}, held in the event',
+  'event-view.attachment.unnamed': 'A file held in the event',
+  'event-view.categories': 'Categories',
+  'event-view.private': 'Marked as private',
+  'event-view.confidential': 'Marked as confidential',
+
+  'alarm.at-start': 'At the start',
+  'alarm.before-start': '{$duration} before the start',
+  'alarm.after-start': '{$duration} after the start',
+  'alarm.at-end': 'At the end',
+  'alarm.before-end': '{$duration} before the end',
+  'alarm.after-end': '{$duration} after the end',
+
+  'recurrence.daily': `.input {$interval :number}
+.match $interval
+1 {{Every day}}
+one {{Every {$interval} day}}
+* {{Every {$interval} days}}`,
+  'recurrence.weekly': `.input {$interval :number}
+.match $interval
+1 {{Every week}}
+one {{Every {$interval} week}}
+* {{Every {$interval} weeks}}`,
+  'recurrence.weekly-on': `.input {$interval :number}
+.match $interval
+1 {{Every week, on {$days}}}
+one {{Every {$interval} week, on {$days}}}
+* {{Every {$interval} weeks, on {$days}}}`,
+  'recurrence.monthly': `.input {$interval :number}
+.match $interval
+1 {{Every month}}
+one {{Every {$interval} month}}
+* {{Every {$interval} months}}`,
+  'recurrence.monthly-day': `.input {$interval :number}
+.match $interval
+1 {{Every month, on day {$day :number}}}
+one {{Every {$interval} month, on day {$day :number}}}
+* {{Every {$interval} months, on day {$day :number}}}`,
+  'recurrence.monthly-weekday': `.input {$interval :number}
+.input {$ordinal :number}
+.match $interval $ordinal
+1 1 {{Every month, on the first {$weekday}}}
+1 2 {{Every month, on the second {$weekday}}}
+1 3 {{Every month, on the third {$weekday}}}
+1 4 {{Every month, on the fourth {$weekday}}}
+1 5 {{Every month, on the fifth {$weekday}, when there is one}}
+1 -1 {{Every month, on the last {$weekday}}}
+* 1 {{Every {$interval} months, on the first {$weekday}}}
+* 2 {{Every {$interval} months, on the second {$weekday}}}
+* 3 {{Every {$interval} months, on the third {$weekday}}}
+* 4 {{Every {$interval} months, on the fourth {$weekday}}}
+* 5 {{Every {$interval} months, on the fifth {$weekday}, when there is one}}
+* -1 {{Every {$interval} months, on the last {$weekday}}}
+* * {{Every {$interval} months, on a {$weekday}}}`,
+  'recurrence.yearly': `.input {$interval :number}
+.match $interval
+1 {{Every year}}
+one {{Every {$interval} year}}
+* {{Every {$interval} years}}`,
+  'recurrence.other': 'Custom rule: its dates are in the calendar',
+  'recurrence.until': 'Until {$date}',
+  'recurrence.times': `.input {$count :number}
+.match $count
+one {{{$count} time}}
+* {{{$count} times}}`,
 
   'contacts.search': 'Search contacts',
   'contacts.group': 'Group',
@@ -425,6 +568,29 @@ export const EN_EXAMPLES: Readonly<Partial<Record<MessageKey, Readonly<Record<st
   'detail.status': { status: '207' },
   'detail.content-type': { type: 'text/html' },
   'detail.error': { kind: 'unexpected-response', message: 'Not a multistatus' },
+  'calendar.more': { count: 3 },
+  'calendar.count': { count: 3 },
+  'calendar.unreadable': { count: 2, name: 'Work' },
+  'calendar.zone': { zone: 'Asia/Tokyo' },
+  'calendar.option.zone.default': { zone: 'Europe/Paris' },
+  'calendar.option.as-region': { value: 'Monday' },
+  'event-view.own-zone': { zone: 'America/New_York' },
+  'event-view.attendee': { name: 'Lise Meitner', answer: 'accepted' },
+  'event-view.attendee.optional': { name: 'Lise Meitner', answer: 'accepted' },
+  'event-view.attachment.inside': { name: 'agenda.pdf' },
+  'alarm.before-start': { duration: '15 minutes' },
+  'alarm.after-start': { duration: '15 minutes' },
+  'alarm.before-end': { duration: '15 minutes' },
+  'alarm.after-end': { duration: '15 minutes' },
+  'recurrence.daily': { interval: 2 },
+  'recurrence.weekly': { interval: 2 },
+  'recurrence.weekly-on': { interval: 2, days: 'Monday, Friday' },
+  'recurrence.monthly': { interval: 2 },
+  'recurrence.monthly-day': { interval: 2, day: 15 },
+  'recurrence.monthly-weekday': { interval: 2, ordinal: -1, weekday: 'Friday' },
+  'recurrence.yearly': { interval: 2 },
+  'recurrence.until': { date: '4 March 2027' },
+  'recurrence.times': { count: 10 },
   'contacts.group.option': { name: 'Famille', size: 12 },
   'contact-list.count': { count: 10000 },
   'contact-list.filtered': { count: 3, total: 10000 },

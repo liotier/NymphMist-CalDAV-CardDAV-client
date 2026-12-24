@@ -50,6 +50,8 @@ export interface LaunchOptions {
    * serve the document themselves need this. Firefox has no such check.
    */
   readonly withoutLocalNetworkChecks?: boolean;
+  /** The zone the browser takes for the computer's: the machine's own by default. */
+  readonly timeZone?: string;
 }
 
 export async function launch(target: BrowserTarget, options: LaunchOptions = {}): Promise<Browser> {
@@ -65,6 +67,7 @@ export async function launch(target: BrowserTarget, options: LaunchOptions = {})
     protocol: 'webDriverBiDi',
     headless: true,
     args,
+    ...(options.timeZone === undefined ? {} : { env: { ...process.env, TZ: options.timeZone } }),
   });
 }
 

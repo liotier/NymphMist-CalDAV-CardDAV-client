@@ -2,22 +2,15 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 // The address book of the account "many": 10,000 generated contacts, the
-// size of the performance budget (specification 9.4, M3). Writing them
-// through the proxy would take minutes, so they are written into Radicale's
-// file system storage; Baïkal does not get them. Radicale then parses each
-// file once, at the first request that lists them (about 30 s), a cost that
-// contacts written through PUT never pay: provideManyContacts() pays it
-// before any measurement, and only in the test files that need the account.
+// size of the performance budget (specification 9.4, M3).
 //
 // The contacts are deterministic (a seeded generator), invented, and shaped
 // like a real address book: vCard 3.0 and 4.0, one to three telephone
 // numbers, e-mail addresses, organisations, some addresses, birthdays,
 // notes, categories and photos, and one group of 200 members.
 
-import { access, mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
-import { basicAuthorization } from './dav.js';
+import { escapeText, foldLine, generator, type GeneratedItem, pick, provideCollection } from './generated.js';
 import type { DavServer } from './stack.js';
 
 export const MANY_CONTACTS = 10_000;
@@ -53,24 +46,6 @@ const TOWNS: readonly (readonly [string, string])[] = [
 ];
 const CATEGORIES = ['Famille', 'Amis', 'Travail', 'Voisins', 'Club'];
 
-/** mulberry32: a small deterministic generator, so that every run sees the same contacts. */
-function generator(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function pick<T>(random: () => number, values: readonly T[]): T {
-  const value = values[Math.floor(random() * values.length)];
-  if (value === undefined) throw new Error('Empty choice.');
-  return value;
-}
-
 /** A PNG of 48 by 48 pixels of noise, about 7 KB, so that photos weigh what small photos weigh. */
 function photo(random: () => number): Buffer {
   const size = 48;
@@ -97,37 +72,16 @@ function photo(random: () => number): Buffer {
   ]);
 }
 
-/** Folds a content line at 75 octets (RFC 6350 section 3.2), never inside a UTF-8 sequence. */
-function fold(line: string): string {
-  const bytes = Buffer.from(line, 'utf8');
-  if (bytes.length <= 75) return line;
-  const parts: string[] = [];
-  let start = 0;
-  let limit = 75;
-  while (start < bytes.length) {
-    let end = Math.min(bytes.length, start + limit);
-    while (end < bytes.length && ((bytes[end] ?? 0) & 0xc0) === 0x80) end -= 1;
-    parts.push(bytes.subarray(start, end).toString('utf8'));
-    start = end;
-    limit = 74;
-  }
-  return parts.join('\r\n ');
-}
-
-function escapeText(text: string): string {
-  return text.replaceAll('\\', '\\\\').replaceAll(',', '\\,').replaceAll(';', '\\;');
-}
-
 /** A UUID per contact, so that a group can name its members as RFC 6350 asks: `urn:uuid:`. */
 function uuid(index: number): string {
   return `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
 }
 
 /** The generated address book: resource names and vCards, CRLF-terminated. */
-export function manyContacts(count: number = MANY_CONTACTS): { readonly name: string; readonly text: string }[] {
+export function manyContacts(count: number = MANY_CONTACTS): GeneratedItem[] {
   const random = generator(0x5eed);
   const image = photo(random).toString('base64');
-  const cards: { name: string; text: string }[] = [];
+  const cards: GeneratedItem[] = [];
   for (let index = 0; index < count; index++) {
     const v4 = random() < 0.3;
     const given = pick(random, GIVEN);
@@ -161,7 +115,7 @@ export function manyContacts(count: number = MANY_CONTACTS): { readonly name: st
     if (random() < 0.2) lines.push(`CATEGORIES:${escapeText(pick(random, CATEGORIES))}`);
     if (random() < 0.05) lines.push(v4 ? `PHOTO:data:image/png;base64,${image}` : `PHOTO;ENCODING=b;TYPE=PNG:${image}`);
     lines.push('END:VCARD');
-    cards.push({ name: `${uuid(index)}.vcf`, text: `${lines.map(fold).join('\r\n')}\r\n` });
+    cards.push({ name: `${uuid(index)}.vcf`, text: `${lines.map(foldLine).join('\r\n')}\r\n` });
   }
   const members: string[] = [];
   for (let index = 0; index < MANY_GROUP.size; index++) members.push(`MEMBER:urn:uuid:${uuid(index * 7)}`);
@@ -170,38 +124,11 @@ export function manyContacts(count: number = MANY_CONTACTS): { readonly name: st
   return cards;
 }
 
-/**
- * Writes the address book of "many" into Radicale's storage, once per run,
- * then lists it, so that Radicale has parsed every item before a test
- * measures anything. Radicale lists its folders at each request, so the
- * running server sees the files written.
- */
+/** The account "many", ready to be measured (generated.ts). */
 export async function provideManyContacts(server: DavServer): Promise<void> {
-  const account = server.accounts.find((a) => a.user === 'many');
-  if (server.storage === undefined || account === undefined) throw new Error(`${server.name} cannot hold the account many.`);
-  const principal = join(server.storage, 'collection-root', 'many');
-  const book = join(principal, MANY_ADDRESS_BOOK.name);
-  const ready = join(principal, '.nymphmist-ready');
-  if (await access(ready).then(() => true, () => false)) return;
-  await mkdir(book, { recursive: true });
-  if (!(await access(join(principal, '.Radicale.props')).then(() => true, () => false))) await writeFile(join(principal, '.Radicale.props'), '{}');
-  for (const card of manyContacts()) await writeFile(join(book, card.name), card.text);
-  await writeFile(join(book, '.Radicale.props'), JSON.stringify({ tag: 'VADDRESSBOOK', 'D:displayname': MANY_ADDRESS_BOOK.displayName }));
-  // What discovery and synchronisation ask for: every item's entity tag, then the collection's ctag and sync token.
-  const url = new URL(`${account.addressbookHome}${MANY_ADDRESS_BOOK.name}/`, server.origin);
-  const requests = [
-    ['1', '<d:getetag/>'],
-    ['0', '<d:sync-token/><cs:getctag/>'],
-  ] as const;
-  for (const [depth, properties] of requests) {
-    const response = await fetch(url, {
-      method: 'PROPFIND',
-      headers: { Authorization: basicAuthorization(account), Depth: depth, 'Content-Type': 'application/xml; charset=utf-8' },
-      body: `<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:" xmlns:cs="http://calendarserver.org/ns/"><d:prop>${properties}</d:prop></d:propfind>`,
-      signal: AbortSignal.timeout(180_000),
-    });
-    const body = await response.text();
-    if (response.status !== 207) throw new Error(`Listing the contacts of many: HTTP ${String(response.status)}\n${body.slice(0, 2000)}`);
-  }
-  await writeFile(ready, '');
+  await provideCollection(server, 'many', {
+    name: MANY_ADDRESS_BOOK.name,
+    properties: { tag: 'VADDRESSBOOK', 'D:displayname': MANY_ADDRESS_BOOK.displayName },
+    items: manyContacts(),
+  });
 }

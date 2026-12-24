@@ -13,6 +13,7 @@
     "./src/define.ts"
   ],
   "dependencies": {
+    "@nymphmist/calendar-views": "0.0.0",
     "@nymphmist/core": "0.0.0",
     "lit": "3.3.3",
     "messageformat": "4.1.0"

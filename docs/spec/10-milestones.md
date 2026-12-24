@@ -53,6 +53,7 @@ Each milestone is a vertical slice sized for one implementation session, two at 
 - Views: month, multi-week, week, day, agenda; several calendars with colours; time-zone display; keyboard navigation.
 - Recurrence expansion with overrides; TZID resolution (4.5, [ADR 0009](../decisions/0009-time-zone-data.md)).
 - **Accepted when** the occurrences of the recurring fixtures match the independent reference (9.3); no write request is issued (R-PROTO-21); hostile fixtures render inert; task resources are never displayed and task-only calendars are listed apart (R-DATA-21).
+- **Written on 2026-12-24, awaiting the owner's review**: evidence in [the acceptance record](../acceptance/m5.md).
 
 ## M6 - Event editing
 

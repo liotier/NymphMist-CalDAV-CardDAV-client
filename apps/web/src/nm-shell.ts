@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import { indexedDbCacheProvider, Session, webTabs } from '@nymphmist/core';
-import { domXmlParser, type MapLinks, Messages, type NmContacts, SessionController } from '@nymphmist/elements';
+import { type DayChangeDetail, domXmlParser, type MapLinks, Messages, type NmContacts, SessionController } from '@nymphmist/elements';
 import { css, html, LitElement, nothing } from 'lit';
 import { type AppConfig, type ConfigLoad, DEFAULT_TITLE, loadConfig } from './config.js';
 import { tabCredentialStore } from './credential-store.js';
@@ -11,14 +11,23 @@ import { startRefreshTriggers } from './refresh-triggers.js';
 /** The channel on which the tabs of this origin speak (R-ARCH-8). */
 const TABS_CHANNEL = 'nymphmist';
 
+/** The parts of the workspace; each has its address, `#calendar` or `#contacts` (R-EMB-4). */
+const SECTIONS = ['calendar', 'contacts'] as const;
+type Section = (typeof SECTIONS)[number];
+
 type ShellState = { readonly kind: 'starting' } | { readonly kind: 'ready'; readonly config: AppConfig } | Exclude<ConfigLoad, { kind: 'loaded' }>;
+
+function sectionOf(hash: string): Section | undefined {
+  return SECTIONS.find((section) => hash === `#${section}`);
+}
 
 /**
  * Application shell: loads and validates `config.json` (7.6), creates the
  * session on the configured DAV base, and lays out the application: the
  * sign-in form until the session is signed in (7.2), then the workspace:
- * the synchronisation status and the collections found (7.3) beside the
- * contacts (5.2). An invalid configuration stops the application with an
+ * the calendar (5.1) or the contacts (5.2), with the synchronisation status
+ * and the collections found (7.3). The part shown is in the address, so that
+ * it can be bookmarked and the browser's back button works. An invalid configuration stops the application with an
  * explicit message, the technical detail behind a disclosure (R-SIGN-1).
  *
  * The session keeps its data in IndexedDB and coordinates with the other
@@ -33,6 +42,7 @@ export class NmShell extends LitElement {
     session: { state: true },
     forgetting: { state: true },
     dismissed: { state: true },
+    section: { state: true },
   };
 
   static override styles = css`
@@ -57,6 +67,19 @@ export class NmShell extends LitElement {
       font-size: 1.5rem;
       margin-block: 1rem;
     }
+    nav {
+      display: flex;
+      gap: 1rem;
+      margin-inline-end: auto;
+    }
+    nav a {
+      padding-block: 0.25rem;
+    }
+    [aria-current] {
+      font-weight: bold;
+      color: inherit;
+      text-decoration-thickness: 0.1875rem;
+    }
     .account {
       display: flex;
       align-items: center;
@@ -78,10 +101,19 @@ export class NmShell extends LitElement {
       overflow: visible;
       padding-block-end: 0.5rem;
     }
-    nm-sync-status {
+    main.workspace.calendar {
+      grid-template-areas: 'calendar';
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
+    }
+    nm-calendar {
+      grid-area: calendar;
+      min-block-size: 0;
+    }
+    .contacts nm-sync-status {
       grid-area: status;
     }
-    nm-collection-list {
+    .contacts nm-collection-list {
       grid-area: collections;
       overflow-y: auto;
       min-block-size: 0;
@@ -104,8 +136,14 @@ export class NmShell extends LitElement {
         grid-template-columns: minmax(0, 1fr);
         grid-template-rows: none;
       }
+      main.workspace.calendar {
+        grid-template-rows: none;
+      }
       nm-contacts {
         block-size: 85dvh;
+      }
+      nm-calendar {
+        --nm-calendar-size: 85dvh;
       }
     }
     .forget {
@@ -125,9 +163,13 @@ export class NmShell extends LitElement {
   declare forgetting: 'running' | 'done' | 'failed' | undefined;
   /** The user closed the re-authentication dialog; a button opens it again. */
   declare dismissed: boolean;
+  /** The part of the workspace shown; undefined until signed in. */
+  declare section: Section | undefined;
   readonly #messages = new Messages();
   readonly #session = new SessionController(this);
   #stopTriggers: (() => void) | undefined;
+  /** Where the user was in the calendar, to find it again after the contacts. */
+  #day: Temporal.PlainDate | undefined;
   #maps: { readonly config: AppConfig; readonly links: MapLinks } | undefined;
 
   constructor() {
@@ -135,10 +177,12 @@ export class NmShell extends LitElement {
     this.state = { kind: 'starting' };
     this.forgetting = undefined;
     this.dismissed = false;
+    this.section = undefined;
   }
 
   override connectedCallback(): void {
     super.connectedCallback();
+    window.addEventListener('hashchange', this.#addressChanged);
     if (this.state.kind === 'starting') {
       void this.#start();
     } else {
@@ -148,6 +192,7 @@ export class NmShell extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    window.removeEventListener('hashchange', this.#addressChanged);
     this.#stopTriggers?.();
     this.#stopTriggers = undefined;
   }
@@ -156,8 +201,14 @@ export class NmShell extends LitElement {
     if (!this.#reauthenticating()) {
       this.dismissed = false;
     }
-    if (this.#session.state?.status === 'signed-in') {
+    const state = this.#session.state;
+    if (state?.status === 'signed-in') {
       this.forgetting = undefined;
+      // Settled once: a calendar that appears later must not take the place of the contacts.
+      this.section ??= sectionOf(location.hash) ?? (state.collections.some((c) => c.kind === 'calendar' && c.eventCalendar) ? 'calendar' : 'contacts');
+    } else {
+      this.section = undefined;
+      this.#day = undefined;
     }
   }
 
@@ -236,9 +287,9 @@ export class NmShell extends LitElement {
     return html`
       <header>
         <h1>${config?.branding.title ?? DEFAULT_TITLE}</h1>
-        ${this.#renderAccount()}
+        ${this.#renderSections()} ${this.#renderAccount()}
       </header>
-      <main class=${this.#workspace() ? 'workspace' : ''}>${this.#renderMain()}</main>
+      <main class=${this.#workspace() ? `workspace ${this.section ?? ''}` : ''}>${this.#renderMain()}</main>
       <footer>
         ${config === undefined
           ? nothing
@@ -255,9 +306,7 @@ export class NmShell extends LitElement {
       case 'ready':
         return this.#session.state?.status === 'signed-in'
           ? html`
-              <nm-sync-status .session=${this.session} .messages=${t}></nm-sync-status>
-              <nm-collection-list .session=${this.session} .messages=${t}></nm-collection-list>
-              <nm-contacts .session=${this.session} .messages=${t} .mapLinks=${this.#mapLinks(this.state.config)}></nm-contacts>
+              ${this.section === 'calendar' ? this.#renderCalendar(this.state.config) : this.#renderContacts(this.state.config)}
               <dialog aria-label=${t.format('reauth.heading')} @close=${this.#dialogClosed}>
                 <nm-sign-in reauthenticate .session=${this.session} .messages=${t}></nm-sign-in>
                 <p><button type="button" @click=${this.#signOut}>${t.format('shell.sign-out')}</button></p>
@@ -279,6 +328,65 @@ export class NmShell extends LitElement {
           </details>
         `;
     }
+  }
+
+  #renderCalendar({ defaults }: AppConfig) {
+    const t = this.#messages;
+    return html`<nm-calendar
+      .session=${this.session}
+      .messages=${t}
+      .locale=${defaults.locale ?? undefined}
+      .timeZone=${defaults.timeZone ?? undefined}
+      .day=${this.#day}
+      @nm-day-change=${(event: CustomEvent<DayChangeDetail>) => {
+        this.#day = event.detail.day;
+      }}
+    >
+      <nm-sync-status slot="toolbar" .session=${this.session} .messages=${t}></nm-sync-status>
+      <nm-collection-list slot="side" .session=${this.session} .messages=${t}></nm-collection-list>
+    </nm-calendar>`;
+  }
+
+  #renderContacts(config: AppConfig) {
+    const t = this.#messages;
+    return html`
+      <nm-sync-status .session=${this.session} .messages=${t}></nm-sync-status>
+      <nm-collection-list .session=${this.session} .messages=${t}></nm-collection-list>
+      <nm-contacts .session=${this.session} .messages=${t} .mapLinks=${this.#mapLinks(config)}></nm-contacts>
+    `;
+  }
+
+  #renderSections() {
+    if (!this.#workspace()) return nothing;
+    const t = this.#messages;
+    return html`<nav aria-label=${t.format('shell.sections')}>
+      ${SECTIONS.map(
+        (section) =>
+          html`<a href=${`#${section}`} aria-current=${section === this.section ? 'page' : nothing}>${t.format(`shell.section.${section}`)}</a>`,
+      )}
+    </nav>`;
+  }
+
+  /** Follows the address, by a link or the back button, once the user agrees to lose unsaved changes (5.4). */
+  readonly #addressChanged = (): void => {
+    void this.#follow();
+  };
+
+  async #follow(): Promise<void> {
+    const wanted = sectionOf(location.hash);
+    const current = this.section;
+    if (wanted === undefined || current === undefined || wanted === current) return;
+    if (await this.#leaveContacts()) {
+      this.section = wanted;
+    } else {
+      history.replaceState(history.state, '', `#${current}`);
+    }
+  }
+
+  /** Whether the contacts may be left: at once, unless there are unsaved changes and the user keeps them. */
+  async #leaveContacts(): Promise<boolean> {
+    const contacts = this.renderRoot.querySelector<NmContacts>('nm-contacts');
+    return contacts === null || (await contacts.requestLeave());
   }
 
   #renderAccount() {
@@ -314,8 +422,7 @@ export class NmShell extends LitElement {
 
   /** Signs out, once the user has confirmed that unsaved changes of a contact are discarded (5.4). */
   async #signOut(): Promise<void> {
-    const contacts = this.renderRoot.querySelector<NmContacts>('nm-contacts');
-    if (contacts !== null && !(await contacts.requestLeave())) return;
+    if (!(await this.#leaveContacts())) return;
     this.forgetting = undefined;
     this.session?.signOut();
   }

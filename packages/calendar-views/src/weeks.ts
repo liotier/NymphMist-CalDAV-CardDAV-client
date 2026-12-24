@@ -105,7 +105,19 @@ export class CalendarWeeks extends CalendarView {
       :host {
         container: calendar-weeks / inline-size;
       }
+      .first {
+        white-space: nowrap;
+      }
+      .only {
+        display: none;
+      }
       @container calendar-weeks (width < 40rem) {
+        .first {
+          display: none;
+        }
+        .only {
+          display: inline;
+        }
         .entry .time {
           display: none;
         }
@@ -225,7 +237,10 @@ export class CalendarWeeks extends CalendarView {
     const classes = [other ? 'other' : '', this.weekend.includes(date.dayOfWeek as Weekday) ? 'weekend' : ''].filter((name) => name !== '').join(' ');
     const hidden = fitted.hidden[column] ?? 0;
     const more = this.text.more(hidden);
-    const number = date.day === 1 ? this.formats.dayAndMonth(date) : this.formats.number(date.day);
+    // The first of a month names it where there is room.
+    const number = this.formats.number(date.day);
+    const first = date.day === 1 ? this.formats.dayAndMonth(date) : undefined;
+    const label = first === undefined ? number : html`<span class="first">${first}</span><span class="only">${number}</span>`;
     return html`<div role="gridcell" class=${classes} data-cell=${iso} aria-selected=${date.equals(this.day)}>
       <div class="number">
         <button
@@ -234,10 +249,10 @@ export class CalendarWeeks extends CalendarView {
           data-day=${iso}
           data-open=${iso}
           tabindex=${active ? 0 : -1}
-          aria-label=${this.dayLabel(date, number, count)}
+          aria-label=${this.dayLabel(date, first ?? number, count)}
           aria-current=${date.equals(today) ? 'date' : nothing}
         >
-          ${number}
+          ${label}
         </button>
       </div>
       ${segments.map((segment) => this.#segment(segment, column, active))}

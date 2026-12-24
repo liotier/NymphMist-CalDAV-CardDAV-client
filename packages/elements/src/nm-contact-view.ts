@@ -30,17 +30,8 @@ import {
 import { cssProperty } from './directives/css-property.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
+import { linkTo } from './links.js';
 import { SessionController } from './session-controller.js';
-
-/** The detail of `nm-open-url`. */
-export interface OpenUrlDetail {
-  readonly url: string;
-}
-
-/** The detail of `nm-compose-mail`. */
-export interface ComposeMailDetail {
-  readonly addresses: readonly string[];
-}
 
 type Loaded =
   | { readonly status: 'none' }
@@ -414,39 +405,10 @@ export class NmContactView extends LitElement {
   }
 
   #mapLink(t: Messages, url: string, place: string) {
-    return html`<a href=${url} target="_blank" rel="noopener noreferrer" aria-label=${t.format('contact-view.map.label', { place })} @click=${(
-        event: MouseEvent,
-      ) => {
-        this.#follow(event, url, undefined);
-      }}
-      >${t.format('contact-view.map')}</a
-    >`;
+    return linkTo(this, url, t.format('contact-view.map'), { label: t.format('contact-view.map.label', { place }) });
   }
 
-  /** A link when `url` passed the scheme allowlist, the text alone otherwise (R-SEC-3). */
   #link(url: string | undefined, text: string, mail?: string) {
-    if (url === undefined) return text;
-    const web = url.startsWith('https:') || url.startsWith('http:');
-    return html`<a
-      href=${url}
-      target=${web ? '_blank' : nothing}
-      rel=${web ? 'noopener noreferrer' : nothing}
-      @click=${(event: MouseEvent) => {
-        this.#follow(event, url, mail);
-      }}
-      >${text}</a
-    >`;
-  }
-
-  /** Tells the host first (R-EMB-3); a host that cancels the event handles the link itself. */
-  #follow(event: MouseEvent, url: string, mail: string | undefined): void {
-    const detail = mail === undefined ? { url } : { addresses: [mail] };
-    const announced = new CustomEvent(mail === undefined ? 'nm-open-url' : 'nm-compose-mail', {
-      detail,
-      bubbles: true,
-      composed: true,
-      cancelable: true,
-    });
-    if (!this.dispatchEvent(announced)) event.preventDefault();
+    return linkTo(this, url, text, { mail });
   }
 }

@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+// Events in words, and as the entries of the calendar views (R-ARCH-10):
+// the one place where the core's occurrences meet that library.
+
+import type { CalendarEntry, CalendarText, Formats, HourCycle } from '@nymphmist/calendar-views';
+import type { CollectionInfo, EventAlarm, EventIssue, EventRecurrence, Occurrence, Participant, RecurrenceRule, TimeValue } from '@nymphmist/core';
+import { collectionName, safeColor } from './collection-format.js';
+import type { MessageKey } from './i18n/en.js';
+import type { Messages } from './i18n/messages.js';
+
+const ISSUES: Readonly<Record<EventIssue, MessageKey>> = {
+  'unknown-zone': 'calendar.issue.unknown-zone',
+  rule: 'calendar.issue.rule',
+  incomplete: 'calendar.issue.incomplete',
+};
+
+/** The warnings of an occurrence, in words. */
+export function issueTexts(issues: ReadonlySet<EventIssue>, t: Messages): string[] {
+  return [...issues].map((issue) => t.format(ISSUES[issue]));
+}
+
+/** An occurrence as the views take it. Its own colour, if it has one, replaces that of its calendar (RFC 7986). */
+export function entryOf(occurrence: Occurrence, calendar: CollectionInfo | undefined, t: Messages): CalendarEntry {
+  const { status, transparent, allDay } = occurrence;
+  // Whole days are free by default in most programs: nothing worth a mark.
+  const free = transparent && !allDay;
+  return {
+    id: occurrence.id,
+    title: occurrence.summary,
+    start: occurrence.start,
+    end: occurrence.end,
+    allDay,
+    color: occurrence.color ?? safeColor(calendar?.color),
+    calendar: calendar === undefined ? undefined : collectionName(calendar),
+    location: occurrence.location,
+    status: status === 'confirmed' ? undefined : status,
+    free,
+    notes: [
+      ...(occurrence.recurring ? [t.format('calendar.note.repeats')] : []),
+      ...(status === 'tentative' ? [t.format('calendar.note.tentative')] : []),
+      ...(status === 'cancelled' ? [t.format('calendar.note.cancelled')] : []),
+      ...(free ? [t.format('calendar.note.free')] : []),
+      ...issueTexts(occurrence.issues, t),
+    ],
+  };
+}
+
+/** The words of the views, from our catalogue (R-UX-20). */
+export function calendarText(t: Messages): CalendarText {
+  return {
+    calendar: t.format('calendar.label'),
+    picker: t.format('calendar.picker'),
+    untitled: t.format('calendar.untitled'),
+    allDay: t.format('calendar.all-day'),
+    timed: t.format('calendar.timed'),
+    time: t.format('calendar.time'),
+    empty: t.format('calendar.empty'),
+    previousMonth: t.format('calendar.previous-month'),
+    nextMonth: t.format('calendar.next-month'),
+    more: (count) => t.format('calendar.more', { count }),
+    count: (count) => t.format('calendar.count', { count }),
+  };
+}
+
+function resolved(locale: string): string {
+  return new Intl.DateTimeFormat(locale).resolvedOptions().locale;
+}
+
+/**
+ * The locale to write dates in: the language of the interface with the
+ * habits of the user's region. Someone in France reading the interface in
+ * English gets "Thursday 4 March", not "Thursday, March 4", nor "jeudi 4
+ * mars" amid English words. World English stands in for a region whose
+ * English the browser does not know.
+ */
+export function displayLocale(language: string, preferred: string): string {
+  const interfaceLocale = new Intl.Locale(language);
+  const regional = localeOf(preferred);
+  if (regional === undefined) return language;
+  if (regional.language === interfaceLocale.language) return regional.toString();
+  const region = regional.maximize().region;
+  if (region === undefined) return language;
+  const wanted = new Intl.Locale(language, { region }).toString();
+  if (resolved(wanted) === wanted) return wanted;
+  return interfaceLocale.language === 'en' ? 'en-001' : language;
+}
+
+/** The clock of a locale: 12 or 24 hours. */
+export function hourCycleOf(preferred: string): HourCycle {
+  const cycle = new Intl.DateTimeFormat(localeOf(preferred)?.toString(), { hour: 'numeric' }).resolvedOptions().hourCycle;
+  return cycle === 'h23' || cycle === 'h24' ? 'h23' : 'h12';
+}
+
+/** The zone of the browser, hence usually of the computer. */
+export function browserTimeZone(): string {
+  return new Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+function localeOf(tag: string): Intl.Locale | undefined {
+  try {
+    return new Intl.Locale(tag);
+  } catch {
+    return undefined;
+  }
+}
+
+/** A length of time in the locale's words: "1 day, 2 hours". */
+export function durationText(seconds: number, locale: string): string {
+  const units = [
+    ['week', 604_800],
+    ['day', 86_400],
+    ['hour', 3600],
+    ['minute', 60],
+    ['second', 1],
+  ] as const;
+  const parts: string[] = [];
+  let rest = Math.abs(seconds);
+  for (const [unit, size] of units) {
+    const count = Math.floor(rest / size);
+    // "10 days", not "1 week, 3 days".
+    if (count === 0 || (unit === 'week' && rest % size !== 0)) continue;
+    parts.push(new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(count));
+    rest -= count * size;
+  }
+  return new Intl.ListFormat(locale, { type: 'unit' }).format(parts);
+}
+
+/** The wall time of a value: in the zone of the display for an instant, as written for any other. */
+function plainOf(value: TimeValue, timeZone: string): Temporal.PlainDateTime {
+  // A wall time is counted in seconds since 1 January 1970.
+  return Temporal.Instant.fromEpochMilliseconds(value.wall * 1000)
+    .toZonedDateTimeISO(value.type === 'utc' ? timeZone : 'UTC')
+    .toPlainDateTime();
+}
+
+export function alarmText(alarm: EventAlarm, t: Messages, formats: Formats, timeZone: string): string {
+  const { trigger } = alarm;
+  if (trigger.kind === 'absolute') {
+    const at = plainOf(trigger.at, timeZone);
+    return formats.list([formats.day(at.toPlainDate()), formats.time(at)]);
+  }
+  const seconds = trigger.offset.days * 86_400 + trigger.offset.seconds;
+  const end = trigger.to === 'end';
+  if (seconds === 0) return t.format(end ? 'alarm.at-end' : 'alarm.at-start');
+  const duration = durationText(seconds, formats.locale);
+  if (seconds < 0) return t.format(end ? 'alarm.before-end' : 'alarm.before-start', { duration });
+  return t.format(end ? 'alarm.after-end' : 'alarm.after-start', { duration });
+}
+
+const ANSWERS: Readonly<Record<string, MessageKey>> = {
+  ACCEPTED: 'event-view.answer.accepted',
+  DECLINED: 'event-view.answer.declined',
+  TENTATIVE: 'event-view.answer.tentative',
+  DELEGATED: 'event-view.answer.delegated',
+  'NEEDS-ACTION': 'event-view.answer.none',
+};
+
+export function participantName(participant: Participant): string {
+  const name = participant.name?.trim();
+  return name === undefined || name === '' ? participant.address : name;
+}
+
+/** An attendee and their answer; an answer we do not know is shown as written. */
+export function attendeeText(attendee: Participant, t: Messages): string {
+  const key = ANSWERS[attendee.participation];
+  const answer = key === undefined ? attendee.participation : t.format(key);
+  return t.format(attendee.role === 'OPT-PARTICIPANT' ? 'event-view.attendee.optional' : 'event-view.attendee', { name: participantName(attendee), answer });
+}
+
+/** How an event repeats, one line for the pattern and one for its end; patterns beyond the common ones say so. */
+export function recurrenceTexts(recurrence: EventRecurrence, t: Messages, formats: Formats, timeZone: string): string[] {
+  const [rule, another] = recurrence.rules;
+  if (rule === undefined || another !== undefined || recurrence.extraDates) return [t.format('recurrence.other')];
+  const lines = [patternText(rule, t, formats)];
+  if (rule.until !== undefined) lines.push(t.format('recurrence.until', { date: formats.day(plainOf(rule.until, timeZone).toPlainDate()) }));
+  if (rule.count !== undefined) lines.push(t.format('recurrence.times', { count: rule.count }));
+  return lines;
+}
+
+function patternText(rule: RecurrenceRule, t: Messages, formats: Formats): string {
+  const { frequency, interval, byDay, byMonthDay } = rule;
+  const other = t.format('recurrence.other');
+  const beyond = [rule.bySecond, rule.byMinute, rule.byHour, rule.byYearDay, rule.byWeekNumber, rule.byMonth, rule.bySetPosition];
+  // An event of 4 March that repeats FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=4 is as common as the short form.
+  if (frequency === 'YEARLY' && rule.byMonth.length === 1 && byMonthDay.length === 1 && byDay.length === 0 && beyond.flat().length === 1) {
+    return t.format('recurrence.yearly', { interval });
+  }
+  if (beyond.some((values) => values.length > 0) || rule.calendar !== undefined) return other;
+  // 5 January 1970 was a Monday, the day 0 of a rule.
+  const weekday = (day: number) => formats.weekday(new Temporal.PlainDate(1970, 1, 5).add({ days: day }), 'long');
+  switch (frequency) {
+    case 'DAILY':
+      return byDay.length + byMonthDay.length === 0 ? t.format('recurrence.daily', { interval }) : other;
+    case 'WEEKLY':
+      if (byMonthDay.length > 0) return other;
+      if (byDay.length === 0) return t.format('recurrence.weekly', { interval });
+      return t.format('recurrence.weekly-on', { interval, days: formats.list(byDay.map((day) => weekday(day.weekday))) });
+    case 'MONTHLY': {
+      const [day] = byDay;
+      const [monthDay] = byMonthDay;
+      if (day === undefined && monthDay === undefined) return t.format('recurrence.monthly', { interval });
+      if (day === undefined && monthDay !== undefined && byMonthDay.length === 1 && monthDay > 0) return t.format('recurrence.monthly-day', { interval, day: monthDay });
+      if (day !== undefined && monthDay === undefined && byDay.length === 1 && (day.ordinal === -1 || (day.ordinal >= 1 && day.ordinal <= 5))) {
+        return t.format('recurrence.monthly-weekday', { interval, ordinal: day.ordinal, weekday: weekday(day.weekday) });
+      }
+      return other;
+    }
+    case 'YEARLY':
+      return byDay.length + byMonthDay.length === 0 ? t.format('recurrence.yearly', { interval }) : other;
+    default:
+      return other;
+  }
+}

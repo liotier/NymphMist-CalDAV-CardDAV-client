@@ -112,6 +112,7 @@ Each quirk is implemented as a named, tested piece of code, so that it can be re
 | An absolute `Destination` refused with 502 when its host and port differ from the server's own address, which behind a proxy that forwards `Host` without its port and no `X-Forwarded-Host` (8.2) they do | Radicale 3.9.3 (verified in M4c: 502 behind nginx, 201 behind Caddy, which forwards the port) | `Destination` sent as an absolute path (R-PROTO-34), which Radicale does not compare |
 | `If-Match` ignored on MOVE: a version changed meanwhile is moved | Radicale 3.9.3 (verified in M4c) | Nothing is lost: the version moved is the server's, and the read back of the target shows it (R-PROTO-32) |
 | A vCard 4.0 `data:` URI stored escaped as text: `PHOTO:data:image/jpeg\;base64\,...` | Radicale 3.9.3 (verified in M4c) | Backslash escapes removed from every URI value read (R-DATA-14): the photo reads back the same, and an untouched photo is not counted as changed (R-PROTO-37); a reader that keeps them finds no valid `data:` URI |
+| An event whose RRULE holds `RSCALE` or `SKIP` (RFC 7529) refused on PUT with 400 | Radicale 3.9.3 (verified in M5) | Displayed where a server holds one (R-DATA-26); the event editor (M6) offers no such rule |
 | No RFC 6638 scheduling | Radicale (e-mail hook only) | Attendees informational; export `.ics` |
 | Windows time-zone names in TZID | Outlook, Exchange | Map through CLDR ([data model](04-data-model.md) 4.5) |
 | Legacy TZID prefixes (`/mozilla.org/20050126_1/Europe/Paris`) | Old Lightning/Sunbird | Strip prefix, match IANA name |

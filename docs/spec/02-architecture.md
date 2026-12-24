@@ -48,11 +48,13 @@
 
 Custom elements named `nm-*`, for example `nm-sign-in`, `nm-calendar` (toolbar, views, chosen event), `nm-event-view`, `nm-event-editor`, `nm-collection-list`, `nm-contacts` (search, groups, list and view), `nm-contact-list`, `nm-contact-view`, `nm-contact-editor`, `nm-conflict-dialog`, `nm-import-dialog`. The list is indicative; the elements are specified with the milestones. The views that `nm-calendar` shows are the `calendar-weeks`, `calendar-days`, `calendar-agenda` and `calendar-picker` of the calendar library (R-ARCH-10).
 
+`nm-calendar` takes a `Session`, and its host may add controls to it through two slots, `toolbar` and `side` (the shell puts the refresh and the list of collections there). It scrolls inside the height its host gives it; where the host lets it grow with the page, as the shell does when narrow, `--nm-calendar-size` sets the height of the view. Its property `day` is the day it is on, and `nm-day-change` (detail: `day`, a `Temporal.PlainDate`) tells the host when the user moves: the shell keeps it to find the same days again after a visit to the contacts.
+
 ## 2.4 Embedding contract
 
 - **R-EMB-1** Each element works without the app shell, given a `Session` (a JavaScript property) and simple attributes.
 - **R-EMB-2** Styles are encapsulated in Shadow DOM. Theming goes through documented CSS custom properties (`--nm-*`) and selected `::part()` names. No element style leaks into the host page and no host style is required.
-- **R-EMB-3** Elements communicate outwards through DOM `CustomEvent`s that bubble and are composed (cross shadow boundaries), for example `nm-compose-mail` (detail: addresses), `nm-open-url`, `nm-item-saved`, `nm-auth-required`. The default action (for example opening a `mailto:` URL) runs only if the host does not call `preventDefault()`.
+- **R-EMB-3** Elements communicate outwards through DOM `CustomEvent`s that bubble and are composed (cross shadow boundaries), for example `nm-compose-mail` (detail: addresses), `nm-open-url`, `nm-day-change`, `nm-item-saved`, `nm-auth-required`. The default action (for example opening a `mailto:` URL) runs only if the host does not call `preventDefault()`.
 - **R-EMB-4** Elements never read or write the page URL, `history` or global key bindings. Routing belongs to the app shell or to the host.
 - **R-EMB-5** The host can inject its own `fetch` (with its own authentication), its own message catalogue and locale, and its own preference storage.
 - **R-EMB-6** Accessibility across shadow roots: ARIA ID references (`aria-labelledby`, `aria-describedby`, `for`) cannot cross a shadow boundary, so a control and its label always live in the same shadow root.
