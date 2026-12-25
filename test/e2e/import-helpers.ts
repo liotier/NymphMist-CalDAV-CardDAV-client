@@ -51,7 +51,7 @@ export async function importClosed(page: Page): Promise<void> {
 
 /** Presses a button of the dialog, by its class. */
 export async function pressImport(page: Page, name: string): Promise<void> {
-  const button = await page.waitForSelector(`${DIALOG} button.${name}:not(:disabled)`);
+  const button = await page.waitForSelector(`${DIALOG} button.${name}:not(:disabled, [aria-disabled="true"])`);
   await button?.click();
 }
 

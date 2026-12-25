@@ -74,7 +74,7 @@ export async function button(page: Page, text: string, scope: Scope = 'editor'):
   const handle = await page.waitForFunction(
     (wanted, where) =>
       [...(nmTest.root(where)?.querySelectorAll('button') ?? [])].find(
-        (candidate) => (nmTest.tidy(candidate.textContent) === wanted || nmTest.tidy(candidate.getAttribute('aria-label')) === wanted) && candidate.checkVisibility({ visibilityProperty: true }) && !candidate.disabled,
+        (candidate) => (nmTest.tidy(candidate.textContent) === wanted || nmTest.tidy(candidate.getAttribute('aria-label')) === wanted) && candidate.checkVisibility({ visibilityProperty: true }) && !candidate.disabled && candidate.ariaDisabled !== 'true',
       ) ?? false,
     {},
     text,
@@ -295,7 +295,7 @@ export async function focusEntry(page: Page, ...texts: string[]): Promise<void> 
 
 /** What the view last said to those who hear it. */
 export async function viewStatus(page: Page): Promise<string> {
-  return page.evaluate(() => nmTest.tidy(nmTest.view()?.querySelector('[role="status"]')?.textContent));
+  return page.evaluate(() => nmTest.tidy(nmTest.view()?.querySelector('.news')?.textContent));
 }
 
 /** Presses a key while others are held. */

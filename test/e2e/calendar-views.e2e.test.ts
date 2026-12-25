@@ -411,7 +411,7 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
         return {
           ghosts: [...(root?.querySelectorAll('.ghost') ?? [])].map((ghost) => ghost.textContent.trim().replaceAll(/\s+/gu, ' ')),
           leaving: [...(root?.querySelectorAll<HTMLElement>('.entry.moving') ?? [])].map((entry) => entry.dataset['entry']),
-          live: root?.querySelector('[role="status"]')?.textContent,
+          live: root?.querySelector('.news')?.textContent,
         };
       });
     const focusOn = (page: Page, id: string) =>

@@ -23,6 +23,7 @@ For each milestone whose criteria need more than CI: the evidence for each crite
 - [M5 - Calendars, read-only](acceptance/m5.md): recurrence against an independent reference, no write, hostile events, tasks, budgets.
 - [M6 - Event editing](acceptance/m6.md): untouched lines, tasks, time zones, conflict scenarios traced to tests; events exchanged with Thunderbird and Android.
 - [M7 - Import and export](acceptance/m7.md): invitations at the right times, exports that come back whole, files exchanged with Thunderbird, whom the server writes to.
+- [M8 - Daily-use polish](acceptance/m8.md): preferences that survive a wiped browser, the accessibility audit, the pass with a screen reader, by hand.
 
 ## Decisions (`decisions/`)
 

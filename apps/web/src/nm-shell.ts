@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import { DEFAULT_APPLICATION_PREFERENCES, indexedDbCacheProvider, Session, webTabs } from '@nymphmist/core';
-import { chooseLanguage, type DayChangeDetail, domXmlParser, type Language, loadMessages, type MapLinks, Messages, type NmCalendar, type NmContacts, type NmImportDialog, type NmPreferences, type ReminderOpenDetail, SessionController } from '@nymphmist/elements';
+import { alerting, alertStyles, controlStyles, chooseLanguage, type DayChangeDetail, domXmlParser, type Language, loadMessages, type MapLinks, Messages, type NmCalendar, type NmContacts, type NmImportDialog, type NmPreferences, type NmSignIn, type ReminderOpenDetail, SessionController, telling } from '@nymphmist/elements';
 import { css, html, LitElement, nothing } from 'lit';
 import { type AppConfig, type ConfigLoad, DEFAULT_TITLE, loadConfig } from './config.js';
 import { tabCredentialStore } from './credential-store.js';
@@ -55,9 +55,10 @@ export class NmShell extends LitElement {
     messages: { state: true },
   };
 
-  static override styles = css`
+  static override styles = [alertStyles, controlStyles, css`
     :host {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       grid-template-rows: auto auto minmax(0, 1fr) auto;
       block-size: 100dvh;
     }
@@ -93,8 +94,9 @@ export class NmShell extends LitElement {
     }
     .account {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 0.75rem;
+      gap: 0.5rem 0.75rem;
     }
     main {
       display: grid;
@@ -166,7 +168,7 @@ export class NmShell extends LitElement {
     dialog {
       max-inline-size: min(28rem, calc(100vw - 2rem));
     }
-  `;
+  `];
 
   declare state: ShellState;
   declare session: Session | undefined;
@@ -231,6 +233,8 @@ export class NmShell extends LitElement {
   }
 
   protected override updated(): void {
+    const title = this.state.kind === 'ready' ? this.state.config.branding.title : DEFAULT_TITLE;
+    document.title = this.section === undefined ? title : `${this.messages.format(`shell.section.${this.section}`)} - ${title}`;
     // The dialog follows the session: open while the password is asked for
     // again, unless the user closed it; closed otherwise.
     const dialog = this.renderRoot.querySelector('dialog');
@@ -240,6 +244,8 @@ export class NmShell extends LitElement {
     const asked = this.#reauthenticating();
     if (asked && !this.dismissed && !dialog.open) {
       dialog.showModal();
+      // The browser gives the focus to the first button outside the form: "Sign out".
+      void this.#focusSignIn();
     } else if (!asked && dialog.open) {
       dialog.close();
     }
@@ -352,13 +358,26 @@ export class NmShell extends LitElement {
         @nm-reminder-open=${this.#showReminded}
         @nm-reminders-done=${this.#remindersDone}
       ></nm-reminders>
-      <main class=${this.#workspace() ? `workspace ${this.section ?? ''}` : ''}>${this.#renderMain()}</main>
+      <main class=${this.#workspace() ? `workspace ${this.section ?? ''}` : ''}>
+        ${this.#workspace() ? nothing : this.#renderProblem()} ${this.#renderMain()}
+      </main>
       <footer>
         ${config === undefined
           ? nothing
           : html`<p><nm-source-link source-url=${config.sourceUrl.href} .messages=${this.messages}></nm-source-link></p>`}
       </footer>
     `;
+  }
+
+  /** Why the application cannot start, in a region that is there before it is known. */
+  #renderProblem() {
+    const t = this.messages;
+    return alerting(
+      this.state.kind === 'starting' || this.state.kind === 'ready'
+        ? undefined
+        : html`<p>${t.format('config.failed')}</p>
+            <p>${t.format('config.failed.advice')}</p>`,
+    );
   }
 
   #renderMain() {
@@ -384,15 +403,11 @@ export class NmShell extends LitElement {
               <nm-preferences .session=${this.session} .messages=${t} .defaultLanguage=${this.#defaultLanguage(this.state.config)}></nm-preferences>
             `
           : html`
-              <nm-sign-in .session=${this.session} .messages=${t}></nm-sign-in>
+              <nm-sign-in .session=${this.session} .messages=${t} @nm-signed-in=${this.#signedIn}></nm-sign-in>
               ${this.#renderForget()}
             `;
       default:
         return html`
-          <div role="alert">
-            <p>${t.format('config.failed')}</p>
-            <p>${t.format('config.failed.advice')}</p>
-          </div>
           <details>
             <summary>${t.format('common.details')}</summary>
             ${this.#renderConfigDetail(this.state)}
@@ -439,6 +454,12 @@ export class NmShell extends LitElement {
     location.hash = '#calendar';
     await this.updateComplete;
     await this.renderRoot.querySelector<NmCalendar>('nm-calendar')?.showEvent(occurrence);
+  }
+
+  /** The form that had the focus is gone: the user is told where they are, unless they went on already. */
+  async #signedIn(): Promise<void> {
+    await this.updateComplete;
+    if (this.shadowRoot?.activeElement == null) this.renderRoot.querySelector<HTMLElement>('nav [aria-current]')?.focus();
   }
 
   /** The last reminder went away with the focus. */
@@ -515,12 +536,11 @@ export class NmShell extends LitElement {
     const t = this.messages;
     return html`
       <section class="forget">
-        <button type="button" ?disabled=${this.forgetting === 'running'} @click=${this.#forget} aria-describedby="forget-hint">
+        <button type="button" aria-disabled=${this.forgetting === 'running' ? 'true' : 'false'} @click=${this.#forget} aria-describedby="forget-hint">
           ${t.format('shell.forget')}
         </button>
         <p id="forget-hint">${t.format('shell.forget.hint')}</p>
-        <p role="status">${this.forgetting === 'done' ? t.format('shell.forget.done') : nothing}</p>
-        ${this.forgetting === 'failed' ? html`<p role="alert">${t.format('shell.forget.failed')}</p>` : nothing}
+        ${telling(this.forgetting === 'done' ? html`<p>${t.format('shell.forget.done')}</p>` : nothing)} ${alerting(this.forgetting === 'failed' ? t.format('shell.forget.failed') : undefined)}
       </section>
     `;
   }
@@ -530,11 +550,21 @@ export class NmShell extends LitElement {
     if (!(await this.#leaveSection())) return;
     this.forgetting = undefined;
     this.session?.signOut();
+    await this.updateComplete;
+    // The button went with the workspace.
+    if (this.shadowRoot?.activeElement == null) await this.#focusSignIn();
+  }
+
+  /** Gives the focus to the form shown: the one of the dialog when the password is asked for again. */
+  async #focusSignIn(): Promise<void> {
+    const form = this.renderRoot.querySelector<NmSignIn>('dialog[open] nm-sign-in, main nm-sign-in');
+    await form?.updateComplete;
+    form?.focus();
   }
 
   async #forget(): Promise<void> {
     const session = this.session;
-    if (session === undefined) {
+    if (session === undefined || this.forgetting === 'running') {
       return;
     }
     this.forgetting = 'running';

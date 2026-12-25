@@ -2,9 +2,13 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import { css } from 'lit';
+import { controlStyles } from './control-styles.js';
+import { alertStyles } from './live-region.js';
 
 /** The styles that the editors of contacts and events share. */
 export const formStyles = css`
+  ${alertStyles}
+  ${controlStyles}
   h2 {
     font-size: 1.5rem;
     margin-block: 0.25rem 1rem;
@@ -61,6 +65,11 @@ export const formStyles = css`
     color: color-mix(in srgb, CanvasText 70%, Canvas);
     margin: 0.25rem 0 0;
   }
+  /*
+   * This bar stays at the foot of what scrolls, which has a scroll-padding of
+   * its height: the field that takes the focus is not left behind it (WCAG
+   * 2.2, 2.4.11).
+   */
   .actions {
     display: flex;
     flex-wrap: wrap;
@@ -71,13 +80,9 @@ export const formStyles = css`
     background: Canvas;
     padding-block: 0.5rem;
   }
-  [role='alert'] {
-    border: 1px solid;
-    padding: 0.5rem;
-    margin-block-end: 1rem;
-  }
   dialog {
     max-inline-size: min(40rem, 90vw);
+    scroll-padding-block-end: 4rem;
   }
   dialog fieldset label {
     display: flex;

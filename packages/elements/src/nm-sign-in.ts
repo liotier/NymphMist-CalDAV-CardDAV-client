@@ -3,13 +3,22 @@
 
 import { type DavError, isAllowed, readServer, type Session, type SessionState } from '@nymphmist/core';
 import { css, html, LitElement, nothing } from 'lit';
+import { controlStyles } from './control-styles.js';
 import { diagnose, technicalDetail } from './diagnosis.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
+import { alerting, telling } from './live-region.js';
 import { SessionController } from './session-controller.js';
 
 /** Progress is shown only for operations longer than this (5.4). */
 export const PROGRESS_DELAY_MS = 300;
+
+/** A failure: what is said of it, and what is shown beside that. */
+interface Failure {
+  /** `undefined` when nothing failed. */
+  readonly said: unknown;
+  readonly more: unknown;
+}
 
 /**
  * The sign-in form (7.2): a user name, a password, and, in pinned mode, an
@@ -39,7 +48,7 @@ export class NmSignIn extends LitElement {
     slow: { state: true },
   };
 
-  static override styles = css`
+  static override styles = [controlStyles, css`
     form {
       display: grid;
       gap: 0.75rem;
@@ -53,11 +62,11 @@ export class NmSignIn extends LitElement {
       font-size: 1.25rem;
       margin: 0;
     }
-    [role='alert'] p {
+    .alert p {
       margin: 0;
       color: var(--nm-error-color, CanvasText);
     }
-    [role='alert'] p:first-child {
+    .alert p:first-child {
       font-weight: bold;
     }
     .hint {
@@ -67,7 +76,7 @@ export class NmSignIn extends LitElement {
     button {
       justify-self: start;
     }
-  `;
+  `];
 
   declare session: Session | undefined;
   declare messages: Messages | undefined;
@@ -94,6 +103,11 @@ export class NmSignIn extends LitElement {
     return this.messages ?? (this.#english ??= new Messages());
   }
 
+  /** Gives the focus to the first field to fill in. */
+  override focus(options?: FocusOptions): void {
+    this.renderRoot.querySelector<HTMLInputElement>('input:not([readonly])')?.focus(options);
+  }
+
   override connectedCallback(): void {
     super.connectedCallback();
     document.addEventListener('securitypolicyviolation', this.#violation);
@@ -117,17 +131,18 @@ export class NmSignIn extends LitElement {
       return this.#renderReauthentication(t, state);
     }
     const busy = state?.status === 'signing-in';
+    const refused = state?.status === 'failed' && state.error.kind === 'unauthorized';
     return html`
-      <form part="form" @submit=${this.#submit} aria-busy=${busy ? 'true' : 'false'}>
+      <form role="none" part="form" @submit=${this.#submit}>
         <h2>${t.format('sign-in.heading')}</h2>
         ${this.#renderServer(t)}
         <label
           >${t.format('sign-in.username')}
-          <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required />
+          <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required aria-invalid="false" />
         </label>
         <label
           >${t.format('sign-in.password')}
-          <input name="password" type="password" autocomplete="current-password" required />
+          <input name="password" type="password" autocomplete="current-password" required aria-invalid=${refused ? 'true' : 'false'} />
         </label>
         ${
           this.session?.servers === undefined
@@ -141,9 +156,8 @@ export class NmSignIn extends LitElement {
               </details>`
             : nothing
         }
-        <button type="submit" ?disabled=${busy}>${t.format('sign-in.submit')}</button>
-        ${busy && this.slow ? html`<p role="status">${t.format('sign-in.progress')}</p>` : nothing}
-        ${this.#renderFailure(state?.status === 'failed' ? state.error : undefined)}
+        <button type="submit" aria-disabled=${busy ? 'true' : 'false'}>${t.format('sign-in.submit')}</button>
+        ${telling(busy && this.slow ? t.format('sign-in.progress') : nothing)} ${this.#renderFailure(state?.status === 'failed' ? state.error : undefined)}
       </form>
     `;
   }
@@ -161,6 +175,7 @@ export class NmSignIn extends LitElement {
           autocapitalize="none"
           spellcheck="false"
           required
+          aria-invalid=${this.problem?.key.startsWith('sign-in.server.') === true ? 'true' : 'false'}
           value=${listed.length === 1 ? listed.join('') : ''}
           aria-describedby="server-hint"
           @change=${this.#serverTyped}
@@ -185,20 +200,18 @@ export class NmSignIn extends LitElement {
    * The server redirected discovery to another origin: the user, who alone
    * may know it, says whether the password goes there (R-SEC-12).
    */
-  #renderMoved(t: Messages, to: URL) {
+  #moved(t: Messages, to: URL): Failure {
     const servers = this.session?.servers;
-    if (servers === undefined || !isAllowed(to, servers)) {
-      return html`<div role="alert"><p>${t.format('sign-in.server.moved', { server: to.origin })}</p><p>${t.format('sign-in.server.not-allowed')}</p></div>`;
-    }
-    return html`
-      <div role="alert">
-        <p>${t.format('sign-in.server.moved', { server: to.origin })}</p>
-        <p>${t.format('sign-in.server.moved.advice')}</p>
-      </div>
-      <button type="button" class="continue" @click=${() => {
-        this.#continueWith(to);
-      }}>${t.format('sign-in.server.moved.continue', { server: to.origin })}</button>
-    `;
+    const allowed = servers !== undefined && isAllowed(to, servers);
+    return {
+      said: html`<p>${t.format('sign-in.server.moved', { server: to.origin })}</p>
+        <p>${t.format(allowed ? 'sign-in.server.moved.advice' : 'sign-in.server.not-allowed')}</p>`,
+      more: allowed
+        ? html`<button type="button" class="continue" @click=${() => {
+            this.#continueWith(to);
+          }}>${t.format('sign-in.server.moved.continue', { server: to.origin })}</button>`
+        : nothing,
+    };
   }
 
   #continueWith(server: URL): void {
@@ -214,8 +227,9 @@ export class NmSignIn extends LitElement {
     }
     const reauthentication = state.reauthentication;
     const busy = reauthentication?.status === 'checking';
+    const refused = reauthentication?.status === 'failed' && reauthentication.error.kind === 'unauthorized';
     return html`
-      <form part="form" @submit=${this.#submit} aria-busy=${busy ? 'true' : 'false'}>
+      <form role="none" part="form" @submit=${this.#submit}>
         <h2>${t.format('reauth.heading')}</h2>
         <p>${t.format('reauth.explanation')}</p>
         <label
@@ -224,47 +238,56 @@ export class NmSignIn extends LitElement {
         </label>
         <label
           >${t.format('sign-in.password')}
-          <input name="password" type="password" autocomplete="current-password" required />
+          <input name="password" type="password" autocomplete="current-password" required aria-invalid=${refused ? 'true' : 'false'} />
         </label>
-        <button type="submit" ?disabled=${busy}>${t.format('reauth.submit')}</button>
-        ${busy && this.slow ? html`<p role="status">${t.format('reauth.progress')}</p>` : nothing}
+        <button type="submit" aria-disabled=${busy ? 'true' : 'false'}>${t.format('reauth.submit')}</button>
+        ${telling(busy && this.slow ? t.format('reauth.progress') : nothing)}
         ${this.#renderFailure(reauthentication?.status === 'failed' ? reauthentication.error : undefined)}
       </form>
     `;
   }
 
+  /** Why the sign-in failed, in a region that is there before it does (R-UX-14). */
   #renderFailure(error: DavError | undefined) {
-    const t = this.#t;
+    const { said, more } = this.#failure(this.#t, error);
+    return html`${alerting(said)} ${more}`;
+  }
+
+  #failure(t: Messages, error: DavError | undefined): Failure {
     if (this.problem !== undefined) {
-      return html`<div role="alert"><p>${t.format(this.problem.key, { origin: this.problem.origin ?? '' })}</p></div>`;
+      return { said: html`<p>${t.format(this.problem.key, { origin: this.problem.origin ?? '' })}</p>`, more: nothing };
     }
     if (error === undefined) {
-      return nothing;
+      return { said: undefined, more: nothing };
     }
     const open = this.session?.servers !== undefined;
     const elsewhere = open && error.kind === 'moved' && error.url !== undefined ? URL.parse(error.url) : null;
-    if (elsewhere !== null) return this.#renderMoved(t, elsewhere);
+    if (elsewhere !== null) return this.#moved(t, elsewhere);
     const diagnosis = diagnose(error, { open, blocked: this.blocked });
-    return html`
-      <div role="alert">
-        <p>${t.format(diagnosis.message)}</p>
-        <p>${t.format(diagnosis.advice)}</p>
-      </div>
-      <details>
+    return {
+      said: html`<p>${t.format(diagnosis.message)}</p>
+        <p>${t.format(diagnosis.advice)}</p>`,
+      more: html`<details>
         <summary>${t.format('common.details')}</summary>
         <p>${t.format(diagnosis.explanation)}</p>
         <ul>
           ${technicalDetail(error, t).map((line) => html`<li>${line}</li>`)}
         </ul>
-      </details>
-    `;
+      </details>`,
+    };
+  }
+
+  /** The server is being asked already. */
+  #checking(): boolean {
+    const state = this.#state.state;
+    return state?.status === 'signing-in' || (state?.status === 'signed-in' && state.reauthentication?.status === 'checking');
   }
 
   async #submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     const session = this.session;
     const form = event.currentTarget;
-    if (session === undefined || !(form instanceof HTMLFormElement)) {
+    if (session === undefined || !(form instanceof HTMLFormElement) || this.#checking()) {
       return;
     }
     const data = new FormData(form);

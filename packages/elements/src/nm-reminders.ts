@@ -5,6 +5,7 @@ import type { Occurrence, Reminder, Session } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { displayFormats, displayZone, startText } from './calendar-format.js';
+import { controlStyles } from './control-styles.js';
 import { Messages } from './i18n/messages.js';
 import { notify } from './platform/notifications.js';
 import { SessionController } from './session-controller.js';
@@ -44,7 +45,7 @@ export class NmReminders extends LitElement {
     now: { state: true },
   };
 
-  static override styles = css`
+  static override styles = [controlStyles, css`
     :host {
       display: block;
     }
@@ -92,7 +93,7 @@ export class NmReminders extends LitElement {
       clip-path: inset(50%);
       white-space: nowrap;
     }
-  `;
+  `];
 
   declare session: Session | undefined;
   declare messages: Messages | undefined;
@@ -197,7 +198,7 @@ export class NmReminders extends LitElement {
     const t = this.#messages();
     const formats = displayFormats(state.calendarPreferences, t, this.locale);
     // A new element for each: a second reminder of the same event reads like the first, and is announced again.
-    return html`<div class="announced" role="alert">${repeat(this.#news, ({ id }) => id, ({ text }) => html`<p>${text}</p>`)}</div>
+    return html`<div class="announced" aria-live="assertive" aria-atomic="false">${repeat(this.#news, ({ id }) => id, ({ text }) => html`<p>${text}</p>`)}</div>
       ${this.#reminders.length === 0
         ? nothing
         : html`<section aria-labelledby="heading">

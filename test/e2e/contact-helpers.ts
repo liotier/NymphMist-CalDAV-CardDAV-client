@@ -23,11 +23,11 @@ export async function waitForCount(page: Page, count: string, timeout = 30_000):
   );
 }
 
-/** Waits until no refresh runs: the refresh button is enabled again. */
+/** Waits until no refresh runs: the refresh button can be used again. */
 export async function refreshed(page: Page): Promise<void> {
   await page.waitForFunction(() => {
     const button = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-sync-status')?.shadowRoot?.querySelector('button');
-    return button != null && !button.disabled;
+    return button != null && button.ariaDisabled !== 'true';
   });
 }
 

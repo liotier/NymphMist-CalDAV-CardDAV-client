@@ -6,6 +6,7 @@ import { css, html, LitElement, nothing } from 'lit';
 import { formStyles } from './form-styles.js';
 import { type Language, LANGUAGES, ownName } from './i18n/languages.js';
 import { Messages } from './i18n/messages.js';
+import { telling } from './live-region.js';
 import { askNotifications, notificationAccess, type NotificationAccess } from './platform/notifications.js';
 import { SessionController } from './session-controller.js';
 
@@ -75,7 +76,7 @@ export class NmPreferences extends LitElement {
     return html`<dialog aria-labelledby="heading">
       <h2 id="heading">${t.format('preferences.heading')}</h2>
       ${this.#renderLanguage(t, state)} ${this.#renderRefresh(t, state)} ${this.#renderReminders(t, state)}
-      <p class="kept" role="status">${t.format(`preferences.kept.${state.preferencesKept}`)}</p>
+      ${telling(t.format(`preferences.kept.${state.preferencesKept}`), { name: 'kept' })}
       <form method="dialog"><button>${t.format('preferences.close')}</button></form>
     </dialog>`;
   }
@@ -119,14 +120,8 @@ export class NmPreferences extends LitElement {
         </select></label
       >
       <p id="reminders-hint" class="hint">${t.format('preferences.reminders.hint')}</p>
-      <div class="access" role="status">
-        ${reminders !== 'system' || access === 'granted'
-          ? nothing
-          : access === 'default'
-            ? html`<p>${t.format('preferences.reminders.ask')}</p>
-                <button type="button" class="allow" @click=${this.#allow}>${t.format('preferences.reminders.allow')}</button>`
-            : html`<p>${t.format(`preferences.reminders.${access}`)}</p>`}
-      </div>`;
+      ${telling(reminders !== 'system' || access === 'granted' ? nothing : html`<p>${t.format(access === 'default' ? 'preferences.reminders.ask' : `preferences.reminders.${access}`)}</p>`, { name: 'access' })}
+      ${reminders === 'system' && access === 'default' ? html`<button type="button" class="allow" @click=${this.#allow}>${t.format('preferences.reminders.allow')}</button>` : nothing}`;
   }
 
   async #allow(): Promise<void> {

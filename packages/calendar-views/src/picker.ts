@@ -125,7 +125,7 @@ export class CalendarPicker extends LitElement {
     return html`
       <header>
         <button type="button" class="previous" aria-label=${this.text.previousMonth} @click=${this.#previous}><span class="arrow" aria-hidden="true">‹</span></button>
-        <span class="month" aria-live="polite">${formats.month(this.cursor)}</span>
+        <span class="month" aria-live="polite" aria-atomic="true">${formats.month(this.cursor)}</span>
         <button type="button" class="next" aria-label=${this.text.nextMonth} @click=${this.#next}><span class="arrow" aria-hidden="true">›</span></button>
       </header>
       <div role="grid" aria-label=${this.text.picker} @keydown=${this.#key} @click=${this.#choose}>

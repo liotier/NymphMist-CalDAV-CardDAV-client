@@ -159,9 +159,9 @@ export class NmEventView extends LitElement {
       case 'none':
         return nothing;
       case 'loading':
-        return html`<p role="status">${t.format('event-view.loading')}</p>`;
+        return html`<p>${t.format('event-view.loading')}</p>`;
       case 'missing':
-        return html`<p role="status">${t.format('event-view.missing')}</p>`;
+        return html`<p>${t.format('event-view.missing')}</p>`;
       case 'loaded':
         return this.#renderRecord(t, this.loaded.record);
     }

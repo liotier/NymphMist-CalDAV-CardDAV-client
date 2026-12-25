@@ -604,7 +604,7 @@ describe.each(targets)('$label', (target) => {
     // A file that is no picture is refused, and nothing changes.
     await edit(page, 'Henri Poincaré');
     await choosePicture(page, 0, 0, 'not a picture');
-    await page.waitForFunction(`${CONTACTS}?.querySelector('nm-contact-editor')?.shadowRoot?.querySelector('[role="alert"]')?.textContent.includes('could not be read as a picture') === true`);
+    await page.waitForFunction(`${CONTACTS}?.querySelector('nm-contact-editor')?.shadowRoot?.querySelector('.alert')?.textContent.includes('could not be read as a picture') === true`);
 
     // vCard 3.0: framed with the keys and the zoom, then saved.
     await choosePicture(page, 900, 600);

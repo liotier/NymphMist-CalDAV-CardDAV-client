@@ -21,10 +21,12 @@ import {
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { browserTimeZone, displayLocale, hourCycleOf, issueTexts } from './calendar-format.js';
 import { collectionName, sortCollections } from './collection-format.js';
+import { controlStyles } from './control-styles.js';
 import { diagnose } from './diagnosis.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
 import { checkSize, type ImportReader, readOnPage } from './import-reader.js';
+import { alerting, alertStyles, telling } from './live-region.js';
 import { SessionController } from './session-controller.js';
 
 /** Items shown at first, and added at each request for more: a file may hold thousands. */
@@ -85,8 +87,10 @@ export class NmImportDialog extends LitElement {
     shownSkipped: { state: true },
   };
 
-  static override styles = css`
+  static override styles = [alertStyles, controlStyles, css`
     dialog {
+      /* Its buttons stay at its foot. */
+      scroll-padding-block-end: 4rem;
       inline-size: min(48rem, 90vw);
       box-sizing: border-box;
       max-block-size: 90dvh;
@@ -172,10 +176,6 @@ export class NmImportDialog extends LitElement {
     progress {
       inline-size: 100%;
     }
-    [role='alert'] {
-      border: 1px solid;
-      padding: 0.5rem;
-    }
     .actions {
       display: flex;
       flex-wrap: wrap;
@@ -185,7 +185,7 @@ export class NmImportDialog extends LitElement {
       background: Canvas;
       padding-block: 0.5rem;
     }
-  `;
+  `];
 
   declare session: Session | undefined;
   declare messages: Messages | undefined;
@@ -281,7 +281,7 @@ export class NmImportDialog extends LitElement {
         return this.#choice(t, stage);
       case 'reading':
         return html`<h2 id="heading" tabindex="-1">${t.format('import.heading')}</h2>
-          <p role="status">${t.format('import.reading', { name: stage.name })}</p>
+          <p>${t.format('import.reading', { name: stage.name })}</p>
           <div class="actions"><button type="button" class="cancel" @click=${this.#again}>${t.format('import.cancel')}</button></div>`;
       case 'encoding':
         return this.#encoding(t, stage);
@@ -300,7 +300,7 @@ export class NmImportDialog extends LitElement {
     const { bytes = 0, items = 0 } = this.session?.importOptions().limits ?? {};
     return html`<h2 id="heading" tabindex="-1">${t.format('import.heading')}</h2>
       <p>${t.format('import.intro')}</p>
-      ${problem === undefined ? nothing : html`<p role="alert">${t.format(`import.error.${problem}`, { name, megabytes: bytes / 1_000_000, items })}</p>`}
+      ${alerting(problem === undefined ? undefined : t.format(`import.error.${problem}`, { name, megabytes: bytes / 1_000_000, items }))}
       <label class="field">${t.format('import.file')} <input data-first type="file" accept=".ics,.ical,.ifb,.vcf,.vcard,text/calendar,text/vcard,text/x-vcard" @change=${this.#chosen} /></label>
       <div class="actions"><button type="button" class="cancel" @click=${this.#leave}>${t.format('import.cancel')}</button></div>`;
   }
@@ -414,7 +414,7 @@ export class NmImportDialog extends LitElement {
       ${file.items.length === 0
         ? nothing
         : targets.length === 0
-          ? html`<p role="alert">${t.format(`import.no-target.${file.kind}`)}</p>`
+          ? html`<p class="alert">${t.format(`import.no-target.${file.kind}`)}</p>`
           : html`<label class="field"
                 >${t.format('import.target')}
                 <select
@@ -431,11 +431,11 @@ export class NmImportDialog extends LitElement {
                   })}
                 </select></label
               >
-              <div role="status">
-                ${this.plan === undefined ? html`<p>${t.format('import.comparing', { name: nameOf })}</p>` : nothing}
-                ${this.plan === 'failed' ? html`<p>${t.format('import.compare.failed', { name: nameOf })}</p>` : nothing}
-                ${plan === undefined ? nothing : this.#counts(t, plan)}
-              </div>
+              ${telling(
+                plan === undefined
+                  ? html`<p>${t.format(this.plan === 'failed' ? 'import.compare.failed' : 'import.comparing', { name: nameOf })}</p>`
+                  : this.#counts(t, plan),
+              )}
               ${plan === undefined ? nothing : this.#policy(t, plan)} ${plan === undefined ? nothing : this.#notification(t, file, chosen)}`}
       ${file.items.length === 0 ? nothing : this.#list(t, file, plan)} ${this.#skipped(t, file)}
       <div class="actions">
@@ -635,7 +635,7 @@ export class NmImportDialog extends LitElement {
       <progress max=${total} value=${done} aria-labelledby="heading"></progress>
       <p>${t.format('import.progress', { done, total })}</p>
       <div class="actions">
-        <button type="button" class="stop" ?disabled=${stopping} @click=${this.#stop}>${t.format(stopping ? 'import.stopping' : 'import.stop')}</button>
+        <button type="button" class="stop" aria-disabled=${stopping ? 'true' : 'false'} @click=${this.#stop}>${t.format(stopping ? 'import.stopping' : 'import.stop')}</button>
       </div>`;
   }
 
@@ -654,7 +654,7 @@ export class NmImportDialog extends LitElement {
       ${updated === 0 ? nothing : html`<p>${t.format('import.report.updated', { count: updated })}</p>`}
       ${ended === undefined
         ? nothing
-        : html`<div role="alert">
+        : html`<div class="alert">
             <p>${this.#ending(t, ended, stopped)}</p>
             ${left === 0 ? nothing : html`<p>${t.format('import.report.left', { count: left })}</p>`}
           </div>`}

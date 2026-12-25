@@ -52,6 +52,8 @@ export interface LaunchOptions {
   readonly withoutLocalNetworkChecks?: boolean;
   /** The zone the browser takes for the computer's: the machine's own by default. */
   readonly timeZone?: string;
+  /** The user prefers a dark theme. */
+  readonly dark?: boolean;
 }
 
 export async function launch(target: BrowserTarget, options: LaunchOptions = {}): Promise<Browser> {
@@ -60,6 +62,7 @@ export async function launch(target: BrowserTarget, options: LaunchOptions = {})
     // Chromium refuses to start its sandbox as root, as in some containers.
     if (process.getuid?.() === 0) args.push('--no-sandbox');
     if (options.withoutLocalNetworkChecks === true) args.push('--disable-features=LocalNetworkAccessChecks');
+    if (options.dark === true) args.push('--blink-settings=preferredColorScheme=0');
   }
   return puppeteer.launch({
     browser: target.browser,
@@ -67,6 +70,7 @@ export async function launch(target: BrowserTarget, options: LaunchOptions = {})
     protocol: 'webDriverBiDi',
     headless: true,
     args,
+    ...(options.dark === true && target.browser === 'firefox' ? { extraPrefsFirefox: { 'layout.css.prefers-color-scheme.content-override': 0 } } : {}),
     // File names in UTF-8, as on a desktop: without a locale, as in a container
     // or a CI job, Chromium saves "Comité.vcf" under the name "download".
     env: { ...process.env, LC_CTYPE: 'C.UTF-8', ...(options.timeZone === undefined ? {} : { TZ: options.timeZone }) },

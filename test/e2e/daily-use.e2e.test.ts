@@ -171,7 +171,7 @@ describe.each(targets)('$label', (target) => {
     await page.keyboard.press('Escape');
     await remind(page, 2);
     expect(await reminders(page)).toEqual([expect.stringMatching(/^Dentist Tue, March 2, 9:00 .*AM · in 15 minutes · Main street$/u), expect.stringMatching(/^School concert Tue, March 2, 9:30 .*AM · in 45 minutes · Main street$/u)]);
-    expect(clean(await page.$eval(`${REMINDERS}[role="alert"]`, (region) => region.textContent))).toContain('Reminder: Dentist');
+    expect(clean(await page.$eval(`${REMINDERS}.announced`, (region) => region.textContent))).toContain('Reminder: Dentist');
     expect(await accessibilityProblems(page)).toEqual([]);
 
     // The alarms may have rung before the permission was given.

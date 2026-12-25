@@ -117,7 +117,7 @@ export async function outcome(page: Page): Promise<Screen> {
   await page.waitForFunction(() => {
     const shell = document.querySelector('nm-shell')?.shadowRoot;
     return (
-      shell?.querySelector('nm-sign-in:not([reauthenticate])')?.shadowRoot?.querySelector('[role="alert"]') != null ||
+      shell?.querySelector('nm-sign-in:not([reauthenticate])')?.shadowRoot?.querySelector('.alert') != null ||
       shell?.querySelector('nm-collection-list')?.shadowRoot?.querySelector('h2') != null
     );
   });
@@ -141,7 +141,7 @@ export async function outcome(page: Page): Promise<Screen> {
       (collections['(none)'] ??= []).push(clean(paragraph.textContent));
     }
     return {
-      alert: [...(signIn?.querySelectorAll('[role="alert"] p') ?? [])].map((p) => clean(p.textContent)),
+      alert: [...(signIn?.querySelectorAll('.alert p') ?? [])].map((p) => clean(p.textContent)),
       details: [...(signIn?.querySelectorAll('details:has(> ul) p, details:has(> ul) li') ?? [])].map((node) => clean(node.textContent)),
       collections,
       account: shell?.querySelector('.account span') == null ? null : clean(shell.querySelector('.account span')?.textContent),

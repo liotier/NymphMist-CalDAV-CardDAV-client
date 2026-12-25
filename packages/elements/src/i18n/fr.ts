@@ -374,6 +374,7 @@ one {{Exporté dans {$file}, sans {$count} élément illisible.}}
   'sync.as-of': 'Ce que vous voyez date de {$time}.',
 
   'calendar.label': 'Événements',
+  'calendar.side': 'Date et calendriers',
   'calendar.picker': 'Choisir une date',
   'calendar.untitled': 'Sans titre',
   'calendar.all-day': 'Toute la journée',

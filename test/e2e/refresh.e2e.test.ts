@@ -22,11 +22,11 @@ const alice = (() => {
   return found;
 })();
 
-/** Waits until no refresh runs: the refresh button is enabled again. */
+/** Waits until no refresh runs: the refresh button can be used again. */
 async function refreshed(page: Page): Promise<void> {
   await page.waitForFunction(() => {
     const button = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-sync-status')?.shadowRoot?.querySelector('button');
-    return button != null && !button.disabled;
+    return button != null && button.ariaDisabled !== 'true';
   });
 }
 
@@ -164,7 +164,7 @@ describe.each(targets)('$label', (target) => {
     await signInForm(two.page);
     await (await two.page.waitForSelector('nm-shell >>> .forget button'))?.click();
     await two.page.waitForFunction(() =>
-      (document.querySelector('nm-shell')?.shadowRoot?.querySelector('.forget [role="status"]')?.textContent ?? '').includes('erased'),
+      (document.querySelector('nm-shell')?.shadowRoot?.querySelector('.forget .said')?.textContent ?? '').includes('erased'),
     );
     // The first tab signs out, rather than fill the cache again.
     await signInForm(one.page);

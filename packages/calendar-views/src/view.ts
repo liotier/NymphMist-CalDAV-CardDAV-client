@@ -229,6 +229,13 @@ export abstract class CalendarView extends LitElement {
     target.focus();
   }
 
+  /** Gives the focus to the day chosen, once it is drawn: for instance when the host shows another view of it. */
+  async focusDay(): Promise<void> {
+    this.#focusDay = true;
+    this.requestUpdate();
+    await this.updateComplete;
+  }
+
   /**
    * Gives the focus to an entry, for instance once the host has closed what
    * the entry opened. Returns false when the view does not show it.

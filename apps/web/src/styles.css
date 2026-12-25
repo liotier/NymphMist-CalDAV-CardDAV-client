@@ -3,6 +3,11 @@
 
 :root {
   color-scheme: light dark;
+  /* Painted, not only assumed, for tools that measure contrast (R-UX-12). */
+  color: CanvasText;
+  background: Canvas;
+  /* On a narrow screen the page itself scrolls, and the buttons of an editor stay at its foot. */
+  scroll-padding-block-end: 4rem;
   font-family: system-ui, sans-serif;
   line-height: 1.5;
 }

@@ -2,13 +2,16 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import { DavError, hrefKey, isSelectable, isShown, type CollectionContents, type CollectionInfo, type CollectionKind, type Session, type SignedIn } from '@nymphmist/core';
-import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
+import { css, html, LitElement, nothing } from 'lit';
 import { collectionName, colorInput, safeColor, sortCollections } from './collection-format.js';
+import { controlStyles } from './control-styles.js';
 import { diagnose } from './diagnosis.js';
 import { cssProperty } from './directives/css-property.js';
 import { saveExport } from './exporting.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
+import { alerting, alertStyles, telling } from './live-region.js';
+import { ModalDialogs, pageBack } from './modal-dialogs.js';
 import { PROGRESS_DELAY_MS } from './nm-sign-in.js';
 import { SessionController } from './session-controller.js';
 
@@ -82,7 +85,7 @@ export class NmCollectionList extends LitElement {
     notice: { state: true },
   };
 
-  static override styles = css`
+  static override styles = [alertStyles, controlStyles, css`
     h2 {
       font-size: 1.25rem;
     }
@@ -136,11 +139,7 @@ export class NmCollectionList extends LitElement {
     .check {
       align-items: baseline;
     }
-    [role='alert'] {
-      border: 1px solid;
-      padding: 0.5rem;
-    }
-  `;
+  `];
 
   declare session: Session | undefined;
   declare messages: Messages | undefined;
@@ -160,25 +159,11 @@ export class NmCollectionList extends LitElement {
     this.working = 'no';
     this.failure = undefined;
     this.notice = undefined;
+    new ModalDialogs(this, 'input, button');
   }
 
   #messages(): Messages {
     return this.messages ?? (this.#english ??= new Messages());
-  }
-
-  protected override updated(changed: PropertyValues<this>): void {
-    super.updated(changed);
-    // Dialogs are modal (5.4): opened once rendered.
-    const root = this.renderRoot as ShadowRoot;
-    for (const dialog of root.querySelectorAll('dialog')) {
-      if (!dialog.open) dialog.showModal();
-      // A control disabled while an operation runs cannot take the focus
-      // when the dialog opens, which then focuses itself (HTML, dialog
-      // focusing steps), and a disabled control loses it: once the controls
-      // are enabled again, the one meant to have it gets it back.
-      const focused = root.activeElement;
-      if (focused === null || focused === dialog || !dialog.contains(focused)) dialog.querySelector<HTMLElement>('[autofocus]:not(:disabled)')?.focus();
-    }
   }
 
   override render() {
@@ -204,11 +189,13 @@ export class NmCollectionList extends LitElement {
       ${this.#group(t, state, 'collections.address-books', addressBooks, 'addressbook')}
       ${this.#group(t, state, 'collections.calendars', calendars, 'calendar')}
       ${this.#group(t, state, 'collections.other-calendars', others)} ${this.#files(t, sorted)}
-      ${notice === undefined
-        ? nothing
-        : html`<p role="status" class="notice">
-            ${t.format(notice.message, notice.args ?? {})}${notice.colorRefused === undefined ? nothing : html` ${t.format(`collections.color-refused.${notice.colorRefused}`)}`}
-          </p>`}
+      ${telling(
+        notice === undefined
+          ? nothing
+          : html`<p class="notice">
+              ${t.format(notice.message, notice.args ?? {})}${notice.colorRefused === undefined ? nothing : html` ${t.format(`collections.color-refused.${notice.colorRefused}`)}`}
+            </p>`,
+      )}
       ${this.#dialog(t)}
     `;
   }
@@ -322,11 +309,8 @@ export class NmCollectionList extends LitElement {
     const managing = this.managing;
     if (managing === undefined) return nothing;
     if (managing.step === 'export') return this.#export(t, managing.target);
-    const failure =
-      this.failure === undefined
-        ? nothing
-        : html`<p role="alert">${t.format('collections.error')} ${t.format(diagnose(this.failure).message)}</p>`;
-    const progress = this.working === 'shown' ? html`<span role="status">${t.format('collections.working')}</span>` : nothing;
+    const failure = alerting(this.failure === undefined ? undefined : html`<p>${t.format('collections.error')} ${t.format(diagnose(this.failure).message)}</p>`);
+    const progress = telling(this.working === 'shown' ? t.format('collections.working') : nothing);
     return managing.step === 'delete' ? this.#deletion(t, managing, failure, progress) : this.#form(t, managing, failure, progress);
   }
 
@@ -339,31 +323,35 @@ export class NmCollectionList extends LitElement {
     const unseen = tasks + journals > 0;
     // A calendar that takes tasks has none now: worth saying, since they would not be seen here.
     const mayHoldUnseen = kind === 'calendar' && (components === undefined || components.includes('VTODO') || components.includes('VJOURNAL'));
-    return html`<dialog aria-labelledby="delete-question" aria-describedby="delete-warning" @cancel=${this.#close}>
+    const told = kind === 'calendar' && items > 0 && schedules !== false;
+    // All that would be lost is read out with the question, which has the focus on the answer that loses nothing.
+    const described = [...(unseen ? ['delete-unseen', 'delete-unseen-list'] : mayHoldUnseen ? ['delete-unseen'] : []), ...(told ? ['delete-scheduling'] : []), 'delete-warning'].join(' ');
+    return html`<dialog aria-labelledby="delete-question" aria-describedby=${described} @cancel=${this.#close}>
       <form
+        role="none"
         @submit=${(event: SubmitEvent) => {
           event.preventDefault();
           if (!busy) void this.#delete(managing);
         }}
       >
-        ${changed ? html`<p>${t.format(`collections.delete.changed.${kind}`)}</p>` : nothing}
+        ${telling(changed ? html`<p>${t.format(`collections.delete.changed.${kind}`)}</p>` : nothing)}
         <p id="delete-question">${t.format(`collections.delete.question.${kind}`, { name: collectionName(collection), count: items })}</p>
         ${unseen
-          ? html`<p>${t.format('collections.delete.unseen')}</p>
-              <ul class="unseen">
+          ? html`<p id="delete-unseen">${t.format('collections.delete.unseen')}</p>
+              <ul class="unseen" id="delete-unseen-list">
                 ${tasks > 0 ? html`<li>${t.format('collections.delete.unseen.tasks', { count: tasks })}</li>` : nothing}
                 ${journals > 0 ? html`<li>${t.format('collections.delete.unseen.journals', { count: journals })}</li>` : nothing}
               </ul>
-              <label class="check"><input type="checkbox" class="unseen-too" required ?disabled=${busy} />${t.format('collections.delete.unseen.confirm')}</label>`
+              <label class="check"><input type="checkbox" class="unseen-too" required aria-invalid="false" />${t.format('collections.delete.unseen.confirm')}</label>`
           : mayHoldUnseen
-            ? html`<p>${t.format('collections.delete.unseen.none')}</p>`
+            ? html`<p id="delete-unseen">${t.format('collections.delete.unseen.none')}</p>`
             : nothing}
-        ${kind === 'calendar' && items > 0 && schedules !== false ? html`<p class="scheduling">${t.format(`collections.delete.scheduling.${schedules === true ? 'yes' : 'maybe'}`)}</p>` : nothing}
+        ${told ? html`<p class="scheduling" id="delete-scheduling">${t.format(`collections.delete.scheduling.${schedules === true ? 'yes' : 'maybe'}`)}</p>` : nothing}
         <p id="delete-warning">${t.format('collections.delete.warning')}</p>
         ${failure}
         <div class="actions">
-          <button type="submit" class="confirm-delete" ?disabled=${busy}>${t.format(`collections.delete.confirm.${kind}`)}</button>
-          <button type="button" autofocus ?disabled=${busy} @click=${this.#close}>${t.format('collections.delete.keep')}</button>
+          <button type="submit" class="confirm-delete" aria-disabled=${busy ? 'true' : 'false'}>${t.format(`collections.delete.confirm.${kind}`)}</button>
+          <button type="button" autofocus aria-disabled=${busy ? 'true' : 'false'} @click=${this.#close}>${t.format('collections.delete.keep')}</button>
           ${progress}
         </div>
       </form>
@@ -385,6 +373,7 @@ export class NmCollectionList extends LitElement {
     };
     return html`<dialog aria-labelledby="export-heading" @cancel=${this.#close}>
       <form
+        role="none"
         @submit=${(event: SubmitEvent) => {
           event.preventDefault();
           if (!busy) void this.#saveFile(target);
@@ -397,7 +386,6 @@ export class NmCollectionList extends LitElement {
           <select
             class="which"
             autofocus
-            ?disabled=${busy}
             @change=${(event: Event) => {
               this.managing = { step: 'export', target: (event.target as HTMLSelectElement).value };
             }}
@@ -406,9 +394,9 @@ export class NmCollectionList extends LitElement {
           </select></label
         >
         <div class="actions">
-          <button type="submit" class="save-file" ?disabled=${busy}>${t.format('export.save')}</button>
-          <button type="button" ?disabled=${busy} @click=${this.#close}>${t.format('export.cancel')}</button>
-          ${this.working === 'shown' ? html`<span role="status">${t.format('collections.working')}</span>` : nothing}
+          <button type="submit" class="save-file" aria-disabled=${busy ? 'true' : 'false'}>${t.format('export.save')}</button>
+          <button type="button" aria-disabled=${busy ? 'true' : 'false'} @click=${this.#close}>${t.format('export.cancel')}</button>
+          ${telling(this.working === 'shown' ? t.format('collections.working') : nothing)}
         </div>
       </form>
     </dialog>`;
@@ -419,8 +407,10 @@ export class NmCollectionList extends LitElement {
     const { kind, collection, name, color } = managing;
     const heading = collection === undefined ? t.format(`collections.dialog.new.${kind}`) : t.format(`collections.dialog.edit.${kind}`, { name: collectionName(collection) });
     const named = name.trim() !== '';
+    // The heading describes the first field too: Orca 46 names no dialog that opens on a text field.
     return html`<dialog aria-labelledby="form-heading" @cancel=${this.#close}>
       <form
+        role="none"
         @submit=${(event: SubmitEvent) => {
           event.preventDefault();
           if (named && !busy) void this.#save(managing);
@@ -435,6 +425,8 @@ export class NmCollectionList extends LitElement {
             autocomplete="off"
             autofocus
             required
+            aria-invalid="false"
+            aria-describedby="form-heading"
             .value=${name}
             @input=${(event: Event) => {
               const input = event.target as HTMLInputElement;
@@ -466,14 +458,14 @@ export class NmCollectionList extends LitElement {
         >
         ${failure}
         <div class="actions">
-          <button type="submit" ?disabled=${!named || busy}>${t.format(collection === undefined ? 'collections.create' : 'collections.save')}</button>
-          <button type="button" ?disabled=${busy} @click=${this.#close}>${t.format('collections.cancel')}</button>
+          <button type="submit" ?disabled=${!named} aria-disabled=${busy ? 'true' : 'false'}>${t.format(collection === undefined ? 'collections.create' : 'collections.save')}</button>
+          <button type="button" aria-disabled=${busy ? 'true' : 'false'} @click=${this.#close}>${t.format('collections.cancel')}</button>
           ${collection === undefined
             ? nothing
             : html`<button
                 type="button"
                 class="delete"
-                ?disabled=${busy}
+                aria-disabled=${busy ? 'true' : 'false'}
                 @click=${() => {
                   void this.#askDelete(collection);
                 }}
@@ -538,12 +530,20 @@ export class NmCollectionList extends LitElement {
     const session = this.session;
     const collection = this.#exportable().find(({ url }) => hrefKey(url) === target);
     if (session === undefined || collection === undefined) return;
+    let notice: Notice = { message: 'export.unreadable' };
     await this.#run(async () => {
-      this.notice = saveExport(await session.exportCollection(target), collection.kind, collectionName(collection));
+      notice = saveExport(await session.exportCollection(target), collection.kind, collectionName(collection));
     });
     // Nothing is sent to the server: what fails is told outside, as the rest is.
-    if (this.failure !== undefined) this.notice = { message: 'export.unreadable' };
     this.#close();
+    await this.#tell(notice);
+  }
+
+  /** Says what was done, once the dialog that did it is gone. */
+  async #tell(notice: Notice): Promise<void> {
+    this.managing = undefined;
+    await pageBack(this);
+    this.notice = notice;
   }
 
   async #save({ kind, collection, name: typed, color }: Extract<Managing, { step: 'form' }>): Promise<void> {
@@ -553,22 +553,21 @@ export class NmCollectionList extends LitElement {
     await this.#run(async () => {
       if (collection === undefined) {
         const { colorKept } = await session.createCollection(kind, name, color);
-        this.notice = { message: `collections.created.${kind}`, args: { name }, colorRefused: colorKept ? undefined : kind };
+        await this.#tell({ message: `collections.created.${kind}`, args: { name }, colorRefused: colorKept ? undefined : kind });
       } else {
         const before = colorInput(collection.color);
         const { colorKept } = await session.updateCollection(hrefKey(collection.url), {
           ...(name === collectionName(collection) ? {} : { displayName: name }),
           ...(color === before ? {} : { color: color ?? null }),
         });
-        this.notice = { message: `collections.updated.${kind}`, args: { name }, colorRefused: colorKept ? undefined : kind };
+        await this.#tell({ message: `collections.updated.${kind}`, args: { name }, colorRefused: colorKept ? undefined : kind });
       }
-      this.managing = undefined;
     });
   }
 
   async #askDelete(collection: CollectionInfo): Promise<void> {
     const session = this.session;
-    if (session === undefined) return;
+    if (session === undefined || this.working !== 'no') return;
     await this.#run(async () => {
       const [contents, schedules] = await Promise.all([session.collectionContents(hrefKey(collection.url)), collection.kind === 'calendar' ? session.schedules() : false]);
       this.managing = { step: 'delete', collection, contents, changed: false, schedules };
@@ -588,8 +587,7 @@ export class NmCollectionList extends LitElement {
         this.managing = { ...managing, contents: outcome.contents, changed: true };
         return;
       }
-      this.managing = undefined;
-      this.notice = { message: `collections.deleted.${collection.kind}`, args: { name: collectionName(collection) } };
+      await this.#tell({ message: `collections.deleted.${collection.kind}`, args: { name: collectionName(collection) } });
     });
   }
 

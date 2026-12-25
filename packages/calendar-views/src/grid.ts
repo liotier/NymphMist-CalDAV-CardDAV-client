@@ -159,7 +159,8 @@ export abstract class CalendarGrid extends CalendarView implements MoverHost {
       cancelled: text.moveCancelled,
       fixed: text.fixed,
     };
-    return html`<p class="hidden" role="status">${news === undefined ? nothing : said[news]}</p>
+    // There before it has anything to say, or a screen reader would not say it.
+    return html`<p class="hidden news" aria-live="polite" aria-atomic="true">${news === undefined ? nothing : said[news]}</p>
       <span id="move-keys" hidden>${text.moveKeys}</span>
       ${keyboard !== undefined
         ? html`<div class="moving-to" part="moving" aria-hidden="true">

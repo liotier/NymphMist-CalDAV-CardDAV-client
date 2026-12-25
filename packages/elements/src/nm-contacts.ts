@@ -17,8 +17,10 @@ import { collectionName } from './collection-format.js';
 import type { MapLinks } from './contact-format.js';
 import { saveExport } from './exporting.js';
 import { Messages } from './i18n/messages.js';
+import { focusedElement, ModalDialogs } from './modal-dialogs.js';
 import type { ContactSavedDetail, NmContactEditor } from './nm-contact-editor.js';
-import type { ContactSelectDetail } from './nm-contact-list.js';
+import type { ContactOpenDetail, ContactSelectDetail } from './nm-contact-list.js';
+import type { NmContactView } from './nm-contact-view.js';
 import { noticePanel, noticeStyles, operate, type Notice } from './operation.js';
 import { SessionController } from './session-controller.js';
 
@@ -121,6 +123,8 @@ export class NmContacts extends LitElement {
     }
     .contact {
       overflow-y: auto;
+      /* The buttons of the editor stay at its foot. */
+      scroll-padding-block-end: 4rem;
       min-block-size: 0;
     }
     .back {
@@ -179,9 +183,12 @@ export class NmContacts extends LitElement {
 
   readonly #state = new SessionController(this);
   #english: Messages | undefined;
+  /** What takes the focus once rendered, if nothing has it. */
+  #focusOn: string | undefined;
 
   constructor() {
     super();
+    new ModalDialogs(this, 'nm-contact-list');
     this.mapLinks = undefined;
     this.search = '';
     this.group = undefined;
@@ -197,8 +204,11 @@ export class NmContacts extends LitElement {
 
   protected override updated(changed: PropertyValues<this>): void {
     super.updated(changed);
-    const dialog = this.renderRoot.querySelector('dialog');
-    if (dialog !== null && !dialog.open) dialog.showModal();
+    // What had the focus gave way to something else: an editor to the contact, a deleted contact to the list.
+    const target = this.#focusOn;
+    if (target === undefined || this.renderRoot.querySelector('dialog') !== null) return;
+    this.#focusOn = undefined;
+    if (focusedElement() === null) this.renderRoot.querySelector<HTMLElement>(target)?.focus();
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
@@ -247,7 +257,7 @@ export class NmContacts extends LitElement {
           : html`<button type="button" class="new" @click=${this.#create}>${t.format('contacts.new')}</button>`}
         ${(session?.contacts?.collections().length ?? 0) === 0
           ? nothing
-          : html`<button type="button" class="export-list" ?disabled=${this.working !== 'no'} @click=${this.#exportList}>${t.format('contacts.export-list')}</button>`}
+          : html`<button type="button" class="export-list" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#exportList}>${t.format('contacts.export-list')}</button>`}
         <details>
           <summary>${t.format('contacts.options')}</summary>
           <div>
@@ -325,21 +335,21 @@ export class NmContacts extends LitElement {
     const movable = writable && session.moveTargets(entry.collection).length > 0;
     const filtered = this.group === undefined ? undefined : session?.contacts?.groups(t.locale).find((g) => g.id === this.group);
     const removable = writable && filtered !== undefined && session.contacts?.members(filtered.id, t.locale)?.has(entry.id) === true;
-    const exported = html`<button type="button" class="export" ?disabled=${this.working !== 'no'} @click=${this.#exportOne}>${t.format('contacts.export')}</button>`;
+    const exported = html`<button type="button" class="export" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#exportOne}>${t.format('contacts.export')}</button>`;
     return html`${writable
         ? html`<div class="contact-actions">
             <button type="button" class="edit" @click=${this.#edit}>${t.format('contacts.edit')}</button>
-            <button type="button" class="groups" ?disabled=${this.working !== 'no'} @click=${this.#askGroups}>${t.format('contacts.groups')}</button>
+            <button type="button" class="groups" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#askGroups}>${t.format('contacts.groups')}</button>
             ${removable
-              ? html`<button type="button" class="leave-group" ?disabled=${this.working !== 'no'} @click=${() => this.#leave(filtered.name)}>
+              ? html`<button type="button" class="leave-group" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${() => this.#leave(filtered.name)}>
                   ${t.format('contacts.groups.remove', { group: filtered.name })}
                 </button>`
               : nothing}
             ${movable
-              ? html`<button type="button" class="move" ?disabled=${this.working !== 'no'} @click=${this.#askMove}>${t.format('contacts.move')}</button>`
+              ? html`<button type="button" class="move" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#askMove}>${t.format('contacts.move')}</button>`
               : nothing}
             ${exported}
-            <button type="button" class="delete" ?disabled=${this.working !== 'no'} @click=${this.#askDelete}>${t.format('contacts.delete')}</button>
+            <button type="button" class="delete" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#askDelete}>${t.format('contacts.delete')}</button>
           </div>`
         : entry === undefined || entry.unreadable
           ? nothing
@@ -431,38 +441,40 @@ export class NmContacts extends LitElement {
       else chosen.delete(id);
       this.grouping = { ...grouping, chosen };
     };
-    return html`<dialog aria-labelledby="groups-heading" @cancel=${this.#closeGroups}>
+    return html`<dialog aria-labelledby="groups-heading" aria-describedby=${groups.length === 0 ? 'no-groups' : nothing} @cancel=${this.#closeGroups}>
       <p id="groups-heading">${t.format('contacts.groups.heading', { name: this.#nameOf(this.selected ?? '') })}</p>
-      ${groups.length === 0
-        ? html`<p>${t.format('contacts.groups.none')}</p>`
-        : html`<div class="group-choices">
-            ${groups.map(
-              (group) =>
-                html`<label class="check"
-                  ><input
-                    type="checkbox"
-                    .checked=${grouping.chosen.has(group.id)}
-                    @change=${(event: Event) => {
-                      toggle(group.id, (event.target as HTMLInputElement).checked);
-                    }}
-                  />${group.name}</label
-                >`,
-            )}
-          </div>`}
-      <label
-        >${t.format('contacts.groups.new')}
-        <input
-          type="text"
-          .value=${grouping.added}
-          @input=${(event: Event) => {
-            this.grouping = { ...grouping, added: (event.target as HTMLInputElement).value };
-          }}
-        />
-      </label>
-      <div class="contact-actions">
-        <button type="button" class="save-groups" @click=${this.#saveGroups}>${t.format('contacts.groups.save')}</button>
-        <button type="button" @click=${this.#closeGroups}>${t.format('contacts.groups.cancel')}</button>
-      </div>
+      <form role="none" @submit=${this.#saveGroups}>
+        ${groups.length === 0
+          ? html`<p id="no-groups">${t.format('contacts.groups.none')}</p>`
+          : html`<div class="group-choices">
+              ${groups.map(
+                (group) =>
+                  html`<label class="check"
+                    ><input
+                      type="checkbox"
+                      .checked=${grouping.chosen.has(group.id)}
+                      @change=${(event: Event) => {
+                        toggle(group.id, (event.target as HTMLInputElement).checked);
+                      }}
+                    />${group.name}</label
+                  >`,
+              )}
+            </div>`}
+        <label
+          >${t.format('contacts.groups.new')}
+          <input
+            type="text"
+            .value=${grouping.added}
+            @input=${(event: Event) => {
+              this.grouping = { ...grouping, added: (event.target as HTMLInputElement).value };
+            }}
+          />
+        </label>
+        <div class="contact-actions">
+          <button type="submit" class="save-groups">${t.format('contacts.groups.save')}</button>
+          <button type="button" @click=${this.#closeGroups}>${t.format('contacts.groups.cancel')}</button>
+        </div>
+      </form>
     </dialog>`;
   }
 
@@ -471,7 +483,7 @@ export class NmContacts extends LitElement {
     const { session, group: id, search } = this;
     const state = this.#state.state;
     const directory = session?.contacts;
-    if (session === undefined || state?.status !== 'signed-in' || directory === undefined) return;
+    if (session === undefined || state?.status !== 'signed-in' || directory === undefined || this.working !== 'no') return;
     const t = this.#messages();
     const group = id === undefined ? undefined : directory.groups(t.locale).find((candidate) => candidate.id === id);
     const listing = directory.list({ preferences: state.contactPreferences, locale: t.locale, search, ...(id === undefined ? {} : { group: id }) });
@@ -486,7 +498,7 @@ export class NmContacts extends LitElement {
   async #exportOne(): Promise<void> {
     const { session, selected } = this;
     const entry = selected === undefined ? undefined : session?.contacts?.get(selected);
-    if (session === undefined || entry === undefined) return;
+    if (session === undefined || entry === undefined || this.working !== 'no') return;
     this.notice = undefined;
     await operate(this, async () => {
       this.notice = saveExport(await session.exportItems('addressbook', [entry]), 'addressbook', this.#nameOf(entry.id));
@@ -508,6 +520,7 @@ export class NmContacts extends LitElement {
   }
 
   #askDelete(): void {
+    if (this.working !== 'no') return;
     this.notice = undefined;
     this.deleting = true;
   }
@@ -520,7 +533,7 @@ export class NmContacts extends LitElement {
   #askGroups(): void {
     const id = this.selected;
     const directory = this.session?.contacts;
-    if (id === undefined || directory === undefined) return;
+    if (id === undefined || directory === undefined || this.working !== 'no') return;
     const locale = this.#messages().locale;
     const chosen = new Set(directory.groups(locale).filter((group) => directory.members(group.id, locale)?.has(id) === true).map((group) => group.id));
     this.notice = undefined;
@@ -533,7 +546,8 @@ export class NmContacts extends LitElement {
   }
 
   /** Joins the groups ticked and leaves those unticked (R-DATA-12), one after the other; a new group is joined last. */
-  async #saveGroups(): Promise<void> {
+  async #saveGroups(event: Event): Promise<void> {
+    event.preventDefault();
     const session = this.session;
     const id = this.selected;
     const grouping = this.grouping;
@@ -571,7 +585,7 @@ export class NmContacts extends LitElement {
   async #leave(group: string): Promise<void> {
     const session = this.session;
     const id = this.selected;
-    if (session === undefined || id === undefined) return;
+    if (session === undefined || id === undefined || this.working !== 'no') return;
     const name = this.#nameOf(id);
     this.notice = undefined;
     await operate(this, async () => {
@@ -583,7 +597,7 @@ export class NmContacts extends LitElement {
   #askMove(): void {
     const entry = this.selected === undefined ? undefined : this.session?.contacts?.get(this.selected);
     const first = entry === undefined ? undefined : this.session?.moveTargets(entry.collection)[0];
-    if (first === undefined) return;
+    if (first === undefined || this.working !== 'no') return;
     this.notice = undefined;
     this.moving = hrefKey(first.url);
   }
@@ -614,6 +628,7 @@ export class NmContacts extends LitElement {
         this.notice = { message: 'contacts.deleted', args: { name }, alert: false };
         this.selected = undefined;
         this.pane = 'list';
+        this.#focusOn = 'nm-contact-list';
       } else {
         // Nothing deleted: the view shows the newer version (R-UX-7).
         this.notice = { message: 'contacts.delete.changed', alert: true };
@@ -647,6 +662,7 @@ export class NmContacts extends LitElement {
             this.notice = { message: listed ? 'contacts.moved' : 'contacts.moved.hidden', args: { name, book: targetName }, alert: false };
             this.selected = listed ? moved : undefined;
             if (!listed) this.pane = 'list';
+            this.#focusOn = listed ? '.contact-actions button' : 'nm-contact-list';
             break;
           }
           case 'copied':
@@ -660,6 +676,7 @@ export class NmContacts extends LitElement {
             this.notice = { message: 'contacts.move.gone', alert: true };
             this.selected = undefined;
             this.pane = 'list';
+            this.#focusOn = 'nm-contact-list';
             break;
         }
       },
@@ -671,11 +688,13 @@ export class NmContacts extends LitElement {
     const { id, merged, stale } = event.detail;
     this.mode = { kind: 'view' };
     this.selected = id;
+    this.#focusOn = '.contact-actions button';
     this.notice = { message: stale ? 'contacts.saved.stale' : merged ? 'contacts.saved.merged' : 'contacts.saved', alert: false };
   }
 
   #closed(): void {
     if (this.mode.kind === 'new') this.pane = 'list';
+    this.#focusOn = this.mode.kind === 'new' ? '.new' : '.contact-actions button';
     this.mode = { kind: 'view' };
   }
 
@@ -731,17 +750,19 @@ export class NmContacts extends LitElement {
     this.selected = event.detail.id;
   }
 
-  async #opened(event: CustomEvent<ContactSelectDetail>): Promise<void> {
-    if (event.detail.id !== this.selected && !(await this.#mayLeave())) {
+  async #opened({ detail: { id, keyboard } }: CustomEvent<ContactOpenDetail>): Promise<void> {
+    if (id !== this.selected && !(await this.#mayLeave())) {
       this.#restoreSelection();
       return;
     }
-    this.selected = event.detail.id;
+    this.selected = id;
     this.pane = 'contact';
     await this.updateComplete;
-    // Only one pane fits: the focus follows to the contact.
-    const back = this.renderRoot.querySelector<HTMLButtonElement>('.back');
-    if (back?.checkVisibility() === true) back.focus();
+    // The focus follows to the contact, when only that pane fits, and for
+    // whoever opens it with the keyboard, whom a screen reader then tells
+    // whose it is.
+    const alone = this.renderRoot.querySelector<HTMLButtonElement>('.back')?.checkVisibility() === true;
+    if (alone || keyboard) this.renderRoot.querySelector<NmContactView>('nm-contact-view')?.focusName();
   }
 
   async #back(): Promise<void> {

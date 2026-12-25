@@ -14,7 +14,7 @@ export async function listButton(page: Page, text: string): Promise<ElementHandl
       (value ?? '').replaceAll(String.fromCodePoint(0x2068), '').replaceAll(String.fromCodePoint(0x2069), '').replaceAll(/\s+/gu, ' ').trim();
     return (
       [...(root?.querySelectorAll('button') ?? [])].find(
-        (b) => (tidy(b.textContent) === wanted || tidy(b.getAttribute('aria-label')) === wanted) && b.checkVisibility() && !b.disabled,
+        (b) => (tidy(b.textContent) === wanted || tidy(b.getAttribute('aria-label')) === wanted) && b.checkVisibility() && !b.disabled && b.ariaDisabled !== 'true',
       ) ?? false
     );
   }, {}, text);

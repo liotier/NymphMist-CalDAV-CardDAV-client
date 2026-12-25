@@ -4,8 +4,10 @@
 import type { Session, SignedIn } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { displayFormats, displayZone } from './calendar-format.js';
+import { controlStyles } from './control-styles.js';
 import { diagnose, technicalDetail } from './diagnosis.js';
 import { Messages } from './i18n/messages.js';
+import { telling } from './live-region.js';
 import { PROGRESS_DELAY_MS } from './nm-sign-in.js';
 import { SessionController } from './session-controller.js';
 
@@ -19,8 +21,8 @@ import { SessionController } from './session-controller.js';
  * While the browser is offline, or the server does not answer, what was
  * read before stays readable (5.3): it says so, and from when that dates.
  *
- * Messages use `role="status"`: a refresh that fails every two minutes
- * must not interrupt a screen reader each time.
+ * Messages are said politely, and once: a refresh that fails every two
+ * minutes must not interrupt a screen reader, nor repeat itself.
  */
 export class NmSyncStatus extends LitElement {
   static override properties = {
@@ -29,10 +31,11 @@ export class NmSyncStatus extends LitElement {
     locale: {},
     timeZone: { attribute: 'time-zone' },
     slow: { state: true },
+    asked: { state: true },
     offlineSince: { state: true },
   };
 
-  static override styles = css`
+  static override styles = [controlStyles, css`
     :host {
       display: block;
     }
@@ -49,7 +52,7 @@ export class NmSyncStatus extends LitElement {
     .offline p:first-child {
       font-weight: bold;
     }
-  `;
+  `];
 
   declare session: Session | undefined;
   declare messages: Messages | undefined;
@@ -58,6 +61,8 @@ export class NmSyncStatus extends LitElement {
   /** The zone of the display when the user chose none; the browser's by default. */
   declare timeZone: string | undefined;
   declare slow: boolean;
+  /** The refresh that runs is one that the user asked for. */
+  declare asked: boolean;
   /** When the browser said that it is offline; undefined while it is not. */
   declare offlineSince: number | undefined;
 
@@ -68,6 +73,7 @@ export class NmSyncStatus extends LitElement {
   constructor() {
     super();
     this.slow = false;
+    this.asked = false;
     this.offlineSince = undefined;
   }
 
@@ -103,6 +109,7 @@ export class NmSyncStatus extends LitElement {
       clearTimeout(this.#slowTimer);
       this.#slowTimer = undefined;
       this.slow = false;
+      this.asked = false;
     }
   }
 
@@ -116,35 +123,37 @@ export class NmSyncStatus extends LitElement {
     // Some systems say "offline" of a computer that is not: a refresh that works is worth more.
     const offline = this.offlineSince !== undefined && !(lastSuccess !== undefined && lastSuccess.getTime() > this.offlineSince);
     const asOf = lastSuccess === undefined ? nothing : html`<p class="as-of">${t.format('sync.as-of', { time: this.#timeText(lastSuccess, state, t) })}</p>`;
+    // A refresh that fails again by itself is no news, and is not said again; one that the user asked for is.
+    const failure = error === undefined || error.kind === 'unauthorized' || offline || (running && this.asked) ? undefined : error;
+    const news = offline
+      ? html`<div class="offline">
+          <p>${t.format('sync.offline')}</p>
+          <p>${t.format('sync.offline.advice')}</p>
+          ${asOf}
+        </div>`
+      : failure === undefined
+        ? nothing
+        : html`<div class="failure">
+            <p>${t.format('sync.failed')}</p>
+            <p>${t.format(diagnose(failure).message)}</p>
+            <p>${t.format(diagnose(failure).advice)}</p>
+            ${asOf}
+          </div>`;
     return html`
       <div class="bar">
-        <button type="button" part="refresh" ?disabled=${running} @click=${this.#refresh}>${t.format('sync.refresh')}</button>
-        <span role="status">${running && this.slow ? t.format('sync.progress') : nothing}</span>
+        <button type="button" part="refresh" aria-disabled=${running ? 'true' : 'false'} @click=${this.#refresh}>${t.format('sync.refresh')}</button>
+        ${telling(running && this.slow ? t.format('sync.progress') : nothing)}
       </div>
-      ${offline
-        ? html`<div class="offline" role="status">
-            <p>${t.format('sync.offline')}</p>
-            <p>${t.format('sync.offline.advice')}</p>
-            ${asOf}
-          </div>`
-        : nothing}
-      ${error === undefined || error.kind === 'unauthorized' || running || offline
+      ${telling(news)}
+      ${failure === undefined
         ? nothing
-        : html`
-            <div class="failure" role="status">
-              <p>${t.format('sync.failed')}</p>
-              <p>${t.format(diagnose(error).message)}</p>
-              <p>${t.format(diagnose(error).advice)}</p>
-              ${asOf}
-            </div>
-            <details>
-              <summary>${t.format('common.details')}</summary>
-              <p>${t.format(diagnose(error).explanation)}</p>
-              <ul>
-                ${technicalDetail(error, t).map((line) => html`<li>${line}</li>`)}
-              </ul>
-            </details>
-          `}
+        : html`<details>
+            <summary>${t.format('common.details')}</summary>
+            <p>${t.format(diagnose(failure).explanation)}</p>
+            <ul>
+              ${technicalDetail(failure, t).map((line) => html`<li>${line}</li>`)}
+            </ul>
+          </details>`}
     `;
   }
 
@@ -158,6 +167,9 @@ export class NmSyncStatus extends LitElement {
   }
 
   #refresh(): void {
+    const state = this.#state.state;
+    if (state?.status !== 'signed-in' || state.sync.running) return;
+    this.asked = true;
     void this.session?.refresh();
   }
 }

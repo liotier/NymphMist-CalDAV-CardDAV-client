@@ -43,6 +43,7 @@ import { collectionName, sortCollections } from './collection-format.js';
 import { draftZone, newEventTime } from './event-editing.js';
 import { saveExport } from './exporting.js';
 import { Messages } from './i18n/messages.js';
+import { telling } from './live-region.js';
 import type { EventSavedDetail, EventTask, NmEventEditor } from './nm-event-editor.js';
 import { type Notice, noticePanel, noticeStyles, operate, type Operating } from './operation.js';
 import { SessionController } from './session-controller.js';
@@ -193,6 +194,8 @@ export class NmCalendar extends LitElement implements Operating {
     .editor {
       grid-area: 1 / 2 / span 2;
       overflow-y: auto;
+      /* The buttons of the editor stay at its foot. */
+      scroll-padding-block-end: 4rem;
       min-block-size: 0;
       padding-inline: 0.25rem;
     }
@@ -627,9 +630,9 @@ export class NmCalendar extends LitElement implements Operating {
               <button type="button" class="choose-date" popovertarget="picker">${t.format('calendar.picker')}</button>
             </div>` : html`<div class="buttons">
               <button type="button" class="leave-search" @click=${this.#leaveSearch}>${t.format('calendar.search.back')}</button>
-              ${found.events === 0 ? nothing : html`<button type="button" class="export-found" ?disabled=${this.working !== 'no'} @click=${() => { void this.#exportFound(found); }}>${t.format('calendar.search.export')}</button>`}
+              ${found.events === 0 ? nothing : html`<button type="button" class="export-found" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${() => { void this.#exportFound(found); }}>${t.format('calendar.search.export')}</button>`}
             </div>`}
-            <h2><span aria-live="polite">${found === undefined ? this.#title(view, day, range, formats) : t.format('calendar.search.found', { count: found.events })}</span></h2>
+            <h2><span aria-live="polite" aria-atomic="true">${found === undefined ? this.#title(view, day, range, formats) : t.format('calendar.search.found', { count: found.events })}</span></h2>
             ${found === undefined ? html`<div class="buttons" role="group" aria-label=${t.format('calendar.view')}>
               ${VIEWS.map(
                 (name) =>
@@ -646,8 +649,9 @@ export class NmCalendar extends LitElement implements Operating {
           </div>
           ${timeZone === browserTimeZone() ? nothing : html`<p class="zone">${t.format('calendar.zone', { zone: timeZone })}</p>`}
           ${noticePanel(t, this)} ${this.#unreadable(state, t)}
+          ${telling(loading ? t.format('calendar.loading') : nothing)}
           ${loading
-            ? html`<p role="status">${t.format('calendar.loading')}</p>`
+            ? nothing
             : found !== undefined
               ? this.#renderResults(state, found, display, t)
               : this.#renderView(view, day, range, entries, display, { from: preferences.businessFrom, to: preferences.businessTo }, text)}
@@ -667,7 +671,7 @@ export class NmCalendar extends LitElement implements Operating {
               @nm-event-saved=${this.#saved}
               @nm-event-closed=${this.#left}
             ></nm-event-editor>`}
-        <div class="side">
+        <section class="side" aria-label=${t.format('calendar.side')}>
           <div class="picker" id="picker" popover>
             <calendar-picker
               .day=${day}
@@ -680,7 +684,7 @@ export class NmCalendar extends LitElement implements Operating {
             ></calendar-picker>
           </div>
           <slot name="side"></slot>
-        </div>
+        </section>
       </div>
       ${this.#dialog(t, state, display)}`;
   }
@@ -774,7 +778,10 @@ export class NmCalendar extends LitElement implements Operating {
     const { opened, question } = this;
     if (opened === undefined) return nothing;
     const { formats, hourCycle, timeZone } = display;
-    return html`<dialog closedby="any" aria-label=${this.#nameOf(opened, t)} @cancel=${this.#close} @close=${this.#closed}>
+    const calendar = state.collections.find((collection) => hrefKey(collection.url) === opened.collection);
+    // The name says when, since the focus goes to the buttons.
+    const label = formats.list([this.#nameOf(opened, t), formats.when(entryOf(opened, calendar, t), { year: true })]);
+    return html`<dialog closedby="any" aria-label=${label} @cancel=${this.#close} @close=${this.#closed}>
       ${question === undefined
         ? html`${this.#actions(t, state, opened)}
             <nm-event-view
@@ -785,7 +792,7 @@ export class NmCalendar extends LitElement implements Operating {
               .hourCycle=${hourCycle}
               .timeZone=${timeZone}
             ></nm-event-view>`
-        : html`<div class=${`question ${question.kind}`} role="group" aria-labelledby="question">${this.#question(t, state, opened, question, formats)}</div>`}
+        : html`<div class=${`question ${question.kind}`} role="group" aria-labelledby="question" aria-describedby=${question.kind === 'place' && question.partial !== undefined ? 'partial' : nothing}>${this.#question(t, state, opened, question, formats)}</div>`}
     </dialog>`;
   }
 
@@ -894,7 +901,7 @@ export class NmCalendar extends LitElement implements Operating {
         const { edits, partial } = question;
         const repeats = change.scopes.length > 1;
         return html`<p id="question">${t.format('event.place.question', { name, when: formats.when(question.to) })}</p>
-          ${partial === undefined ? nothing : html`<p role="alert">${t.format('event.place.partial')}</p>`} ${edits.length > 1 ? html`<p>${t.format('event.place.repeats')}</p>` : nothing}
+          ${partial === undefined ? nothing : html`<p id="partial" class="alert">${t.format('event.place.partial')}</p>`} ${edits.length > 1 ? html`<p>${t.format('event.place.repeats')}</p>` : nothing}
           ${this.#scheduling(change, t, formats)}
           <div class="buttons scopes">
             ${edits.map(
@@ -918,7 +925,7 @@ export class NmCalendar extends LitElement implements Operating {
   /** Whom the server tells of a change (R-PROTO-38). */
   #scheduling({ notified }: EventChange, t: Messages, formats: Formats) {
     if (notified === undefined) return nothing;
-    return html`<p class="scheduling" role="status">${this.schedules === 'asking' ? t.format('scheduling.asking') : schedulingText(notified, this.schedules, t, formats)}</p>`;
+    return telling(this.schedules === 'asking' ? t.format('scheduling.asking') : schedulingText(notified, this.schedules, t, formats), { name: 'scheduling' });
   }
 
   // ----- Moving about -----
@@ -962,9 +969,13 @@ export class NmCalendar extends LitElement implements Operating {
   }
 
   /** A day alone, for this visit: it is not a change of the usual view. */
-  #dayOpened(event: CustomEvent<CalendarDayDetail>): void {
+  async #dayOpened(event: CustomEvent<CalendarDayDetail>): Promise<void> {
+    const { day } = event.detail;
     this.chosen = 'day';
-    this.#go(event.detail.day);
+    this.#go(day);
+    await this.updateComplete;
+    // What opened the day went with the other view.
+    await this.#viewElement()?.focusDay();
   }
 
   // ----- The search (5.1) -----
@@ -1020,7 +1031,7 @@ export class NmCalendar extends LitElement implements Operating {
   /** Exports the events found, each with all its occurrences (R-DATA-50). */
   async #exportFound({ coming, past }: EventsFound): Promise<void> {
     const { session } = this;
-    if (session === undefined) return;
+    if (session === undefined || this.working !== 'no') return;
     const items = new Map([...coming, ...past].map(({ collection, resource }) => [resource, { collection, id: resource }]));
     this.notice = undefined;
     await operate(this, async () => {

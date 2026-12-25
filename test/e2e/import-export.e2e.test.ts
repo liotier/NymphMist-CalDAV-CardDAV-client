@@ -448,7 +448,7 @@ describe.each(targets)('$label', (target) => {
     // The events found, each once and with all its occurrences, whatever the days shown.
     const box = await page.waitForSelector('nm-shell >>> nm-calendar >>> input[type="search"]');
     await box?.type('e');
-    await (await page.waitForSelector('nm-shell >>> nm-calendar >>> button.export-found:not(:disabled)'))?.click();
+    await (await page.waitForSelector('nm-shell >>> nm-calendar >>> button.export-found:not([aria-disabled="true"])'))?.click();
     await notice(page, 'Exported to Events.ics.');
     const several = await saved('Events.ics');
     const found = await page.$eval('nm-shell >>> nm-calendar >>> h2', (heading) => Number.parseInt(heading.textContent.trim(), 10));
@@ -459,7 +459,7 @@ describe.each(targets)('$label', (target) => {
     await page.evaluate(() => { location.hash = '#contacts'; });
     await waitForCount(page, '2 contacts');
     const names = (text: string) => (text.match(/^FN.*$/gmu) ?? []).map((line) => line.replace(/^FN[^:]*:/u, '').trim());
-    const contactsButton = async (name: string) => (await page.waitForSelector(`nm-shell >>> nm-contacts >>> button.${name}:not(:disabled)`))?.click();
+    const contactsButton = async (name: string) => (await page.waitForSelector(`nm-shell >>> nm-contacts >>> button.${name}:not([aria-disabled="true"])`))?.click();
     await contactsButton('export-list');
     const all = names(await saved('Contacts.vcf'));
     expect(all).toHaveLength(2);

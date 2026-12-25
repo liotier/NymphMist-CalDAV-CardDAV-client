@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { hrefKey, type ContactListing, type ContactRow, type Session } from '@nymphmist/core';
+import { hrefKey, type ContactListing, type ContactRow, type Session, type SignedIn } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { collectionName, safeColor } from './collection-format.js';
 import { cssProperty } from './directives/css-property.js';
 import { Messages } from './i18n/messages.js';
+import { spokenOnlyStyles, telling } from './live-region.js';
 import { SessionController } from './session-controller.js';
 
 /** Rows rendered beyond each edge of the visible part of the list. */
@@ -18,9 +19,15 @@ interface ListingFacts {
   readonly several: boolean;
 }
 
-/** The detail of `nm-contact-select` and `nm-contact-open`. */
+/** The detail of `nm-contact-select`. */
 export interface ContactSelectDetail {
   readonly id: string;
+}
+
+/** The detail of `nm-contact-open`. */
+export interface ContactOpenDetail extends ContactSelectDetail {
+  /** Opened with the keyboard: the focus is to follow. */
+  readonly keyboard: boolean;
 }
 
 /**
@@ -40,7 +47,7 @@ export interface ContactSelectDetail {
  * the list and the contact one at a time.
  *
  * @fires nm-contact-select - a contact was chosen; detail `{ id }`
- * @fires nm-contact-open - the chosen contact was opened, by Enter or a click; detail `{ id }`
+ * @fires nm-contact-open - the chosen contact was opened, by Enter or a click; detail `{ id, keyboard }`
  * @csspart list - the scrolling listbox
  * @csspart swatch - the colour of the address book of a contact
  */
@@ -57,7 +64,7 @@ export class NmContactList extends LitElement {
     visible: { state: true },
   };
 
-  static override styles = css`
+  static override styles = [spokenOnlyStyles, css`
     :host {
       display: flex;
       flex-direction: column;
@@ -102,8 +109,15 @@ export class NmContactList extends LitElement {
       cursor: default;
     }
     .row[aria-selected='true'] {
-      background: SelectedItem;
-      color: SelectedItemText;
+      background: light-dark(#0b57d0, #a8c7fa);
+      color: light-dark(#fff, #062e6f);
+    }
+    @media (forced-colors: active) {
+      .row[aria-selected='true'] {
+        background: SelectedItem;
+        color: SelectedItemText;
+        forced-color-adjust: none;
+      }
     }
     .list:focus-visible .row.active {
       outline: 2px solid Highlight;
@@ -145,7 +159,7 @@ export class NmContactList extends LitElement {
     .empty {
       padding: 0.5rem;
     }
-  `;
+  `];
 
   declare session: Session | undefined;
   declare messages: Messages | undefined;
@@ -232,15 +246,17 @@ export class NmContactList extends LitElement {
     const state = this.#state.state;
     if (state?.status !== 'signed-in') return nothing;
     const listing = this.#listing();
-    if (listing === undefined || (!state.contactsLoaded && listing.total === 0)) {
-      return html`<p class="count" role="status">${t.format('contact-list.loading')}</p>`;
-    }
+    const ready = listing !== undefined && (state.contactsLoaded || listing.total > 0);
+    return html`${telling(ready ? this.#count(t, listing) : t.format('contact-list.loading'), { name: 'count' })} ${ready ? this.#renderList(t, state, listing) : nothing}`;
+  }
+
+  #count(t: Messages, { count, total }: ContactListing): string {
+    return count === total ? t.format('contact-list.count', { count: total }) : t.format('contact-list.filtered', { count, total });
+  }
+
+  #renderList(t: Messages, state: SignedIn, listing: ContactListing) {
     this.#rows = listing.rows;
     const books = new Map(state.collections.filter((c) => c.kind === 'addressbook').map((c) => [hrefKey(c.url), c]));
-    const filtered = listing.count !== listing.total;
-    const count = filtered
-      ? t.format('contact-list.filtered', { count: listing.count, total: listing.total })
-      : t.format('contact-list.count', { count: listing.total });
     const active = this.#activeIndex();
     const last = Math.min(listing.rows.length, this.first + this.visible + 2 * OVERSCAN);
     const indices: number[] = [];
@@ -249,7 +265,6 @@ export class NmContactList extends LitElement {
     const { positions, several } = this.#factsOf(listing);
 
     return html`
-      <p class="count" role="status">${count}</p>
       <div
         class="list"
         part="list"
@@ -292,12 +307,14 @@ export class NmContactList extends LitElement {
                 ? html`<span
                     class="swatch"
                     part="swatch"
+                    aria-hidden="true"
                     title=${t.format('contact-list.address-book', { name: collectionName(book) })}
                     ${cssProperty('--nm-collection-color', safeColor(book.color))}
                   ></span>`
                 : nothing}
               <span class="name ${row.name === undefined ? 'placeholder' : ''}">${name}</span>
               <span class="detail">${detail ?? ''}</span>
+              ${several && book !== undefined ? html`<span class="spoken-only">${t.format('contact-list.address-book', { name: collectionName(book) })}</span>` : nothing}
             </div>`;
           })}
         </div>
@@ -380,7 +397,7 @@ export class NmContactList extends LitElement {
         break;
       case 'Enter':
         event.preventDefault();
-        this.#open(current === -1 ? this.#contactFrom(0, 1) : current);
+        this.#open(current === -1 ? this.#contactFrom(0, 1) : current, true);
         return;
       default:
         return;
@@ -406,14 +423,14 @@ export class NmContactList extends LitElement {
     const index = Number(target?.dataset['index']);
     if (target === null || !Number.isInteger(index)) return;
     this.#list()?.focus();
-    this.#open(index);
+    this.#open(index, false);
   }
 
-  #open(index: number): void {
+  #open(index: number, keyboard: boolean): void {
     const row = this.#rows[index];
     if (row?.kind !== 'contact') return;
     this.#choose(index);
-    this.dispatchEvent(new CustomEvent<ContactSelectDetail>('nm-contact-open', { detail: { id: row.entry.id }, bubbles: true, composed: true }));
+    this.dispatchEvent(new CustomEvent<ContactOpenDetail>('nm-contact-open', { detail: { id: row.entry.id, keyboard }, bubbles: true, composed: true }));
   }
 
   #choose(index: number): void {

@@ -72,6 +72,8 @@ import { formStyles } from './form-styles.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
 import { LeaveGuard } from './leave-guard.js';
+import { telling } from './live-region.js';
+import { ModalDialogs } from './modal-dialogs.js';
 import { type Notice, noticePanel, operate, type Operating, withoutChoicesOn } from './operation.js';
 import { SessionController } from './session-controller.js';
 import { zonesByArea } from './time-zones.js';
@@ -326,6 +328,7 @@ export class NmEventEditor extends LitElement implements Operating {
 
   constructor() {
     super();
+    new ModalDialogs(this, '[type="submit"]');
     this.task = undefined;
     this.firstDay = 1;
     this.#clear();
@@ -376,10 +379,6 @@ export class NmEventEditor extends LitElement implements Operating {
 
   protected override updated(changed: PropertyValues<this>): void {
     super.updated(changed);
-    // Dialogs are modal (5.4): opened once rendered.
-    for (const dialog of this.renderRoot.querySelectorAll('dialog')) {
-      if (!dialog.open) dialog.showModal();
-    }
     const target = this.#focusOn;
     if (target !== undefined && this.question === undefined) {
       this.#focusOn = undefined;
@@ -394,6 +393,7 @@ export class NmEventEditor extends LitElement implements Operating {
     const read = task.kind === 'new' ? emptyDraft(task.time) : this.session?.openEvent(task.change, task.scope);
     if (read === undefined) {
       this.notice = { message: 'event.refused.missing', alert: true };
+      this.#focusOn = 'button';
       return;
     }
     // A copy invites nobody, the user included.
@@ -511,7 +511,7 @@ export class NmEventEditor extends LitElement implements Operating {
     }
     const formats = new Formats(this.locale ?? displayLocale(t.locale, navigator.language), this.hourCycle ?? hourCycleOf(navigator.language));
     const busy = this.working !== 'no';
-    return html`<form novalidate @submit=${this.#submitted} aria-labelledby="editor-heading" aria-busy=${busy ? 'true' : 'false'}>
+    return html`<form novalidate @submit=${this.#submitted} aria-labelledby="editor-heading">
         <h2 id="editor-heading">${this.#heading(t, task)}</h2>
         ${this.#about(t, task, formats)}
         <div class="body" ?inert=${busy}>
@@ -519,9 +519,9 @@ export class NmEventEditor extends LitElement implements Operating {
         </div>
         ${noticePanel(t, { notice: this.notice, working: 'no' })}
         <div class="actions">
-          <button type="submit" ?disabled=${busy}>${t.format('editor.save')}</button>
-          <button type="button" ?disabled=${busy} @click=${this.#cancelled}>${t.format('editor.cancel')}</button>
-          ${this.working === 'shown' ? html`<span role="status">${t.format('editor.saving')}</span>` : nothing}
+          <button type="submit" aria-disabled=${busy ? 'true' : 'false'}>${t.format('editor.save')}</button>
+          <button type="button" aria-disabled=${busy ? 'true' : 'false'} @click=${this.#cancelled}>${t.format('editor.cancel')}</button>
+          ${telling(this.working === 'shown' ? t.format('editor.saving') : nothing)}
         </div>
       </form>
       ${this.#dialogs(t, draft, formats)}`;
@@ -545,7 +545,7 @@ export class NmEventEditor extends LitElement implements Operating {
     if (change.notified === undefined) return scoped;
     const told = this.schedules === 'asking' ? t.format('scheduling.asking') : schedulingText(change.notified, this.schedules, t, formats);
     return html`${scoped}
-      <p class="scheduling" role="status">${told}</p>`;
+      ${telling(told, { name: 'scheduling' })}`;
   }
 
   /** What belongs to someone invited, in their own copy of the event (R-DATA-29). */
@@ -778,7 +778,7 @@ export class NmEventEditor extends LitElement implements Operating {
         ${repeat.type === 'pattern' ? this.#pattern(t, fitPattern(repeat.pattern, timeValue(draft.time, 'start')), start, formats) : nothing}
       </div>
       ${repeat.type === 'custom' ? html`<p class="hint">${t.format('event-editor.repeat.custom.kept')} <code>${repeat.text}</code></p>` : nothing}
-      ${repeat.type === 'pattern' && !this.unfinished.has('until-date') ? html`<p class="hint in-words" role="status">${repeatTexts(repeat, draft.time, t, formats).join('. ')}</p>` : nothing}
+      ${telling(repeat.type === 'pattern' && !this.unfinished.has('until-date') ? repeatTexts(repeat, draft.time, t, formats).join('. ') : nothing, { name: 'hint in-words' })}
     </fieldset>`;
   }
 
@@ -1147,7 +1147,7 @@ export class NmEventEditor extends LitElement implements Operating {
       const known = ERRORS[error.kind];
       return { message: known ?? 'event-editor.error', error, alert: true, advice: known === undefined };
     });
-    // The button lost the focus while it was disabled.
+    // What had the focus lost it while the form was inert.
     if (this.draft !== undefined) this.#focusOn = '[type="submit"]';
   }
 
@@ -1168,6 +1168,6 @@ export class NmEventEditor extends LitElement implements Operating {
   }
 
   #cancelled(): void {
-    if (this.#guard.cancel()) this.#close();
+    if (this.working === 'no' && this.#guard.cancel()) this.#close();
   }
 }

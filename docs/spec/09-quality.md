@@ -37,7 +37,12 @@
 - **Compose stack** (8.6): a deployment artefact rather than a test server, so containers are no exception to ADR 0010. CI builds it, starts it and checks it from outside with `test/compose/smoke.sh`, which also runs against a stack started by hand.
 - **End-to-end**: the application in real browsers against the server matrix, through the reference nginx configuration, with the CSP enforced (R-SEC-6). Always against the built application, never against the development server, whose injected scripts the CSP forbids. Tooling per [ADR 0010](../decisions/0010-end-to-end-test-tooling.md).
 - **Differential reference for recurrence**: for every recurring fixture, the occurrences NymphMist computes over a fixed window (start and end instants) are compared with those of an independent implementation, [recurring-ical-events](https://github.com/niccokunzmann/python-recurring-ical-events) (Python), run at test time only: `test/reference/occurrences.py` writes them to `test/fixtures/recurrence/expected.json`, with those of 600 rules drawn at random from a fixed seed; unit tests compare with that file, and the integration job of CI checks that the reference still gives it. Expectations are written by hand, citing the RFC, where the reference departs from it or does not support a rule (RSCALE, SKIP). A differential test against InfCloud was planned and dropped: R-DATA-1 to R-DATA-3 already demand more preservation than InfCloud offered.
-- **Accessibility**: automated checks (axe-core) in end-to-end tests; manual screen-reader passes (NVDA with Firefox, Orca with Firefox) before each release.
+- **Accessibility**: manual screen-reader passes (NVDA with Firefox, Orca with Firefox) before each release, and end-to-end tests (`test/e2e/accessibility.e2e.test.ts`), which go through every screen and every dialog of the application:
+  - axe-core finds nothing against WCAG 2.2 AA, in light and dark colours. It reads the document, neither uses it nor hears it; hence what follows.
+  - Every stop of the Tab key has a name, a visible focus, and is covered by nothing, wide and narrow.
+  - Nothing sticks out at 320 px, in each language, with the text spaced out (R-UX-30).
+  - The focus is where it is expected after each action (R-UX-15).
+  - What happens is said (R-UX-14). A listener put in the page keeps the changes of the live regions that a screen reader would read: neither those of a region that came with its words, nor those behind a modal dialog. These rules were taken down by listening to Orca ([M8 acceptance](../acceptance/m8.md#2-accessibility)); they are a model of one screen reader, which does not replace the manual passes.
 - **Security**: CodeQL and dependency audit in CI; hostile fixtures in unit and end-to-end tests.
 
 ## 9.4 Budgets (revisited at M3)
@@ -72,7 +77,7 @@
 - A view changes in one to ten frames of 60 Hz, the agenda of some 200 occurrences being the slowest in most runs: "without dropped frames" is not met to the letter when changing views. Nothing moves on the screen meanwhile, and about [0.1 s](https://www.nngroup.com/articles/response-times-3-important-limits/) is the limit under which a reaction feels instantaneous (Chrome's own metric calls an interaction good [below 200 ms](https://web.dev/articles/inp)); an effort is left for when someone sees a delay.
 - The application loads 102 KB of compressed JavaScript, half the budget, which a test now checks.
 
-**Measured at M8.** The first screen loads 180 KB of compressed JavaScript, of which 14 KB are the catalogue of a language other than English (R-UX-23). The worker that reads files to import, 22 KB, is loaded when the first file is chosen, and no longer counts. The margin is 10 %: the next large feature must load on demand the parts that few sessions open, the editors and the import dialog first.
+**Measured at M8.** The first screen loads 181 KB of compressed JavaScript, of which 14 KB are the catalogue of a language other than English (R-UX-23). The worker that reads files to import, 22 KB, is loaded when the first file is chosen, and no longer counts. The margin is 10 %: the next large feature must load on demand the parts that few sessions open, the editors and the import dialog first.
 
 ## 9.5 Definition of done for a slice
 

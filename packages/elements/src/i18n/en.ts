@@ -366,6 +366,7 @@ one {{Every {$minutes} minute}}
   'sync.as-of': 'What you see dates from {$time}.',
 
   'calendar.label': 'Events',
+  'calendar.side': 'Date and calendars',
   'calendar.picker': 'Choose a date',
   'calendar.untitled': 'No title',
   'calendar.all-day': 'All day',

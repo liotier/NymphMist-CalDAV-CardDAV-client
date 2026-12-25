@@ -40,7 +40,7 @@ async function screen(page: Page): Promise<Screen> {
       (text ?? '').replaceAll(String.fromCodePoint(0x2068), '').replaceAll(String.fromCodePoint(0x2069), '').trim();
     const texts = (selector: string) => [...(root?.querySelectorAll(selector) ?? [])].map((node) => clean(node.textContent));
     const anchor = root?.querySelector('nm-source-link')?.shadowRoot?.querySelector('a');
-    return { alert: texts('[role="alert"] p'), details: texts('details p, details li'), sourceLink: anchor?.href ?? null };
+    return { alert: texts('.alert p'), details: texts('details p, details li'), sourceLink: anchor?.href ?? null };
   });
 }
 
@@ -97,7 +97,7 @@ describe.each(targets)('$label', (target) => {
     ],
   ])('%s, and stops (R-SIGN-1)', async (_name, prepare, details) => {
     const { page, errors } = await openApplication(browser, applicationUrl, { prepare });
-    await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('[role="alert"]') !== null);
+    await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('.alert') !== null);
     expect(await screen(page)).toEqual({ alert: FAILED, details, sourceLink: null });
     expect(await violations(page)).toEqual([]);
     // The 404 is a resource error the browser logs; nothing else may be.

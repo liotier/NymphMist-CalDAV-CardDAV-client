@@ -377,6 +377,7 @@ one {{Nach {$file} exportiert, ohne {$count} nicht lesbaren Eintrag.}}
   'sync.as-of': 'Was Sie sehen, ist auf dem Stand von {$time}.',
 
   'calendar.label': 'Termine',
+  'calendar.side': 'Datum und Kalender',
   'calendar.picker': 'Datum wählen',
   'calendar.untitled': 'Ohne Titel',
   'calendar.all-day': 'Ganztägig',

@@ -171,6 +171,8 @@ export class NmContactView extends LitElement {
   #english: Messages | undefined;
   /** What the shown record was read for: the contact and its entity tag. */
   #readFor: string | undefined;
+  /** The name is to take the focus once the contact is read. */
+  #focusWanted = false;
 
   constructor() {
     super();
@@ -203,6 +205,19 @@ export class NmContactView extends LitElement {
     void this.#read(id, key);
   }
 
+  /** Gives the focus to the name of the contact, or to what stands for it, as soon as it is there. */
+  focusName(): void {
+    this.#focusWanted = true;
+    this.requestUpdate();
+  }
+
+  protected override updated(changed: PropertyValues<this>): void {
+    super.updated(changed);
+    if (!this.#focusWanted || this.loaded.status === 'loading') return;
+    this.#focusWanted = false;
+    this.renderRoot.querySelector<HTMLElement>('[tabindex="-1"]')?.focus();
+  }
+
   async #read(id: string, key: string): Promise<void> {
     let record: ContactRecord | undefined;
     try {
@@ -220,9 +235,9 @@ export class NmContactView extends LitElement {
       case 'none':
         return html`<p>${t.format('contact-view.empty')}</p>`;
       case 'loading':
-        return html`<p role="status">${t.format('contact-view.loading')}</p>`;
+        return html`<p>${t.format('contact-view.loading')}</p>`;
       case 'missing':
-        return html`<p>${t.format('contact-view.missing')}</p>`;
+        return html`<p tabindex="-1">${t.format('contact-view.missing')}</p>`;
       case 'loaded':
         return this.#renderRecord(t, this.loaded.record);
     }
@@ -244,7 +259,7 @@ export class NmContactView extends LitElement {
     const contact = record.contact;
     if (contact === undefined) {
       return html`<article>
-        <p role="alert">${t.format('contact-view.unreadable')}</p>
+        <p tabindex="-1">${t.format('contact-view.unreadable')}</p>
         ${bookLine}
       </article>`;
     }
@@ -262,7 +277,7 @@ export class NmContactView extends LitElement {
     return html`<article aria-labelledby="name">
       <header class=${contact.photos[0]?.kind === 'inline' ? 'with-photo' : ''}>
         ${this.#photo(t, contact.photos[0], name)}
-        <h2 id="name">${name}</h2>
+        <h2 id="name" tabindex="-1">${name}</h2>
         ${this.#identity(t, contact)} ${bookLine}
       </header>
       ${sections}

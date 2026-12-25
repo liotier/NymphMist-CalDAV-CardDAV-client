@@ -104,7 +104,7 @@ describe.each(targets)('$label, open mode (7.2, 8.3)', (target) => {
     await page.waitForFunction(
       (selector) => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-sign-in')?.shadowRoot?.querySelector(selector)?.textContent.includes('https') === true,
       {},
-      '[role="alert"]',
+      '.alert',
     );
     expect(await violations(page)).toEqual([]);
     await page.close();

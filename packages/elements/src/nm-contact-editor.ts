@@ -47,6 +47,8 @@ import { formStyles } from './form-styles.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
 import { LeaveGuard } from './leave-guard.js';
+import { alerting, telling } from './live-region.js';
+import { ModalDialogs, pageBack } from './modal-dialogs.js';
 import { PROGRESS_DELAY_MS } from './nm-sign-in.js';
 import { withoutChoicesOn } from './operation.js';
 import { drawRegion, encodePhoto, initialCrop, loadPicture, MAX_ZOOM, moved, workingCopy, zoomed, zoomOf, type Crop, type Size } from './photo-editing.js';
@@ -222,6 +224,7 @@ export class NmContactEditor extends LitElement {
 
   constructor() {
     super();
+    new ModalDialogs(this, '[type="submit"]');
     this.contact = undefined;
     this.collection = undefined;
     this.rows = [];
@@ -277,17 +280,14 @@ export class NmContactEditor extends LitElement {
 
   protected override updated(changed: PropertyValues<this>): void {
     super.updated(changed);
-    // Dialogs are modal (5.4): opened once rendered.
-    for (const dialog of this.renderRoot.querySelectorAll('dialog')) {
-      if (!dialog.open) dialog.showModal();
-    }
     const frame = this.renderRoot.querySelector<HTMLCanvasElement>('canvas.frame');
     if (frame !== null && this.framing !== undefined && changed.has('framing')) {
       const { x, y, side } = this.framing.crop;
       drawRegion(this.framing.source, { x, y, width: side, height: side }, frame);
     }
-    if (changed.has('phase') && this.phase.kind === 'editing' && changed.get('phase')?.kind === 'loading') {
-      this.renderRoot.querySelector<HTMLElement>('input:not([type="file"]), select, textarea')?.focus();
+    if (changed.has('phase') && changed.get('phase')?.kind === 'loading') {
+      if (this.phase.kind === 'editing') this.renderRoot.querySelector<HTMLElement>('input:not([type="file"]), select, textarea')?.focus();
+      else if (this.phase.kind === 'refused') this.renderRoot.querySelector('button')?.focus();
     }
   }
 
@@ -410,10 +410,11 @@ export class NmContactEditor extends LitElement {
       case 'idle':
         return nothing;
       case 'loading':
-        return html`<p role="status">${t.format('editor.loading')}</p>`;
-      case 'refused':
-        return html`<p role="alert">${t.format(`editor.refused.${phase.reason}`)}</p>
-          <div class="actions"><button type="button" @click=${this.#close}>${t.format('editor.cancel')}</button></div>`;
+      case 'refused': {
+        const refused = phase.kind === 'refused';
+        return html`${telling(refused ? nothing : t.format('editor.loading'))} ${alerting(refused ? t.format(`editor.refused.${phase.reason}`) : undefined)}
+          ${refused ? html`<div class="actions"><button type="button" @click=${this.#close}>${t.format('editor.cancel')}</button></div>` : nothing}`;
+      }
       default:
         return this.#form(t);
     }
@@ -427,14 +428,14 @@ export class NmContactEditor extends LitElement {
         ? t.format('editor.heading.new')
         : t.format('editor.heading.edit', { name: fn === undefined ? '' : partText(fn.item.parts, 0, ' ') || t.format('contact-list.no-name') });
     const busy = this.phase.kind === 'saving';
-    return html`<form novalidate @submit=${this.#submitted} aria-labelledby="editor-heading" aria-busy=${busy ? 'true' : 'false'}>
+    return html`<form novalidate @submit=${this.#submitted} aria-labelledby="editor-heading">
       <h2 id="editor-heading">${heading}</h2>
       ${this.#errorPanel(t)} ${editing === undefined ? this.#bookChoice(t) : nothing} ${this.#photoSection(t)} ${this.#nameSection(t)} ${this.#workSection(t)}
       ${LISTS.map(([section, legend, add, value]) => this.#listSection(t, section, legend, add, value))} ${this.#noteSection(t)}
       <div class="actions">
-        <button type="submit" ?disabled=${busy}>${t.format('editor.save')}</button>
-        <button type="button" ?disabled=${busy} @click=${this.#cancelled}>${t.format('editor.cancel')}</button>
-        ${busy && this.slow ? html`<span role="status">${t.format('editor.saving')}</span>` : nothing}
+        <button type="submit" aria-disabled=${busy ? 'true' : 'false'}>${t.format('editor.save')}</button>
+        <button type="button" aria-disabled=${busy ? 'true' : 'false'} @click=${this.#cancelled}>${t.format('editor.cancel')}</button>
+        ${telling(busy && this.slow ? t.format('editor.saving') : nothing)}
       </div>
       ${this.#dialogs(t)}
     </form>`;
@@ -442,23 +443,21 @@ export class NmContactEditor extends LitElement {
 
   #errorPanel(t: Messages) {
     const error = this.error;
-    if (error === undefined) return nothing;
     const specific: Partial<Record<string, MessageKey>> = {
       'too-large': 'editor.error.too-large',
       'precondition-failed': 'editor.error.changing',
       forbidden: 'editor.error.forbidden',
       unauthorized: 'editor.error.unauthorized',
     };
+    if (error === undefined) return alerting(undefined);
     const key = specific[error.kind];
     const diagnosis = diagnose(error);
-    return html`<div role="alert">
-      <p>${t.format('editor.error')} ${t.format(key ?? diagnosis.message)}</p>
-      ${key === undefined ? html`<p>${t.format(diagnosis.advice)}</p>` : nothing}
+    return html`${alerting(html`<p>${t.format('editor.error')} ${t.format(key ?? diagnosis.message)}</p>
+        ${key === undefined ? html`<p>${t.format(diagnosis.advice)}</p>` : nothing}`)}
       <details>
         <summary>${t.format('common.details')}</summary>
         ${technicalDetail(error, t).map((line) => html`<p>${line}</p>`)}
-      </details>
-    </div>`;
+      </details>`;
   }
 
   #bookChoice(t: Messages) {
@@ -545,7 +544,7 @@ export class NmContactEditor extends LitElement {
               ${t.format('editor.photo.remove')}
             </button>`}
       </div>
-      ${this.unreadable ? html`<p role="alert">${t.format('editor.photo.unreadable')}</p>` : nothing}
+      ${alerting(this.unreadable ? t.format('editor.photo.unreadable') : undefined)}
     </fieldset>`;
   }
 
@@ -1090,6 +1089,8 @@ export class NmContactEditor extends LitElement {
       this.slow = true;
     }, PROGRESS_DELAY_MS);
     try {
+      // The outcome is not read out if it comes sooner after a dialog (R-UX-14).
+      await pageBack(this);
       await task();
     } catch (error) {
       this.error = error instanceof DavError ? error : new DavError('unexpected-response', String(error), { cause: error });
@@ -1122,7 +1123,7 @@ export class NmContactEditor extends LitElement {
   }
 
   #cancelled(): void {
-    if (this.#guard.cancel()) this.#close();
+    if (this.phase.kind !== 'saving' && this.#guard.cancel()) this.#close();
   }
 
   #backToEditing(event?: Event): void {
