@@ -71,7 +71,8 @@ Each milestone is a vertical slice sized for one implementation session, two at 
 ## M8 - Daily-use polish
 
 - Preferences on the server (R-PROTO-50); interface translations seeded from InfCloud (R-UX-23); alarm notifications while open; event search; background calendars; offline reading in an open tab, signalled; open mode with CORS (7.2, 8.3); full accessibility audit.
-- **Accepted when** a manual screen-reader pass completes the core scenarios, and preferences survive a browser whose storage is wiped.
+- **Accepted when** the core scenarios can be completed by the keyboard alone, with their outcomes said (R-UX-14, R-UX-15), and preferences survive a browser whose storage is wiped.
+- The first criterion asked for "a manual screen-reader pass" until the milestone was reviewed. Nobody on the project uses a screen reader, and one who does not cannot judge what it says; the criterion is now what the project can establish: the standards, followed to the letter and checked by machine (9.3). The judgement of people who depend on it is wanted, and will come when it can. (Decided by the owner in M8.)
 
 ## M9 - Subscriptions and free/busy
 

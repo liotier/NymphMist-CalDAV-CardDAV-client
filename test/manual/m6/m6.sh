@@ -6,7 +6,9 @@
 # that ../m4/m4.sh builds and runs, with the account alice; it needs Docker
 # and nothing else.
 #
-#   m6.sh up [ADDRESS...]  build and start the stack, as "m4.sh up" does
+#   m6.sh up [ADDRESS...]  build and start the stack, as "m4.sh up" does;
+#                          again after "git pull", without addresses to keep
+#                          those of the last time
 #   m6.sh seed             create the calendar "M6 events" as it starts
 #   m6.sh edit STEP...     make NymphMist's edits of N1, N2, N3 or N4, and
 #                          check each
@@ -23,13 +25,16 @@ set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 stack=$here/../m4/m4.sh
+export M4_PROGRAM=m6.sh
 
 die() {
 	echo "m6.sh: $*" >&2
 	exit 2
 }
 
+# Asked for only once the stack is known to be the right one.
 password() {
+	"$stack" ready
 	if [ -z "${M4_PASSWORD:-}" ]; then
 		read -rsp 'Password of alice: ' M4_PASSWORD </dev/tty
 		echo >&2

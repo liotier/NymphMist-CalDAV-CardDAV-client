@@ -11,7 +11,10 @@
 #                          CardBook, which refuses plain HTTP, at
 #                          https://ADDRESS:8443/, with a certificate signed
 #                          by nobody; NymphMist itself is then at
-#                          https://ADDRESS:8444/, for a browser on a phone
+#                          https://ADDRESS:8444/, for a browser on a phone;
+#                          run again, after "git pull" above all, it keeps
+#                          the data, the account and, when none is given,
+#                          the addresses
 #   m4.sh seed             create the three address books as they start
 #   m4.sh edit STEP...     make NymphMist's edits of G1, G2, G3, G4 or G5,
 #                          and check each
@@ -25,6 +28,8 @@
 #   m4.sh down             stop the stack and delete everything it made
 #   m4.sh tool SCRIPT...   run a script of the folder above this one, for
 #                          the review of another milestone (../m6/m6.sh)
+#   m4.sh ready            fail, and say why, when the stack is not that of
+#                          this version of NymphMist
 #
 # The password of alice comes from M4_PASSWORD, or is asked for; it is
 # written nowhere but hashed, in deploy/compose/radicale/users.
@@ -34,7 +39,10 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-compose_dir=$(cd "$here/../../../deploy/compose" && pwd)
+root=$(cd "$here/../../.." && pwd)
+compose_dir=$root/deploy/compose
+# The script that the messages name: ../m6/m6.sh calls this one.
+program=${M4_PROGRAM:-m4.sh}
 state=${XDG_STATE_HOME:-$HOME/.local/state}/nymphmist-m4
 override=$state/compose.override.yaml
 users=$compose_dir/radicale/users
@@ -51,7 +59,7 @@ export NYMPHMIST_ADDRESS=http://localhost DAV_ADDRESS=http://:8081
 export PUBLISH_HTTP=127.0.0.1:$app_port PUBLISH_HTTPS=127.0.0.1: PUBLISH_DAV=127.0.0.1:$dav_port
 
 die() {
-	echo "m4.sh: $*" >&2
+	echo "$program: $*" >&2
 	exit 2
 }
 
@@ -64,7 +72,7 @@ docker_ready() {
 	case $problem in
 	*'permission denied'*)
 		# "id" with a name reads the user database; this shell keeps the groups it started with.
-		if id -nG "$user_name" | grep -qw docker; then
+		if [[ " $(id -nG "$user_name") " == *' docker '* ]]; then
 			die "$user_name is in the docker group, but this shell started before: run \"newgrp docker\", then this command again, or log out and back in."
 		fi
 		die "$user_name may not use Docker: run this script with \"sudo --preserve-env=M4_PASSWORD\", or join the docker group, which amounts to root."
@@ -76,8 +84,29 @@ docker_ready() {
 # A project name of its own: neither the data nor the containers of another
 # NymphMist stack on this machine are touched.
 compose() {
-	[ -f "$override" ] || die 'the stack is not set up: run "m4.sh up" first.'
 	docker compose --progress quiet --project-name nymphmist-m4 --profile tools -f "$compose_dir/compose.yaml" -f "$override" "$@"
+}
+
+# What the stack is made from, as of the last commit: Git's names for the
+# content of those folders and files. Empty where Git cannot tell.
+sources() {
+	git -C "$root" rev-parse HEAD:apps HEAD:packages HEAD:deploy HEAD:package-lock.json HEAD:test/manual/m4/m4.sh 2>/dev/null || true
+}
+
+# The stack is there, and made by this version of NymphMist: after "git
+# pull", the servers and the image that runs the scripts are still the old ones.
+ready() {
+	local now
+	[ -f "$override" ] || die "the stack is not set up: run \"$program up\" first."
+	now=$(sources)
+	if [ -n "$now" ] && [ "$now" != "$(cat "$state/sources" 2>/dev/null || true)" ]; then
+		die "the stack still runs another version of NymphMist: run \"$program up\" first, which brings it up to date and keeps its data, its account and its addresses."
+	fi
+}
+
+# The addresses of the stack that is there.
+addresses() {
+	[ ! -f "$override" ] || sed -n "s/^ *- '\(.*\):[0-9]*:8443'\$/\1/p" "$override"
 }
 
 password() {
@@ -211,14 +240,24 @@ add_user() {
 	echo "$user added to radicale/users."
 }
 
+# A server may take some seconds to answer once its container runs.
 answers() {
-	local code
-	code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$@" || true)
-	[ "$code" = 200 ]
+	local code deadline=$((SECONDS + 20))
+	while true; do
+		code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$@" || true)
+		[ "$code" != 200 ] || return 0
+		[ "$SECONDS" -lt "$deadline" ] || return 1
+		sleep 1
+	done
 }
 
 up() {
-	local address
+	local address before
+	mapfile -t before < <(addresses)
+	if [ $# -eq 0 ] && [ ${#before[@]} -gt 0 ]; then
+		set -- "${before[@]}"
+		echo "At the same addresses as before: $*"
+	fi
 	for address in "$@"; do
 		[[ $address =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ || $address =~ ^\[[0-9A-Fa-f:.]+\]$ ]] ||
 			die "\"$address\" is neither an IPv4 address nor an IPv6 address in brackets."
@@ -229,9 +268,11 @@ up() {
 	write_override "$@" >"$override"
 	password
 	add_user
+	rm -f "$state/sources"
 	echo 'Building and starting the stack; the first time takes a few minutes.'
 	compose build
 	compose up --detach --wait web radicale
+	sources >"$state/sources"
 
 	if command -v curl >/dev/null; then
 		answers "http://localhost:$app_port/" || die "NymphMist does not answer at http://localhost:$app_port/."
@@ -246,7 +287,7 @@ up() {
 	[ $# -eq 0 ] || echo "  Certificate, signed by nobody: $(openssl x509 -in "$state/tls/cert.pem" -noout -fingerprint -sha256 | sed 's/.*=/SHA-256 /')"
 	echo "  NymphMist at http://localhost:$app_port/, on this machine"
 	for address in "$@"; do echo "  NymphMist at https://$address:$app_https_port/, for a phone: its browser warns of the certificate above"; done
-	echo 'Next: m4.sh seed'
+	echo "Next: $program seed"
 }
 
 check() {
@@ -268,6 +309,7 @@ dump() {
 }
 
 down() {
+	[ -f "$override" ] || die 'there is no stack to stop.'
 	compose down --volumes --rmi local
 	case $(cat "$state/users-file" 2>/dev/null || true) in
 	created) rm -f "$users" ;;
@@ -281,8 +323,12 @@ usage='usage: m4.sh up [ADDRESS...] | seed | edit STEP... | check STEP... | cale
 command=${1:-}
 [ $# -gt 0 ] && shift
 case $command in
-up | seed | edit | check | calendars | show | dump | down | tool) docker_ready ;;
+up | seed | edit | check | calendars | show | dump | down | tool | ready) docker_ready ;;
 *) die "$usage" ;;
+esac
+case $command in
+up | down) ;;
+*) ready ;;
 esac
 case $command in
 up) up "$@" ;;
@@ -311,9 +357,9 @@ calendars) tool m4/calendars.ts ;;
 show) tool m4/m4.ts show ;;
 dump) dump ;;
 down) down ;;
+ready) ;;
 tool)
 	[ $# -gt 0 ] || die "$usage"
-	[ -f "$override" ] || die 'the stack is not set up: run "up" first.'
 	write_log
 	tool "$@"
 	;;

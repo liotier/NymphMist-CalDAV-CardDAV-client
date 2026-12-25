@@ -446,6 +446,10 @@ async function check(id: string): Promise<boolean> {
   const { step: previous, state: former } = JSON.parse(saved) as { step: string; state: Snapshot };
   const monday = Temporal.PlainDate.from((await readFile(join(STATE, 'm6-monday'), 'utf8')).trim());
   const state = await snapshot();
+  if (previous === id && JSON.stringify(state) === JSON.stringify(former)) {
+    console.log(`${step.title}.\n  => ${id}: it had passed already, and nothing has changed on the server since.`);
+    return true;
+  }
   const results = step.results(new World(state, former, monday));
   console.log(`${step.title}.`);
   console.log(`Compared with what "m6.sh ${previous === 'seed' ? 'seed' : `check ${previous}`}" saw.`);
