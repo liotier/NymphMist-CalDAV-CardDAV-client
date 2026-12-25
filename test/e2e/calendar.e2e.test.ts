@@ -594,7 +594,8 @@ describe.each(targets)('$label', (target) => {
 
     it('shows the month within the budget, again from the cache after a reload, and changes views at once', async () => {
       const { page, errors } = await openApplication(context, applicationUrl, { prepare: prepare(methods) });
-      await page.setViewport({ width: 1280, height: 820 });
+      // High enough for two events a day under a toolbar of two lines, which a wide font makes, and a reminder.
+      await page.setViewport({ width: 1280, height: 900 });
       const shown = async () => {
         await page.waitForSelector(`${CALENDAR}calendar-weeks >>> .entry`);
       };
