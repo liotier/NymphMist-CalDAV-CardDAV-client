@@ -91,7 +91,7 @@ export class CalendarWeeks extends CalendarGrid {
         justify-content: end;
         padding-inline-end: 0.125rem;
       }
-      .other .day {
+      .other .day:not([aria-current]) {
         color: color-mix(in srgb, CanvasText 65%, Canvas);
       }
       [aria-selected='true'] {

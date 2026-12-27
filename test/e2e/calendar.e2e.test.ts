@@ -506,25 +506,27 @@ describe.each(targets)('$label', (target) => {
     expect(errors).toEqual([]);
   });
 
-  it('fits 360 px, with the agenda first and the date picker on demand (R-UX-30), and passes axe-core in every view (R-UX-10)', async () => {
+  it('passes axe-core in every view (R-UX-10)', async () => {
     const { page } = await start();
     await goTo(page, '2026-12-16');
     for (const view of ['month', 'week', 'agenda']) {
       await press(page, `.view-${view}`);
       expect(await accessibilityProblems(page)).toEqual([]);
     }
-    await context.close();
-    context = await browser.createBrowserContext();
-    const narrow = await start();
-    await narrow.page.setViewport({ width: 360, height: 740 });
-    await narrow.page.waitForSelector(`${CALENDAR}.view-agenda[aria-pressed="true"]`);
-    await goTo(narrow.page, '2026-12-16');
-    expect(await narrow.page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-    await press(narrow.page, '.choose-date');
-    await press(narrow.page, 'calendar-picker >>> [data-day="2026-12-20"]');
-    await expect.poll(async () => title(narrow.page)).toContain('December 20, 2026');
-    expect(await narrow.page.$(`${CALENDAR}#picker:popover-open`)).toBeNull();
-    expect(await accessibilityProblems(narrow.page)).toEqual([]);
+  });
+
+  it('fits 360 px, with the agenda first until the user chooses, and the date picker on demand (R-UX-30)', async () => {
+    const { page } = await start();
+    await page.waitForSelector(`${CALENDAR}.view-month[aria-pressed="true"]`);
+    await page.setViewport({ width: 360, height: 740 });
+    await page.waitForSelector(`${CALENDAR}.view-agenda[aria-pressed="true"]`);
+    await goTo(page, '2026-12-16');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    await press(page, '.choose-date');
+    await press(page, 'calendar-picker >>> [data-day="2026-12-20"]');
+    await expect.poll(async () => title(page)).toContain('December 20, 2026');
+    expect(await page.$(`${CALENDAR}#picker:popover-open`)).toBeNull();
+    expect(await accessibilityProblems(page)).toEqual([]);
   });
 
   it('goes from the calendar to the contacts and back by the address, and finds the same days again (R-EMB-4)', async () => {

@@ -121,6 +121,23 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
     await page.close();
   });
 
+  it('keeps today legible among the days of a neighbouring month, whatever the date (R-UX-10)', async () => {
+    const page = await open('view=month&day=2027-03-04');
+    const shown = await page.evaluate(async () => {
+      const view = document.querySelector<HTMLElement & { from: Temporal.PlainDate; month: Temporal.PlainYearMonth; updateComplete: Promise<boolean> }>('.view');
+      if (view === null) throw new Error('No view.');
+      const today = Temporal.Now.plainDateISO();
+      view.from = today.subtract({ days: today.dayOfWeek - 1 });
+      view.month = today.add({ months: 1 }).toPlainYearMonth();
+      await view.updateComplete;
+      const day = view.shadowRoot?.querySelector('.day[aria-current="date"]');
+      return { today: day !== null && day !== undefined, neighbour: day?.closest('.other') != null };
+    });
+    expect(shown).toEqual({ today: true, neighbour: true });
+    expect(await accessibilityProblems(page)).toEqual([]);
+    await page.close();
+  });
+
   it('moves in a month with the keyboard, and follows it to the next one (R-UX-10)', async () => {
     const page = await open('view=month&day=2027-03-04');
     expect(await enter(page)).toBe('2027-03-04');

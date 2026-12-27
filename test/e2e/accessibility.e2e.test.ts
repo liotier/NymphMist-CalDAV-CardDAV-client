@@ -6,7 +6,7 @@
 // is said without being asked. What a screen reader makes of it is heard, not
 // tested: docs/acceptance/m8.md.
 //
-// The account "gina" gets fresh collections first.
+// The account "hedy" gets fresh collections first.
 
 import { fileURLToPath } from 'node:url';
 import type { Browser, BrowserContext, KeyInput, Page } from 'puppeteer-core';
@@ -22,9 +22,9 @@ import { applicationUrl, outcome, prepare, submitForm, type Interception } from 
 
 const targets = await browserTargets();
 const server = referenceServer();
-const gina = (() => {
-  const found = server.accounts.find((a) => a.user === 'gina');
-  if (found === undefined) throw new Error('No account gina.');
+const hedy = (() => {
+  const found = server.accounts.find((a) => a.user === 'hedy');
+  if (found === undefined) throw new Error('No account hedy.');
   return found;
 })();
 
@@ -44,11 +44,11 @@ const TWO_CARDS = fileURLToPath(new URL('../fixtures/corpus/two-vcards.vcf', imp
 const DAY = '2026-12-18';
 
 async function reset(): Promise<void> {
-  for (const url of [`${gina.calendarHome}work/`, `${gina.calendarHome}home/`, `${gina.addressbookHome}friends/`, `${gina.addressbookHome}family/`].map((path) => `${server.origin}${path}`)) {
+  for (const url of [`${hedy.calendarHome}work/`, `${hedy.calendarHome}home/`, `${hedy.addressbookHome}friends/`, `${hedy.addressbookHome}family/`].map((path) => `${server.origin}${path}`)) {
     // Radicale 3.9 answers 500, not 404, to the DELETE of a collection that does not exist: look first.
-    if ((await dav(url, { method: 'PROPFIND', credentials: gina, headers: { Depth: '0' } })).status !== 404) await dav(url, { method: 'DELETE', credentials: gina });
+    if ((await dav(url, { method: 'PROPFIND', credentials: hedy, headers: { Depth: '0' } })).status !== 404) await dav(url, { method: 'DELETE', credentials: hedy });
   }
-  await seedAccount({ origin: server.origin, calendarHome: gina.calendarHome, addressbookHome: gina.addressbookHome, credentials: gina }, [
+  await seedAccount({ origin: server.origin, calendarHome: hedy.calendarHome, addressbookHome: hedy.addressbookHome, credentials: hedy }, [
     { name: 'work', kind: 'calendar', displayName: 'Work', color: '#1565C0', components: ['VEVENT', 'VTODO'], items: ['event-single.ics', 'event-recurring.ics', 'task-in-mixed-calendar.ics'] },
     { name: 'home', kind: 'calendar', displayName: 'Home', color: '#2E7D32', components: ['VEVENT'], items: [] },
     { name: 'friends', kind: 'addressbook', displayName: 'Friends', items: ['contact-v3.vcf', '../corpus/vcard4-group.vcf'] },
@@ -188,7 +188,7 @@ describe.each(targets)('$label', (target) => {
   }
 
   async function signIn(page: Page): Promise<void> {
-    await submitForm(page, { username: gina.user, password: gina.password });
+    await submitForm(page, { username: hedy.user, password: hedy.password });
     await outcome(page);
     await refreshed(page);
   }
@@ -205,7 +205,7 @@ describe.each(targets)('$label', (target) => {
 
   it('finds nothing against WCAG 2.2 AA on any screen (R-UX-10)', async () => {
     const { page, errors } = await opened();
-    await submitForm(page, { username: gina.user, password: 'wrong' });
+    await submitForm(page, { username: hedy.user, password: 'wrong' });
     await outcome(page);
     expect(await accessibilityProblems(page)).toEqual([]);
     await signIn(page);
@@ -281,7 +281,7 @@ describe.each(targets)('$label', (target) => {
     // Nothing is wrong with a field that nobody has filled in yet, although it is required.
     expect(await page.$$eval(`${SHELL}nm-sign-in >>> input`, (fields) => fields.map((input) => input.getAttribute('aria-invalid')).filter((value) => value !== null))).toEqual(['false', 'false']);
     await page.focus(`${SHELL}nm-sign-in >>> input[name="username"]`);
-    await page.keyboard.type(gina.user);
+    await page.keyboard.type(hedy.user);
     await press(page, 'Tab');
     await page.keyboard.type('wrong');
     await press(page, 'Enter');
@@ -289,7 +289,7 @@ describe.each(targets)('$label', (target) => {
     await focusOn(page, 'Password');
     expect(await page.$eval(`${SHELL}nm-sign-in >>> input[name="password"]`, (input) => input.getAttribute('aria-invalid'))).toBe('true');
     await page.$eval(`${SHELL}nm-sign-in >>> input[name="password"]`, (input) => { input.select(); });
-    await page.keyboard.type(gina.password);
+    await page.keyboard.type(hedy.password);
     await press(page, 'Enter');
     await focusOn(page, 'Calendar');
     expect(await page.title()).toBe('Calendar - NymphMist');
@@ -305,7 +305,7 @@ describe.each(targets)('$label', (target) => {
     await heard(page, 'User name or password incorrect.');
     answers.refuse = false;
     await page.$eval(`${SHELL}nm-sign-in[reauthenticate] >>> input[name="password"]`, (input) => { input.select(); });
-    await page.keyboard.type(gina.password);
+    await page.keyboard.type(hedy.password);
     await press(page, 'Enter');
     await gone(page, `${SHELL}dialog[open]`);
     await focusOn(page, 'Refresh');
