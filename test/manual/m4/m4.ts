@@ -333,11 +333,12 @@ async function readLog(config: Settings): Promise<Write[]> {
 // Commands.
 
 async function seed(config: Settings): Promise<void> {
-  // A new start: what earlier checks saw no longer applies. The folder
-  // itself may be a mount point, which stays.
+  // A new start: what earlier checks saw no longer applies, but for those
+  // of the calendars, which are another review (../m6). The folder itself
+  // may be a mount point, which stays.
   const folder = stateFolder(config);
   await mkdir(folder, { recursive: true });
-  for (const file of await readdir(folder)) if (file.endsWith('.json')) await rm(join(folder, file));
+  for (const file of await readdir(folder)) if (file.endsWith('.json') && !file.startsWith('m6-')) await rm(join(folder, file));
   for (const key of BOOK_KEYS) {
     const book = BOOKS[key];
     const url = bookUrl(config, key);

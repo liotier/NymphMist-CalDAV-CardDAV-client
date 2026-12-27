@@ -29,11 +29,16 @@ set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 stack=$here/../m4/m4.sh
-export M4_PROGRAM=m6.sh
+# The messages name it as it was typed, so that what they say can be typed too.
+export M4_PROGRAM=$0
 
 die() {
 	echo "m6.sh: $*" >&2
 	exit 2
+}
+
+tool() {
+	"$stack" tool --env "M4_PROGRAM=$0" "$@"
 }
 
 # Asked for only once the stack is known to be the right one.
@@ -49,8 +54,8 @@ password() {
 
 check() {
 	local status=0
-	"$stack" tool m6/m6.ts check "$1" || status=$?
-	if [ "$status" -lt 2 ]; then "$stack" tool m6/nymphmist.ts read "$1" || status=$?; fi
+	tool m6/m6.ts check "$1" || status=$?
+	if [ "$status" -lt 2 ]; then tool m6/nymphmist.ts read "$1" || status=$?; fi
 	return "$status"
 }
 
@@ -61,7 +66,7 @@ case $command in
 up | down | status) exec "$stack" "$command" "$@" ;;
 seed)
 	password
-	"$stack" tool m6/m6.ts seed
+	tool m6/m6.ts seed
 	;;
 edit)
 	[ $# -gt 0 ] || die "$usage"
@@ -69,12 +74,12 @@ edit)
 	# Stops at the first failure: each step starts from the previous one's result.
 	for step in "$@"; do
 		echo
-		"$stack" tool m6/nymphmist.ts edit "${step^^}"
+		tool m6/nymphmist.ts edit "${step^^}"
 		check "${step^^}"
 	done
 	# After NymphMist's edits, the turn of the phone.
 	case " ${*^^} " in *' N3 '*) set -- "$@" A ;; esac
-	"$stack" tool m6/m6.ts steps "${@^^}"
+	tool m6/m6.ts steps "${@^^}"
 	;;
 check)
 	[ $# -gt 0 ] || die "$usage"
@@ -88,17 +93,17 @@ check)
 	;;
 steps)
 	password
-	"$stack" tool m6/m6.ts steps "${@^^}"
+	tool m6/m6.ts steps "${@^^}"
 	;;
 show)
 	password
-	"$stack" tool m6/nymphmist.ts show "$@"
+	tool m6/nymphmist.ts show "$@"
 	;;
 dump)
 	password
 	folder=$PWD/m6-dump-$(date +%Y%m%d-%H%M%S)
 	mkdir "$folder"
-	"$stack" tool --volume "$folder:/out" m6/m6.ts dump /out
+	tool --volume "$folder:/out" m6/m6.ts dump /out
 	echo "The stored events are in $folder, one folder per calendar."
 	;;
 *) die "$usage" ;;

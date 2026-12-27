@@ -26,6 +26,8 @@ const PARIS = 'Europe/Paris';
 const EVENTS = 'M6 events';
 const CREATED = 'M6 created';
 const STATE = process.env['M4_STATE'] ?? '/state';
+/** The command that ran this script, as the user typed it, for the messages that name the next one. */
+const COMMAND = process.env['M4_PROGRAM'] ?? 'm6.sh';
 const user = process.env['M4_USER'] ?? 'alice';
 const root = new URL(process.env['M4_HOME'] ?? `http://radicale:5232/${user}/`);
 
@@ -215,7 +217,8 @@ async function seed(): Promise<void> {
   ${day(3)}, 14:00: Dentist
   ${day(4)}, 07:30: Swimming, six times
   TASK: buy paper, which no calendar of events may show, nor NymphMist write
-Next: m6.sh edit N1 N2 N3; "m6.sh steps" gives every step with its dates.`);
+Next: ${COMMAND} edit N1 N2 N3
+"${COMMAND} steps" gives every step with its dates.`);
 }
 
 // ---------------------------------------------------------------------------
@@ -255,6 +258,15 @@ class World {
     return others.length > 0 ? undefined : found;
   }
 
+  /** Why no series bears a title: a client may have given it to one occurrence only. */
+  missing(title: string): string {
+    const apart = this.now.find((item) => !masterOf(item) && textOf(item, 'SUMMARY') === title);
+    if (apart === undefined) return `no event is named "${title}", or several are`;
+    const [original = ''] = moments(apart.lines.find((line) => nameOf(line) === 'RECURRENCE-ID') ?? '');
+    const date = original.endsWith('Z') ? say(Temporal.Instant.from(original).toZonedDateTimeISO(PARIS).toPlainDate()) : original;
+    return `only the occurrence of ${date} is named "${title}": the title is to be changed for all occurrences`;
+  }
+
   /** The occurrence that a resource gives apart, by the start it had. */
   override(title: string, original: string): Item | undefined {
     const resource = this.master(title)?.resource;
@@ -270,7 +282,7 @@ class World {
 
   /** The event with these values and no others of the same name; dates are given with their parameters. */
   event(title: string, wanted: Readonly<Record<string, string>>, item = this.master(title)): Result {
-    if (item === undefined) return { ok: false, text: `"${title}" is not there, or several times` };
+    if (item === undefined) return { ok: false, text: this.missing(title) };
     const wrong = Object.entries(wanted).filter(([name, value]) => !item.lines.some((line) => nameOf(line) === name && line.slice(name.length).replace(/^:/u, '') === value));
     const say = Object.entries(wanted).map(([name, value]) => `${name}${/^[;:]/u.test(value) ? '' : ' '}${value}`).join(', ');
     return wrong.length === 0
@@ -295,8 +307,9 @@ class World {
   /** An occurrence deleted: excluded from the series, or cancelled on its own, as clients differ. */
   without(title: string, original: string): Result {
     const item = this.master(title);
+    if (item === undefined) return { ok: false, text: this.missing(title) };
     const [moment = ''] = moments(`;TZID=${PARIS}:${original}`);
-    const excluded = item?.lines.some((line) => nameOf(line) === 'EXDATE' && moments(line).includes(moment)) === true;
+    const excluded = item.lines.some((line) => nameOf(line) === 'EXDATE' && moments(line).includes(moment));
     const cancelled = this.override(title, original);
     const apart = cancelled !== undefined && valueOf(cancelled, 'STATUS') === 'CANCELLED';
     return { ok: excluded || apart, text: `"${title}" of ${original} is ${excluded ? 'excluded (EXDATE)' : apart ? 'cancelled on its own (STATUS)' : 'still there'}` };
@@ -386,23 +399,23 @@ const GUIDE: Readonly<Record<string, { readonly who: string; readonly lines: (da
     ],
   },
   A: {
-    who: 'On the phone, for "only this event" each time, then synchronise, then "m6.sh check A"',
+    who: 'On the phone, for "only this event" each time, then synchronise, then "COMMAND check A"',
     lines: (day) => [
       `${day(2)}: move the "Stand-up" of 09:30 to 11:00, until 11:15`,
-      `${day(3)}: delete the "Stand-up" of 09:30`,
+      `${day(3)}: delete the "Stand-up" of 09:30; then empty the trash of the calendar application, if it has one: until then, some do not tell the server`,
       `${day(0)}: rename "Call with New York", at 15:00, to "Call with Boston"`,
     ],
   },
   T: {
-    who: 'In Thunderbird (optional), then synchronise, then "m6.sh check T"',
+    who: 'In Thunderbird (optional), then synchronise, then "COMMAND check T"',
     lines: (day) => [
-      `${day(9)}: drag the "Stand-up" of 09:30 to 11:00, this occurrence only`,
-      `${day(10)}: delete the "Stand-up" of 09:30, this occurrence only`,
-      `${day(4)}: rename "Swimming", at 07:30, to "Swimming lesson", for all occurrences`,
+      `${day(9)}: drag the "Stand-up" of 09:30 to 11:00`,
+      `${day(10)}: delete the "Stand-up" of 09:30: "Delete only this occurrence"`,
+      `${day(4)}: open "Swimming", at 07:30, with "Edit all occurrences", and rename it to "Swimming lesson"`,
     ],
   },
   N4: {
-    who: 'Look in the other clients, after "m6.sh edit N4"',
+    who: 'Look in the other clients, after "COMMAND edit N4"',
     lines: (day) => [
       `Monday to Friday, from ${day(0)} to ${day(25)}: every stand-up is a "Daily stand-up", at 09:30`,
       `${day(2)}, moved on the phone, and ${day(9)}, if moved in Thunderbird: at 11:00 still`,
@@ -413,7 +426,7 @@ const GUIDE: Readonly<Record<string, { readonly who: string; readonly lines: (da
 function guide(id: string, monday: Temporal.PlainDate): string {
   const found = GUIDE[id];
   if (found === undefined) throw new Error(`No step "${id}"; the steps are ${Object.keys(GUIDE).join(', ')}.`);
-  return [`${found.who}:`, ...found.lines((offset) => say(monday.add({ days: offset })), monday).map((line) => `  - ${line}`)].join('\n');
+  return [`${found.who.replace('COMMAND', COMMAND)}:`, ...found.lines((offset) => say(monday.add({ days: offset })), monday).map((line) => `  - ${line}`)].join('\n');
 }
 
 const STEPS: Readonly<Record<string, Step>> = {
@@ -506,14 +519,14 @@ const STEPS: Readonly<Record<string, Step>> = {
 };
 
 async function firstMonday(): Promise<Temporal.PlainDate> {
-  const saved = await readFile(join(STATE, 'm6-monday'), 'utf8').catch(() => Promise.reject(new Error('There is no review yet: run "m6.sh seed" first.')));
+  const saved = await readFile(join(STATE, 'm6-monday'), 'utf8').catch(() => Promise.reject(new Error(`There is no review yet: run "${COMMAND} seed" first.`)));
   return Temporal.PlainDate.from(saved.trim());
 }
 
 async function check(id: string): Promise<boolean> {
   const step = STEPS[id];
   if (step === undefined) throw new Error(`No step "${id}"; the steps are ${Object.keys(STEPS).join(', ')}.`);
-  const saved = await readFile(join(STATE, 'm6-snapshot.json'), 'utf8').catch(() => Promise.reject(new Error('There is no review yet: run "m6.sh seed" first.')));
+  const saved = await readFile(join(STATE, 'm6-snapshot.json'), 'utf8').catch(() => Promise.reject(new Error(`There is no review yet: run "${COMMAND} seed" first.`)));
   const { step: previous, state: former } = JSON.parse(saved) as { step: string; state: Snapshot };
   const monday = await firstMonday();
   const state = await snapshot();
@@ -523,12 +536,12 @@ async function check(id: string): Promise<boolean> {
   }
   const results = step.results(new World(state, former, monday));
   console.log(`${step.title}.`);
-  console.log(`Compared with what "m6.sh ${previous === 'seed' ? 'seed' : `check ${previous}`}" saw.`);
+  console.log(`Compared with what "${COMMAND} ${previous === 'seed' ? 'seed' : `check ${previous}`}" saw.`);
   for (const { ok, text } of results) console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${text}`);
   const failed = results.filter(({ ok }) => !ok).length;
   if (failed > 0) {
     // What was seen stays: once the edit is complete, the same check runs again.
-    console.log(`  => ${id}: ${String(failed)} check${failed === 1 ? '' : 's'} failed. If the client has not synchronised yet, or an edit was forgotten, do that and check again; else record "Fail" with the lines above, and save the events with "m6.sh dump".`);
+    console.log(`  => ${id}: ${String(failed)} check${failed === 1 ? '' : 's'} failed. If the client has not synchronised yet, or an edit was forgotten, do that and check again; else record "Fail" with the lines above, and save the events with "${COMMAND} dump".`);
     return false;
   }
   await writeFile(join(STATE, 'm6-snapshot.json'), JSON.stringify({ step: id, state }));

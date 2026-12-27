@@ -42,7 +42,7 @@ async function readMonday(): Promise<Temporal.PlainDate> {
   try {
     return Temporal.PlainDate.from((await readFile(join(process.env['M4_STATE'] ?? '/state', 'm6-monday'), 'utf8')).trim());
   } catch {
-    throw new Error('there is no review yet: run "m6.sh seed" first.');
+    throw new Error(`there is no review yet: run "${process.env['M4_PROGRAM'] ?? 'm6.sh'} seed" first.`);
   }
 }
 /** A day of the review: 0 for its first Monday. */
