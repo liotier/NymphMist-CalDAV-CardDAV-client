@@ -16,6 +16,8 @@
 #                          check each
 #   m6.sh check STEP...    check the server after each STEP: N1 to N4, and A
 #                          or T, the edits made on Android or in Thunderbird
+#   m6.sh steps [STEP...]  what to do and what to look for at each step, with
+#                          the dates of this review; "edit" ends with it
 #   m6.sh show [WEEKS]     what NymphMist lists from the first week of the
 #                          review on, two weeks by default
 #   m6.sh dump             save the stored events in a new folder here
@@ -52,7 +54,7 @@ check() {
 	return "$status"
 }
 
-usage='usage: m6.sh up [ADDRESS...] | status | seed | edit STEP... | check STEP... | show [WEEKS] | dump | down'
+usage='usage: m6.sh up [ADDRESS...] | status | seed | edit STEP... | check STEP... | steps [STEP...] | show [WEEKS] | dump | down'
 command=${1:-}
 [ $# -gt 0 ] && shift
 case $command in
@@ -70,6 +72,9 @@ edit)
 		"$stack" tool m6/nymphmist.ts edit "${step^^}"
 		check "${step^^}"
 	done
+	# After NymphMist's edits, the turn of the phone.
+	case " ${*^^} " in *' N3 '*) set -- "$@" A ;; esac
+	"$stack" tool m6/m6.ts steps "${@^^}"
 	;;
 check)
 	[ $# -gt 0 ] || die "$usage"
@@ -80,6 +85,10 @@ check)
 		check "${step^^}" || failed=$?
 	done
 	exit "$failed"
+	;;
+steps)
+	password
+	"$stack" tool m6/m6.ts steps "${@^^}"
 	;;
 show)
 	password

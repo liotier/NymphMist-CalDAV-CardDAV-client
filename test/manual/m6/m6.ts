@@ -12,7 +12,7 @@
 // no repetition: it reads the lines that say one. What an event then looks
 // like is seen in the clients.
 //
-// Usage: node m6.ts seed | check STEP | dump FOLDER
+// Usage: node m6.ts seed | check STEP | steps [STEP...] | dump FOLDER
 // Environment: M4_HOME (http://radicale:5232/alice/ by default), M4_USER
 // (alice), M4_PASSWORD, M4_STATE, the folder where each check keeps what it
 // saw.
@@ -208,14 +208,14 @@ async function seed(): Promise<void> {
   await mkdir(STATE, { recursive: true });
   await writeFile(join(STATE, 'm6-monday'), monday.toString());
   await writeFile(join(STATE, 'm6-snapshot.json'), JSON.stringify({ step: 'seed', state: await snapshot() }));
-  const say = (offset: number): string => monday.add({ days: offset }).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  const day: Day = (offset) => say(monday.add({ days: offset }));
   console.log(`"${EVENTS}" is created, with four events and a task, as another client writes them:
-  ${say(1)}, 10:00: Weekly meeting, eight times, reminder 15 minutes before
-  ${say(2)}, 19:30: Choir, every week
-  ${say(3)}, 14:00: Dentist
-  ${say(4)}, 07:30: Swimming, six times
+  ${day(1)}, 10:00: Weekly meeting, eight times, reminder 15 minutes before
+  ${day(2)}, 19:30: Choir, every week
+  ${day(3)}, 14:00: Dentist
+  ${day(4)}, 07:30: Swimming, six times
   TASK: buy paper, which no calendar of events may show, nor NymphMist write
-Next: m6.sh edit N1 N2 N3`);
+Next: m6.sh edit N1 N2 N3; "m6.sh steps" gives every step with its dates.`);
 }
 
 // ---------------------------------------------------------------------------
@@ -343,7 +343,77 @@ const zoned = (value: string, zone = PARIS): string => `;TZID=${zone}:${value}`;
 interface Step {
   readonly title: string;
   readonly results: (world: World) => readonly Result[];
-  readonly look?: string;
+}
+
+/** A day of the review, as `Wednesday 30 December`: 0 for its first Monday. */
+type Day = (offset: number) => string;
+const say = (date: Temporal.PlainDate): string => date.toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+
+/** The first last Friday of a month that is not before the review. */
+function lastFriday(monday: Temporal.PlainDate): Temporal.PlainDate {
+  let friday = monday.add({ days: 4 });
+  while (friday.add({ days: 7 }).month === friday.month) friday = friday.add({ days: 7 });
+  return friday;
+}
+
+/** What a person does, or looks for in the other clients once a step is made; the times are those of Paris. */
+const GUIDE: Readonly<Record<string, { readonly who: string; readonly lines: (day: Day, monday: Temporal.PlainDate) => readonly string[] }>> = {
+  N1: {
+    who: 'Look in the other clients',
+    lines: (day, monday) => [
+      `${day(0)}, 15:00 to 16:00: "Call with New York", with a reminder at 14:30`,
+      `Monday to Friday, from ${day(0)} to ${day(25)}, 09:30 to 09:45: "Stand-up", with a reminder at 09:25; none at the weekend`,
+      `${day(2)} to ${day(4)}, whole days: "Conference"`,
+      `${say(lastFriday(monday))}, 17:00 to 18:00: "Report, last Friday"; then on the last Friday of each month`,
+    ],
+  },
+  N2: {
+    who: 'Look in the other clients',
+    lines: (day) => [
+      `${day(1)}, ${day(15)} and ${day(22)}, 10:00 to 11:00: "Weekly meeting"`,
+      `${day(8)}, 11:30 to 12:30: "Weekly meeting, later", and no meeting at 10:00`,
+      `${day(29)}, ${day(36)}, ${day(43)} and ${day(50)}, 10:00 to 11:00: "Planning", in Room 2`,
+      `Every Wednesday from ${day(2)}, 19:30 to 21:30: "Choir rehearsal", at the church`,
+      `${day(4)}, ${day(11)}, ${day(25)}, ${day(32)} and ${day(39)}, 07:30 to 08:30: "Swimming"; none on ${day(18)}`,
+    ],
+  },
+  N3: {
+    who: 'Look in the other clients, "M6 created" added there',
+    lines: (day) => [
+      `${day(4)}, 16:00 to 17:30: "Dentist"; none on ${day(3)}`,
+      '"M6 created", in purple, holds the choir and nothing else; "M6 events" no longer holds it',
+      '"TASK: buy paper" nowhere among the events',
+    ],
+  },
+  A: {
+    who: 'On the phone, for "only this event" each time, then synchronise, then "m6.sh check A"',
+    lines: (day) => [
+      `${day(2)}: move the "Stand-up" of 09:30 to 11:00, until 11:15`,
+      `${day(3)}: delete the "Stand-up" of 09:30`,
+      `${day(0)}: rename "Call with New York", at 15:00, to "Call with Boston"`,
+    ],
+  },
+  T: {
+    who: 'In Thunderbird (optional), then synchronise, then "m6.sh check T"',
+    lines: (day) => [
+      `${day(9)}: drag the "Stand-up" of 09:30 to 11:00, this occurrence only`,
+      `${day(10)}: delete the "Stand-up" of 09:30, this occurrence only`,
+      `${day(4)}: rename "Swimming", at 07:30, to "Swimming lesson", for all occurrences`,
+    ],
+  },
+  N4: {
+    who: 'Look in the other clients, after "m6.sh edit N4"',
+    lines: (day) => [
+      `Monday to Friday, from ${day(0)} to ${day(25)}: every stand-up is a "Daily stand-up", at 09:30`,
+      `${day(2)}, moved on the phone, and ${day(9)}, if moved in Thunderbird: at 11:00 still`,
+      `${day(3)}, deleted on the phone, and ${day(10)}, if deleted in Thunderbird: none`,
+    ],
+  },
+};
+function guide(id: string, monday: Temporal.PlainDate): string {
+  const found = GUIDE[id];
+  if (found === undefined) throw new Error(`No step "${id}"; the steps are ${Object.keys(GUIDE).join(', ')}.`);
+  return [`${found.who}:`, ...found.lines((offset) => say(monday.add({ days: offset })), monday).map((line) => `  - ${line}`)].join('\n');
 }
 
 const STEPS: Readonly<Record<string, Step>> = {
@@ -357,11 +427,10 @@ const STEPS: Readonly<Record<string, Step>> = {
       w.defined('Stand-up'),
       w.reminder('Stand-up', '-PT5M'),
       w.event('Conference', { DTSTART: `;VALUE=DATE:${w.at(2, '00:00').slice(0, 8)}`, DTEND: `;VALUE=DATE:${w.at(5, '00:00').slice(0, 8)}` }),
-      w.event('Report, last Friday', { RRULE: 'FREQ=MONTHLY;BYDAY=-1FR' }),
+      w.event('Report, last Friday', { DTSTART: zoned(basic(lastFriday(w.monday).toPlainDateTime('17:00'))), RRULE: 'FREQ=MONTHLY;BYDAY=-1FR' }),
       w.written(4, []),
       w.task(),
     ],
-    look: 'the call at 15:00 in Paris, with its reminder; the stand-up from Monday to Friday for four weeks; the conference from Wednesday to Friday.',
   },
   N2: {
     title: "N2, NymphMist changes another client's events",
@@ -378,7 +447,6 @@ const STEPS: Readonly<Record<string, Step>> = {
       w.written(1, ['m6-choir', 'm6-swimming', 'm6-weekly']),
       w.task(),
     ],
-    look: 'the second weekly meeting at 11:30 under its own title; "Planning" from the fifth on; the choir at the church; no swimming on the third Friday.',
   },
   N3: {
     title: 'N3, NymphMist drags an event, creates a calendar and moves a series there',
@@ -395,7 +463,6 @@ const STEPS: Readonly<Record<string, Step>> = {
         w.task(),
       ];
     },
-    look: 'the dentist on Friday from 16:00 to 17:30; a purple calendar "M6 created", which holds the choir and nothing else.',
   },
   A: {
     title: "A, on Android: a stand-up moved and one deleted, and the call's title changed",
@@ -435,16 +502,20 @@ const STEPS: Readonly<Record<string, Step>> = {
         w.task(),
       ];
     },
-    look: 'every stand-up under its new title, those moved to 11:00 included.',
   },
 };
+
+async function firstMonday(): Promise<Temporal.PlainDate> {
+  const saved = await readFile(join(STATE, 'm6-monday'), 'utf8').catch(() => Promise.reject(new Error('There is no review yet: run "m6.sh seed" first.')));
+  return Temporal.PlainDate.from(saved.trim());
+}
 
 async function check(id: string): Promise<boolean> {
   const step = STEPS[id];
   if (step === undefined) throw new Error(`No step "${id}"; the steps are ${Object.keys(STEPS).join(', ')}.`);
   const saved = await readFile(join(STATE, 'm6-snapshot.json'), 'utf8').catch(() => Promise.reject(new Error('There is no review yet: run "m6.sh seed" first.')));
   const { step: previous, state: former } = JSON.parse(saved) as { step: string; state: Snapshot };
-  const monday = Temporal.PlainDate.from((await readFile(join(STATE, 'm6-monday'), 'utf8')).trim());
+  const monday = await firstMonday();
   const state = await snapshot();
   if (previous === id && JSON.stringify(state) === JSON.stringify(former)) {
     console.log(`${step.title}.\n  => ${id}: it had passed already, and nothing has changed on the server since.`);
@@ -461,7 +532,7 @@ async function check(id: string): Promise<boolean> {
     return false;
   }
   await writeFile(join(STATE, 'm6-snapshot.json'), JSON.stringify({ step: id, state }));
-  console.log(`  => ${id}: the server holds what it should.${step.look === undefined ? '' : `\n  Now look in the other clients: ${step.look}`}`);
+  console.log(`  => ${id}: the server holds what it should.`);
   return true;
 }
 
@@ -477,8 +548,12 @@ try {
   const [command, argument] = process.argv.slice(2);
   if (command === 'seed') await seed();
   else if (command === 'check' && argument !== undefined) process.exitCode = (await check(argument)) ? 0 : 1;
-  else if (command === 'dump' && argument !== undefined) await dump(argument);
-  else throw new Error('Usage: node m6.ts seed | check STEP | dump FOLDER');
+  else if (command === 'steps') {
+    const monday = await firstMonday();
+    const [, , , ...chosen] = process.argv;
+    for (const id of chosen.length > 0 ? chosen : Object.keys(GUIDE)) console.log(`\n${id}. ${guide(id, monday)}`);
+  } else if (command === 'dump' && argument !== undefined) await dump(argument);
+  else throw new Error('Usage: node m6.ts seed | check STEP | steps [STEP...] | dump FOLDER');
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = 2;
