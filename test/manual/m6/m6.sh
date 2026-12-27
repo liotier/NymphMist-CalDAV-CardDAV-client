@@ -9,6 +9,8 @@
 #   m6.sh up [ADDRESS...]  build and start the stack, as "m4.sh up" does;
 #                          again after "git pull", without addresses to keep
 #                          those of the last time
+#   m6.sh status           say what runs, at which addresses it answers, and
+#                          who last asked Radicale for something
 #   m6.sh seed             create the calendar "M6 events" as it starts
 #   m6.sh edit STEP...     make NymphMist's edits of N1, N2, N3 or N4, and
 #                          check each
@@ -50,11 +52,11 @@ check() {
 	return "$status"
 }
 
-usage='usage: m6.sh up [ADDRESS...] | seed | edit STEP... | check STEP... | show [WEEKS] | dump | down'
+usage='usage: m6.sh up [ADDRESS...] | status | seed | edit STEP... | check STEP... | show [WEEKS] | dump | down'
 command=${1:-}
 [ $# -gt 0 ] && shift
 case $command in
-up | down) exec "$stack" "$command" "$@" ;;
+up | down | status) exec "$stack" "$command" "$@" ;;
 seed)
 	password
 	"$stack" tool m6/m6.ts seed

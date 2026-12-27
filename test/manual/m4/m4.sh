@@ -15,6 +15,8 @@
 #                          run again, after "git pull" above all, it keeps
 #                          the data, the account and, when none is given,
 #                          the addresses
+#   m4.sh status           say what runs, at which addresses it answers, and
+#                          who last asked Radicale for something
 #   m4.sh seed             create the three address books as they start
 #   m4.sh edit STEP...     make NymphMist's edits of G1, G2, G3, G4 or G5,
 #                          and check each
@@ -95,11 +97,19 @@ sources() {
 
 # The stack is there, and made by this version of NymphMist: after "git
 # pull", the servers and the image that runs the scripts are still the old ones.
-ready() {
+stale() {
 	local now
-	[ -f "$override" ] || die "the stack is not set up: run \"$program up\" first."
 	now=$(sources)
-	if [ -n "$now" ] && [ "$now" != "$(cat "$state/sources" 2>/dev/null || true)" ]; then
+	[ -n "$now" ] && [ "$now" != "$(cat "$state/sources" 2>/dev/null || true)" ]
+}
+
+set_up() {
+	[ -f "$override" ] || die "the stack is not set up: run \"$program up\" first."
+}
+
+ready() {
+	set_up
+	if stale; then
 		die "the stack still runs another version of NymphMist: run \"$program up\" first, which brings it up to date and keeps its data, its account and its addresses."
 	fi
 }
@@ -107,6 +117,15 @@ ready() {
 # The addresses of the stack that is there.
 addresses() {
 	[ ! -f "$override" ] || sed -n "s/^ *- '\(.*\):[0-9]*:8443'\$/\1/p" "$override"
+}
+
+# What to do when no address was given. Those of an earlier "up" are only
+# named: where the stack listens is for a person to decide.
+alone() {
+	local former
+	former=$(sed 's/IP://g; s/,/ /g' "$state/tls/names" 2>/dev/null || true)
+	echo "Only this machine reaches the stack: a phone or another computer cannot, but through a tunnel."
+	echo "For them, give its addresses here: $program up ${former:-ADDRESS...}"
 }
 
 password() {
@@ -242,7 +261,7 @@ add_user() {
 
 # A server may take some seconds to answer once its container runs.
 answers() {
-	local code deadline=$((SECONDS + 20))
+	local code deadline=$((SECONDS + ${patience:-20}))
 	while true; do
 		code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$@" || true)
 		[ "$code" != 200 ] || return 0
@@ -287,7 +306,38 @@ up() {
 	[ $# -eq 0 ] || echo "  Certificate, signed by nobody: $(openssl x509 -in "$state/tls/cert.pem" -noout -fingerprint -sha256 | sed 's/.*=/SHA-256 /')"
 	echo "  NymphMist at http://localhost:$app_port/, on this machine"
 	for address in "$@"; do echo "  NymphMist at https://$address:$app_https_port/, for a phone: its browser warns of the certificate above"; done
+	[ $# -gt 0 ] || alone
 	echo "Next: $program seed"
+}
+
+# One line for each thing that a client may ask for; from this machine, so
+# that a firewall or the network between is not seen.
+status() {
+	local address known failed=0 patience=0
+	set_up
+	mapfile -t known < <(addresses)
+	say() {
+		local what=$1
+		shift
+		if answers "$@"; then echo "  answers         $what"; else
+			echo "  DOES NOT ANSWER $what"
+			failed=1
+		fi
+	}
+	compose ps --all --format '{{.Service}}: {{.Status}}' | sed 's/^/  /'
+	if stale; then echo "  They are of another version of NymphMist: run \"$program up\"."; fi
+	say "http://localhost:$app_port/   NymphMist" "http://localhost:$app_port/"
+	say "http://localhost:$dav_port/   Radicale" -X OPTIONS "http://localhost:$dav_port/"
+	for address in "${known[@]}"; do
+		say "http://$address:$dav_port/   Radicale (DAVx5, Thunderbird)" -X OPTIONS "http://$address:$dav_port/"
+		say "https://$address:$https_port/   Radicale (CardBook)" --cacert "$state/tls/cert.pem" -X OPTIONS "https://$address:$https_port/"
+		say "https://$address:$app_https_port/   NymphMist, for a phone" --cacert "$state/tls/cert.pem" "https://$address:$app_https_port/"
+	done
+	[ ${#known[@]} -gt 0 ] || alone
+	echo 'The last requests to Radicale, in universal time (a client missing here has not reached it):'
+	docker logs "$(compose ps -q radicale)" 2>&1 | grep -E 'request for|[Ff]ailed login' | grep -vE "using '(curl/|node)" | tail -8 |
+		sed -E 's/^\[([^]+]*) \+0000\] \[[^]]*\] \[[A-Z]*\] /  \1 /; s/ received//; s/ from [0-9a-f.:]+ \(forwarded for (.*)\) using/ from \1 using/; s/ HTTP\/[0-9.]+$//' || true
+	return "$failed"
 }
 
 check() {
@@ -319,19 +369,20 @@ down() {
 	echo "The stack, its data, its images and $user's account are gone."
 }
 
-usage='usage: m4.sh up [ADDRESS...] | seed | edit STEP... | check STEP... | calendars | show | dump | down'
+usage='usage: m4.sh up [ADDRESS...] | status | seed | edit STEP... | check STEP... | calendars | show | dump | down'
 command=${1:-}
 [ $# -gt 0 ] && shift
 case $command in
-up | seed | edit | check | calendars | show | dump | down | tool | ready) docker_ready ;;
+up | status | seed | edit | check | calendars | show | dump | down | tool | ready) docker_ready ;;
 *) die "$usage" ;;
 esac
 case $command in
-up | down) ;;
+up | down | status) ;;
 *) ready ;;
 esac
 case $command in
 up) up "$@" ;;
+status) status ;;
 seed) tool m4/m4.ts seed ;;
 edit)
 	[ $# -gt 0 ] || die "$usage"
