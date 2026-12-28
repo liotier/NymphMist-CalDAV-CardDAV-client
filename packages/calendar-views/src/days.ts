@@ -260,12 +260,16 @@ export class CalendarDays extends CalendarGrid {
     this.performUpdate();
   });
 
+  /** How far the hours were scrolled when the last frame was drawn. */
+  #top = 0;
+
   /** Scrolls to the business hours, once, when the view first has a height. */
   readonly #resized = new ResizeObserver(() => {
     const grid = this.#grid;
     if (grid === null || grid.clientHeight === 0) return;
     this.#resized.disconnect();
     grid.scrollTop = Math.max(0, this.businessHours.from - 0.5) * this.#hour;
+    this.#scrolled();
   });
 
   constructor() {
@@ -310,8 +314,8 @@ export class CalendarDays extends CalendarGrid {
     const [going] = ghost === undefined || !isLong(ghost) ? [] : layOutRow([ghost], first, this.days);
     const counts = blocks.map((column, day) => column.length + segments.filter((segment) => day >= segment.from && day <= segment.to).length);
     return html`
-      <div class=${this.gridClass} role="grid" aria-label=${this.text.calendar} @keydown=${this.#key} ${properties({ '--days': String(this.days) })}>
-        <div class="top" role="rowgroup">
+      <div class=${this.gridClass} role="grid" aria-label=${this.text.calendar} @keydown=${this.#key} @scroll=${this.#scrolled} ${properties({ '--days': String(this.days) })}>
+        <div class="top" role="rowgroup" @focusin=${this.#keepHours}>
           <div role="row">
             <span role="columnheader"><span class="hidden">${this.text.time}</span></span>
             ${dates.map(
@@ -477,6 +481,22 @@ export class CalendarDays extends CalendarGrid {
         return undefined;
     }
   }
+
+  readonly #scrolled = (): void => {
+    this.#top = this.#grid?.scrollTop ?? 0;
+  };
+
+  /** What gets the focus above the hours is in sight, wherever these are; Chromium goes back to midnight for it all the same. */
+  readonly #keepHours = (): void => {
+    const grid = this.#grid;
+    const top = this.#top;
+    const keep = () => {
+      if (grid !== null && grid.scrollTop < top) grid.scrollTop = top;
+    };
+    // It does so before the event; nothing says that it always will.
+    keep();
+    requestAnimationFrame(keep);
+  };
 
   readonly #unfold = (): void => {
     this.expanded = !this.expanded;

@@ -338,6 +338,26 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
     await page.close();
   });
 
+  it('keeps the hours where they are when a day or an entry above them gets the focus (R-UX-10)', async () => {
+    const page = await open('view=week&day=2027-03-04');
+    const top = () =>
+      page.evaluate(async () => {
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+        return document.querySelector('.view')?.shadowRoot?.querySelector('.grid')?.scrollTop;
+      });
+    await enter(page);
+    const hours = await top();
+    expect(hours).toBeGreaterThan(200);
+    await press(page, 'ArrowRight');
+    expect((await focus(page)).day).toBe('2027-03-05');
+    expect(await top()).toBe(hours);
+    await press(page, 'ArrowLeft', 'Tab');
+    expect((await focus(page)).entry).toBe('conference');
+    expect(await top()).toBe(hours);
+    await page.close();
+  });
+
   it('moves in the agenda with the arrow keys, from a single tab stop', async () => {
     const page = await open('view=agenda&day=2027-03-04');
     expect(await stops(page)).toHaveLength(1);
