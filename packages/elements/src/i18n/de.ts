@@ -13,6 +13,9 @@ import type { Translation } from './languages.js';
 export const de: Translation = {
   'common.details': 'Details',
   'common.working': 'In Arbeit…',
+  'common.undo': 'Rückgängig machen',
+  'common.undone': 'Die Änderung wurde rückgängig gemacht.',
+  'common.undo.changed': 'Inzwischen hat jemand noch etwas geändert, daher wurde nichts rückgängig gemacht.',
   'source-link.label': 'Quellcode',
 
   'shell.signed-in-as': 'Angemeldet als {$user}',

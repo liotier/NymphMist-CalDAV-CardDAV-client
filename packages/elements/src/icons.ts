@@ -23,6 +23,7 @@ const PATHS = {
   refresh: 'M13.25 8a5.25 5.25 0 1 1-1.6-3.75M12 1.75v2.75H9.25',
   reminder: 'M4 11V7a4 4 0 0 1 8 0v4l1.25 1.25H2.75zM6.75 14.25h2.5',
   search: 'M2.5 7a4.5 4.5 0 1 0 9 0 4.5 4.5 0 1 0-9 0M10.25 10.25l3.5 3.5',
+  undo: 'M5.5 2.75L2.75 5.5 5.5 8.25M2.75 5.5h7a3.5 3.5 0 0 1 0 7H5.5',
 } as const;
 
 /** Those that point along the line of text, and so the other way in a script read from right to left (R-UX-22). */

@@ -14,6 +14,9 @@
 export const en = {
   'common.details': 'Details',
   'common.working': 'Working…',
+  'common.undo': 'Undo',
+  'common.undone': 'The change was undone.',
+  'common.undo.changed': 'Someone made another change meanwhile, so nothing was undone.',
   'source-link.label': 'Source code',
 
   'shell.signed-in-as': 'Signed in as {$user}',

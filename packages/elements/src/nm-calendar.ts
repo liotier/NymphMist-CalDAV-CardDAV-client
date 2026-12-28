@@ -49,7 +49,7 @@ import { defineLater } from './later.js';
 import { Messages } from './i18n/messages.js';
 import { telling } from './live-region.js';
 import type { EventSavedDetail, EventTask, NmEventEditor } from './nm-event-editor.js';
-import { NOT_FETCHED, type Notice, noticePanel, noticeStyles, operate, type Operating } from './operation.js';
+import { NOT_FETCHED, type Notice, noticePanel, noticeStyles, operate, type Operating, UndoController } from './operation.js';
 import { SessionController } from './session-controller.js';
 import { zonesByArea } from './time-zones.js';
 
@@ -524,6 +524,9 @@ export class NmCalendar extends LitElement implements Operating {
   #lastCalendar: string | undefined;
   /** The occurrence that the editor was opened for, which gets the focus back. */
   #returnTo: string | undefined;
+  /** What the last change was made on, as it was; `undefined` for an event created. */
+  #changed: Occurrence | undefined;
+  readonly #undo = new UndoController(this, (_, undone) => this.#undone(undone));
 
   constructor() {
     super();
@@ -772,7 +775,7 @@ export class NmCalendar extends LitElement implements Operating {
             <slot name="toolbar"></slot>
           </div>
           ${timeZone === browserTimeZone() ? nothing : html`<p class="zone">${t.format('calendar.zone', { zone: timeZone })}</p>`}
-          ${noticePanel(t, this)} ${this.#unreadable(state, t)}
+          ${noticePanel(t, this, this.#undo)} ${this.#unreadable(state, t)}
           ${telling(loading ? t.format('calendar.loading') : nothing)}
           ${loading
             ? nothing
@@ -1284,16 +1287,18 @@ export class NmCalendar extends LitElement implements Operating {
     const collection = this.#usualCalendar();
     if (collection === undefined || !(await this.requestLeave())) return;
     this.#returnTo = undefined;
+    this.#changed = undefined;
     this.notice = undefined;
     this.editing = { kind: 'new', collection, time: newEventTime(day, Temporal.Now.plainDateTimeISO(timeZone), businessFrom, draftZone(timeZone)) };
   }
 
   /** Opens the editor, once the user agrees to lose the changes of the one already open. */
   async #edit(kind: 'edit' | 'copy', change: EventChange, scope: EditScope): Promise<void> {
-    const returnTo = this.opened?.id;
+    const { opened } = this;
     this.#close();
     if (!(await this.requestLeave())) return;
-    this.#returnTo = returnTo;
+    this.#returnTo = opened?.id;
+    this.#changed = opened;
     this.notice = undefined;
     if (kind === 'edit') {
       this.editing = { kind, change, scope };
@@ -1309,6 +1314,7 @@ export class NmCalendar extends LitElement implements Operating {
     const name = this.#nameOf(opened, this.#messages());
     this.#close();
     this.notice = undefined;
+    this.#changed = opened;
     await operate(this, async () => {
       const outcome = await session.deleteEvent(change, scope, change.notified?.as === 'attendee' && !reply ? { scheduleReply: false } : {});
       if (outcome.status === 'changed') {
@@ -1316,7 +1322,7 @@ export class NmCalendar extends LitElement implements Operating {
         this.notice = { message: 'event.delete.changed', alert: true };
       } else {
         const some = outcome.status === 'saved' && scope !== 'all' ? (`event.deleted.${scope}` as const) : 'event.deleted';
-        this.notice = { message: some, args: { name }, alert: false };
+        this.notice = { message: some, args: { name }, alert: false, undo: session.lastChange };
       }
     });
     await this.#focusView(opened.id);
@@ -1415,6 +1421,7 @@ export class NmCalendar extends LitElement implements Operating {
     this.#close();
     this.notice = undefined;
     this.placing = { id: occurrence.id, ...to };
+    this.#changed = occurrence;
     let { resource } = occurrence;
     let unfinished: PlaceQuestion | undefined;
     await operate(this, async () => {
@@ -1425,7 +1432,7 @@ export class NmCalendar extends LitElement implements Operating {
           resource = hrefKey(writtenUrl(written));
           const placed = change.scopes.length > 1 ? (`event.placed.${scope}` as const) : 'event.placed';
           const stale = written.status === 'stale' || outcome.written.status === 'stale';
-          this.notice = { message: stale ? 'event.saved.stale' : outcome.merged ? 'event.saved.merged' : placed, args, alert: false };
+          this.notice = { message: stale ? 'event.saved.stale' : outcome.merged ? 'event.saved.merged' : placed, args, alert: false, undo: session.lastChange };
           return;
         }
         case 'partial':
@@ -1469,6 +1476,7 @@ export class NmCalendar extends LitElement implements Operating {
       message: stale && shown ? 'event.saved.stale' : created ? (shown ? 'event.created' : 'event.created.hidden') : merged ? 'event.saved.merged' : 'event.saved',
       args: { calendar },
       alert: false,
+      undo: this.session?.lastChange,
     };
     await this.updateComplete;
     // The calendar goes where the event went, unless it is in sight.
@@ -1478,6 +1486,14 @@ export class NmCalendar extends LitElement implements Operating {
     }
     const own = this.#occurrences.filter((occurrence) => occurrence.resource === resource);
     await this.#focusView((own.find((occurrence) => occurrence.start.toPlainDate().equals(day)) ?? own[0])?.id);
+  }
+
+  /** The event is back as it was, in the place where the user changed it: the calendar goes there, unless it is in sight. */
+  async #undone(undone: boolean): Promise<void> {
+    const changed = this.#changed;
+    await this.updateComplete;
+    if (undone && changed !== undefined && !this.#occurrences.some(({ id }) => id === changed.id)) this.#go(changed.start.toPlainDate());
+    await this.#focusView(changed?.id);
   }
 
   /** The editor was left without saving. */

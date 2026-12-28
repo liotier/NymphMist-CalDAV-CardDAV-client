@@ -2,13 +2,15 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 // What the contacts and the calendar say of an operation on the server: its
-// progress after a while, and how it ended (5.4, 7.4).
+// progress after a while, how it ended (5.4, 7.4), and what takes it back
+// (R-UX-8).
 
-import { DavError } from '@nymphmist/core';
-import { css, html, nothing, type TemplateResult } from 'lit';
+import { DavError, type Session, type UndoableChange } from '@nymphmist/core';
+import { css, html, nothing, type ReactiveController, type TemplateResult } from 'lit';
 import { controlStyles } from './control-styles.js';
 import { diagnose, technicalDetail } from './diagnosis.js';
 import type { MessageKey } from './i18n/en.js';
+import { icon } from './icons.js';
 import type { MessageArguments, Messages } from './i18n/messages.js';
 import { alerting, alertStyles, telling } from './live-region.js';
 import { pageBack, type DialogHost } from './modal-dialogs.js';
@@ -22,6 +24,8 @@ export interface Notice {
   readonly alert: boolean;
   /** False when the message already says what to do about the error. */
   readonly advice?: boolean;
+  /** The change it reports, when it can be taken back (R-UX-8). */
+  readonly undo?: UndoableChange | undefined;
 }
 
 /** The code of an element that comes later could not be fetched (`defineLater`). */
@@ -61,6 +65,63 @@ export async function operate(host: Operating, task: () => Promise<void>, failed
   }
 }
 
+type UndoHost = Operating & HTMLElement & { readonly session: Session | undefined };
+
+/** What has an undo of its own, of the text typed in it. */
+const TYPED_IN = 'input:not([type="checkbox"], [type="radio"]), textarea, select, [contenteditable]';
+
+/**
+ * Takes back the change that the notice reports (R-UX-8): by the button of
+ * `noticePanel`, or by Ctrl+Z, Cmd+Z on a Mac, from anywhere in the element
+ * but a field or a dialog.
+ */
+export class UndoController implements ReactiveController {
+  readonly #host: UndoHost;
+  readonly #ended: (change: UndoableChange, undone: boolean) => void | Promise<void>;
+
+  /** @param ended gives the focus to what the user will want to go on with (R-UX-15) */
+  constructor(host: UndoHost, ended: (change: UndoableChange, undone: boolean) => void | Promise<void>) {
+    this.#host = host;
+    this.#ended = ended;
+    host.addController(this);
+  }
+
+  hostConnected(): void {
+    this.#host.addEventListener('keydown', this.#keyed);
+  }
+
+  hostDisconnected(): void {
+    this.#host.removeEventListener('keydown', this.#keyed);
+  }
+
+  readonly #keyed = (event: KeyboardEvent): void => {
+    if (event.defaultPrevented || event.altKey || event.shiftKey || event.ctrlKey === event.metaKey || event.key.toLowerCase() !== 'z') return;
+    const [target] = event.composedPath();
+    if (target instanceof Element && target.closest(`dialog, ${TYPED_IN}`) !== null) return;
+    if (this.#host.notice?.undo === undefined) return;
+    event.preventDefault();
+    void this.run();
+  };
+
+  readonly run = async (): Promise<void> => {
+    const host = this.#host;
+    const { session } = host;
+    const undo = host.notice?.undo;
+    if (session === undefined || undo === undefined || host.working !== 'no') return;
+    let undone = false;
+    await operate(
+      host,
+      async () => {
+        undone = (await session.undo(undo)) === 'undone';
+        host.notice = undone ? { message: 'common.undone', alert: false } : { message: 'common.undo.changed', alert: true };
+      },
+      // Not undone, it can still be.
+      (failure) => ({ message: diagnose(failure).message, error: failure, alert: true, undo }),
+    );
+    await this.#ended(undo, undone);
+  };
+}
+
 /** The styles of `noticePanel`. */
 export const noticeStyles = css`
   ${alertStyles}
@@ -79,10 +140,23 @@ export const noticeStyles = css`
     border: 0;
     padding: 0;
   }
+  /* What takes the change back stands on the first line of the message, which wraps beside it. */
+  .notice .outcome {
+    display: flex;
+    column-gap: 0.25rem;
+    align-items: start;
+  }
+  .notice .outcome:has(.undo) > div {
+    padding-block-start: calc((var(--_control) - 1lh) / 2);
+  }
+  .notice .undo {
+    flex: none;
+    margin-block-end: 0.5rem;
+  }
 `;
 
-/** The notice and the progress of the operation, both read out (R-UX-14), and the details of a failure. */
-export function noticePanel(t: Messages, { notice, working }: Pick<Operating, 'notice' | 'working'>): TemplateResult {
+/** The notice and the progress of the operation, both read out (R-UX-14), what takes it back, and the details of a failure. */
+export function noticePanel(t: Messages, { notice, working }: Pick<Operating, 'notice' | 'working'>, undo?: UndoController): TemplateResult {
   const { error, alert = false, advice = true } = notice ?? {};
   const text =
     notice === undefined
@@ -90,8 +164,17 @@ export function noticePanel(t: Messages, { notice, working }: Pick<Operating, 'n
       : html`<p>${t.format(notice.message, notice.args ?? {})}</p>
           ${error === undefined || !advice ? nothing : html`<p>${t.format(diagnose(error).advice)}</p>`}`;
   return html`<div class="notice" ?data-alert=${alert}>
-    ${alerting(alert ? text : undefined)}
-    ${telling(html`${alert || text === undefined ? nothing : text}${working === 'shown' ? html`<p>${t.format('common.working')}</p>` : nothing}`)}
+    <div class="outcome">
+      <div>
+        ${alerting(alert ? text : undefined)}
+        ${telling(html`${alert || text === undefined ? nothing : text}${working === 'shown' ? html`<p>${t.format('common.working')}</p>` : nothing}`)}
+      </div>
+      ${undo === undefined || notice?.undo === undefined
+        ? nothing
+        : html`<button type="button" class="undo quiet" aria-keyshortcuts="Control+Z Meta+Z" aria-disabled=${working === 'no' ? 'false' : 'true'} @click=${undo.run}>
+            ${icon('undo')}${t.format('common.undo')}
+          </button>`}
+    </div>
     ${error === undefined
       ? nothing
       : html`<details>

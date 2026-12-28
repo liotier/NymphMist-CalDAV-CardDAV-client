@@ -293,6 +293,54 @@ describe('Session.createContact and deleteContact (R-PROTO-30, R-PROTO-33, R-UX-
     expect(session.contacts?.get(ADA)?.formattedName).toBe('Ada King');
   });
 
+  it('can be taken back: a deletion, a change, a creation (R-UX-8)', async () => {
+    const { session, server, state } = await ready();
+    const taken = async () => {
+      const { lastChange } = session;
+      if (lastChange === undefined) throw new Error('Nothing to take back');
+      return session.undo(lastChange);
+    };
+    const path = '/dav/alice/contacts/ada.vcf';
+    const was = server.objects.get(path)?.text ?? '';
+    // One more revision (R-DATA-9), the rest as it was.
+    const back = was.replace('PRODID:-//Another client//EN', 'PRODID:-//NymphMist//NymphMist 1.2.0//EN').replace('END:VCARD', 'REV:20261215T100000Z\r\nEND:VCARD');
+    const first = await editing(session);
+    await session.deleteContact(first.collection, first.object);
+    expect(await taken()).toBe('undone');
+    expect(server.objects.get(path)?.text).toBe(back);
+    expect(session.contacts?.get(ADA)?.formattedName).toBe('Ada Lovelace');
+
+    const second = await editing(session);
+    await session.saveContact(CONTACTS, { base: second.object, operations: editOperations(second.items, withNote(second.items, 'Mathematician')) });
+    const { lastChange } = session;
+    if (lastChange === undefined) throw new Error('Nothing to take back');
+    state.refusePut = 507;
+    await expect(session.undo(lastChange)).rejects.toMatchObject({ status: 507 });
+    expect(server.objects.get(path)?.text).toContain('Mathematician');
+    state.refusePut = undefined;
+    expect(await session.undo(lastChange)).toBe('undone');
+    expect(server.objects.get(path)?.text).toBe(back);
+
+    const id = await session.createContact(CONTACTS, second.items);
+    expect(session.contacts?.get(id)).toBeDefined();
+    expect(await taken()).toBe('undone');
+    expect(session.contacts?.get(id)).toBeUndefined();
+    expect(server.objects.has(new URL(id, BASE).pathname)).toBe(false);
+  });
+
+  it('puts back a card that it does not write, such as a vCard 2.1, as it was (R-UX-8)', async () => {
+    const { session, server } = await ready();
+    const path = '/dav/alice/contacts/old.vcf';
+    const was = server.objects.get(path)?.text;
+    const start = await session.startChange(hrefKey(`${ORIGIN}${path}`));
+    if (start.status !== 'ready') throw new Error(start.reason);
+    await session.deleteContact(start.collection, start.object);
+    expect(server.objects.has(path)).toBe(false);
+    if (session.lastChange === undefined) throw new Error('Nothing to take back');
+    expect(await session.undo(session.lastChange)).toBe('undone');
+    expect(server.objects.get(path)?.text).toBe(was);
+  });
+
   it('writes nothing until asked', async () => {
     const { session, requests } = await ready();
     await editing(session);
