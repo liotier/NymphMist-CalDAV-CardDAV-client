@@ -239,6 +239,6 @@ export class NmSyncStatus extends LitElement {
     const state = this.#state.state;
     if (state?.status !== 'signed-in' || state.sync.running) return;
     this.asked = true;
-    void this.session?.refresh();
+    void this.session?.refresh({ asked: true });
   }
 }

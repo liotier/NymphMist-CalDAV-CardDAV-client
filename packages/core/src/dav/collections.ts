@@ -94,8 +94,13 @@ function properties(kind: CollectionKind, change: CollectionChange): XmlElementS
  * unseen (3.6). The set of components cannot be changed later (RFC 4791
  * section 5.2.3).
  */
-function creation(kind: CollectionKind, change: CollectionChange): { readonly method: string; readonly body: XmlElementSpec } {
+function creation(kind: CollectionKind, change: CollectionChange, source: URL | undefined): { readonly method: string; readonly body: XmlElementSpec } {
   const own = properties(kind, change);
+  if (source !== undefined) {
+    const type = xml(PROPERTY.resourceType, [xml(D('collection')), xml({ ns: NS.CALENDARSERVER, name: 'subscribed' })]);
+    const address = xml(PROPERTY.source, [xml(D('href'), [source.href])]);
+    return { method: 'MKCOL', body: xml(D('mkcol'), [xml(D('set'), [xml(D('prop'), [type, ...own, address])])]) };
+  }
   if (kind === 'calendar') {
     const components = xml(CAL('supported-calendar-component-set'), [xml(CAL('comp'), [], { name: 'VEVENT' })]);
     return { method: 'MKCALENDAR', body: xml(CAL('mkcalendar'), [xml(D('set'), [xml(D('prop'), [...own, components])])]) };
@@ -111,11 +116,18 @@ function creation(kind: CollectionKind, change: CollectionChange): { readonly me
  * request, and nothing is created: when a colour was asked for, the request
  * is sent again without it, and the colour then set by PROPPATCH, since a
  * server may refuse at creation a dead property that it stores afterwards
- * (Baïkal, specification 3.8). Any other answer is a failure.
+ * (Baïkal, specification 3.8). Any other answer is a failure. With a
+ * `source`, the collection is a subscription to it (R-DATA-60).
  */
-export async function createCollection(transport: DavTransport, kind: CollectionKind, url: URL, change: CollectionChange, options: RequestOptions = {}): Promise<CollectionWrite> {
+export async function createCollection(
+  transport: DavTransport,
+  kind: CollectionKind,
+  url: URL,
+  change: CollectionChange,
+  { source, ...options }: RequestOptions & { readonly source?: URL } = {},
+): Promise<CollectionWrite> {
   const send = (what: CollectionChange) => {
-    const { method, body } = creation(kind, what);
+    const { method, body } = creation(kind, what, source);
     return transport.request({ method, url, body: serialiseXml(body), ...options });
   };
   const first = await send(change);

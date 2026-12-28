@@ -17,6 +17,7 @@ import type { CollectionState, StoreChange, StoredObject, SyncStore } from './st
 /** Local values: the copy of the user's preferences, which the server keeps where it can (R-PROTO-50). */
 export interface PreferenceStore {
   preference(key: string): Promise<unknown>;
+  /** Keeps a value; `undefined` removes the one kept. */
   setPreference(key: string, value: unknown): Promise<void>;
 }
 
@@ -159,7 +160,9 @@ export class IndexedDbStore implements SyncStore, PreferenceStore {
 
   async setPreference(key: string, value: unknown): Promise<void> {
     await this.#transact([PREFERENCES], (transaction) => {
-      transaction.objectStore(PREFERENCES).put(value, key);
+      const preferences = transaction.objectStore(PREFERENCES);
+      if (value === undefined) preferences.delete(key);
+      else preferences.put(value, key);
     });
   }
 

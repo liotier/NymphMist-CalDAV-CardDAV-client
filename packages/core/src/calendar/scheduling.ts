@@ -11,15 +11,21 @@ import type { Component, Property } from '../model/content-line.js';
 import { findProperties, firstProperty, parameterValues } from '../model/edit.js';
 import { ownAttendee, roleOf } from './draft.js';
 
+/** Set in the `DAV` header by a server that sends invitations by itself (RFC 6638 section 2). */
+export const AUTO_SCHEDULE = 'calendar-auto-schedule';
+
+/** Set there by a server that keeps subscriptions as collections (R-DATA-60). */
+export const SUBSCRIBED = 'calendarserver-subscribed';
+
 /**
- * Whether the server advertises `calendar-auto-schedule` in the `DAV` header
- * of an `OPTIONS` response (RFC 6638 section 2); `undefined` when it cannot
- * be told, for instance because the header is hidden from another origin.
+ * What the server advertises in the `DAV` header of an `OPTIONS` response
+ * (RFC 4918 section 10.1), in lower case; `undefined` when it cannot be
+ * told, for instance because the header is hidden from another origin.
  */
-export async function autoSchedules(transport: DavTransport, url: string | URL, options: { readonly signal?: AbortSignal } = {}): Promise<boolean | undefined> {
+export async function serverFeatures(transport: DavTransport, url: string | URL, options: { readonly signal?: AbortSignal } = {}): Promise<ReadonlySet<string> | undefined> {
   const response = await transport.request({ method: 'OPTIONS', url, ...options });
   const header = response.status < 300 ? response.headers.get('DAV') : null;
-  return header?.split(',').some((token) => token.trim().toLowerCase() === 'calendar-auto-schedule');
+  return header === null ? undefined : new Set(header.split(',').map((token) => token.trim().toLowerCase()));
 }
 
 export interface CalendarUser {

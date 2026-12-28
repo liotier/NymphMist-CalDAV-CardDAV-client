@@ -39,7 +39,8 @@ export class MemoryCache extends MemoryStore implements AccountCache {
   }
 
   setPreference(key: string, value: unknown): Promise<void> {
-    this.#preferences.set(key, structuredClone(value));
+    if (value === undefined) this.#preferences.delete(key);
+    else this.#preferences.set(key, structuredClone(value));
     return Promise.resolve();
   }
 

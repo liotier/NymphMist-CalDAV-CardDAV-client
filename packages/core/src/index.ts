@@ -318,7 +318,9 @@ export {
   type EventSaveOutcome,
 } from './calendar/save.js';
 export { type Placed, type PlacedEdit, type Placement, placeOccurrence } from './calendar/place.js';
-export { autoSchedules, notifiedOf, type CalendarUser, type Notified } from './calendar/scheduling.js';
+export { AUTO_SCHEDULE, notifiedOf, serverFeatures, SUBSCRIBED, type CalendarUser, type Notified } from './calendar/scheduling.js';
+export { FEED_FAILURES, FEED_FLOOR_MS, FeedError, readFeedAddress, type FeedFailure } from './feeds/feed.js';
+export { publishedCalendar, readSubscriptions, subscriptionHome, type Subscription } from './feeds/subscription.js';
 export { zoneDefinition } from './calendar/definition.js';
 
 // Import and export (R-DATA-40 to R-DATA-52).
@@ -348,6 +350,7 @@ export {
   REMINDER_REACH_MS,
   Session,
   SHOWN_COLLECTIONS,
+  SUBSCRIPTIONS,
   type ChangeStart,
   type ContactEditing,
   type ContactRecord,
@@ -357,6 +360,7 @@ export {
   type EventChangeStart,
   type EventRecord,
   type CredentialStore,
+  type FeedStatus,
   type KeptCredentials,
   type MembershipOutcome,
   type CollectionDeletion,

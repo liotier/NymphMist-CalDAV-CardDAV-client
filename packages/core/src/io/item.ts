@@ -67,6 +67,10 @@ export interface ImportFile {
   readonly kind: 'calendar' | 'addressbook';
   /** The name the file gives the collection it was exported from. */
   readonly name: string | undefined;
+  /** Its colour likewise, `#rrggbb`, when it gives one (`X-APPLE-CALENDAR-COLOR`). */
+  readonly color?: string;
+  /** How often its publisher asks to look for a new version, in seconds (RFC 7986 section 5.7, or `X-PUBLISHED-TTL`). */
+  readonly refreshSeconds?: number;
   readonly items: readonly ImportItem[];
   readonly skipped: readonly SkippedItem[];
 }
@@ -96,4 +100,6 @@ export interface ImportOptions extends WriteStamp {
   readonly limits?: ImportLimits;
   /** Draws the UID of an item that has none; `crypto.randomUUID()` by default. */
   readonly uid?: () => string;
+  /** The file is a published calendar, read again and again (4.8): an item without a UID is known by its rank. */
+  readonly published?: boolean;
 }

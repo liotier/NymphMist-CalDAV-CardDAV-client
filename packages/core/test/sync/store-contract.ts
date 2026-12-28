@@ -102,6 +102,8 @@ export function describeAccountCache(label: string, make: () => Promise<AccountC
       expect(await cache.preference('shown-collections')).toEqual([book]);
       await cache.setPreference('shown-collections', []);
       expect(await cache.preference('shown-collections')).toEqual([]);
+      await cache.setPreference('shown-collections', undefined);
+      expect(await cache.preference('shown-collections')).toBeUndefined();
     });
   });
 }

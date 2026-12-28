@@ -59,6 +59,12 @@ export interface RefreshOptions extends SyncOptions {
    * sign-in does not list the home sets a second time.
    */
   readonly collections?: readonly CollectionInfo[];
+  /**
+   * Collections that the server does not list, kept under an address of
+   * their own (R-DATA-60): the others found there in the store are
+   * forgotten, as those of the home sets are.
+   */
+  readonly kept?: { readonly home: URL; readonly keys: ReadonlySet<string> };
 }
 
 export interface RefreshResult {
@@ -94,7 +100,8 @@ export async function refresh(
   const results: SyncResult[] = [];
   const failures: { collection: string; error: DavError }[] = [];
   for (const collection of collections) {
-    if (options.filter !== undefined && !options.filter(collection)) continue;
+    // The events of a subscription are not on the server.
+    if (collection.source !== undefined || (options.filter !== undefined && !options.filter(collection))) continue;
     try {
       results.push(await syncCollection(transport, store, collection, options));
     } catch (error) {
@@ -105,8 +112,9 @@ export async function refresh(
   }
   const listed = new Set(collections.map((collection) => hrefKey(collection.url)));
   const forgotten: string[] = [];
+  const { kept } = options;
   for (const known of await store.collections()) {
-    if (!listed.has(known) && homes.some((home) => isWithin(known, home))) {
+    if (!listed.has(known) && kept?.keys.has(known) !== true && [...homes, ...(kept === undefined ? [] : [kept.home])].some((home) => isWithin(known, home))) {
       await store.forget(known);
       forgotten.push(known);
     }
