@@ -6,8 +6,11 @@
 # after starting it (specification 8.6): the application and its headers,
 # discovery, Radicale under /dav/ without a browser dialog and on the native
 # clients' host with one, and a contact written through /dav/ then read back
-# on the native host. With "persisted", only that this contact is still
-# there, after the stack was taken down and started again.
+# on the native host. It leaves that contact in an address book of its own,
+# "Compose smoke test", which a second run finds in its way: with "persisted",
+# to be run after the stack was taken down and started again or at once, it
+# checks that the contact is still there, then deletes that address book,
+# unless something else was put in it since.
 #
 # Usage: NM_USER=name NM_PASSWORD=password sh test/compose/smoke.sh [persisted]
 # NM_APP and NM_DAV override http://localhost:8080 and http://localhost:8081.
@@ -51,6 +54,18 @@ if [ "${1:-}" = persisted ]; then
 	request GET "$dav/$user/compose-smoke/smoke.vcf" --netrc-file "$work/netrc"
 	[ "$status" = 200 ] && grep -q "$uid" "$work/body" || fail "the contact survives a restart (status $status)"
 	pass 'the contact survives a restart'
+	request PROPFIND "$app/dav/$user/compose-smoke/" -H 'Depth: 1' --netrc-file "$work/netrc"
+	[ "$status" = 207 ] || fail "the address book is listed (status $status)"
+	held=$(grep -o '<href>[^<]*/compose-smoke/[^<]\{1,\}</href>' "$work/body" | sort -u | wc -l)
+	if [ "$held" -ne 1 ]; then
+		echo "left: the address book \"Compose smoke test\", which holds $held contacts"
+		exit 0
+	fi
+	request DELETE "$app/dav/$user/compose-smoke/" --netrc-file "$work/netrc"
+	[ "$status" = 200 ] || [ "$status" = 204 ] || fail "the address book is deleted (status $status)"
+	request GET "$dav/$user/compose-smoke/smoke.vcf" --netrc-file "$work/netrc"
+	[ "$status" = 404 ] || fail "the address book is gone (status $status)"
+	pass 'the address book of this test is deleted'
 	exit 0
 fi
 
