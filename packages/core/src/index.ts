@@ -276,8 +276,10 @@ export {
 export { type EventAlarm } from './calendar/alarms.js';
 export { EventDirectory, eventEntryOf, type EventEntry, type EventQuery, type EventSearch, type EventsFound, type Occurrence, type Reminder, type ReminderQuery } from './calendar/directory.js';
 export {
+  askedAgain,
   emptyDraft,
   eventOperations,
+  isRescheduled,
   sameValue,
   timeValue,
   wallClockIn,

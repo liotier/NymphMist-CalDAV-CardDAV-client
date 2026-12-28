@@ -204,3 +204,11 @@ describe('an occurrence moved in a view (R-DATA-25)', () => {
     expect(after(text, own, 'this', '2027-03-08', '2027-03-29')).toEqual(['2027-03-09T10:00/2027-03-09T11:30', '2027-03-18T15:00/2027-03-18T16:30', '2027-03-23T10:00/2027-03-23T11:30']);
   });
 });
+
+describe('people asked again (R-DATA-29)', () => {
+  it('are so by a move, which gives them another time', () => {
+    const invited = calendar(['UID:one', ...paris('20270316T100000', '20270316T110000'), 'ORGANIZER:mailto:me@example.org', 'ATTENDEE;PARTSTAT=ACCEPTED:mailto:lise@example.org', 'ATTENDEE:mailto:otto@example.org']);
+    const { edits } = place(invited, { from: '2027-03-16T10:00/2027-03-16T11:00', to: '2027-03-17T10:00/2027-03-17T11:00' });
+    expect(edits.map(({ operations }) => operations.map(({ kind }) => kind))).toEqual([['set', 'person']]);
+  });
+});

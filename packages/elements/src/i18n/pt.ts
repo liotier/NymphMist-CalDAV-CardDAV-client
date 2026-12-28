@@ -707,6 +707,7 @@ one {{{$count} resultado.}}
   'event-editor.person.found.first': '{$count} resultados; aqui estão os primeiros {$shown}. Com mais letras aparecem os outros.',
   'event-editor.person.unknown': 'Não há ninguém com esse nome nos seus contatos, e não é um endereço de e-mail.',
   'event-editor.person.as': 'Você convida como {$address}.',
+  'event-editor.person.again': 'O evento muda de horário: as respostas eram para o anterior, e as pessoas são consultadas de novo.',
   'event-editor.person.not-yours': '{$name} organiza este evento, e só de lá partem os convites. Se for você, informe o seu endereço de e-mail nas preferências.',
   'event-editor.own-address.missing': 'Os convites precisam de um endereço de e-mail seu, para as respostas.',
   'event-editor.role.required': 'necessária',

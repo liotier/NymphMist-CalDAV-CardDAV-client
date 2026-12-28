@@ -17,7 +17,7 @@ import { seedAccount } from '../servers/seed.js';
 import type { Account } from '../servers/stack.js';
 import { accessibilityProblems } from './accessibility.js';
 import { clean } from './contact-helpers.js';
-import { dialogButtons, editorOpen, editorText, entries, entryCount, goTo, openEvent, press, retype, withLookups } from './event-helpers.js';
+import { choose, dialogButtons, editorOpen, editorText, entries, entryCount, goTo, openEvent, press, retype, withLookups } from './event-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
 import { applicationUrl, fromAccount, submitForm } from './sign-in-helpers.js';
 
@@ -210,6 +210,14 @@ describe.each(targets)('$label', (target) => {
     await press(page, 'Edit', 'calendar');
     await editorOpen(page, true);
     expect(await listedPeople(page)).toEqual(['Lise Meitner lise@work.example needed accepted', 'Otto Hahn otto@example.org optional no answer yet', 'emmy@example.org needed no answer yet']);
+    // An answer is to a time: it falls when the event moves, and comes back with the former time.
+    const answer = async (): Promise<string | undefined> => (await listedPeople(page))[0];
+    await choose(page, 'Start time', '15:00');
+    await vi.waitFor(async () => { expect(await answer()).toBe('Lise Meitner lise@work.example needed no answer yet'); });
+    expect(await editorText(page, '.again')).toBe('It takes place at another time: what people answered was for the former one, and they are asked again.');
+    await choose(page, 'Start time', '08:00');
+    await vi.waitFor(async () => { expect(await answer()).toBe('Lise Meitner lise@work.example needed accepted'); });
+    expect(await editorText(page, '.again')).toBe('');
     await press(page, 'Remove emmy@example.org');
     await vi.waitFor(async () => { expect(clean(await editorText(page, '.scheduling'))).toContain('emmy@example.org'); });
     await press(page, 'Save');

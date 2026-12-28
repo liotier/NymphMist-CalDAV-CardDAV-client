@@ -686,6 +686,7 @@ one {{{$count} found.}}
   'event-editor.person.found.first': '{$count} found; here are the first {$shown}. Type more to find the others.',
   'event-editor.person.unknown': 'Nobody of that name in your contacts, and it is no e-mail address.',
   'event-editor.person.as': 'You invite as {$address}.',
+  'event-editor.person.again': 'It takes place at another time: what people answered was for the former one, and they are asked again.',
   'event-editor.person.not-yours': '{$name} organises this event, and alone invites people. If that is you, give your e-mail address in the preferences.',
   'event-editor.own-address.missing': 'Invitations need an e-mail address of yours, to which people answer.',
   'event-editor.role.required': 'needed',

@@ -701,6 +701,7 @@ one {{{$count} risultato.}}
   'event-editor.person.found.first': '{$count} risultati; ecco i primi {$shown}. Con altre lettere si trovano gli altri.',
   'event-editor.person.unknown': 'Nessuno con questo nome nei contatti, e non è un indirizzo e-mail.',
   'event-editor.person.as': "L'invito parte da {$address}.",
+  'event-editor.person.again': "L'evento cambia orario: le risposte valevano per quello precedente, e la domanda viene posta di nuovo.",
   'event-editor.person.not-yours': '{$name} organizza questo evento, e solo da lì partono gli inviti. Se si tratta di lei, indichi il suo indirizzo e-mail nelle preferenze.',
   'event-editor.own-address.missing': 'Per gli inviti serve un suo indirizzo e-mail, a cui rispondere.',
   'event-editor.role.required': 'necessaria',

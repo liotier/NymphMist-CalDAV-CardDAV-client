@@ -703,6 +703,7 @@ one {{{$count} résultat.}}
   'event-editor.person.found.first': '{$count} résultats\u202F; voici les {$shown} premiers. Davantage de lettres fait trouver les autres.',
   'event-editor.person.unknown': "Personne à ce nom dans vos contacts, et ce n'est pas une adresse électronique.",
   'event-editor.person.as': 'Vous invitez en tant que {$address}.',
+  'event-editor.person.again': "L'événement change d'horaire\u00A0: les réponses valaient pour l'ancien, et la question est posée à nouveau.",
   'event-editor.person.not-yours': "{$name} organise cet événement, et personne d'autre n'y invite. Si c'est vous, indiquez votre adresse électronique dans les préférences.",
   'event-editor.own-address.missing': 'Les invitations demandent une adresse électronique à vous, à laquelle on vous répond.',
   'event-editor.role.required': 'nécessaire',

@@ -7,7 +7,7 @@
 
 import type { Component } from '../model/content-line.js';
 import { civilOf, DAY_SECONDS, dateTimeToWall, dayOf, dayOfWall, daysInMonth, modulo, wallToDateTime, weekdayOf } from './civil.js';
-import { eventOperations, type DraftTime, type DraftZone, type EventOperation, type Repeat } from './draft.js';
+import { askedAgain, eventOperations, type DraftTime, type DraftZone, type EventOperation, type Repeat } from './draft.js';
 import { openDraft, replayEvent, type EditScope, type EventContext } from './edit.js';
 import { movePattern, ordinalOf } from './pattern.js';
 import { readEvents, RecurrenceSet } from './series.js';
@@ -147,7 +147,7 @@ export function placeOccurrence(
     for (const moved of candidates) {
       if (moved === undefined) continue;
       const { time: next, expected } = placed(moved);
-      const operations = eventOperations(draft, { ...draft, time: next });
+      const operations = eventOperations(draft, askedAgain(draft, draft, { ...draft, time: next }));
       if (scope === 'this' || draft.repeat.type === 'none') return [{ scope, time: next, operations, drops: 0 }];
       if (staysBehind(draft.repeat, time, next)) return [];
       const drops = dropsLeading(calendar, { uid, original, scope }, operations, expected, context);

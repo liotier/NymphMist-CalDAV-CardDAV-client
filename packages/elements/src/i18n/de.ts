@@ -704,6 +704,7 @@ one {{{$count} gefunden.}}
   'event-editor.person.found.first': '{$count} gefunden; hier sind die ersten {$shown}. Mehr Buchstaben finden die anderen.',
   'event-editor.person.unknown': 'Diesen Namen gibt es in Ihren Kontakten nicht, und eine E-Mail-Adresse ist es nicht.',
   'event-editor.person.as': 'Sie laden als {$address} ein.',
+  'event-editor.person.again': 'Der Termin findet zu einer anderen Zeit statt: Die Antworten galten der früheren, und die Personen werden erneut gefragt.',
   'event-editor.person.not-yours': '{$name} organisiert diesen Termin und lädt allein dazu ein. Falls Sie das sind, geben Sie in den Einstellungen Ihre E-Mail-Adresse an.',
   'event-editor.own-address.missing': 'Einladungen brauchen eine E-Mail-Adresse von Ihnen, an die geantwortet wird.',
   'event-editor.role.required': 'nötig',

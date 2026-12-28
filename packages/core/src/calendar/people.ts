@@ -159,10 +159,9 @@ export function readPeople(event: Component, me: readonly string[]): DraftPerson
   });
 }
 
-/** Records an answer (RFC 5545 section 3.2.12), which settles the RSVP asked for (section 3.2.17). */
+/** Records an answer (RFC 5545 section 3.2.12), which settles the RSVP asked for (section 3.2.17); without one, it is asked for again. */
 export function withAnswer(attendee: Property, answer: string): Property {
-  const answered = withParameter(attendee, 'PARTSTAT', [answer]);
-  return answer === UNANSWERED ? answered : withParameter(answered, 'RSVP', undefined);
+  return withParameter(withParameter(attendee, 'PARTSTAT', [answer]), 'RSVP', answer === UNANSWERED ? ['TRUE'] : undefined);
 }
 
 function without(event: Component, name: string, gone: (property: Property) => boolean = () => true): Component {

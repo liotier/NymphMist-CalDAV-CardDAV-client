@@ -41,7 +41,7 @@ import {
   type SingleField,
 } from './draft.js';
 import { withRuleEnd } from './pattern.js';
-import { nameOrganizer, roleOf, sameAddress, setPerson, type CalendarUser, type DraftPerson } from './people.js';
+import { nameOrganizer, roleOf, sameAddress, setPerson, UNANSWERED, type CalendarUser, type DraftPerson } from './people.js';
 import { isRecurring, readEvents, RecurrenceSet, type EventSeries, type EventVersion, type Span } from './series.js';
 import { formatTime, readPeriod, readTime, type TimeValue } from './values.js';
 import { UTC, zoneName, type ObjectZones, type ZoneNames } from './zones.js';
@@ -357,6 +357,11 @@ export function openDraft(calendar: Component, target: EventTarget, context: Eve
   return open(calendar, target, 'split', context)?.draft;
 }
 
+/** Whether an operation changes when an event takes place. */
+function isTimed({ field }: EventOperation): boolean {
+  return field === 'time' || field === 'repeat';
+}
+
 /** The operations to apply to a version, and the conflicts that stop some (R-UX-2). */
 function resolve(
   operations: readonly EventOperation[],
@@ -366,6 +371,8 @@ function resolve(
 ): { readonly resolved: EventOperation[]; readonly conflicts: EventConflict[] } {
   const resolved: EventOperation[] = [];
   const conflicts: EventConflict[] = [];
+  // Who is asked again is so whatever they answered meanwhile, to the former time.
+  const asks = (answer: string): boolean => answer === UNANSWERED && operations.some(isTimed);
   const pairs = matchItems(base.alarms, theirs.alarms, sameAlarm);
   operations.forEach((operation, n) => {
     const choice = choices.get(n);
@@ -390,7 +397,8 @@ function resolve(
       }
       // What each side says of a person is compared apart: one may change the role while the other records an answer.
       const merged = { ...current, role: before.role === after.role ? current.role : after.role, answer: before.answer === after.answer ? current.answer : after.answer };
-      const clash = [[before.role, after.role, current.role] as const, [before.answer, after.answer, current.answer] as const].some(([base, mine, other]) => mine !== base && other !== base && other !== mine);
+      const clashing = (base: string, mine: string, other: string): boolean => mine !== base && other !== base && other !== mine;
+      const clash = clashing(before.role, after.role, current.role) || (clashing(before.answer, after.answer, current.answer) && !asks(after.answer));
       if (!clash || choice === 'mine') resolved.push({ ...operation, before: current, after: merged });
       else conflicts.push({ operation: n, field: 'people', base: before, mine: after, theirs: current, several: false });
       return;
@@ -506,9 +514,12 @@ function applyToSeries(
     const override = events[version.index];
     const own = override === undefined ? undefined : readDraft(override, zones, context.me);
     if (override === undefined || own === undefined || version.recurrenceId === undefined) continue;
-    let result = applyTo(override, own, inherited(operations, draft, own), zones, context);
     const original = set.wallOf(version.recurrenceId);
     const follows = own.time.allDay === draft.time.allDay && set.wallOf(timeValue(own.time, 'start')) === original;
+    // Those who are asked again answered to the time of the series, not to that of an occurrence which has its own.
+    const stays = !follows && operations.some(isTimed);
+    const theirs = inherited(operations, draft, own).filter((operation) => !stays || operation.kind !== 'person' || operation.before === undefined || operation.after?.answer !== UNANSWERED);
+    let result = applyTo(override, own, theirs, zones, context);
     if (follows && !sameValue(draft.time, newDraft.time)) {
       const start = original + shift;
       const length = lengthOf(own.time) === lengthOf(draft.time) ? lengthOf(newDraft.time) : lengthOf(own.time);

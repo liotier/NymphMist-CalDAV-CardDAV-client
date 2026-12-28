@@ -986,6 +986,7 @@ export class NmCalendar extends LitElement implements Operating {
         const repeats = change.scopes.length > 1;
         return html`<p id="question">${t.format('event.place.question', { name, when: formats.when(question.to) })}</p>
           ${partial === undefined ? nothing : html`<p id="partial" class="alert">${t.format('event.place.partial')}</p>`} ${edits.length > 1 ? html`<p>${t.format('event.place.repeats')}</p>` : nothing}
+          ${edits.some(({ operations }) => operations.some(({ kind }) => kind === 'person')) ? html`<p class="again">${t.format('event-editor.person.again')}</p>` : nothing}
           ${this.#scheduling(change, t, formats)}
           <div class="buttons scopes">
             ${edits.map(

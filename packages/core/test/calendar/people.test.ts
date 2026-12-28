@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { readDetails } from '../../src/calendar/details.js';
-import { eventOperations, type EventDraft } from '../../src/calendar/draft.js';
+import { askedAgain, eventOperations, isRescheduled, type EventDraft, type Repeat } from '../../src/calendar/draft.js';
 import { newEvent, openDraft, replayEvent, type EventChoice, type EventTarget, type EventWrite } from '../../src/calendar/edit.js';
 import { mailAddress, readableAddress, readPerson, sameAddress, type DraftPerson } from '../../src/calendar/people.js';
 import { notifiedWith } from '../../src/calendar/scheduling.js';
@@ -248,5 +248,90 @@ describe('those told when a draft is saved (R-PROTO-38)', () => {
   it('are the organiser alone when the user is invited', () => {
     const organizer = { as: 'attendee', people: [{ name: 'Lise', address: LISE.address }] } as const;
     expect(notifiedWith(organizer, [], [])).toBe(organizer);
+  });
+});
+
+describe('answers, which are to a time (R-DATA-29, RFC 6638 section 3.2.8)', () => {
+  const hour = (draft: EventDraft, hours: number): EventDraft => ({ ...draft, time: { ...draft.time, start: draft.time.start.add({ hours }), end: draft.time.end.add({ hours }) } });
+  const answers = ({ people }: EventDraft): string[] => people.map(({ answer }) => answer);
+  const text = calendar([...TIMES, ...INVITED, 'ATTENDEE:mailto:otto@example.org']);
+
+  it('fall in the draft when the event moves, and come back with its time; one noted since stays', () => {
+    const base = draftOf(text);
+    expect(answers(base)).toEqual(['ACCEPTED', 'NEEDS-ACTION']);
+    const moved = askedAgain(base, base, hour(base, 1));
+    expect(answers(moved)).toEqual(['NEEDS-ACTION', 'NEEDS-ACTION']);
+    expect(answers(askedAgain(base, moved, hour(base, 2)))).toEqual(['ACCEPTED', 'NEEDS-ACTION']);
+    const noted = { ...moved, people: moved.people.map((person) => ({ ...person, answer: 'TENTATIVE' })) };
+    expect(answers(askedAgain(base, noted, hour(noted, 1)))).toEqual(['TENTATIVE', 'TENTATIVE']);
+    expect(answers(askedAgain(base, moved, { ...moved, time: base.time }))).toEqual(['ACCEPTED', 'NEEDS-ACTION']);
+  });
+
+  it.each<[string, Repeat, Repeat, boolean]>(
+    (() => {
+      const pattern = { frequency: 'WEEKLY', interval: 1, weekdays: [1], weekStart: 0, on: 'date', end: { type: 'never' } } as const;
+      const ending = (end: Extract<Repeat, { type: 'pattern' }>['pattern']['end']): Repeat => ({ type: 'pattern', pattern: { ...pattern, end } });
+      const [june, july] = ['2027-06-30', '2027-07-31'].map((day) => ending({ type: 'until', day: Temporal.PlainDate.from(day) }));
+      const none = { type: 'none' } as const;
+      const custom = { type: 'custom', text: 'FREQ=HOURLY' } as const;
+      if (june === undefined || july === undefined) throw new Error('No dates.');
+      return [
+        ['an end where there was none', ending({ type: 'never' }), june, false],
+        ['an earlier end', july, june, false],
+        ['a later end', june, july, true],
+        ['no end any more', june, ending({ type: 'never' }), true],
+        ['fewer times', ending({ type: 'count', count: 5 }), ending({ type: 'count', count: 3 }), false],
+        ['more times', ending({ type: 'count', count: 3 }), ending({ type: 'count', count: 5 }), true],
+        ['another kind of end', ending({ type: 'count', count: 3 }), june, true],
+        ['another rhythm', ending({ type: 'never' }), { type: 'pattern', pattern: { ...pattern, interval: 2 } }, true],
+        ['a repetition where there was none', none, june, true],
+        ['no repetition any more', june, none, false],
+        ['another rule', custom, june, true],
+        ['the same rule', custom, custom, false],
+      ];
+    })(),
+  )('fall for new dates only: %s', (_, before, after, expected) => {
+    const base = draftOf(text);
+    expect(isRescheduled({ ...base, repeat: before }, { ...base, repeat: after })).toBe(expected);
+  });
+
+  const save = (base: string, target: string, change: (draft: EventDraft) => EventDraft, scope = all) => {
+    const draft = draftOf(base, scope);
+    return replayEvent(parseComponent(base), parseComponent(target), { target: scope, operations: eventOperations(draft, askedAgain(draft, draft, change(draft))), splitUid: 'two' }, write);
+  };
+
+  it('are asked for again with an RSVP, but for that of the organiser', () => {
+    const result = save(text, text, (draft) => hour(draft, 1));
+    if (result.status !== 'replayed') throw new Error(result.status);
+    expect(peopleOf(serialise(result.calendar))).toEqual([
+      'ORGANIZER;CN=Me:mailto:ME@example.org',
+      'ATTENDEE;PARTSTAT=ACCEPTED:mailto:me@example.org',
+      'ATTENDEE;CN=Lise Meitner;PARTSTAT=NEEDS-ACTION;X-KEPT=yes;SCHEDULE-STATUS=1.2;RSVP=TRUE:MAILTO:Lise@Example.org',
+      'ATTENDEE:mailto:otto@example.org',
+    ]);
+  });
+
+  it('are asked for again whatever was answered meanwhile: that was for the former time (R-UX-2)', () => {
+    const result = save(text, text.replace('CN=Lise Meitner;PARTSTAT=ACCEPTED', 'CN=Lise Meitner;PARTSTAT=DECLINED'), (draft) => hour(draft, 1));
+    expect(result.status).toBe('replayed');
+    if (result.status !== 'replayed') return;
+    expect(result.conflicts).toEqual([]);
+    expect(peopleOf(serialise(result.calendar))[2]).toContain('PARTSTAT=NEEDS-ACTION');
+  });
+
+  it('stay for the occurrences of a series that keep a time of their own', () => {
+    const series = calendar(
+      [...TIMES, 'RRULE:FREQ=WEEKLY', ...INVITED],
+      ['UID:one', 'DTSTAMP:20260101T000000Z', 'RECURRENCE-ID:20270112T100000Z', 'DTSTART:20270112T100000Z', 'DTEND:20270112T113000Z', 'SUMMARY:Here', ...INVITED],
+      ['UID:one', 'DTSTAMP:20260101T000000Z', 'RECURRENCE-ID:20270119T100000Z', 'DTSTART:20270119T150000Z', 'DTEND:20270119T163000Z', 'SUMMARY:There', ...INVITED],
+    );
+    const result = save(series, series, (draft) => hour(draft, 1));
+    if (result.status !== 'replayed') throw new Error(result.status);
+    const events = findComponents(result.calendar, 'VEVENT').map((event) => readDetails(event));
+    expect(events.map(({ summary, attendees }) => [summary, attendees.find(({ name }) => name === 'Lise Meitner')?.participation])).toEqual([
+      ['Lunch', 'NEEDS-ACTION'],
+      ['Here', 'NEEDS-ACTION'],
+      ['There', 'ACCEPTED'],
+    ]);
   });
 });

@@ -3,6 +3,7 @@
 
 import { Formats, type HourCycle, type Weekday } from '@nymphmist/calendar-views';
 import {
+  askedAgain,
   type DavError,
   type DraftAlarm,
   type DraftPerson,
@@ -19,12 +20,14 @@ import {
   type EventSaveOutcome,
   fitPattern,
   hrefKey,
+  isRescheduled,
   notifiedWith,
   type Repeat,
   type RepeatPattern,
   type Session,
   type StoredObject,
   timeValue,
+  UNANSWERED,
   wallClockIn,
   writtenUrl,
   ZoneNames,
@@ -264,7 +267,8 @@ export class NmEventEditor extends LitElement implements Operating {
       .people select {
         min-inline-size: 0;
       }
-      .people .scheduling {
+      .people .scheduling,
+      .people .again:not(:empty) {
         margin-block-start: 0.5rem;
         overflow-wrap: break-word;
       }
@@ -487,8 +491,11 @@ export class NmEventEditor extends LitElement implements Operating {
   }
 
   #set(change: Partial<EventDraft>): void {
-    if (this.draft === undefined) return;
-    this.draft = { ...this.draft, ...change };
+    const { draft } = this;
+    if (draft === undefined) return;
+    const edited = { ...draft, ...change };
+    // An answer is to a time (R-DATA-29).
+    this.draft = this.#initial === undefined || (change.time ?? change.repeat) === undefined ? edited : askedAgain(this.#initial, draft, edited);
     this.#changed();
   }
 
@@ -593,6 +600,12 @@ export class NmEventEditor extends LitElement implements Operating {
     return task.kind === 'edit' && task.change.notified !== undefined;
   }
 
+  /** Whether the edit gives the event another time than the one to which someone had answered (R-DATA-29). */
+  #asksAgain(): boolean {
+    const now = this.draft?.people ?? [];
+    return this.#initial?.people.some(({ address, answer }) => answer !== UNANSWERED && now.some((person) => person.address === address && person.answer === UNANSWERED)) === true && this.draft !== undefined && isRescheduled(this.#initial, this.draft);
+  }
+
   #told(t: Messages, task: EventTask, formats: Formats) {
     const notified = notifiedWith(task.kind === 'edit' ? task.change.notified : undefined, this.#initial?.people ?? [], this.draft?.people ?? []);
     return telling(notified === undefined ? nothing : this.schedules === 'asking' ? t.format('scheduling.asking') : schedulingText(notified, this.schedules, t, formats), { name: 'scheduling' });
@@ -611,7 +624,11 @@ export class NmEventEditor extends LitElement implements Operating {
       const { organizer } = task.change;
       return organizer === undefined ? nothing : html`<p class="hint">${t.format('event-editor.person.not-yours', { name: organizer.name })}</p>`;
     }
-    return this.#people.render(t, draft.people, { answers: this.schedules === false || this.schedules === undefined, about: this.#toldFirst(task) ? nothing : this.#told(t, task, formats) });
+    return this.#people.render(t, draft.people, {
+      answers: this.schedules === false || this.schedules === undefined,
+      about: html`${telling(this.#asksAgain() ? t.format('event-editor.person.again') : nothing, { name: 'again' })}
+        ${this.#toldFirst(task) ? nothing : this.#told(t, task, formats)}`,
+    });
   }
 
   /** What belongs to someone invited, in their own copy of the event (R-DATA-29). */

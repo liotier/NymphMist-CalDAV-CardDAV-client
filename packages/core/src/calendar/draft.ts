@@ -15,7 +15,7 @@ import { DAY_SECONDS, dateTimeToWall, wallToDateTime } from './civil.js';
 import type { EventAlarm } from './alarms.js';
 import { readDetails } from './details.js';
 import { readPattern, type RepeatPattern } from './pattern.js';
-import { ownAttendee, readPeople, sameAddress, type DraftPerson } from './people.js';
+import { ownAttendee, readPeople, sameAddress, UNANSWERED, type DraftPerson } from './people.js';
 import { parseRule } from './rule.js';
 import { readCategories } from './series.js';
 import { readDuration, readTime, type TimeValue } from './values.js';
@@ -313,4 +313,41 @@ export function eventOperations(base: EventDraft, edited: EventDraft): EventOper
     if (before.origin !== undefined && !named.has(before.origin)) operations.push({ kind: 'alarm', field: 'alarms', ordinal: before.origin, before, after: undefined });
   }
   return operations;
+}
+
+// ----- Answers and times (R-DATA-29) -----
+
+/** Whether the later of two repetitions gives no date that the earlier did not: it only ends sooner. */
+function endsSooner(before: Repeat, after: Repeat): boolean {
+  if (before.type === 'none' || after.type === 'none') return after.type === 'none';
+  if (before.type === 'custom' || after.type === 'custom') return false;
+  const [one, other] = [before.pattern, after.pattern];
+  if (!sameValue({ ...one, end: undefined }, { ...other, end: undefined })) return false;
+  if (one.end.type === 'never') return true;
+  if (one.end.type === 'count' && other.end.type === 'count') return other.end.count <= one.end.count;
+  return one.end.type === 'until' && other.end.type === 'until' && Temporal.PlainDate.compare(other.end.day, one.end.day) <= 0;
+}
+
+/** Whether an edit gives an event other times, or more of them: what people answered was for those of `base`. */
+export function isRescheduled(base: EventDraft, edited: EventDraft): boolean {
+  return !sameValue(base.time, edited.time) || (!sameValue(base.repeat, edited.repeat) && !endsSooner(base.repeat, edited.repeat));
+}
+
+/**
+ * An edited draft that asks people again once it is rescheduled, as a server
+ * that schedules does (RFC 6638 section 3.2.8): the answers of `base` fall,
+ * and come back should the edit return to its times. An answer that the user
+ * notes afterwards stays.
+ *
+ * @param previous the edited draft before its last change
+ */
+export function askedAgain(base: EventDraft, previous: EventDraft, edited: EventDraft): EventDraft {
+  const rescheduled = isRescheduled(base, edited);
+  if (rescheduled === isRescheduled(base, previous)) return edited;
+  const people = edited.people.map((person) => {
+    const given = base.people.find(({ address }) => sameAddress(address, person.address))?.answer;
+    if (given === undefined || given === UNANSWERED || person.answer !== (rescheduled ? given : UNANSWERED)) return person;
+    return { ...person, answer: rescheduled ? UNANSWERED : given };
+  });
+  return { ...edited, people };
 }
