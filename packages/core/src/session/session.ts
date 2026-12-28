@@ -15,6 +15,7 @@ import {
   type EventEdit,
   type EventSaveOutcome,
 } from '../calendar/save.js';
+import { busyEvents, queryFreeBusy } from '../calendar/free-busy.js';
 import { placeOccurrence, type Placed, type PlacedEdit, type Placement } from '../calendar/place.js';
 import { AUTO_SCHEDULE, notifiedOf, serverFeatures, SUBSCRIBED, type Notified } from '../calendar/scheduling.js';
 import { ZoneNames } from '../calendar/zones.js';
@@ -54,6 +55,7 @@ import { DavTransport, type Credentials } from '../dav/transport.js';
 import type { XmlParser } from '../dav/xml.js';
 import { writtenUrl, type Written } from '../dav/objects.js';
 import { createVersion, type DeleteOutcome, type MoveOutcome } from '../dav/writes.js';
+import { ContentLineError } from '../model/content-line.js';
 import { FeedError, type FeedFailure, type FeedRecord, type FeedValidators, feedChange, feedIsDue, fetchFeed, readFeedAddress, readFeedRecord } from '../feeds/feed.js';
 import { publishedCalendar, readSubscriptions, subscribedCalendar, type Subscription, subscriptionHome } from '../feeds/subscription.js';
 import { exportCalendar, exportContacts, type ExportedFile } from '../io/export.js';
@@ -343,6 +345,8 @@ export type SessionListener = (state: SessionState) => void;
 
 /** A collection whose events are published elsewhere (4.8). */
 type Published = CollectionInfo & { readonly source: URL };
+
+const isPublished = (collection: CollectionInfo): collection is Published => collection.source !== undefined;
 
 /** A published calendar as read, with what its host said of this version. */
 interface ReadFeed {
@@ -891,8 +895,13 @@ export class Session {
 
   /** The subscriptions of the account, wherever they are kept. */
   #published(): readonly Published[] {
+    return this.#readWhole().filter(isPublished);
+  }
+
+  /** The calendars that are read as a whole, and not synchronised: the subscriptions, and those known by their busy times alone (R-DATA-71). */
+  #readWhole(): readonly CollectionInfo[] {
     const state = this.#state;
-    return state.status === 'signed-in' ? state.collections.filter((c): c is Published => c.source !== undefined) : [];
+    return state.status === 'signed-in' ? state.collections.filter((c) => isPublished(c) || c.busyOnly) : [];
   }
 
   /** Whether a subscription is kept in the preferences, not on the server (R-DATA-60). */
@@ -1006,9 +1015,11 @@ export class Session {
           // One tab at a time: the next finds the calendars just read.
           await this.#tabs.exclusive(`${account.cache.name}:feeds`, async () => {
             const state = this.#state;
-            const queue = this.#published().filter((c) => state.status === 'signed-in' && isShown(state.shown, c));
+            const queue = this.#readWhole().filter((c) => state.status === 'signed-in' && isShown(state.shown, c));
             const lane = async (): Promise<void> => {
-              for (let next = queue.shift(); next !== undefined && !account.ended.signal.aborted; next = queue.shift()) await this.#refreshFeed(account, next, asked);
+              for (let next = queue.shift(); next !== undefined && !account.ended.signal.aborted; next = queue.shift()) {
+                await (isPublished(next) ? this.#refreshFeed(account, next, asked) : this.#refreshBusyTimes(account, next));
+              }
             };
             await Promise.all(Array.from({ length: FEEDS_AT_ONCE }, lane));
           });
@@ -1043,6 +1054,26 @@ export class Session {
     }
   }
 
+  /** Asks when the owner of a calendar is busy (R-DATA-71), over the months that people look at: the last one, and those of a year. */
+  async #refreshBusyTimes(account: Account, calendar: CollectionInfo): Promise<void> {
+    const { signal } = account.ended;
+    const now = (this.#options.now ?? Date.now)();
+    const today = new Date(now);
+    const month = (from: number): Date => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + from, 1));
+    try {
+      const periods = await queryFreeBusy(account.transport, calendar.url, { from: month(-1), to: month(13) }, { signal });
+      if (await this.#keepWhole(account, calendar.url, busyEvents(periods))) await this.#recordFeed(account, calendar, { source: calendar.url.href, fetchedAt: now });
+    } catch (error) {
+      if (signal.aborted) return;
+      if (error instanceof DavError && error.kind === 'unauthorized') this.#refusedPassword(account);
+      // Without an answer, the next refresh of the account has none either, and tells it.
+      else if (error instanceof ContentLineError || (error instanceof DavError && error.status !== undefined)) {
+        const refusal = error instanceof DavError ? { failure: 'status', status: error.status } as const : { failure: 'not-a-calendar' } as const;
+        await this.#recordFeed(account, calendar, { ...(await this.#feedRecord(account, calendar)), status: undefined, ...refusal, failedAt: now });
+      }
+    }
+  }
+
   /** Fetches and reads a published calendar; `undefined` when it has not changed since `known`. */
   async #readFeed(account: Account, source: URL, known: FeedValidators): Promise<ReadFeed | undefined> {
     const { feedFetcher, fetch, xml, readFile } = this.#options;
@@ -1069,15 +1100,19 @@ export class Session {
     }
   }
 
-  /** Keeps what a published calendar holds now, and shows what changed. */
-  async #storeFeed(account: Account, calendar: Pick<Published, 'url' | 'source'>, { file, validators }: ReadFeed): Promise<void> {
-    const key = hrefKey(calendar.url);
-    // The user may have unsubscribed while it was read.
-    if (this.#collection(key) === undefined) return;
-    const change = feedChange(calendar.url, file.items, await account.cache.objects(key));
+  /** Keeps what a calendar read as a whole holds now, and shows what changed. False when the user has left it while it was read. */
+  async #keepWhole(account: Account, url: URL, items: Parameters<typeof feedChange>[1]): Promise<boolean> {
+    const key = hrefKey(url);
+    if (this.#collection(key) === undefined) return false;
+    const change = feedChange(url, items, await account.cache.objects(key));
     if (change !== undefined || (await account.cache.state(key)) === undefined) {
       await this.#applyWrites(account, [[key, { ...change, state: { syncToken: undefined, ctag: undefined } }]]);
     }
+    return true;
+  }
+
+  async #storeFeed(account: Account, calendar: Pick<Published, 'url' | 'source'>, { file, validators }: ReadFeed): Promise<void> {
+    if (!(await this.#keepWhole(account, calendar.url, file.items))) return;
     await this.#recordFeed(account, calendar, {
       source: calendar.source.href,
       ...validators,
@@ -1086,16 +1121,16 @@ export class Session {
     });
   }
 
-  async #feedRecord(account: Account, { url, source }: Published): Promise<FeedRecord> {
-    return readFeedRecord(await account.cache.preference(feedPreference(hrefKey(url))).catch(() => undefined), source);
+  async #feedRecord(account: Account, { url, source }: CollectionInfo): Promise<FeedRecord> {
+    return readFeedRecord(await account.cache.preference(feedPreference(hrefKey(url))).catch(() => undefined), source ?? url);
   }
 
-  async #recordFeed(account: Account, calendar: Pick<Published, 'url'>, record: FeedRecord): Promise<void> {
+  async #recordFeed(account: Account, calendar: Pick<CollectionInfo, 'url'>, record: FeedRecord): Promise<void> {
     await account.cache.setPreference(feedPreference(hrefKey(calendar.url)), record);
     this.#tellFeed(account, calendar, record);
   }
 
-  #tellFeed(account: Account, { url }: Pick<Published, 'url'>, { fetchedAt, failure, status }: FeedRecord): void {
+  #tellFeed(account: Account, { url }: Pick<CollectionInfo, 'url'>, { fetchedAt, failure, status }: FeedRecord): void {
     const key = hrefKey(url);
     this.#update(account, (state) => {
       const before = state.feeds.get(key);
@@ -2036,7 +2071,7 @@ export class Session {
       revision: state.revision + 1,
     }));
     await this.#serial(account, () => this.#loadDirectories(account, 'all'));
-    for (const calendar of this.#published()) this.#tellFeed(account, calendar, await this.#feedRecord(account, calendar));
+    for (const calendar of this.#readWhole()) this.#tellFeed(account, calendar, await this.#feedRecord(account, calendar));
   }
 
   async #openCache(base: URL, username: string): Promise<AccountCache> {

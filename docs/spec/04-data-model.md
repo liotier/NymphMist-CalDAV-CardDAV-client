@@ -89,7 +89,9 @@ So subscriptions are cheap in rendering and expensive in transport: the fetcher,
 
 ## 4.9 Free/busy (G10, later)
 
-- **R-DATA-70 Own availability** is computed locally from the user's calendars (TRANSP, STATUS, CLASS).
-- **R-DATA-71 Other people's availability** requires the server: a `free-busy-query` REPORT (RFC 4791 section 7.10) on calendars where the user holds the `read-free-busy` privilege (Radicale supports it since 3.2.3, with a dedicated permission since 3.8.2), or a VFREEBUSY request through the scheduling outbox (RFC 6638) where advertised.
+- **R-DATA-70 Own availability** is computed locally from the calendars that are shown. An event takes time unless it is transparent (`TRANSP`) or cancelled (`STATUS`); a published calendar (4.8) takes nobody's time. `CLASS` decides nothing: it is about what others may read, and nobody else is told anything here. It serves twice: the event form names what takes place at the same time, and the user can copy the times that remain free, as text for a message.
+- **R-DATA-71 Other people's availability** requires the server. Two ways exist:
+  - A calendar on which the user holds the privilege `read-free-busy` and not `DAV:read` (RFC 4791 section 6.1.1), as Radicale lists it when its owner shares it with the permission `f` alone. It is shown among the calendars. Its busy times come from a `free-busy-query` REPORT (section 7.10), from the first day of the last month to thirteen months ahead, asked again at each refresh. They are shown as events without a title, and nothing can be done with them. No other request is made for the calendar: the server would refuse it.
+  - A VFREEBUSY request through the scheduling outbox (RFC 6638 section 5), where the server has one: it belongs with the attendees (R-DATA-29).
 
 Free/busy for others is therefore a scheduling feature that depends on server support and permissions, not a by-product of reading calendars.

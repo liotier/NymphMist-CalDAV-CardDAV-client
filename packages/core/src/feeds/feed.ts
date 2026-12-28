@@ -124,7 +124,7 @@ function readReason(text: string): { readonly error?: unknown; readonly status?:
 const withoutStamp = (text: string): string => text.replaceAll(/^DTSTAMP[;:].*$/gmu, '');
 
 /** What the items of a published calendar change in the cache of its collection; `undefined` when nothing. */
-export function feedChange(collection: URL, items: readonly ImportItem[], known: ReadonlyMap<string, StoredObject>): StoreChange | undefined {
+export function feedChange(collection: URL, items: readonly Pick<ImportItem, 'uid' | 'text'>[], known: ReadonlyMap<string, StoredObject>): StoreChange | undefined {
   const directory = new URL(`${hrefKey(collection)}/`);
   const upserts: StoredObject[] = [];
   const present = new Set<string>();

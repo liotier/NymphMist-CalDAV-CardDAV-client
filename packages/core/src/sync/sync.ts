@@ -100,8 +100,8 @@ export async function refresh(
   const results: SyncResult[] = [];
   const failures: { collection: string; error: DavError }[] = [];
   for (const collection of collections) {
-    // The events of a subscription are not on the server.
-    if (collection.source !== undefined || (options.filter !== undefined && !options.filter(collection))) continue;
+    // The events of a subscription are not on the server, and those of a calendar known by its busy times are not told.
+    if (collection.source !== undefined || collection.busyOnly || (options.filter !== undefined && !options.filter(collection))) continue;
     try {
       results.push(await syncCollection(transport, store, collection, options));
     } catch (error) {

@@ -30,7 +30,8 @@ describe('telephone links (R-SEC-3)', () => {
     ['(555) 010-0199', 'tel:(555)010-0199'],
     ['tel:+1-555-010-0199', 'tel:+1-555-010-0199'],
     ['TEL:+44 20 7946 0958;ext=12', 'tel:+442079460958;ext=12'],
-    ['*31#', 'tel:*31#'],
+    ['*31#', 'tel:*31%23'],
+    ['tel:*31#', 'tel:*31%23'],
   ])('links %s as %s', (value, link) => {
     expect(telephoneLink(value)).toBe(link);
   });
@@ -57,6 +58,10 @@ describe('mail links (R-SEC-3)', () => {
     expect(mailLink('annexample.org')).toBeUndefined();
     expect(mailLink('ann@')).toBeUndefined();
     expect(mailLink('élodie@exemple.fr')).toBe('mailto:%C3%A9lodie@exemple.fr');
+    // An example of RFC 6068 section 6.1, and an address that would carry a header if it were decoded.
+    expect(mailLink('gorby%kremvax@example.com')).toBe('mailto:gorby%25kremvax@example.com');
+    expect(mailLink('a%0D%0ABcc%3Aeve@example.org')).toBe('mailto:a%250D%250ABcc%253Aeve@example.org');
+    expect(mailLink('a/b&c=d+e@example.org')).toBe('mailto:a%2Fb%26c%3Dd+e@example.org');
   });
 });
 

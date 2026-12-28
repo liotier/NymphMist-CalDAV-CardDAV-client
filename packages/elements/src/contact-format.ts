@@ -47,11 +47,12 @@ function isDialable(code: number): boolean {
 export function telephoneLink(value: string): string | undefined {
   const text = value.trim();
   // A tel: URI (vCard 4.0), parameters such as ;ext= included, without the spaces a person may have typed.
-  if (text.slice(0, 4).toLowerCase() === 'tel:') return safeLinkUrl(`tel:${text.slice(4).split(/\s/u).join('')}`);
+  if (text.slice(0, 4).toLowerCase() === 'tel:') return safeLinkUrl(`tel:${text.slice(4).split(/\s/u).join('').replaceAll('#', '%23')}`);
   let number = '';
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
-    if (isDialable(code)) number += text.charAt(i);
+    // As it is, "#" would start a fragment, which is not dialled (RFC 3986 section 3.5).
+    if (isDialable(code)) number += code === 35 ? '%23' : text.charAt(i);
     else if (code !== 32 && code !== 9 && code !== 160) return undefined;
   }
   return number === '' ? undefined : safeLinkUrl(`tel:${number}`);
@@ -67,7 +68,8 @@ export function telephoneText(value: string): string {
  * A `mailto:` link for something shaped like an address: one `@` between
  * two non-empty parts, without white space, markup characters, quotes, or
  * the `?` and `#` that would add headers or a fragment. Anything else is
- * shown as text (R-SEC-3).
+ * shown as text (R-SEC-3). What has a meaning in such a link is encoded,
+ * "%" above all: programs decode it (RFC 6068 section 2).
  */
 export function mailLink(address: string): string | undefined {
   const text = address.trim();
@@ -77,7 +79,8 @@ export function mailLink(address: string): string | undefined {
     if (text.includes(character)) return undefined;
   }
   if (/\s/u.test(text)) return undefined;
-  return safeLinkUrl(`mailto:${text}`);
+  const local = text.slice(0, at).replace(/[%/&=]/gu, (character) => encodeURIComponent(character));
+  return safeLinkUrl(`mailto:${local}${text.slice(at).replaceAll('%', '%25')}`);
 }
 
 /** The lines of an address, in the order most of Europe writes them; country-aware formats come with M4 (5.2). */

@@ -17,6 +17,7 @@ function collection(path: string, extra: Partial<CollectionInfo> = {}): Collecti
     eventCalendar: true,
     addressData: [],
     privileges: undefined,
+    busyOnly: false,
     readOnly: false,
     syncToken: undefined,
     ctag: undefined,

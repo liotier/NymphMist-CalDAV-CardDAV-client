@@ -40,6 +40,8 @@ const BAIKAL_FILES = join(REPOSITORY, 'test', 'servers', 'baikal');
 // of accessibility "hedy", those of subscriptions "ines": what one file
 // leaves in an account must not reach another.
 const USERS = ['alice', 'bob', 'carol', 'many', 'dave', 'erin', 'fiona', 'gina', 'hedy', 'ines', 'busy'] as const;
+/** The calendar that dave shares with ines for its busy times: its name in his home, and in hers. */
+export const BUSY_TIMES = { own: 'plans', shared: 'dave-is-busy' } as const;
 const REALM = 'NymphMist test';
 
 export interface Account extends Credentials {
@@ -217,6 +219,26 @@ async function startRadicale(directory: string, credentials: readonly Credential
   await mkdir(home);
   const users = join(home, 'users');
   await writeFile(users, credentials.map((c) => `${c.user}:${c.password}\n`).join(''), { mode: 0o600 });
+  // dave tells ines when he is busy, and never with what (R-DATA-71). The calendar is made by the test.
+  const shares = join(home, 'shares.csv');
+  const share = {
+    ShareType: 'map',
+    PathOrToken: `/ines/${BUSY_TIMES.shared}/`,
+    PathMapped: `/dave/${BUSY_TIMES.own}/`,
+    Conversion: 'none',
+    Owner: 'dave',
+    User: 'ines',
+    Permissions: 'f',
+    EnabledByOwner: 'True',
+    EnabledByUser: 'True',
+    HiddenByOwner: 'False',
+    HiddenByUser: 'False',
+    TimestampCreated: '0',
+    TimestampUpdated: '0',
+    Properties: '{}',
+    Actions: '{}',
+  };
+  await writeFile(shares, `${Object.keys(share).join(';')}\n${Object.values(share).join(';')}\n`);
   const port = await freePort();
   const config = join(home, 'config');
   await writeFile(
@@ -238,6 +260,11 @@ type = owner_only
 
 [storage]
 filesystem_folder = ${join(home, 'collections')}
+
+[sharing]
+type = csv
+database_path = ${shares}
+collection_by_map = True
 
 [web]
 type = none

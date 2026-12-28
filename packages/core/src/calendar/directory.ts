@@ -21,10 +21,14 @@ import { findComponents } from '../model/edit.js';
 import type { StoreChange, StoredObject } from '../sync/store.js';
 import { dayOf, dayOfWall, wallOf, wallToDateTime } from './civil.js';
 import { isForeign } from './edit.js';
+import { takesTime, type WallSpan } from './free-busy.js';
 import { alarmsOf } from './reminders.js';
 import { eventSearchText, eventTerms, nearestOccurrences } from './search.js';
 import { isRecurring, occurrencesOf, readEvents, type EventIssue, type EventSeries, type EventSummary, type SeriesOccurrence } from './series.js';
 import { platformZone, ZoneNames, type Zone } from './zones.js';
+
+/** How many answers of `occurrences` are kept. */
+const LISTINGS = 4;
 
 /** What a calendar object holds. */
 export interface EventEntry {
@@ -176,7 +180,8 @@ export class EventDirectory {
   readonly #collections = new Map<string, Map<string, EventEntry>>();
   readonly #names = new ZoneNames();
   #version = 0;
-  #listing: { readonly key: string; readonly occurrences: readonly Occurrence[] } | undefined;
+  /** The last answers of `occurrences`, the oldest first: a view asks for the same range again and again, and a form for another beside it. */
+  readonly #listings = new Map<string, readonly Occurrence[]>();
   /** The texts folded for comparison, at the first search: folding all of them would double the time to load a calendar. */
   readonly #folded = new WeakMap<EventEntry, readonly string[]>();
   #found: { readonly key: string; readonly found: EventsFound } | undefined;
@@ -277,7 +282,8 @@ export class EventDirectory {
   occurrences(query: EventQuery): readonly Occurrence[] {
     const { from, to, timeZone } = query;
     const key = `${String(this.#version)} ${from.toString()} ${to.toString()} ${timeZone}`;
-    if (this.#listing?.key === key) return this.#listing.occurrences;
+    const known = this.#listings.get(key);
+    if (known !== undefined) return known;
     const display = platformZone(timeZone);
     const midnight = (day: Temporal.PlainDate): number => display.toInstant(wallOf(dayOf(day.year, day.month, day.day)));
     const range = { from: midnight(from), to: midnight(to), display };
@@ -291,8 +297,23 @@ export class EventDirectory {
       }
     }
     const occurrences = placed.sort(byTime).map(({ occurrence }) => occurrence);
-    this.#listing = { key, occurrences };
+    if (this.#listings.size === LISTINGS) this.#listings.delete(this.#listings.keys().next().value ?? '');
+    this.#listings.set(key, occurrences);
     return occurrences;
+  }
+
+  /**
+   * The occurrences that take time during a span of the wall clock
+   * (R-DATA-70, `takesTime`), sorted by time. An event without a length is
+   * one instant.
+   *
+   * @throws RangeError when the platform does not know the zone
+   */
+  taking({ start, end }: WallSpan, timeZone: string): readonly Occurrence[] {
+    const before = (a: Temporal.PlainDateTime, b: Temporal.PlainDateTime): boolean => Temporal.PlainDateTime.compare(a, b) < 0;
+    return this.occurrences({ from: start.toPlainDate(), to: end.toPlainDate().add({ days: 1 }), timeZone }).filter(
+      (one) => takesTime(one) && (one.start.equals(start) || (before(one.start, end) && before(start, one.end))),
+    );
   }
 
   /**
@@ -361,7 +382,7 @@ export class EventDirectory {
 
   #changed(): void {
     this.#version += 1;
-    this.#listing = undefined;
+    this.#listings.clear();
     this.#found = undefined;
   }
 }

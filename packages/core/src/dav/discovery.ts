@@ -106,6 +106,8 @@ export interface CollectionInfo {
   readonly addressData: readonly AddressDataType[];
   /** Clark names of the current user's privileges, `undefined` when not reported. */
   readonly privileges: ReadonlySet<string> | undefined;
+  /** The user may know when its owner is busy, and nothing else (RFC 4791 section 6.1.1, R-DATA-71). */
+  readonly busyOnly: boolean;
   /** True when the privileges are known and include no write privilege. */
   readonly readOnly: boolean;
   readonly syncToken: string | undefined;
@@ -307,6 +309,9 @@ export function readCollection(response: MultiStatusResponse): CollectionInfo | 
   }
   const components = readComponents(response);
   const privileges = readPrivileges(response);
+  const may = (...names: readonly string[]): boolean => names.some((name) => privileges?.has(name) === true);
+  // `DAV:read` holds it: alone, it is all there is.
+  const busyOnly = kind === 'calendar' && may(clark(C('read-free-busy'))) && !may(clark(D('read')), clark(D('all')));
   const syncToken = nonEmpty(response.text(PROPERTY.syncToken)?.trim());
   const reports = response.prop(PROPERTY.supportedReportSet);
   const size = response.text(kind === 'calendar' ? PROPERTY.calendarMaxResourceSize : PROPERTY.addressbookMaxResourceSize);
@@ -322,7 +327,9 @@ export function readCollection(response: MultiStatusResponse): CollectionInfo | 
     eventCalendar: kind === 'calendar' && (components === undefined || components.includes('VEVENT')),
     addressData: readAddressData(response),
     privileges,
-    readOnly: privileges !== undefined && !WRITE_PRIVILEGES.some((privilege) => privileges.has(privilege)),
+    busyOnly,
+    // What cannot be read back is not written (R-PROTO-32).
+    readOnly: busyOnly || (privileges !== undefined && !may(...WRITE_PRIVILEGES)),
     syncToken,
     ctag: nonEmpty(response.text(PROPERTY.getCtag)?.trim()),
     syncCollection: syncToken !== undefined && reports !== undefined && supportsReport(reports, D('sync-collection')),

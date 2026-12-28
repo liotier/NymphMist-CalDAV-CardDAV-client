@@ -46,6 +46,7 @@ function book(overrides: Partial<CollectionInfo> = {}): CollectionInfo {
     eventCalendar: false,
     addressData: [],
     privileges: undefined,
+    busyOnly: false,
     readOnly: false,
     syncToken: 'server-token',
     ctag: 'ctag',

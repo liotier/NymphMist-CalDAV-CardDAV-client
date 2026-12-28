@@ -63,6 +63,7 @@ export function publishedCalendar(url: URL, source: URL, displayName: string | u
     eventCalendar: true,
     addressData: [],
     privileges: undefined,
+    busyOnly: false,
     readOnly: true,
     syncToken: undefined,
     ctag: undefined,

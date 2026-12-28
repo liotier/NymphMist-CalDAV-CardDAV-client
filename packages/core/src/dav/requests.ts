@@ -55,6 +55,14 @@ export function dataProperty(kind: 'calendar' | 'addressbook', version?: '4.0'):
 }
 
 /** `calendar-query` (RFC 4791 section 7.8) for the objects that hold a component of this name. */
+/** When the owner of a calendar is busy between two instants (RFC 4791 section 7.10). */
+export function freeBusyBody(from: Date, to: Date): XmlElementSpec {
+  const C = (name: string): XmlName => ({ ns: NS.CALDAV, name });
+  // To the second: 20270104T090000Z.
+  const instant = (date: Date): string => `${date.toISOString().slice(0, 19).replace(/[-:]/gu, '')}Z`;
+  return xml(C('free-busy-query'), [xml(C('time-range'), [], { start: instant(from), end: instant(to) })]);
+}
+
 export function calendarQueryBody(component: string, properties: readonly XmlName[]): XmlElementSpec {
   const C = (name: string): XmlName => ({ ns: NS.CALDAV, name });
   const filter = xml(C('comp-filter'), [xml(C('comp-filter'), [], { name: component })], { name: 'VCALENDAR' });

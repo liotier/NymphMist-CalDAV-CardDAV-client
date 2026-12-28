@@ -115,6 +115,37 @@ describe('the range of days', () => {
   });
 });
 
+describe('what takes time during a span (R-DATA-70)', () => {
+  const at = (time: string) => Temporal.PlainDateTime.from(`2027-03-03T${time}`);
+  const events = directory(
+    object(`${WORK}meeting.ics`, calendar(vevent('meeting', 'DTSTART:20270303T080000Z', 'DTEND:20270303T090000Z', 'SUMMARY:Meeting'))),
+    object(`${WORK}weekly.ics`, calendar(vevent('weekly', 'DTSTART:20270224T083000Z', 'DTEND:20270224T084500Z', 'RRULE:FREQ=WEEKLY', 'SUMMARY:Weekly'))),
+    object(`${WORK}birthday.ics`, calendar(vevent('birthday', 'DTSTART;VALUE=DATE:20270303', 'TRANSP:TRANSPARENT', 'SUMMARY:Birthday'))),
+    object(`${WORK}leave.ics`, calendar(vevent('leave', 'DTSTART;VALUE=DATE:20270302', 'DTEND;VALUE=DATE:20270304', 'SUMMARY:Leave'))),
+    object(`${WORK}off.ics`, calendar(vevent('off', 'DTSTART:20270303T080000Z', 'DTEND:20270303T090000Z', 'STATUS:CANCELLED', 'SUMMARY:Off'))),
+    object(`${WORK}instant.ics`, calendar(vevent('instant', 'DTSTART:20270303T100000Z', 'SUMMARY:Instant'))),
+  );
+  const during = (start: string, end: string) => events.taking({ start: at(start), end: at(end) }, 'UTC').map(({ summary }) => summary);
+
+  it('is what overlaps it, and not what only meets its ends, nor what is free or cancelled', () => {
+    expect(during('08:15', '08:40')).toEqual(['Leave', 'Meeting', 'Weekly']);
+    expect(during('09:00', '10:00')).toEqual(['Leave']);
+    expect(during('07:00', '08:00')).toEqual(['Leave']);
+  });
+
+  it('counts an event without a length at its instant', () => {
+    expect(during('10:00', '10:00')).toEqual(['Leave', 'Instant']);
+    expect(during('08:00', '08:00')).toEqual(['Leave', 'Meeting']);
+    expect(during('09:30', '10:30')).toEqual(['Leave', 'Instant']);
+  });
+
+  it('leaves the listing of the view beside it as it was', () => {
+    const shown = week(events);
+    during('08:15', '08:40');
+    expect(week(events)).toBe(shown);
+  });
+});
+
 describe('what a view needs to know of an event', () => {
   it('its text, unescaped, its colour, status and transparency', () => {
     const [found] = week(
