@@ -36,7 +36,7 @@ async function choice(page: Page): Promise<Record<string, boolean>> {
   return page.evaluate(() => {
     const list = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-collection-list')?.shadowRoot;
     return Object.fromEntries(
-      [...(list?.querySelectorAll('label') ?? [])].map((label) => [label.textContent.trim(), label.querySelector('input')?.checked ?? false]),
+      [...(list?.querySelectorAll('label:not(.birthdays)') ?? [])].map((label) => [label.textContent.trim(), label.querySelector('input')?.checked ?? false]),
     );
   });
 }

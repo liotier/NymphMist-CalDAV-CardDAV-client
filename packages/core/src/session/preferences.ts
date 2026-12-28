@@ -137,6 +137,7 @@ const SETTINGS = {
     text: ({ calendar: { background } }, principal) => (background.length === 0 ? undefined : references(background, principal)),
     values: (text, principal) => ({ calendar: { background: resolvedAll(text, principal) } }),
   },
+  birthdays: { text: ({ calendar }) => String(calendar.birthdays), values: (text) => ({ calendar: { birthdays: text === 'true' } }) },
   clock: { text: ({ calendar }) => calendar.hourCycle, values: (text) => ({ calendar: { hourCycle: text } }) },
   'contact-name-order': { text: ({ contacts }) => contacts.nameOrder, values: (text) => ({ contacts: { nameOrder: text } }) },
   'contact-sort-by': { text: ({ contacts }) => contacts.sortBy, values: (text) => ({ contacts: { sortBy: text } }) },

@@ -17,6 +17,7 @@ Each setting is a dead property ([RFC 4918 section 4](https://www.rfc-editor.org
 | `weekend` | Days of the weekend, numbered likewise and separated by a space; `none` | by region |
 | `business-hours` | First and last hours of the working day, `8-18`; from `0` to `24`, the first before the last | `8-18` |
 | `background-calendars` | The calendars in the background, as relative references separated by a space | none |
+| `birthdays` | `true` or `false`: the birthdays of the contacts are shown in the calendar | `false` |
 | `clock` | `h12` or `h23` | by region |
 | `contact-name-order` | `formatted` (as the contact writes it), `given-first` or `family-first` | `formatted` |
 | `contact-sort-by` | `family`, `given` or `display` | `family` |

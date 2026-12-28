@@ -6,6 +6,7 @@
 
 import { type CalendarEntry, type CalendarText, Formats, type HourCycle } from '@nymphmist/calendar-views';
 import {
+  type Birthday,
   isTimeZone,
   parseRule,
   timeValue,
@@ -74,6 +75,24 @@ export function entryOf(
       ...(free ? [t.format('calendar.note.free')] : []),
       ...issueTexts(occurrence.issues, t),
     ],
+  };
+}
+
+/** The colour of birthdays, which are no calendar of the server to have one. */
+export const BIRTHDAY_COLOR = '#AD1457';
+
+/** A birthday as an entry of the views (R-DATA-72): for reference, as a calendar in the background, since it takes no time. */
+export function birthdayEntryOf({ contact, name, date, age }: Birthday, t: Messages): CalendarEntry {
+  const known = name ?? t.format('contact-list.no-name');
+  return {
+    id: `birthday ${date.toString()} ${contact}`,
+    title: age === undefined || age === 0 ? known : t.format('calendar.birthday', { name: known, age }),
+    start: date.toPlainDateTime(),
+    end: date.add({ days: 1 }).toPlainDateTime(),
+    allDay: true,
+    color: BIRTHDAY_COLOR,
+    calendar: t.format('calendar.birthdays'),
+    background: true,
   };
 }
 

@@ -966,7 +966,9 @@ describe.each(targets)('$label', (target) => {
     await put(`${WORK}milk.ics`, task('milk'));
     await put(`${WORK}bread.ics`, task('bread'));
     await invite();
-    const started = await start(schedulingServer);
+    // Radicale answers so while others use the calendar (3.8).
+    let shared = true;
+    const started = await start({ dav: (...asked) => (asked[0] === 'DELETE' && shared ? { status: 409 } : schedulingServer.dav?.(...asked)) });
     const { page } = started;
     const ticked = () =>
       page.evaluate(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-collection-list')?.shadowRoot?.querySelector<HTMLInputElement>('.unseen-too')?.checked);
@@ -997,8 +999,12 @@ describe.each(targets)('$label', (target) => {
 
     await agree();
     await (await listButton(page, 'Delete the calendar')).click();
+    await listDialog(page, 'The server refuses to delete Work, perhaps because others have access to it.');
+    expect(await homeCalendars()).toHaveLength(2);
+    shared = false;
+    await (await listButton(page, 'Delete the calendar')).click();
     await listNotice(page, 'The calendar Work was deleted.');
-    expect(writes(started)).toEqual(['DELETE']);
+    expect(writes(started)).toEqual(['DELETE', 'DELETE']);
     expect((await homeCalendars()).map((calendar) => calendar.name)).toEqual(['Home']);
     await entryCount(page, 'Stand-up', 0);
     await finish(started);

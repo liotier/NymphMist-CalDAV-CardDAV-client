@@ -33,7 +33,7 @@ export const OPTIONAL = 'OPT-PARTICIPANT';
 export const UNANSWERED = 'NEEDS-ACTION';
 
 /** An address without the differences that do not count. */
-function addressKey(address: string): string {
+export function addressKey(address: string): string {
   return address.trim().toLowerCase().replace(/\/$/u, '');
 }
 

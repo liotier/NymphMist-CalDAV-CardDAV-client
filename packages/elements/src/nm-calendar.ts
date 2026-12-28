@@ -38,7 +38,7 @@ import {
   writtenUrl,
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
-import { browserTimeZone, calendarText, defaultZone, displayFormats, displayZone, entryOf, hourCycleOf, schedulingText, titleOf } from './calendar-format.js';
+import { birthdayEntryOf, browserTimeZone, calendarText, defaultZone, displayFormats, displayZone, entryOf, hourCycleOf, schedulingText, titleOf } from './calendar-format.js';
 import { collectionName, sortCollections } from './collection-format.js';
 import { draftZone, newEventTime } from './event-editing.js';
 import { paneStyles } from './control-styles.js';
@@ -76,6 +76,12 @@ type Question =
   | { readonly kind: 'delete'; readonly change: EventChange; readonly scope: EditScope; readonly reply: boolean }
   | { readonly kind: 'move'; readonly change: EventChange; readonly target: string }
   | PlaceQuestion;
+
+/** A birthday in the view, and the `id` of the contact whose it is. */
+interface Celebration {
+  readonly contact: string;
+  readonly entry: CalendarEntry;
+}
 
 /** The user left the event elsewhere in the view: which occurrences follow it there (R-DATA-25), or whether to go on, since people are told (R-PROTO-38). */
 interface PlaceQuestion {
@@ -154,6 +160,7 @@ export class NmCalendar extends LitElement implements Operating {
     chosen: { state: true },
     narrow: { state: true },
     opened: { state: true },
+    celebrated: { state: true },
     options: { state: true },
     editing: { state: true },
     question: { state: true },
@@ -449,6 +456,8 @@ export class NmCalendar extends LitElement implements Operating {
   declare narrow: boolean;
   /** The event shown in the dialog. */
   declare opened: Occurrence | undefined;
+  /** The birthday opened. */
+  declare celebrated: Celebration | undefined;
   /** The display options are unfolded. */
   declare options: boolean;
   /** What the editor is open for. */
@@ -476,6 +485,8 @@ export class NmCalendar extends LitElement implements Operating {
   #results: { readonly of: readonly unknown[]; readonly sections: readonly CalendarSection[]; readonly text: CalendarText } | undefined;
   /** What the view, or the list of results, shows. */
   #occurrences: readonly Occurrence[] = [];
+  /** The birthdays that the view shows, by the `id` of their entries (R-DATA-72). */
+  #birthdays: ReadonlyMap<string, Celebration> = new Map();
   /** The weeks last shown, from which the view of several weeks scrolls as little as it must. */
   #weeks: CalendarRange | undefined;
   #zones: ReadonlyMap<string, readonly string[]> | undefined;
@@ -490,6 +501,7 @@ export class NmCalendar extends LitElement implements Operating {
     this.chosen = undefined;
     this.narrow = false;
     this.opened = undefined;
+    this.celebrated = undefined;
     this.options = false;
     this.editing = undefined;
     this.question = undefined;
@@ -517,6 +529,7 @@ export class NmCalendar extends LitElement implements Operating {
     if (state?.status !== 'signed-in') {
       this.#started = false;
       this.opened = undefined;
+      this.celebrated = undefined;
       this.question = undefined;
       this.placing = undefined;
       this.editing = undefined;
@@ -610,13 +623,17 @@ export class NmCalendar extends LitElement implements Operating {
   #entriesOf(state: SignedIn, range: CalendarRange, timeZone: string, t: Messages): readonly CalendarEntry[] {
     const { session, placing } = this;
     const occurrences = session?.events?.occurrences({ from: range.from, to: range.to, timeZone }) ?? [];
-    const { background } = state.calendarPreferences;
-    const of = [occurrences, state.collections, t, placing, background];
+    const { background, birthdays: withBirthdays } = state.calendarPreferences;
+    const birthdays = withBirthdays ? session?.contacts?.birthdays({ ...range, preferences: state.contactPreferences, locale: t.locale }) : undefined;
+    const of = [occurrences, state.collections, t, placing, background, birthdays];
     if (this.#entries?.of.every((value, index) => value === of[index]) !== true) {
       const calendars = new Map(state.collections.map((collection) => [hrefKey(collection.url), collection]));
       this.#occurrences = occurrences;
       const value = occurrences.map((occurrence) => entryOf(occurrence, calendars.get(occurrence.collection), t, { movable: this.#mayChange(occurrence), background: background.includes(occurrence.collection) }));
-      this.#entries = { of, value: placing === undefined ? value : value.map((entry) => (entry.id === placing.id ? { ...entry, ...placing } : entry)) };
+      const placed = placing === undefined ? value : value.map((entry) => (entry.id === placing.id ? { ...entry, ...placing } : entry));
+      const celebrations = (birthdays ?? []).map((birthday) => ({ contact: birthday.contact, entry: birthdayEntryOf(birthday, t) }));
+      this.#birthdays = new Map(celebrations.map((celebration) => [celebration.entry.id, celebration]));
+      this.#entries = { of, value: [...placed, ...celebrations.map(({ entry }) => entry)] };
     }
     return this.#entries.value;
   }
@@ -850,11 +867,18 @@ export class NmCalendar extends LitElement implements Operating {
     });
   }
 
-  /** The event opened, or a question about it: one dialog, so that Escape always leaves both. */
+  /** The event opened, or a question about it: one dialog, so that Escape always leaves both. For a birthday, whom to wish it to (R-DATA-72). */
   #dialog(t: Messages, state: SignedIn, display: Display) {
-    const { opened, question } = this;
-    if (opened === undefined) return nothing;
+    const { opened, question, celebrated } = this;
     const { formats, hourCycle, timeZone } = display;
+    if (celebrated !== undefined) {
+      const { contact, entry } = celebrated;
+      return html`<dialog closedby="any" aria-label=${formats.list([entry.title, formats.when(entry, { year: true })])} @cancel=${this.#close} @close=${this.#closed}>
+        <div class="event-actions">${this.#closing(t)}</div>
+        <nm-contact-view .session=${this.session} .messages=${this.messages} .contact=${contact}></nm-contact-view>
+      </dialog>`;
+    }
+    if (opened === undefined) return nothing;
     const calendar = state.collections.find((collection) => hrefKey(collection.url) === opened.collection);
     // The name says when, since the focus goes to the buttons.
     const label = formats.list([this.#nameOf(opened, t), formats.when(entryOf(opened, calendar, t), { year: true })]);
@@ -916,8 +940,12 @@ export class NmCalendar extends LitElement implements Operating {
       ${movable ? button('move', t.format('event.move')) : nothing}
       ${known ? html`<button type="button" class="quiet export" @click=${() => { void this.#export(occurrence); }}>${t.format('event.export')}</button>` : nothing}
       ${writable ? button('delete', t.format('event.delete'), 'quiet danger') : nothing}
-      <button type="button" class="quiet only-icon close" autofocus aria-label=${t.format('event-view.close')} title=${t.format('event-view.close')} @click=${this.#close}>${icon('close')}</button>
+      ${this.#closing(t)}
     </div>`;
+  }
+
+  #closing(t: Messages) {
+    return html`<button type="button" class="quiet only-icon close" autofocus aria-label=${t.format('event-view.close')} title=${t.format('event-view.close')} @click=${this.#close}>${icon('close')}</button>`;
   }
 
   #question(t: Messages, state: SignedIn, opened: Occurrence, question: Question, formats: Formats) {
@@ -1128,6 +1156,7 @@ export class NmCalendar extends LitElement implements Operating {
   #entryOpened(event: CustomEvent<CalendarEntryDetail>): void {
     this.notice = undefined;
     this.question = undefined;
+    this.celebrated = this.#birthdays.get(event.detail.id);
     this.opened = this.#occurrences.find((occurrence) => occurrence.id === event.detail.id);
   }
 
@@ -1141,6 +1170,7 @@ export class NmCalendar extends LitElement implements Operating {
     if (this.question?.kind === 'place') this.placing = undefined;
     this.renderRoot.querySelector('dialog')?.close();
     this.opened = undefined;
+    this.celebrated = undefined;
     this.question = undefined;
   }
 

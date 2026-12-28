@@ -21,7 +21,7 @@ import { takesOwnTime } from './availability.js';
 import { controlStyles } from './control-styles.js';
 import { diagnose } from './diagnosis.js';
 import { cssProperty } from './directives/css-property.js';
-import { displayFormats, displayZone, momentText } from './calendar-format.js';
+import { BIRTHDAY_COLOR, displayFormats, displayZone, momentText } from './calendar-format.js';
 import { saveExport } from './exporting.js';
 import { feedProblem } from './feed-words.js';
 import type { MessageKey } from './i18n/en.js';
@@ -356,9 +356,27 @@ export class NmCollectionList extends LitElement {
               ${collection.busyOnly && isShown(state.shown, collection) ? this.#feedFailure(t, state, state.feeds.get(hrefKey(collection.url))) : nothing}
             </li>`;
           })}
+          ${kind === 'calendar' ? this.#birthdays(t, state) : nothing}
         </ul>
       </section>
     `;
+  }
+
+  /** The birthdays of the contacts: no calendar of the server, but shown or not like one (R-DATA-72). */
+  #birthdays(t: Messages, state: SignedIn) {
+    if (!state.collections.some((collection) => collection.kind === 'addressbook')) return nothing;
+    return html`<li>
+      <label class="birthdays">
+        <input
+          type="checkbox"
+          .checked=${state.calendarPreferences.birthdays}
+          @change=${(event: Event) => {
+            void this.session?.setCalendarPreferences({ birthdays: (event.target as HTMLInputElement).checked });
+          }}
+        />
+        ${this.#named(BIRTHDAY_COLOR, t.format('calendar.birthdays'))}
+      </label>
+    </li>`;
   }
 
   /** Asks the host for a dialog that comes later, once its code is there. */
@@ -377,12 +395,16 @@ export class NmCollectionList extends LitElement {
 
   readonly #availabilityAsked = (): Promise<void> => this.#askFor('nm-availability', 'nm-availability-request');
 
+  #named(color: string | undefined, name: string) {
+    return html`
+      <span part="swatch" class="swatch" ${cssProperty('--_collection-color', color)}></span>
+      <span class="name">${name}</span>
+    `;
+  }
+
   /** A collection by its colour and its name, with the choice of showing it if it can be shown. */
   #entry(state: SignedIn, collection: CollectionInfo) {
-    const name = html`
-      <span part="swatch" class="swatch" ${cssProperty('--_collection-color', safeColor(collection.color))}></span>
-      <span class="name">${collectionName(collection)}</span>
-    `;
+    const name = this.#named(safeColor(collection.color), collectionName(collection));
     if (!isSelectable(collection)) return name;
     return html`<label>
       <input
@@ -498,14 +520,21 @@ export class NmCollectionList extends LitElement {
     if (managing === undefined) return nothing;
     if (managing.step === 'export') return this.#export(t, managing.target);
     const failed = this.failure;
-    const why = failed === undefined ? undefined : failed instanceof FeedError ? feedProblem(failed.kind, failed.status) : diagnose(failed).message;
-    const failure = alerting(why === undefined ? undefined : html`<p>${t.format('collections.error')} ${t.format(why)}</p>`);
+    const failure = alerting(failed === undefined ? undefined : html`<p>${t.format('collections.error')} ${this.#why(t, managing, failed)}</p>`);
     const progress = telling(this.working === 'shown' ? t.format('collections.working') : nothing);
     if (managing.step === 'unsubscribe') return this.#end(t, managing.collection, failure, progress);
     return managing.step === 'delete' ? this.#deletion(t, managing, failure, progress) : this.#form(t, managing, failure, progress);
   }
 
   /** What a deletion loses, in full (R-PROTO-40, R-PROTO-42). */
+  /** Why the open dialog did not do what it was asked. */
+  #why(t: Messages, managing: Managing, failed: DavError | FeedError): string {
+    if (failed instanceof FeedError) return t.format(feedProblem(failed.kind, failed.status));
+    // Nothing in WebDAV gives a deletion this answer: Radicale does, for a collection that others use (3.8).
+    if (managing.step === 'delete' && failed.kind === 'conflict') return t.format('collections.delete.conflict', { name: collectionName(managing.collection) });
+    return t.format(diagnose(failed).message);
+  }
+
   #deletion(t: Messages, managing: Extract<Managing, { step: 'delete' }>, failure: unknown, progress: unknown) {
     const busy = this.working !== 'no';
     const { collection, contents, changed, schedules } = managing;

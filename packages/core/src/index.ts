@@ -250,6 +250,7 @@ export {
   type ContactQuery,
   type ContactRow,
 } from './contacts/directory.js';
+export type { Birthday } from './contacts/birthdays.js';
 
 // Calendars, read (5.1, R-DATA-20 to R-DATA-32).
 export { RuleError, parseRule, type Frequency, type RecurrenceRule, type RuleDay } from './calendar/rule.js';

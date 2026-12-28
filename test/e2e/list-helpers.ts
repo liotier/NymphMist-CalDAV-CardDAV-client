@@ -61,6 +61,6 @@ export async function listed(page: Page, section: string): Promise<string[]> {
   return page.evaluate((wanted) => {
     const root = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-collection-list')?.shadowRoot;
     const found = [...(root?.querySelectorAll('section') ?? [])].find((element) => element.querySelector('h3')?.textContent === wanted);
-    return [...(found?.querySelectorAll('li label') ?? [])].map((label) => label.textContent.replaceAll(/\s+/gu, ' ').trim());
+    return [...(found?.querySelectorAll('li label:not(.birthdays)') ?? [])].map((label) => label.textContent.replaceAll(/\s+/gu, ' ').trim());
   }, section);
 }

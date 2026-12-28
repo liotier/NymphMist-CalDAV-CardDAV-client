@@ -141,7 +141,7 @@ export async function outcome(page: Page): Promise<Screen> {
       return clean(copy.textContent);
     };
     for (const section of list?.querySelectorAll('section') ?? []) {
-      collections[clean(section.querySelector('h3')?.textContent)] = [...section.querySelectorAll('li')].map(named);
+      collections[clean(section.querySelector('h3')?.textContent)] = [...section.querySelectorAll('li:not(:has(.birthdays))')].map(named);
     }
     for (const paragraph of [...(list?.children ?? [])].filter((child) => child.localName === 'p' && !child.classList.contains('hint'))) {
       (collections['(none)'] ??= []).push(clean(paragraph.textContent));

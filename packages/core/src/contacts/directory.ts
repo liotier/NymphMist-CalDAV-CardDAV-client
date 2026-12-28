@@ -21,11 +21,12 @@
  * kept until the next change.
  */
 
-import { mailAddress, sameAddress, type CalendarUser } from '../calendar/people.js';
+import { addressKey, mailAddress, type CalendarUser } from '../calendar/people.js';
 import { hrefKey } from '../dav/href.js';
 import { parseComponent } from '../model/content-line.js';
 import type { StoreChange, StoredObject } from '../sync/store.js';
 import { displayName, sortKeys, type ContactPreferences, type Naming } from './names.js';
+import { celebrations, dayOfBirth, type Birthday, type DayOfBirth } from './birthdays.js';
 import { groupKey } from './groups.js';
 import { beginsWords, foldText, matchesTerms, nationalDigits, phoneDigits, searchTerms } from './search.js';
 import { memberKey, readContact, type Contact } from './vcard.js';
@@ -42,6 +43,8 @@ export interface ContactEntry extends Naming {
   /** Its e-mail addresses, the preferred one first. */
   readonly emails: readonly string[];
   readonly categories: readonly string[];
+  /** The day and the month of its birthday, if both are known (R-DATA-72). */
+  readonly birthday: DayOfBirth | undefined;
   /** For a group, its members as member keys. */
   readonly members: readonly string[];
   /** Everything searchable, folded (5.2: "search over all fields and categories"). */
@@ -141,6 +144,7 @@ export function entryOf(collection: string, object: StoredObject): ContactEntry 
       uid: undefined,
       emails: [],
       categories: [],
+      birthday: undefined,
       members: [],
       search: '',
       unreadable: true,
@@ -163,6 +167,7 @@ export function entryOf(collection: string, object: StoredObject): ContactEntry 
     uid: contact.uid === undefined ? undefined : memberKey(contact.uid),
     emails: email === undefined ? [] : [...new Set([email, ...emails.map((field) => field.text)])],
     categories: contact.categories,
+    birthday: contact.kind === 'group' ? undefined : dayOfBirth(contact),
     members: contact.kind === 'group' ? contact.members.map((member) => memberKey(member)) : [],
     search: searchText(contact),
     unreadable: false,
@@ -187,7 +192,9 @@ export class ContactDirectory {
   readonly #collators = new Map<string, { readonly sort: Intl.Collator; readonly base: Intl.Collator }>();
   #version = 0;
   #sorted: Sorted | undefined;
+  readonly #addressed = new WeakMap<ContactEntry, readonly string[]>();
   #listing: { readonly key: string; readonly listing: ContactListing } | undefined;
+  #birthdays: { readonly key: string; readonly found: readonly Birthday[] } | undefined;
   #grouping: Grouping | undefined;
 
   /** Grows at every change. */
@@ -326,9 +333,10 @@ export class ContactDirectory {
   ): { readonly found: readonly Correspondent[]; readonly total: number } {
     const terms = searchTerms(query.search);
     if (terms.length === 0) return { found: [], total: 0 };
+    const except = new Set(query.except?.map(addressKey));
     const user = (entry: ContactEntry, mail: string | undefined): CalendarUser | undefined => {
       const address = mail === undefined ? undefined : mailAddress(mail);
-      if (address === undefined || query.except?.some((other) => sameAddress(other, address)) === true) return undefined;
+      if (address === undefined || except.has(addressKey(address))) return undefined;
       const name = displayName(entry, 'formatted') ?? '';
       return { name: name === mail ? '' : name, address };
     };
@@ -336,9 +344,9 @@ export class ContactDirectory {
     const ranked: { readonly one: Correspondent; readonly begins: boolean }[] = [];
     for (const { entry } of rows) {
       if (entry.emails.length === 0 || !matchesTerms(entry.search, terms)) continue;
-      const names = [displayName(entry, 'formatted'), displayName(entry, 'given-first'), entry.nickname, entry.organization].join('\n');
-      for (const mail of entry.emails) {
-        const text = foldText(`${names}\n${mail}`);
+      const texts = this.#addressTexts(entry);
+      for (const [index, mail] of entry.emails.entries()) {
+        const text = texts[index] ?? '';
         const person = matchesTerms(text, terms) ? user(entry, mail) : undefined;
         if (person !== undefined) ranked.push({ one: { kind: 'contact', name: person.name, people: [person] }, begins: beginsWords(text, terms) });
       }
@@ -352,6 +360,33 @@ export class ContactDirectory {
     }
     const found = [...ranked.filter(({ begins }) => begins), ...ranked.filter(({ begins }) => !begins)];
     return { found: found.slice(0, query.limit).map(({ one }) => one), total: found.length };
+  }
+
+  /**
+   * The birthdays from a day, included, to another, excluded (R-DATA-72), by
+   * date, then in the order of the contacts; the same array until something
+   * changes.
+   */
+  birthdays({ from, to, preferences, locale }: { readonly from: Temporal.PlainDate; readonly to: Temporal.PlainDate } & Pick<ContactQuery, 'preferences' | 'locale'>): readonly Birthday[] {
+    const key = JSON.stringify([from, to, preferences, locale]);
+    if (this.#birthdays?.key !== key) {
+      const found = this.#sort(preferences, locale).rows.flatMap(({ entry, name }) =>
+        entry.birthday === undefined ? [] : [...celebrations(entry.birthday, from, to)].map((celebration) => ({ contact: entry.id, name, ...celebration })),
+      );
+      this.#birthdays = { key, found: found.sort((a, b) => Temporal.PlainDate.compare(a.date, b.date)) };
+    }
+    return this.#birthdays.found;
+  }
+
+  /** What a search for correspondents reads of each address of a contact, folded once and not at each key press. */
+  #addressTexts(entry: ContactEntry): readonly string[] {
+    let texts = this.#addressed.get(entry);
+    if (texts === undefined) {
+      const names = [displayName(entry, 'formatted'), displayName(entry, 'given-first'), entry.nickname, entry.organization].join('\n');
+      texts = entry.emails.map((mail) => foldText(`${names}\n${mail}`));
+      this.#addressed.set(entry, texts);
+    }
+    return texts;
   }
 
   /** The groups of the directory, sorted by name. */
@@ -407,6 +442,7 @@ export class ContactDirectory {
     this.#version += 1;
     this.#sorted = undefined;
     this.#listing = undefined;
+    this.#birthdays = undefined;
     this.#grouping = undefined;
   }
 

@@ -88,6 +88,13 @@ Each milestone is a vertical slice sized for one implementation session, two at 
 - Documented element API and theming tokens (2.4); an example host page; optionally a proof of concept inside a mail client such as Roundcube.
 - The proof of concept waits for someone who runs such a client. The example stands for one in what matters here: a page of another look, which writes messages, and a server that knows the user's password and passes the requests on, as a web mail does.
 
+## M12 - Beyond the plan
+
+What the end of the plan left worth doing, each part in a commit of its own, so that the owner can take or leave it alone.
+
+- Birthdays of contacts in the calendar (R-DATA-72).
+- Words for a server that refuses to delete a shared calendar (3.8); a search of people to invite that stays quick among 10,000 contacts.
+
 ## Packaging, before the announcement
 
 Not numbered: it waits for the owner's decision to announce NymphMist, not for its turn.

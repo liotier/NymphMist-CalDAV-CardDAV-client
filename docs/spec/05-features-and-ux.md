@@ -27,6 +27,7 @@ Priorities: **Must**, **Should**, **Could**, **Won't (now)**. "IC" marks feature
 | Alarm notifications while a tab is open | Should | M8 | IC; Notification API, optional |
 | Search events | Should | M8a | |
 | Background calendars (displayed, de-emphasised) | Could | M8 | IC |
+| Birthdays of contacts among the events (R-DATA-72) | Could | M12 | |
 | Delegated calendars (calendar-proxy) | Could | later | IC; not supported by Radicale |
 | Read-only subscriptions | Should | M9 | G9 |
 | Free/busy | Could | M9 | G10 |

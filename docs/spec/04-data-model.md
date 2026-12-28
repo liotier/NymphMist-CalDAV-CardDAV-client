@@ -93,7 +93,7 @@ A subscription is a read-only calendar that someone publishes as an iCalendar fi
 
 So subscriptions are cheap in rendering and expensive in transport: the fetcher, its SSRF defences and the refresh policy are the real work.
 
-## 4.9 Free/busy (G10, later)
+## 4.9 Free/busy (G10)
 
 - **R-DATA-70 Own availability** is computed locally from the calendars that are shown. An event takes time unless it is transparent (`TRANSP`), cancelled (`STATUS`) or declined by the user (R-DATA-29); a published calendar (4.8) takes nobody's time. `CLASS` decides nothing: it is about what others may read, and nobody else is told anything here. It serves twice: the event form names what takes place at the same time, and the user can copy the times that remain free, as text for a message.
 - **R-DATA-71 Other people's availability** requires the server. Two ways exist:
@@ -101,3 +101,7 @@ So subscriptions are cheap in rendering and expensive in transport: the fetcher,
   - A VFREEBUSY request through the scheduling outbox ([RFC 6638 section 5](https://www.rfc-editor.org/rfc/rfc6638#section-5)), where the principal has one (`schedule-outbox-URL`). The event form asks it about those invited, at the time of the event (of the first one, when it repeats), once the user has stopped changing either for half a second. It then says who is busy, with their times, and who is free. The time of the event itself is left out: those who accepted it are busy with it. Of those whom the server does not know it says nothing, rather than that they are free.
 
 Free/busy for others is therefore a scheduling feature that depends on server support and permissions, not a by-product of reading calendars.
+
+## 4.10 Birthdays of contacts
+
+- **R-DATA-72** The calendar shows the birthdays of the contacts (`BDAY`) to those who want them: the list of calendars offers them like a calendar, unticked at first, and the choice follows the user (R-PROTO-50). They are read from the address books shown, at each display, and written nowhere: a copy in a calendar would be out of date at the first change of a contact. A birthday needs a day and a month; with a year, the age reached that day is told. Someone born on 29 February is celebrated on the 28th in the years that have no 29th. Contacts with a date of death (`DEATHDATE`, [RFC 6474](https://www.rfc-editor.org/rfc/rfc6474)) are left out. Birthdays stand back as the calendars in the background do (5.1): they are the first to be left out of a day that has no room for all, they ring no alarm, they take no time (R-DATA-70), and nobody can move them. One that is opened shows its contact, with the number to call and the address to write to.

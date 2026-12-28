@@ -123,6 +123,7 @@ Each quirk is implemented as a named, tested piece of code, so that it can be re
 | `If-Match` ignored on MOVE: a version changed meanwhile is moved | Radicale 3.9.3 (verified in M4c) | Nothing is lost: the version moved is the server's, and the read back of the target shows it (R-PROTO-32) |
 | A vCard 4.0 `data:` URI stored escaped as text: `PHOTO:data:image/jpeg\;base64\,...` | Radicale 3.9.3 (verified in M4c) | Backslash escapes removed from every URI value read (R-DATA-14): the photo reads back the same, and an untouched photo is not counted as changed (R-PROTO-37); a reader that keeps them finds no valid `data:` URI |
 | An event whose RRULE holds `RSCALE` or `SKIP` (RFC 7529) refused on PUT with 400 | Radicale 3.9.3 (verified in M5) | Displayed where a server holds one (R-DATA-26); the event editor (M6) offers no such rule |
+| Deleting a calendar or an address book that is shared with others refused with 409 | Radicale 3.9.3, with its sharing enabled (read in its code) | The refusal has its own words: others have access, stop sharing first (R-PROTO-40) |
 | No RFC 6638 scheduling | Radicale (e-mail hook only) | Attendees informational; export `.ics` |
 | Windows time-zone names in TZID | Outlook, Exchange | Map through CLDR ([data model](04-data-model.md) 4.5) |
 | Legacy TZID prefixes (`/mozilla.org/20050126_1/Europe/Paris`) | Old Lightning/Sunbird | Strip prefix, match IANA name |
