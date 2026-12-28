@@ -7,7 +7,7 @@
 
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { inflateSync } from 'node:zlib';
+import { constants, inflateSync } from 'node:zlib';
 import type { Browser, BrowserContext, Page } from 'puppeteer-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { dav } from '../servers/dav.js';
@@ -48,7 +48,8 @@ function sheetsOf(pdf: Buffer): number {
   const text = pdf.toString('latin1');
   const streams = [...text.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/gu)].map(([, data = '']) => {
     try {
-      return inflateSync(Buffer.from(data, 'latin1')).toString('latin1');
+      // The last byte may be a carriage return, taken above for the end of a line: what comes before it is enough.
+      return inflateSync(Buffer.from(data, 'latin1'), { finishFlush: constants.Z_SYNC_FLUSH }).toString('latin1');
     } catch {
       return '';
     }
