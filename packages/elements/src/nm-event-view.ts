@@ -4,7 +4,7 @@
 import { Formats, type HourCycle } from '@nymphmist/calendar-views';
 import { type EventAttachment, type EventRecord, hrefKey, type Occurrence, type Participant, safeLinkUrl, type Session } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
-import { alarmText, attendeeText, browserTimeZone, displayLocale, entryOf, hourCycleOf, issueTexts, participantName, recurrenceTexts } from './calendar-format.js';
+import { alarmText, attendeeText, browserTimeZone, displayLocale, entryOf, hourCycleOf, issueTexts, participantName, recurrenceTexts, titleOf } from './calendar-format.js';
 import { themeStyles } from './control-styles.js';
 import { collectionName, safeColor } from './collection-format.js';
 import { mailLink } from './contact-format.js';
@@ -180,7 +180,8 @@ export class NmEventView extends LitElement {
     const privacy =
       details.classification === 'PRIVATE' ? 'event-view.private' : details.classification === 'CONFIDENTIAL' ? 'event-view.confidential' : undefined;
     return html`<article>
-      <h2 class=${occurrence.status === 'cancelled' ? 'cancelled' : ''}>${occurrence.summary === '' ? t.format('calendar.untitled') : occurrence.summary}</h2>
+      <h2 class=${occurrence.status === 'cancelled' ? 'cancelled' : ''}>${titleOf(occurrence.summary, calendar, t)}</h2>
+      ${calendar?.busyOnly === true ? html`<p class="hint">${t.format('event-view.busy-only')}</p>` : nothing}
       ${issueTexts(occurrence.issues, t).map((issue) => html`<p class="issue">${issue}</p>`)}
       <dl>
         ${this.#row(t, 'event-view.when', [
@@ -202,7 +203,7 @@ export class NmEventView extends LitElement {
           ? nothing
           : this.#row(t, 'event-view.calendar', [
               html`<span class="swatch" part="swatch" ${cssProperty('--nm-collection-color', safeColor(calendar.color))}></span>${collectionName(calendar)}
-                ${calendar.readOnly ? html`<span class="badge">${t.format('collections.read-only')}</span>` : nothing}`,
+                ${calendar.readOnly ? html`<span class="badge">${t.format(calendar.busyOnly ? 'collections.busy-only' : 'collections.read-only')}</span>` : nothing}`,
             ])}
       </dl>
     </article>`;

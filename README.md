@@ -44,7 +44,8 @@ Node.js 22.13 or later. The integration and end-to-end tests also need nginx and
 - Import and export of `.ics` and `.vcf` files, single items or whole collections.
 - Conflict detection, with a merge dialog when someone else changed an item first.
 - Read-only subscriptions to calendars published elsewhere, fetched by an optional component of the site.
-- Later: free/busy, attendees picked from the address book.
+- The busy times of those who share them, what else takes place at the time of an event, and one's own free times as text for a message.
+- Later: attendees picked from the address book.
 
 Tasks are deliberately out of scope - but never damaged.
 

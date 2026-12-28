@@ -18,7 +18,7 @@ const KEY = hrefKey(new URL(ADA, ORIGIN));
 const freebusy = (...periods: readonly string[]): string => ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VFREEBUSY', ...periods.map((period) => `FREEBUSY:${period}`), 'END:VFREEBUSY', 'END:VCALENDAR', ''].join('\r\n');
 
 function world() {
-  const state = { now: Date.parse('2027-01-04T08:00:00Z'), answer: (): Response => new Response(freebusy('20270104T090000Z/PT1H', '20270105T130000Z/PT30M'), { headers: { 'Content-Type': 'text/calendar' } }) };
+  const state = { now: Date.parse('2027-01-04T08:00:00Z'), shared: true, answer: (): Response => new Response(freebusy('20270104T090000Z/PT1H', '20270105T130000Z/PT30M'), { headers: { 'Content-Type': 'text/calendar' } }) };
   const privileges = (...names: readonly string[]) => `<d:current-user-privilege-set>${names.map((name) => `<d:privilege><${name}/></d:privilege>`).join('')}</d:current-user-privilege-set>`;
   const calendar = '<d:resourcetype><d:collection/><c:calendar/></d:resourcetype>';
   const table: Record<string, Route> = {
@@ -30,7 +30,7 @@ function world() {
           : ok(HOME, '<d:resourcetype><d:collection/></d:resourcetype>') +
               ok(`${HOME}work/`, `${calendar}<d:displayname>Work</d:displayname><cs:getctag>1</cs:getctag>${privileges('d:read', 'c:read-free-busy', 'd:write')}`) +
               // As Radicale 3.9 lists a calendar shared for its busy times, with leave to add events to it.
-              ok(ADA, `${calendar}<d:displayname>Ada</d:displayname>${privileges('c:read-free-busy', 'd:write-content')}`),
+              (state.shared ? ok(ADA, `${calendar}<d:displayname>Ada</d:displayname>${privileges('c:read-free-busy', 'd:write-content')}`) : ''),
       ),
     [`PROPFIND ${HOME}work/`]: () => ms(ok(`${HOME}work/`, '<d:resourcetype><d:collection/></d:resourcetype>')),
     [`PROPPATCH ${HOME}`]: () => ms(ok(HOME, '')),
@@ -71,6 +71,26 @@ describe('A calendar shared for its busy times alone (R-DATA-71)', () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]?.method).toBe('REPORT');
     expect(requests[0]?.body).toMatch(/free-busy-query[\s\S]*time-range start="20261201T000000Z" end="20280201T000000Z"/u);
+  });
+
+  it('is shown from the refresh that finds it, and no longer once it is withdrawn', async () => {
+    const place = world();
+    place.state.shared = false;
+    const session = await open(place);
+    await vi.waitFor(() => {
+      expect(signedIn(session).eventsLoaded).toBe(true);
+    });
+    expect(busy(session)).toEqual([]);
+    place.state.shared = true;
+    await session.refresh();
+    await vi.waitFor(() => {
+      expect(busy(session)).toHaveLength(2);
+    });
+    place.state.shared = false;
+    await session.refresh();
+    await vi.waitFor(() => {
+      expect(busy(session)).toEqual([]);
+    });
   });
 
   it('follows the server at each refresh', async () => {

@@ -25,6 +25,8 @@ export interface Interception {
   readonly dav?: (method: string, path: string, depth: string | undefined) => Canned | undefined;
   /** An origin added to connect-src in the document's policy. */
   readonly connectTo?: string;
+  /** The paths of the files that the site does not find. */
+  readonly missing?: RegExp;
 }
 
 /** What stands in the list of methods for a change of preferences, which writes to the principal and to no collection (R-PROTO-50). */
@@ -40,7 +42,7 @@ function methodOf(request: HTTPRequest): string {
 export function prepare(methods: string[], interception: Interception = {}): (page: Page) => Promise<void> {
   return async (page) => {
     page.on('request', (request) => methods.push(methodOf(request)));
-    if (interception.config === undefined && interception.dav === undefined && interception.connectTo === undefined) {
+    if (Object.keys(interception).length === 0) {
       return;
     }
     const document = interception.connectTo === undefined ? undefined : await fetch(applicationUrl);
@@ -61,6 +63,10 @@ async function answer(request: HTTPRequest, interception: Interception, document
   }
   if (interception.config !== undefined && url.pathname === '/config.json') {
     await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(interception.config) });
+    return;
+  }
+  if (interception.missing?.test(url.pathname) === true) {
+    await request.respond({ status: 404, contentType: 'text/plain', body: 'Not found' });
     return;
   }
   const canned = url.pathname.startsWith('/dav/') ? interception.dav?.(request.method(), url.pathname, request.headers()['depth']) : undefined;

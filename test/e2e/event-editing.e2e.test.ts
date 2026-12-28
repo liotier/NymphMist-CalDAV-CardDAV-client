@@ -310,6 +310,20 @@ describe.each(targets)('$label', (target) => {
     await finish(started);
   });
 
+  it('says that the form could not be fetched, which the first screen does not load, and shows the calendar all the same (9.4)', async () => {
+    const started = await start({ missing: /\/assets\/nm-event-editor-[\w-]+\.js$/u });
+    const { page, errors } = started;
+    const entriesBefore = await entries(page);
+    await press(page, 'New event', 'calendar');
+    await notice(page, 'This part of the application could not be fetched. Reload the page, then try again.');
+    await editorOpen(page, false);
+    expect(await entries(page)).toEqual(entriesBefore);
+    // The browser itself reports the file that is missing.
+    expect(errors.filter((error) => !/nm-event-editor|404/u.test(error))).toEqual([]);
+    expect(await violations(page)).toEqual([]);
+    await started.context.close();
+  });
+
   it('saves an edit under its entity tag, and leaves the other lines as they were (R-PROTO-31, R-PROTO-32, R-DATA-3)', async () => {
     const before = (await onServer(REVIEW)).text;
     const started = await start();
@@ -392,7 +406,7 @@ describe.each(targets)('$label', (target) => {
     const started = await start();
     const { page } = started;
     await edit(page, 'All occurrences', 'Stand-up', 'December 16');
-    expect(await editorText(page, '.repeat .hint, fieldset .hint')).toContain('Monday, Wednesday, Friday');
+    expect(await editorText(page, '.in-words')).toContain('Monday, Wednesday, Friday');
     await (await field(page, 'Fri')).click();
     await press(page, 'Save');
     expect(await dialogText(page, 'editor', 'lost')).toContain('1 occurrence was changed on its own and does not fit the new repetition. Saving deletes it.');

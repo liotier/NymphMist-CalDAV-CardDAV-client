@@ -17,15 +17,17 @@ import {
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing } from 'lit';
 import { collectionName, colorInput, safeColor, sortCollections } from './collection-format.js';
+import { takesOwnTime } from './availability.js';
 import { controlStyles } from './control-styles.js';
 import { diagnose } from './diagnosis.js';
 import { cssProperty } from './directives/css-property.js';
 import { displayFormats, displayZone, momentText } from './calendar-format.js';
 import { saveExport } from './exporting.js';
 import { feedProblem } from './feed-words.js';
-import { icon } from './icons.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
+import { icon } from './icons.js';
+import { defineLater, type LaterElement } from './later.js';
 import { alerting, alertStyles, spokenOnlyStyles, telling } from './live-region.js';
 import { ModalDialogs, pageBack } from './modal-dialogs.js';
 import { PROGRESS_DELAY_MS } from './nm-sign-in.js';
@@ -101,7 +103,8 @@ interface Notice {
  * What is listed first is for the host to say, with `first`: the calendars
  * beside a calendar, the address books beside contacts.
  *
- * @fires nm-import-request - the user wants to import a file
+ * @fires nm-import-request - the user wants to import a file; `nm-import-dialog` is registered by then
+ * @fires nm-availability-request - the user wants the text of their free times; `nm-availability` is registered by then
  * @csspart swatch - the colour mark of a collection
  */
 export class NmCollectionList extends LitElement {
@@ -181,15 +184,13 @@ export class NmCollectionList extends LitElement {
     .files {
       display: flex;
       flex-wrap: wrap;
-      gap: 0.25rem;
+      gap: 0.25rem 0.75rem;
       padding-block-start: 0.5rem;
       border-block-start: 1px solid var(--_edge);
     }
-    /* The drawings are under the headings, not the frames that they do not have. */
+    /* The drawings are under the headings, not the frames that they do not have, on each line. */
     .files button {
       padding-inline: 0.5rem;
-    }
-    .files button:first-child {
       margin-inline-start: -0.5rem;
     }
     dialog ul {
@@ -338,7 +339,7 @@ export class NmCollectionList extends LitElement {
           ${collections.map((collection) => {
             return html`<li>
               ${this.#entry(state, collection)}
-              ${collection.readOnly ? html`<span class="badge">${t.format('collections.read-only')}</span>` : nothing}
+              ${collection.readOnly ? html`<span class="badge">${t.format(collection.busyOnly ? 'collections.busy-only' : 'collections.read-only')}</span>` : nothing}
               ${kind !== undefined && !collection.readOnly
                 ? html`<button
                     type="button"
@@ -352,12 +353,29 @@ export class NmCollectionList extends LitElement {
                     ${icon('edit')}
                   </button>`
                 : nothing}
+              ${collection.busyOnly && isShown(state.shown, collection) ? this.#feedFailure(t, state, state.feeds.get(hrefKey(collection.url))) : nothing}
             </li>`;
           })}
         </ul>
       </section>
     `;
   }
+
+  /** Asks the host for a dialog that comes later, once its code is there. */
+  async #askFor(name: LaterElement, request: string): Promise<void> {
+    this.notice = undefined;
+    try {
+      await defineLater(name);
+    } catch {
+      this.notice = { message: 'editor.not-fetched' };
+      return;
+    }
+    this.dispatchEvent(new CustomEvent(request, { bubbles: true, composed: true }));
+  }
+
+  readonly #importAsked = (): Promise<void> => this.#askFor('nm-import-dialog', 'nm-import-request');
+
+  readonly #availabilityAsked = (): Promise<void> => this.#askFor('nm-availability', 'nm-availability-request');
 
   /** A collection by its colour and its name, with the choice of showing it if it can be shown. */
   #entry(state: SignedIn, collection: CollectionInfo) {
@@ -423,7 +441,7 @@ export class NmCollectionList extends LitElement {
     `;
   }
 
-  /** Why a published calendar is not up to date, and since when (R-DATA-63). */
+  /** Why a calendar that is read as a whole is not up to date, and since when (R-DATA-63, R-DATA-71). */
   #feedFailure(t: Messages, state: SignedIn, feed: FeedStatus | undefined) {
     if (feed?.failure === undefined) return nothing;
     const { calendarPreferences } = state;
@@ -443,10 +461,7 @@ export class NmCollectionList extends LitElement {
         ? html`<button
             type="button"
             class="quiet import"
-            @click=${() => {
-              this.notice = undefined;
-              this.dispatchEvent(new CustomEvent('nm-import-request', { bubbles: true, composed: true }));
-            }}
+            @click=${this.#importAsked}
           >
             ${icon('import')}${t.format('collections.import')}
           </button>`
@@ -464,6 +479,7 @@ export class NmCollectionList extends LitElement {
           >
             ${icon('export')}${t.format('collections.export')}
           </button>`}
+      ${collections.some(takesOwnTime) ? html`<button type="button" class="quiet availability" @click=${this.#availabilityAsked}>${icon('calendar')}${t.format('availability.open')}</button>` : nothing}
     </div>`;
   }
 
@@ -471,7 +487,7 @@ export class NmCollectionList extends LitElement {
   #exportable(): CollectionInfo[] {
     const state = this.#state.state;
     if (state?.status !== 'signed-in') return [];
-    const shown = sortCollections(state.collections, this.#messages().locale).filter((collection) => isShown(state.shown, collection));
+    const shown = sortCollections(state.collections, this.#messages().locale).filter((collection) => isShown(state.shown, collection) && !collection.busyOnly);
     return [...shown.filter(({ kind }) => kind === 'addressbook'), ...shown.filter(({ kind }) => kind === 'calendar')];
   }
 

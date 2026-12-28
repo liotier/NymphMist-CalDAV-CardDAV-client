@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import { DEFAULT_APPLICATION_PREFERENCES, indexedDbCacheProvider, Session, webTabs } from '@nymphmist/core';
-import { alerting, alertStyles, closeBehindFocus, controlStyles, chooseLanguage, type DayChangeDetail, domXmlParser, icon, type Language, loadMessages, type MapLinks, Messages, type NmCalendar, type NmContacts, type NmImportDialog, type NmPreferences, type NmSignIn, type ReminderOpenDetail, SessionController, telling } from '@nymphmist/elements';
+import { alerting, alertStyles, closeBehindFocus, controlStyles, chooseLanguage, type DayChangeDetail, defineRest, domXmlParser, icon, type Language, loadMessages, type MapLinks, Messages, type NmAvailability, type NmCalendar, type NmContacts, type NmImportDialog, type NmPreferences, type NmSignIn, type ReminderOpenDetail, SessionController, telling } from '@nymphmist/elements';
 import { css, html, LitElement, nothing } from 'lit';
 import { type AppConfig, type ConfigLoad, DEFAULT_TITLE, loadConfig } from './config.js';
 import { tabCredentialStore } from './credential-store.js';
@@ -302,6 +302,8 @@ export class NmShell extends LitElement {
   #triggers: { readonly minutes: number; readonly stop: () => void } | undefined;
   /** Where the user was in the calendar, to find it again after the contacts. */
   #day: Temporal.PlainDate | undefined;
+  /** The elements that come later have been asked for. */
+  #complete = false;
   #maps: { readonly config: AppConfig; readonly links: MapLinks } | undefined;
 
   constructor() {
@@ -342,6 +344,12 @@ export class NmShell extends LitElement {
     } else {
       this.section = undefined;
       this.#day = undefined;
+    }
+    // The first screen is there: what it did not need is fetched now, to be at hand even without the network (9.4).
+    if (state?.status === 'signed-in' && state.sync.lastSuccess !== undefined && !this.#complete) {
+      this.#complete = true;
+      // What cannot be fetched is asked for again when it is needed.
+      defineRest().catch(() => undefined);
     }
     this.#followTriggers();
     if (this.state.kind === 'ready') void this.#speak(this.#wantedLanguage(this.state.config));
@@ -516,6 +524,12 @@ export class NmShell extends LitElement {
                 .locale=${this.state.config.defaults.locale ?? undefined}
                 .timeZone=${this.state.config.defaults.timeZone ?? undefined}
               ></nm-import-dialog>
+              <nm-availability
+                .session=${this.session}
+                .messages=${t}
+                .locale=${this.state.config.defaults.locale ?? undefined}
+                .timeZone=${this.state.config.defaults.timeZone ?? undefined}
+              ></nm-availability>
               <nm-preferences .session=${this.session} .messages=${t} .defaultLanguage=${this.#defaultLanguage(this.state.config)}></nm-preferences>
             `
           : html`
@@ -552,6 +566,7 @@ export class NmShell extends LitElement {
         .locale=${defaults.locale ?? undefined}
         .timeZone=${defaults.timeZone ?? undefined}
         @nm-import-request=${this.#import}
+        @nm-availability-request=${this.#showAvailability}
       ></nm-collection-list>
     </nm-calendar>`;
   }
@@ -565,6 +580,7 @@ export class NmShell extends LitElement {
         .locale=${config.defaults.locale ?? undefined}
         .timeZone=${config.defaults.timeZone ?? undefined}
         @nm-import-request=${this.#import}
+        @nm-availability-request=${this.#showAvailability}
       ></nm-collection-list>
       <nm-contacts .session=${this.session} .messages=${t} .mapLinks=${this.#mapLinks(config)} .locale=${config.defaults.locale ?? undefined}></nm-contacts>
     `;
@@ -599,6 +615,10 @@ export class NmShell extends LitElement {
   #showPreferences(): void {
     this.#closeAccount();
     this.renderRoot.querySelector<NmPreferences>('nm-preferences')?.show();
+  }
+
+  #showAvailability(): void {
+    this.renderRoot.querySelector<NmAvailability>('nm-availability')?.show();
   }
 
   #import(): void {

@@ -670,11 +670,17 @@ it('keeps the JavaScript of the first screen within the budget (9.4)', async () 
   // What the page names (Vite lists there the static imports too), and a catalogue, of which a user has one: the largest (R-UX-23).
   // The worker that reads files to import is loaded when the first one is chosen.
   const named = [...(await readFile(new URL('index.html', dist), 'utf8')).matchAll(/(?:src|href)="\/(assets\/[^"]+\.js)"/gu)].map((match) => match[1] ?? '');
-  const catalogues = (await readdir(new URL('assets/', dist))).filter((name) => LANGUAGES.some((language) => name.startsWith(`${language}-`)));
+  const files = await readdir(new URL('assets/', dist));
+  const catalogues = files.filter((name) => LANGUAGES.some((language) => name.startsWith(`${language}-`)));
   expect(catalogues).toHaveLength(LANGUAGES.length - 1);
   const catalogue = Math.max(...(await Promise.all(catalogues.map((name) => compressed(`assets/${name}`)))));
   const size = (await Promise.all(named.map(compressed))).reduce((sum, length) => sum + length, catalogue);
   console.info(`Compressed JavaScript: ${String(Math.round(size / 1000))} KB, of which ${String(Math.round(catalogue / 1000))} for a catalogue.`);
+  // The elements that come later are in files of their own.
+  for (const element of ['nm-availability', 'nm-contact-editor', 'nm-event-editor', 'nm-import-dialog']) {
+    expect(files.filter((name) => name.startsWith(`${element}-`) && name.endsWith('.js')), element).toHaveLength(1);
+    expect(named.join(' ')).not.toContain(element);
+  }
   expect(size).toBeGreaterThan(100_000);
   expect(size).toBeLessThan(BUDGET_BYTES);
 });

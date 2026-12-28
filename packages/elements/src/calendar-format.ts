@@ -38,6 +38,11 @@ export function issueTexts(issues: ReadonlySet<EventIssue>, t: Messages): string
   return [...issues].map((issue) => t.format(ISSUES[issue]));
 }
 
+/** The title of an event; one of a calendar that tells no more than when its owner is busy says so (R-DATA-71). */
+export function titleOf(summary: string, calendar: Pick<CollectionInfo, 'busyOnly'> | undefined, t: Messages): string {
+  return summary !== '' ? summary : t.format(calendar?.busyOnly === true ? 'event-editor.busy.busy' : 'calendar.untitled');
+}
+
 /** An occurrence as the views take it. Its own colour, if it has one, replaces that of its calendar (RFC 7986). */
 export function entryOf(
   occurrence: Occurrence,
@@ -50,7 +55,7 @@ export function entryOf(
   const free = transparent && !allDay;
   return {
     id: occurrence.id,
-    title: occurrence.summary,
+    title: calendar?.busyOnly === true ? titleOf(occurrence.summary, calendar, t) : occurrence.summary,
     start: occurrence.start,
     end: occurrence.end,
     allDay,

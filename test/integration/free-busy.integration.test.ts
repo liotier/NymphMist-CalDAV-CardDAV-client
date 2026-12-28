@@ -26,19 +26,19 @@ const EVENTS = {
 const day = (date: string) => Temporal.PlainDate.from(date);
 
 describe.each(servers)('free/busy of $name', (server) => {
-  const dave = server.accounts.find(({ user }) => user === 'dave');
-  const ines = server.accounts.find(({ user }) => user === 'ines');
-  const calendar = `${server.origin}/dav/dave/${BUSY_TIMES.own}/`;
+  const owner = server.accounts.find(({ user }) => user === BUSY_TIMES.owner);
+  const reader = server.accounts.find(({ user }) => user === BUSY_TIMES.reader);
+  const calendar = `${server.origin}/dav/${BUSY_TIMES.owner}/${BUSY_TIMES.own}/`;
 
   it.runIf(server.name === 'radicale')('says when the owner of a shared calendar is busy, and nothing of the events', async () => {
-    if (dave === undefined || ines === undefined) throw new Error('No such account');
-    expect((await dav(calendar, { method: 'MKCALENDAR', credentials: dave })).status).toBe(201);
+    if (owner === undefined || reader === undefined) throw new Error('No such account');
+    expect((await dav(calendar, { method: 'MKCALENDAR', credentials: owner })).status).toBe(201);
     for (const [name, body] of Object.entries(EVENTS)) {
-      const response = await dav(`${calendar}${name}.ics`, { method: 'PUT', credentials: dave, body, headers: { 'Content-Type': 'text/calendar' } });
+      const response = await dav(`${calendar}${name}.ics`, { method: 'PUT', credentials: owner, body, headers: { 'Content-Type': 'text/calendar' } });
       expect(response.status).toBe(201);
     }
 
-    const periods = await queryFreeBusy(new DavTransport({ base: new URL(`${server.origin}/dav/`), fetch, xml: nodeXmlParser, credentials: { username: dave.user, password: dave.password } }), new URL(calendar), { from: new Date('2027-01-01T00:00:00Z'), to: new Date('2027-02-01T00:00:00Z') });
+    const periods = await queryFreeBusy(new DavTransport({ base: new URL(`${server.origin}/dav/`), fetch, xml: nodeXmlParser, credentials: { username: owner.user, password: owner.password } }), new URL(calendar), { from: new Date('2027-01-01T00:00:00Z'), to: new Date('2027-02-01T00:00:00Z') });
     expect(periods.map(({ start, tentative }) => [new Date(start * 1000).toISOString(), tentative])).toEqual([
       ['2027-01-04T09:00:00.000Z', false],
       ['2027-01-05T13:00:00.000Z', false],
@@ -47,9 +47,9 @@ describe.each(servers)('free/busy of $name', (server) => {
     ]);
 
     const session = new Session({ base: `${server.origin}/dav/`, fetch, xml: nodeXmlParser, now: () => Date.parse('2027-01-04T08:00:00Z') });
-    await session.signIn({ username: ines.user, password: ines.password });
+    await session.signIn({ username: reader.user, password: reader.password });
     await session.refresh();
-    const key = hrefKey(new URL(`${server.origin}/dav/ines/${BUSY_TIMES.shared}/`));
+    const key = hrefKey(new URL(`${server.origin}/dav/${BUSY_TIMES.reader}/${BUSY_TIMES.shared}/`));
     const { state } = session;
     if (state.status !== 'signed-in') throw new Error(state.status);
     expect(state.collections.find(({ url }) => hrefKey(url) === key)).toMatchObject({ busyOnly: true, readOnly: true, eventCalendar: true });

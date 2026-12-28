@@ -37,11 +37,16 @@ const BAIKAL_FILES = join(REPOSITORY, 'test', 'servers', 'baikal');
 // configurations must survive (specification 8.2); the tests of editing
 // write to its account. The tests of the calendar give "erin" hers, those
 // of the event editor "fiona", those of imports and exports "gina", those
-// of accessibility "hedy", those of subscriptions "ines": what one file
-// leaves in an account must not reach another.
-const USERS = ['alice', 'bob', 'carol', 'many', 'dave', 'erin', 'fiona', 'gina', 'hedy', 'ines', 'busy'] as const;
-/** The calendar that dave shares with ines for its busy times: its name in his home, and in hers. */
-export const BUSY_TIMES = { own: 'plans', shared: 'dave-is-busy' } as const;
+// of accessibility "hedy", those of subscriptions "ines", those of busy
+// times "jane" and "karl": what one file leaves in an account must not reach
+// another.
+const USERS = ['alice', 'bob', 'carol', 'many', 'dave', 'erin', 'fiona', 'gina', 'hedy', 'ines', 'jane', 'karl', 'busy'] as const;
+/**
+ * The calendar that one account shares with another for its busy times, once
+ * a test has made it: its name in the home of its owner, and in that of the
+ * reader. Radicale refuses to delete a calendar that is shared (409).
+ */
+export const BUSY_TIMES = { owner: 'jane', own: 'plans', reader: 'karl', shared: 'jane-is-busy' } as const;
 const REALM = 'NymphMist test';
 
 export interface Account extends Credentials {
@@ -223,11 +228,11 @@ async function startRadicale(directory: string, credentials: readonly Credential
   const shares = join(home, 'shares.csv');
   const share = {
     ShareType: 'map',
-    PathOrToken: `/ines/${BUSY_TIMES.shared}/`,
-    PathMapped: `/dave/${BUSY_TIMES.own}/`,
+    PathOrToken: `/${BUSY_TIMES.reader}/${BUSY_TIMES.shared}/`,
+    PathMapped: `/${BUSY_TIMES.owner}/${BUSY_TIMES.own}/`,
     Conversion: 'none',
-    Owner: 'dave',
-    User: 'ines',
+    Owner: BUSY_TIMES.owner,
+    User: BUSY_TIMES.reader,
     Permissions: 'f',
     EnabledByOwner: 'True',
     EnabledByUser: 'True',

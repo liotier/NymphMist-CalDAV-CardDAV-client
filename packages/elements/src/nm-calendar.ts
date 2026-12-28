@@ -38,17 +38,18 @@ import {
   writtenUrl,
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
-import { browserTimeZone, calendarText, defaultZone, displayFormats, displayZone, entryOf, hourCycleOf, schedulingText } from './calendar-format.js';
+import { browserTimeZone, calendarText, defaultZone, displayFormats, displayZone, entryOf, hourCycleOf, schedulingText, titleOf } from './calendar-format.js';
 import { collectionName, sortCollections } from './collection-format.js';
 import { draftZone, newEventTime } from './event-editing.js';
 import { paneStyles } from './control-styles.js';
 import { saveExport } from './exporting.js';
 import { closeBehindFocus } from './dropdown.js';
 import { icon } from './icons.js';
+import { defineLater } from './later.js';
 import { Messages } from './i18n/messages.js';
 import { telling } from './live-region.js';
 import type { EventSavedDetail, EventTask, NmEventEditor } from './nm-event-editor.js';
-import { type Notice, noticePanel, noticeStyles, operate, type Operating } from './operation.js';
+import { NOT_FETCHED, type Notice, noticePanel, noticeStyles, operate, type Operating } from './operation.js';
 import { SessionController } from './session-controller.js';
 import { zonesByArea } from './time-zones.js';
 
@@ -524,6 +525,12 @@ export class NmCalendar extends LitElement implements Operating {
       this.#started = true;
       this.chosen = state.calendarPreferences.view;
     }
+    if (changed.has('editing') && this.editing !== undefined) {
+      defineLater('nm-event-editor').catch(() => {
+        this.editing = undefined;
+        this.notice = NOT_FETCHED;
+      });
+    }
   }
 
   protected override updated(changed: PropertyValues<this>): void {
@@ -541,7 +548,7 @@ export class NmCalendar extends LitElement implements Operating {
    */
   async requestLeave(): Promise<boolean> {
     if (this.editing === undefined) return true;
-    const leave = (await this.renderRoot.querySelector<NmEventEditor>('nm-event-editor')?.requestLeave()) ?? true;
+    const leave = (await this.renderRoot.querySelector<NmEventEditor>('nm-event-editor:defined')?.requestLeave()) ?? true;
     if (leave) this.editing = undefined;
     return leave;
   }
@@ -865,8 +872,9 @@ export class NmCalendar extends LitElement implements Operating {
     </dialog>`;
   }
 
+  /** The name of an event that may be written, or was found: never one known by its time alone. */
   #nameOf(occurrence: Occurrence, t: Messages): string {
-    return occurrence.summary === '' ? t.format('calendar.untitled') : occurrence.summary;
+    return titleOf(occurrence.summary, undefined, t);
   }
 
   #calendarName(state: SignedIn, key: string): string {
@@ -896,14 +904,16 @@ export class NmCalendar extends LitElement implements Operating {
   /** What can be done with the event opened. What may not be changed offers nothing of it (5.4). */
   #actions(t: Messages, state: SignedIn, occurrence: Occurrence) {
     const writable = this.#mayChange(occurrence);
+    // Of a time when someone else is busy, there is nothing to copy or to keep (R-DATA-71).
+    const known = state.collections.find(({ url }) => hrefKey(url) === occurrence.collection)?.busyOnly !== true;
     const movable = writable && (this.session?.moveTargets(occurrence.collection).length ?? 0) > 0;
     const button = (kind: Action, label: string, rank = 'quiet') => html`<button type="button" class=${`${rank} ${kind}`} @click=${() => { void this.#ask(kind); }}>${label}</button>`;
     return html`<div class="event-actions" role="group" aria-label=${t.format('event.actions')}>
       ${this.search.trim() === '' ? nothing : html`<button type="button" class="quiet show" @click=${() => { void this.#showInCalendar(occurrence); }}>${t.format('calendar.search.show')}</button>`}
       ${writable ? button('edit', t.format('event.edit'), 'primary') : nothing}
-      ${this.#writable(state).length > 0 ? button('copy', t.format('event.duplicate')) : nothing}
+      ${known && this.#writable(state).length > 0 ? button('copy', t.format('event.duplicate')) : nothing}
       ${movable ? button('move', t.format('event.move')) : nothing}
-      <button type="button" class="quiet export" @click=${() => { void this.#export(occurrence); }}>${t.format('event.export')}</button>
+      ${known ? html`<button type="button" class="quiet export" @click=${() => { void this.#export(occurrence); }}>${t.format('event.export')}</button>` : nothing}
       ${writable ? button('delete', t.format('event.delete'), 'quiet danger') : nothing}
       <button type="button" class="quiet only-icon close" autofocus aria-label=${t.format('event-view.close')} title=${t.format('event-view.close')} @click=${this.#close}>${icon('close')}</button>
     </div>`;

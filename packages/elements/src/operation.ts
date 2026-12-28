@@ -24,6 +24,9 @@ export interface Notice {
   readonly advice?: boolean;
 }
 
+/** The code of an element that comes later could not be fetched (`defineLater`). */
+export const NOT_FETCHED: Notice = { message: 'editor.not-fetched', alert: true };
+
 /** An element that runs operations; both properties are reactive. */
 export interface Operating extends DialogHost {
   notice: Notice | undefined;

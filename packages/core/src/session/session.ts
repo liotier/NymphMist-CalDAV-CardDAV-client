@@ -1108,6 +1108,8 @@ export class Session {
     if (change !== undefined || (await account.cache.state(key)) === undefined) {
       await this.#applyWrites(account, [[key, { ...change, state: { syncToken: undefined, ctag: undefined } }]]);
     }
+    // A calendar that appeared on the server since sign-in is not held yet.
+    if (!account.events.has(key)) await this.#serial(account, () => this.#loadDirectories(account, 'missing'));
     return true;
   }
 

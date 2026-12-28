@@ -30,6 +30,7 @@ import {
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { live } from 'lit/directives/live.js';
 import { repeat } from 'lit/directives/repeat.js';
+import { clashesWith, clashText } from './availability.js';
 import { alarmText, answerText, browserTimeZone, displayLocale, hourCycleOf, repeatTexts, schedulingText, weekdayName } from './calendar-format.js';
 import { collectionName } from './collection-format.js';
 import { cssProperty } from './directives/css-property.js';
@@ -130,6 +131,9 @@ const ERRORS: Partial<Record<DavError['kind'], MessageKey>> = {
   forbidden: 'event-editor.error.forbidden',
   unauthorized: 'event-editor.error.unauthorized',
 };
+
+/** How many events at the same time are named; the others are counted. */
+const CLASHES_NAMED = 3;
 
 const ANSWERS = ['ACCEPTED', 'TENTATIVE', 'DECLINED', 'NEEDS-ACTION'];
 const STATUSES = ['CONFIRMED', 'TENTATIVE', 'CANCELLED'];
@@ -657,7 +661,8 @@ export class NmEventEditor extends LitElement implements Operating {
 
   // ----- When -----
 
-  #when(t: Messages, { time }: EventDraft, formats: Formats) {
+  #when(t: Messages, draft: EventDraft, formats: Formats) {
+    const { time } = draft;
     const { allDay, start, end } = time;
     const date = (control: 'start-date' | 'end-date', label: MessageKey, day: Temporal.PlainDate, take: (day: Temporal.PlainDate) => void) =>
       this.#control(t, control, t.format(label), day.toString(), (text) => {
@@ -688,8 +693,26 @@ export class NmEventEditor extends LitElement implements Operating {
         })}
         ${hour('end-time', 'event-editor.end-time', end, (at) => { this.#set({ time: { ...time, end: end.withPlainTime(at) } }); })}</div>
       </div>
-      ${allDay ? nothing : this.#zonesOf(t, time, formats)}
+      ${allDay ? nothing : this.#zonesOf(t, time, formats)} ${telling(this.#clashes(t, draft, formats) ?? nothing, { name: 'hint clashes' })}
     </fieldset>`;
+  }
+
+  /** What takes place at the same time (R-DATA-70); of an event that repeats, the first time. */
+  #clashes(t: Messages, { time, transparent }: EventDraft, formats: Formats): string | undefined {
+    const { session, task } = this;
+    const state = this.#state.state;
+    if (transparent || state?.status !== 'signed-in' || session?.events === undefined || this.unfinished.size > 0 || endsTooEarly(time, this.#names)) return undefined;
+    const timeZone = this.timeZone ?? browserTimeZone();
+    const span = time.allDay ? time : wallClockIn(time, timeZone, this.#names);
+    if (span === undefined) return undefined;
+    // The event itself, wherever it is edited: its copy is another one.
+    const own = task?.kind === 'edit' ? { resource: hrefKey(task.change.object.url), uid: task.change.uid } : undefined;
+    const others = clashesWith(session.events, state.collections, span, timeZone).filter(({ resource, uid }) => resource !== own?.resource || uid !== own.uid);
+    if (others.length === 0) return undefined;
+    const named = others.slice(0, CLASHES_NAMED).map((other) =>
+      clashText(other, state.collections.find(({ url }) => hrefKey(url) === other.collection), t, formats),
+    );
+    return t.format('event-editor.clashes', { events: formats.list(named), others: others.length - named.length });
   }
 
   #zonesOf(t: Messages, time: DraftTime, formats: Formats) {

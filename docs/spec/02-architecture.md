@@ -61,6 +61,7 @@ Custom elements named `nm-*`, for example `nm-sign-in`, `nm-calendar` (toolbar, 
 - **R-EMB-5** The host can inject its own `fetch` (with its own authentication), its own message catalogue and locale, and its own preference storage.
 - **R-EMB-6** Accessibility across shadow roots: ARIA ID references (`aria-labelledby`, `aria-describedby`, `for`) cannot cross a shadow boundary, so a control and its label always live in the same shadow root.
 - **R-EMB-7** Event payloads never contain credentials.
+- **R-EMB-8** The elements that are large and that no first screen needs - the two editors, the import dialog, the free times - come later than the others: `defineElements` leaves them out, and whatever needs one fetches it at that moment, and says so when it cannot be had. A host that wants them at hand, the network or not, calls `defineRest` once its first screen is there, as the shell does after the first refresh; `defineLater` registers a single one (9.4).
 
 ## 2.5 Storage
 

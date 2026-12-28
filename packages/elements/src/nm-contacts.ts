@@ -19,12 +19,13 @@ import { paneStyles } from './control-styles.js';
 import { saveExport } from './exporting.js';
 import { closeBehindFocus } from './dropdown.js';
 import { icon } from './icons.js';
+import { defineLater } from './later.js';
 import { Messages } from './i18n/messages.js';
 import { focusedElement, ModalDialogs } from './modal-dialogs.js';
 import type { ContactSavedDetail, NmContactEditor } from './nm-contact-editor.js';
 import type { ContactOpenDetail, ContactSelectDetail } from './nm-contact-list.js';
 import type { NmContactView } from './nm-contact-view.js';
-import { noticePanel, noticeStyles, operate, type Notice } from './operation.js';
+import { NOT_FETCHED, noticePanel, noticeStyles, operate, type Notice } from './operation.js';
 import { SessionController } from './session-controller.js';
 
 const NAME_ORDERS: readonly NameOrder[] = ['formatted', 'given-first', 'family-first'];
@@ -249,6 +250,12 @@ export class NmContacts extends LitElement {
     const directory = this.session?.contacts;
     if (group !== undefined && directory !== undefined && directory.members(group, this.#messages().locale) === undefined) {
       this.group = undefined;
+    }
+    if (changed.has('mode') && this.mode.kind !== 'view') {
+      defineLater('nm-contact-editor').catch(() => {
+        this.mode = { kind: 'view' };
+        this.notice = NOT_FETCHED;
+      });
     }
   }
 
@@ -741,7 +748,7 @@ export class NmContacts extends LitElement {
 
   /** The editor, when one is open. */
   #editor(): NmContactEditor | null {
-    return this.renderRoot.querySelector<NmContactEditor>('nm-contact-editor');
+    return this.renderRoot.querySelector<NmContactEditor>('nm-contact-editor:defined');
   }
 
   /**

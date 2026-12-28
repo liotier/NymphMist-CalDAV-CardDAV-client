@@ -37,6 +37,7 @@ export {
   telephoneText,
   type MapLinks,
 } from './contact-format.js';
+export { defineLater, defineRest, type LaterElement } from './later.js';
 export { diagnose, technicalDetail, type Diagnosis } from './diagnosis.js';
 export { cssProperty } from './directives/css-property.js';
 export { en, type MessageKey } from './i18n/en.js';
@@ -50,6 +51,7 @@ export { NmCollectionList } from './nm-collection-list.js';
 export { type ContactSavedDetail, NmContactEditor } from './nm-contact-editor.js';
 export { type ContactOpenDetail, type ContactSelectDetail, NmContactList } from './nm-contact-list.js';
 export { type ComposeMailDetail, linkTo, type OpenUrlDetail } from './links.js';
+export { NmAvailability } from './nm-availability.js';
 export { type DayChangeDetail, NmCalendar } from './nm-calendar.js';
 export { type EventSavedDetail, type EventTask, NmEventEditor } from './nm-event-editor.js';
 export { NmEventView } from './nm-event-view.js';
