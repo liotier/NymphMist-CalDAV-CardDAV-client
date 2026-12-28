@@ -42,12 +42,12 @@ export const formStyles = css`
   label + .fields {
     margin-block-start: 0.5rem;
   }
-  /* High enough for its box to be a target of 24 pixels (WCAG 2.2, 2.5.8). */
+  /* As high as a field, to line up with those beside it; and so a target of 24 pixels or more (WCAG 2.2, 2.5.8). */
   label.check {
     display: flex;
     align-items: center;
     gap: 0.375rem;
-    min-block-size: 1.75rem;
+    min-block-size: var(--_control);
   }
   input:not([type='checkbox'], [type='radio']),
   select,

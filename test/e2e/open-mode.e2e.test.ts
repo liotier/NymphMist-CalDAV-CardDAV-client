@@ -10,7 +10,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { once } from 'node:events';
 import type { Browser, Page } from 'puppeteer-core';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { accessibilityProblems } from './accessibility.js';
+import { screenProblems } from './accessibility.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
 import { applicationUrl, multistatus, outcome, prepare, propstat, submitForm } from './sign-in-helpers.js';
 
@@ -61,7 +61,7 @@ describe.each(targets)('$label, open mode (7.2, 8.3)', (target) => {
     // One server only: its address is there already.
     const field = await page.waitForSelector(`${SIGN_IN}input[name="server"]`);
     expect(await field?.evaluate((input) => (input).value)).toBe(cors.origin);
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
 
     const synchronised = page.waitForResponse((response) => response.request().method() === 'REPORT' && response.url().startsWith(cors.origin));
     await submitForm(page, { username, password });

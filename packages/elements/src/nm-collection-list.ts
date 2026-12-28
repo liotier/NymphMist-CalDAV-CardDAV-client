@@ -226,9 +226,6 @@ export class NmCollectionList extends LitElement {
       gap: 0.5rem;
       margin-block-start: 1rem;
     }
-    .check {
-      align-items: baseline;
-    }
     .address {
       overflow-wrap: anywhere;
     }

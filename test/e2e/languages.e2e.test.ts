@@ -9,7 +9,7 @@ import type { Browser, BrowserContext, Page } from 'puppeteer-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PREFERENCES_NAMESPACE } from '../../packages/core/src/index.js';
 import { dav, elementTexts } from '../servers/dav.js';
-import { accessibilityProblems } from './accessibility.js';
+import { screenProblems } from './accessibility.js';
 import { clean, refreshed } from './contact-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
 import { applicationUrl, fromAccount, outcome, prepare, submitForm, type Interception } from './sign-in-helpers.js';
@@ -94,7 +94,7 @@ describe.each(targets)('$label', (target) => {
       const view = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot?.querySelector('.view');
       return view?.shadowRoot?.textContent.includes('lun.') === true;
     });
-    expect(await accessibilityProblems(one.page)).toEqual([]);
+    expect(await screenProblems(one.page)).toEqual([]);
     await vi.waitFor(async () => {
       expect(await held()).toBe('fr');
     }, 5000);
@@ -124,7 +124,7 @@ describe.each(targets)('$label', (target) => {
     await page.waitForSelector('nm-shell >>> nm-sign-in >>> form');
     expect(await page.evaluate(() => document.documentElement.lang)).toBe('de');
     expect(await text(page, 'nm-shell >>> nm-sign-in >>> h2')).toBe('Anmelden');
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     expect(errors).toEqual([]);
   });
 
@@ -154,6 +154,6 @@ describe.each(targets)('$label', (target) => {
     });
     await page.waitForSelector('nm-shell >>> nm-contacts');
     expect(await overflow()).toBe(0);
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
   });
 });

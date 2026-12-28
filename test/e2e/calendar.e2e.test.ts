@@ -14,7 +14,7 @@ import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it } from
 import { LANGUAGES } from '../../packages/elements/src/i18n/languages.js';
 import { provideManyEvents } from '../servers/many-events.js';
 import { seedAccount } from '../servers/seed.js';
-import { accessibilityProblems } from './accessibility.js';
+import { screenProblems } from './accessibility.js';
 import { clean, open as openContact, refreshed, waitForCount } from './contact-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
 import { applicationUrl, multistatus, outcome, prepare, propstat, submitForm, WRITE_METHODS } from './sign-in-helpers.js';
@@ -349,7 +349,7 @@ describe.each(targets)('$label', (target) => {
       ['Join', 'https://meet.example.org/ag-2026'],
       ['Par téléphone, code 1234', 'tel:+33-1-00-00-00-07,,1234'],
     ]);
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     expect(await violations(page)).toEqual([]);
     expect(errors).toEqual([]);
   });
@@ -377,7 +377,7 @@ describe.each(targets)('$label', (target) => {
     expect(found).toMatch(/2026.*Réunion de lancement.*Work/u);
     // What moves among days has no use here.
     expect(await page.$(`${CALENDAR}.later, ${CALENDAR}.view-month`)).toBeNull();
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
 
     // By the keyboard alone, from the field to the event and to its day.
     await page.keyboard.press('Enter');
@@ -423,7 +423,7 @@ describe.each(targets)('$label', (target) => {
     await search('reunion');
     await expect.poll(() => title(page)).toBe('1 event found');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     expect(await violations(page)).toEqual([]);
     expect(errors).toEqual([]);
   });
@@ -511,7 +511,7 @@ describe.each(targets)('$label', (target) => {
     await goTo(page, '2026-12-16');
     for (const view of ['month', 'week', 'agenda']) {
       await press(page, `.view-${view}`);
-      expect(await accessibilityProblems(page)).toEqual([]);
+      expect(await screenProblems(page)).toEqual([]);
     }
   });
 
@@ -526,7 +526,7 @@ describe.each(targets)('$label', (target) => {
     await press(page, 'calendar-picker >>> [data-day="2026-12-20"]');
     await expect.poll(async () => title(page)).toContain('Dec 20, 2026');
     expect(await page.$(`${CALENDAR}#picker:popover-open`)).toBeNull();
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
   });
 
   it('goes from the calendar to the contacts and back by the address, and finds the same days again (R-EMB-4)', async () => {

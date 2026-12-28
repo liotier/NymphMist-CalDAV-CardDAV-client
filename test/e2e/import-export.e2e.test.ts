@@ -23,7 +23,7 @@ import type { Browser, BrowserContext, Page } from 'puppeteer-core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { dav, hrefs } from '../servers/dav.js';
 import { seedAccount } from '../servers/seed.js';
-import { accessibilityProblems } from './accessibility.js';
+import { screenProblems } from './accessibility.js';
 import { open, refreshed, waitForCount } from './contact-helpers.js';
 import { entryCount, focused, goTo, notice, openEvent, press, withLookups } from './event-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
@@ -211,7 +211,7 @@ describe.each(targets)('$label', (target) => {
       );
     // The dialog comes after the first screen.
     await expect.poll(() => drag('dragover', 1)).toEqual({ taken: true, words: 'Drop the file to import it' });
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     // Gone elsewhere, or given up.
     await expect.poll(() => page.evaluate(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('.drop') ?? null)).toBeNull();
 
@@ -534,7 +534,7 @@ describe.each(targets)('$label', (target) => {
     const started = await start();
     const { page } = started;
     const problems = async (step: string) => {
-      expect(await accessibilityProblems(page), step).toEqual([]);
+      expect(await screenProblems(page), step).toEqual([]);
     };
     await (await listButton(page, 'Export…')).focus();
     await page.keyboard.press('Enter');

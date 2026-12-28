@@ -17,13 +17,18 @@ async function provideAxe(page: Page): Promise<void> {
   if (!(await page.evaluate(() => 'axe' in window))) await page.evaluate(axe.source);
 }
 
-/** What axe-core finds against WCAG 2.2 level AA in the page, its open shadow roots included, one line each. */
-export async function accessibilityProblems(page: Page): Promise<string[]> {
+/**
+ * What is wrong with what the page shows, its open shadow roots included, one
+ * line each: what axe-core finds against WCAG 2.2 level AA (R-UX-10), and what
+ * does not line up (R-UX-42).
+ */
+export async function screenProblems(page: Page): Promise<string[]> {
   await provideAxe(page);
-  return page.evaluate(async (tags) => {
+  const problems = await page.evaluate(async (tags) => {
     const { violations } = await (window as unknown as { axe: typeof axe }).axe.run(document, { runOnly: { type: 'tag', values: tags } });
     return violations.flatMap((violation) => violation.nodes.map((node) => `${violation.id}: ${JSON.stringify(node.target)} ${node.failureSummary ?? ''}`));
   }, TAGS);
+  return [...problems, ...(await outOfLine(page))];
 }
 
 /**
@@ -205,5 +210,92 @@ export async function stickingOut(page: Page): Promise<string[]> {
     const over = document.documentElement.scrollWidth - width;
     if (over > 0) found.push(`the page scrolls ${String(over)} px`);
     return found;
+  });
+}
+
+/**
+ * What stands on one row and does not line up, by more than a pixel (R-UX-42):
+ * words beside words, by their middle or, of another size, by their baseline;
+ * fields and icons by their middle; several lines of words by the middle of
+ * them all. Two things stand on one row when what holds each of them, side by
+ * side, is hardly higher than they are: a field under its label, and not the
+ * panels of a page.
+ */
+export async function outOfLine(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    interface Mark {
+      readonly name: string;
+      readonly element: Element;
+      readonly box: DOMRect;
+      readonly middle: number;
+      /** Of words: about where most fonts have it. */
+      readonly baseline: number | undefined;
+    }
+    const marks: Mark[] = [];
+    const up = (node: Node): Element | undefined => {
+      const parent = node.parentNode;
+      return parent instanceof ShadowRoot ? parent.host : parent instanceof Element ? parent : undefined;
+    };
+    const around = (element: Element): Element[] => {
+      const outer = up(element);
+      return outer === undefined ? [element] : [element, ...around(outer)];
+    };
+    /** Whether a point of an element is seen, and not behind a dialog. */
+    const seen = (element: Element, x: number, y: number): boolean => {
+      let top = document.elementFromPoint(x, y);
+      for (let inner = top?.shadowRoot?.elementFromPoint(x, y) ?? null; inner !== null && inner !== top; inner = top.shadowRoot?.elementFromPoint(x, y) ?? null) top = inner;
+      return top !== null && (around(top).includes(element) || around(element).includes(top));
+    };
+    const mark = (name: string, element: Element, box: DOMRect, words: boolean) => {
+      const middle = (box.top + box.bottom) / 2;
+      // Words for assistive technologies alone are in a box of a point.
+      const { width } = element.getBoundingClientRect();
+      if (width > 0 && width <= 2) return;
+      if (box.width > 2 && box.height > 2 && seen(element, (box.left + box.right) / 2, middle)) marks.push({ name, element, box, middle, baseline: words ? box.top + 0.8 * box.height : undefined });
+    };
+    const visit = (root: ParentNode) => {
+      for (const element of root.querySelectorAll('*')) {
+        if (element.shadowRoot !== null) visit(element.shadowRoot);
+        if (!element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+        if (element.matches('input, select, svg')) mark(element.localName, element, element.getBoundingClientRect(), false);
+        else if (element.closest('select, svg, textarea') === null) {
+          for (const words of element.childNodes) {
+            const text = words.nodeType === Node.TEXT_NODE ? (words.textContent ?? '').replaceAll(/\s+/gu, ' ').trim() : '';
+            if (text === '') continue;
+            const range = document.createRange();
+            range.selectNodeContents(words);
+            for (const box of range.getClientRects()) mark(`"${text.slice(0, 30)}"`, element, box, true);
+          }
+        }
+      }
+    };
+    visit(document);
+    /** The middle of a mark, or of all the words that stand with it in what holds it. */
+    const centre = (one: Mark, holder: Element | undefined): number => {
+      const together = holder === undefined ? [one] : marks.filter(({ element }) => around(element).includes(holder));
+      if (together.some(({ baseline }) => baseline === undefined)) return one.middle;
+      return (Math.min(...together.map(({ box }) => box.top)) + Math.max(...together.map(({ box }) => box.bottom))) / 2;
+    };
+    const found = new Set<string>();
+    for (const [index, one] of marks.entries()) {
+      for (const other of marks.slice(index + 1)) {
+        const heights = [one.box.height, other.box.height];
+        const sharing = Math.min(one.box.bottom, other.box.bottom) - Math.max(one.box.top, other.box.top);
+        const beside = one.box.right <= other.box.left || other.box.right <= one.box.left;
+        if (!beside || sharing < Math.min(...heights) / 2) continue;
+        const outers = [around(one.element), around(other.element)] as const;
+        const row = outers[0].find((element) => outers[1].includes(element));
+        if (row === undefined) continue;
+        const [mine, theirs] = outers.map((outer) => outer[outer.indexOf(row) - 1]);
+        if (Math.max(mine?.getBoundingClientRect().height ?? 0, theirs?.getBoundingClientRect().height ?? 0) > 3 * Math.max(...heights)) continue;
+        const apart = Math.min(
+          Math.abs(one.middle - other.middle),
+          one.baseline === undefined || other.baseline === undefined ? Infinity : Math.abs(one.baseline - other.baseline),
+          Math.abs(centre(one, mine) - centre(other, theirs)),
+        );
+        if (apart > 1) found.add(`${one.name} and ${other.name}, by ${apart.toFixed(1)} px, in ${around(row).slice(0, 3).map((element) => element.localName + [...element.classList].map((c) => `.${c}`).join('')).join(' < ')}`);
+      }
+    }
+    return [...found];
   });
 }

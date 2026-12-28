@@ -10,7 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { dav } from '../servers/dav.js';
 import { seedAccount } from '../servers/seed.js';
 import { type Account, BUSY_TIMES } from '../servers/stack.js';
-import { accessibilityProblems } from './accessibility.js';
+import { screenProblems } from './accessibility.js';
 import { clean } from './contact-helpers.js';
 import { choose, dialogButtons, editorText, entries, entryCount, goTo, openEvent, press, withLookups } from './event-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
@@ -96,7 +96,7 @@ describe.each(targets)('$label', (target) => {
     const view = await page.waitForSelector(`${EVENT}h2`);
     expect(await view?.evaluate(({ textContent }) => textContent)).toBe('Busy');
     expect(await page.$eval(`${EVENT}.hint`, ({ textContent }) => textContent)).toBe('This calendar shares when its owner is busy, and not with what.');
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     await press(page, 'Close', 'calendar');
 
     await press(page, 'New event', 'calendar');
@@ -104,7 +104,7 @@ describe.each(targets)('$label', (target) => {
     await choose(page, 'Start time', '10:45');
     await choose(page, 'End time', '11:15');
     await clashes(page, /^At the same time: Busy \(10:00.*11:00.*jane.*\), Dentist \(10:30.*11:30.*\)$/u);
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     // What only touches it is not at the same time: half an hour from 11:30, then from 10:00.
     await choose(page, 'Start time', '11:30');
     await clashes(page, /^$/u);
@@ -129,7 +129,7 @@ describe.each(targets)('$label', (target) => {
     await entryCount(page, 'Dentist', 1);
     await (await listButton(page, 'Free times…')).click();
     await page.waitForSelector(`${DIALOG}dialog[open]`);
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     // Their own calendar, and not that of the other.
     expect(clean(await page.$eval(`${DIALOG}.hint`, ({ textContent }) => textContent))).toBe('What these calendars leave free: Home. The text names no event.');
     await set('.from', DAY);

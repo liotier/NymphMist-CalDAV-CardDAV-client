@@ -42,6 +42,7 @@
   - axe-core finds nothing against WCAG 2.2 AA, in light and dark colours. It reads the document, neither uses it nor hears it; hence what follows.
   - Every stop of the Tab key has a name, a visible focus, and is covered by nothing, wide and narrow.
   - Nothing sticks out at 320 px, in each language, with the text spaced out (R-UX-30).
+  - What stands on a row lines up, wide and narrow (R-UX-42). This one is for the eye; it is measured with the same call as the first, which the tests of every feature make of their own screens too.
   - The focus is where it is expected after each action (R-UX-15).
   - What happens is said (R-UX-14). A listener put in the page keeps the changes of the live regions that a screen reader would read: neither those of a region that came with its words, nor those behind a modal dialog. These rules were taken down by listening to Orca ([M8 acceptance](../acceptance/m8.md#2-accessibility)); they are a model of one screen reader.
   - What these tests cannot establish is whether the application is good to use with an assistive technology. No release waits for it, since nobody on the project can judge it, and none may claim it: the documentation says that WCAG 2.2 AA is the aim (R-UX-10) and what is checked, not that the application conforms. What people who use one report is treated as a defect like any other. (Decided in M8.)

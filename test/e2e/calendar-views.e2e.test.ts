@@ -15,7 +15,7 @@ import type { Browser, Page } from 'puppeteer-core';
 import { build } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SECURITY_HEADERS } from '../../apps/web/security-headers.js';
-import { accessibilityProblems } from './accessibility.js';
+import { screenProblems } from './accessibility.js';
 import { browserTargets, launch, violations } from './harness.js';
 
 const targets = await browserTargets();
@@ -115,7 +115,7 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
   it.each(['month', 'weeks', 'week', 'day', 'agenda', 'results'])('shows its entries (%s), without a violation, an error or an accessibility problem', async (view) => {
     const page = await open(`view=${view}&day=2027-03-04`);
     expect(await entries(page)).toEqual(expect.arrayContaining(view === 'results' ? ['conference', 'review-0'] : ['holiday', 'conference', 'lunch']));
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     expect(await violations(page)).toEqual([]);
     expect(errors).toEqual([]);
     await page.close();
@@ -134,7 +134,7 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
       return { today: day !== null && day !== undefined, neighbour: day?.closest('.other') != null };
     });
     expect(shown).toEqual({ today: true, neighbour: true });
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     await page.close();
   });
 
@@ -178,8 +178,11 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
     );
     expect(first).toBeGreaterThan(second ?? 0);
     // A Latin title, too long, keeps its beginning, on the left.
-    const title = await page.evaluate(() => {
-      const element = document.querySelector('.view')?.shadowRoot?.querySelector('[data-entry="review-3"] .title');
+    const title = await page.evaluate(async () => {
+      const view = document.querySelector('.view') as unknown as { entries: { id: string; title: string }[]; updateComplete: Promise<boolean>; shadowRoot: ShadowRoot };
+      view.entries = view.entries.map((entry) => (entry.id === 'review-3' ? { ...entry, title: 'Review of all that was done this week' } : entry));
+      await view.updateComplete;
+      const element = view.shadowRoot.querySelector('[data-entry="review-3"] .title');
       return element == null ? null : { cut: element.scrollWidth > element.clientWidth, direction: getComputedStyle(element).direction };
     });
     expect(title).toEqual({ cut: true, direction: 'ltr' });
@@ -508,7 +511,7 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
       // Its left half: other entries overlap the right one.
       await drag(page, { ...from, x: from.x - 30 }, to, async () => {
         expect(await state(page)).toEqual({ ghosts: ['Lunch 14:00–15:30 Bistro'], leaving: ['lunch'], live: '' });
-        expect(await accessibilityProblems(page)).toEqual([]);
+        expect(await screenProblems(page)).toEqual([]);
       });
       // The release of the button is no click.
       await expect.poll(() => said(page)).toEqual({ moved: 'lunch 2027-03-05T14:00/2027-03-05T15:30', opened: '' });
@@ -617,7 +620,7 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
       expect(await state(page)).toEqual({ ghosts: ['Lunch 12:15–13:45 Bistro'], leaving: ['lunch'], live: 'Lunch, Thu 4 March, 12:15–13:45, Enter to confirm, Escape to cancel' });
       await press(page, 'ArrowRight');
       expect((await state(page)).live).toBe('Fri 5 March, 12:15–13:45');
-      expect(await accessibilityProblems(page)).toEqual([]);
+      expect(await screenProblems(page)).toEqual([]);
       await page.keyboard.down('Shift');
       await press(page, 'ArrowDown');
       await page.keyboard.up('Shift');

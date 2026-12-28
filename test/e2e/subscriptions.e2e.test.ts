@@ -12,7 +12,7 @@ import type { Browser, BrowserContext, Page } from 'puppeteer-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { dav } from '../servers/dav.js';
 import { seedAccount } from '../servers/seed.js';
-import { accessibilityProblems } from './accessibility.js';
+import { screenProblems } from './accessibility.js';
 import { clean } from './contact-helpers.js';
 import { dialogButtons, editorOpen, entries, entryCount, goTo, notice, openEvent, press, retype, withLookups } from './event-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
@@ -111,7 +111,7 @@ describe.each(targets)('$label', (target) => {
     // An address that gives no calendar is told in the dialog, and leaves nothing behind (R-DATA-61).
     await (await listButton(page, 'Subscribe to a calendar…')).click();
     expect(await listDialog(page, 'Address of the calendar')).toContain('Subscribe to a calendar');
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     await type(page, 'the school');
     await submit(page);
     expect(await page.$eval(`${LIST}dialog .feed-address`, (field) => (field as HTMLInputElement).validationMessage)).toBe('This is not the address of a calendar.');
@@ -160,7 +160,7 @@ describe.each(targets)('$label', (target) => {
     await (await page.waitForSelector(`${STATUS}[part='refresh'][aria-disabled='false']`))?.click();
     expect(await failure(page, 'There is no calendar at this address.')).toMatch(/^There is no calendar at this address\. What you see dates from \d\d?:\d\d/u);
     await entryCount(page, 'Parents evening', 1);
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
 
     // Named and coloured like a calendar.
     await (await listButton(page, 'Edit the subscription to Hill School')).click();
@@ -175,7 +175,7 @@ describe.each(targets)('$label', (target) => {
     await (await listButton(page, 'Edit the subscription to School')).click();
     await (await listButton(page, 'Unsubscribe…')).click();
     expect(await listDialog(page, 'Unsubscribe from School')).toContain(address);
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     await (await listButton(page, 'Unsubscribe')).click();
     await listNotice(page, 'You are no longer subscribed to School.');
     expect(await listed(page, 'Subscriptions')).toEqual([]);

@@ -9,7 +9,7 @@ import type { Browser, BrowserContext, Page } from 'puppeteer-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PREFERENCES_NAMESPACE, SETTING_NAMES } from '../../packages/core/src/index.js';
 import { dav, elementTexts } from '../servers/dav.js';
-import { accessibilityProblems } from './accessibility.js';
+import { screenProblems } from './accessibility.js';
 import { clean, refreshed } from './contact-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
 import { applicationUrl, fromAccount, outcome, PREFERENCES, prepare, submitForm, WRITE_METHODS, type Interception } from './sign-in-helpers.js';
@@ -89,7 +89,7 @@ describe.each(targets)('$label', (target) => {
     expect(await value(one.page, `${DIALOG}select.refresh`)).toBe('2');
     await one.page.select(`${DIALOG}select.refresh`, '15');
     expect(await kept(one.page)).toMatch(/^Your server keeps these preferences/u);
-    expect(await accessibilityProblems(one.page)).toEqual([]);
+    expect(await screenProblems(one.page)).toEqual([]);
     await (await one.page.waitForSelector(`${DIALOG}form button`))?.click();
     await one.page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-preferences')?.shadowRoot?.querySelector('dialog')?.open === false);
     await one.page.evaluate(() => {

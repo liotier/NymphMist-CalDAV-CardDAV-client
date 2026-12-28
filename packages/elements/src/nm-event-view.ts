@@ -117,8 +117,11 @@ export class NmEventView extends LitElement {
     .unsent p {
       margin-block-end: 0.5rem;
     }
-    .unsent button {
-      margin-inline-end: 1rem;
+    .unsent .ways {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem 1rem;
     }
   `];
 
@@ -267,7 +270,7 @@ export class NmEventView extends LitElement {
     const link = messageLink(mail);
     return html`<div class="unsent">
       <p>${t.format('event-view.unsent')}</p>
-      <p>
+      <p class="ways">
         <button type="button" class="invitation" @click=${() => { void this.#saveInvitation(record, t); }}>${icon('export')}${t.format('event-view.unsent.save')}</button>
         ${link === undefined ? nothing : linkTo(this, link, t.format('event-view.unsent.write'), { mail })}
       </p>

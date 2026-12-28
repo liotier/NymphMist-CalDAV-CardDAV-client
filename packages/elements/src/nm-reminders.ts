@@ -54,7 +54,7 @@ export class NmReminders extends LitElement {
     section {
       display: flex;
       flex-wrap: wrap;
-      align-items: baseline;
+      align-items: start;
       gap: 0.25rem 1rem;
       max-block-size: 40dvh;
       overflow-y: auto;
@@ -75,8 +75,6 @@ export class NmReminders extends LitElement {
     }
     ul {
       flex: 1 1 20rem;
-    }
-    ul {
       list-style: none;
       margin: 0;
       padding: 0;

@@ -8,7 +8,7 @@ import type { Browser, BrowserContext, Page } from 'puppeteer-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { dav } from '../servers/dav.js';
 import { seedAccount } from '../servers/seed.js';
-import { accessibilityProblems } from './accessibility.js';
+import { screenProblems } from './accessibility.js';
 import { entryCount, focused, focusEntry, goTo, withLookups } from './event-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
 import { applicationUrl, prepare, PREFERENCES, submitForm, WRITE_METHODS } from './sign-in-helpers.js';
@@ -75,14 +75,14 @@ describe.each(targets)('Birthdays of contacts (R-DATA-72), in $label', (target) 
     await (await box(page))?.click();
     await entryCount(page, 'Rosa Parker (23)', 1);
     await entryCount(page, 'Emmy Noether', 1);
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
 
     await focusEntry(page, 'Rosa Parker (23)');
     await page.keyboard.press('Enter');
     await page.waitForSelector('nm-shell >>> nm-calendar >>> dialog nm-contact-view >>> a[href="tel:+33600000005"]');
     await page.waitForSelector('nm-shell >>> nm-calendar >>> dialog nm-contact-view >>> a[href="mailto:rosa@example.org"]');
     expect(await page.$$('nm-shell >>> nm-calendar >>> dialog .edit')).toHaveLength(0);
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot?.querySelector('dialog') === null);
     expect(await focused(page)).toContain('Rosa Parker (23)');

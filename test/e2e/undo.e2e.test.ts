@@ -8,7 +8,7 @@ import type { Browser, BrowserContext, Page } from 'puppeteer-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { dav } from '../servers/dav.js';
 import { seedAccount } from '../servers/seed.js';
-import { accessibilityProblems, stickingOut } from './accessibility.js';
+import { screenProblems, stickingOut } from './accessibility.js';
 import { clean, open as openContact, waitForCount } from './contact-helpers.js';
 import { chord, daySpot, dialogText, drag, editorOpen, entryCount, entrySpot, focused, goTo, notice, noticeText, openEvent, press, retype, withLookups } from './event-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
@@ -94,7 +94,7 @@ describe.each(targets)('Undo (R-UX-8), in $label', (target) => {
     const { page, errors } = await start();
     await toFriday(page);
     expect(await lines(REVIEW)).not.toEqual(before);
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     await page.click(UNDO);
     await notice(page, 'The change was undone.');
     expect(await page.$(UNDO)).toBeNull();

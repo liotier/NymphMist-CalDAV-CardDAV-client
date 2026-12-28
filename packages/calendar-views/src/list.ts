@@ -77,6 +77,7 @@ export abstract class CalendarListView extends CalendarView {
       .entry {
         display: grid;
         grid-template-columns: var(--calendar-when) minmax(0, 1fr) max-content;
+        align-items: baseline;
         column-gap: 1rem;
         inline-size: 100%;
         padding: 0.375rem 0.5rem;

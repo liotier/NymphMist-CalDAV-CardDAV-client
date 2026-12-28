@@ -21,7 +21,7 @@ import type { Browser, BrowserContext, Page } from 'puppeteer-core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { dav, elementTexts, escapeXml, hrefs } from '../servers/dav.js';
 import { seedAccount } from '../servers/seed.js';
-import { accessibilityProblems } from './accessibility.js';
+import { screenProblems } from './accessibility.js';
 import { refreshed } from './contact-helpers.js';
 import {
   button, choose, chord, daySpot, dialogButtons, dialogText, drag, editorOpen, editorText, entries, entryCount, entrySpot, field, focused, focusEntry, goTo, notice, noticeText, openEvent, pick, press, retype, values, viewStatus,
@@ -832,7 +832,7 @@ describe.each(targets)('$label', (target) => {
     expect(await dialogButtons(page)).toEqual(['Only this occurrence', 'This occurrence and those that follow', 'All occurrences', 'Leave it as it was']);
     // It is already drawn where it would go.
     await entryCount(page, 'December 17', 1);
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     await page.keyboard.press('Escape');
     await entryCount(page, 'December 17', 0);
     expect(await focused(page)).toMatch(/^button 9:30 AM Stand-up, .*December 16/u);
@@ -945,7 +945,7 @@ describe.each(targets)('$label', (target) => {
       await (await listName(page)).type('Home');
       await (await listButton(page, 'Create')).click();
       expect(await (await listName(page)).evaluate((input) => input.validationMessage)).toBe('Another calendar already has this name.');
-      expect(await accessibilityProblems(page)).toEqual([]);
+      expect(await screenProblems(page)).toEqual([]);
       expect(writes(started)).toEqual([]);
       await (await listName(page)).type(' & choir');
       await (await listButton(page, 'Create')).click();
@@ -984,7 +984,7 @@ describe.each(targets)('$label', (target) => {
       expect(question).toContain('Delete the calendar Choir and its event ?');
       // Nothing of tasks for a calendar that takes none, nor of other people on a server that tells nobody.
       expect(question).not.toMatch(/task|participants/u);
-      expect(await accessibilityProblems(page)).toEqual([]);
+      expect(await screenProblems(page)).toEqual([]);
       await (await listButton(page, 'Delete the calendar')).click();
       await listNotice(page, 'The calendar Choir was deleted.');
       await entryCount(page, 'Rehearsal', 0);
@@ -1019,7 +1019,7 @@ describe.each(targets)('$label', (target) => {
     expect(question).toContain('Delete the calendar Work and its 4 events ?');
     expect(question).toMatch(/It also holds what this application does not show: 2 tasks Delete these too/u);
     expect(question).toContain('the server tells them by itself');
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     // Not agreed to: the browser asks for it, and nothing leaves.
     await (await listButton(page, 'Delete the calendar')).click();
     expect(await ticked()).toBe(false);
@@ -1051,7 +1051,7 @@ describe.each(targets)('$label', (target) => {
     const { page } = started;
     await edit(page, 'All occurrences', 'Stand-up', 'December 16');
     await press(page, 'Add a reminder');
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     await page.setViewport({ width: 360, height: 740 });
     // The editor takes the place of the calendar, which nothing reaches behind it.
     expect(
@@ -1060,10 +1060,10 @@ describe.each(targets)('$label', (target) => {
         return [document.documentElement.scrollWidth <= document.documentElement.clientWidth, calendar?.querySelector('.new-event')?.checkVisibility({ visibilityProperty: true })];
       }),
     ).toEqual([true, false]);
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     await press(page, 'Cancel');
     await dialogText(page, 'editor', 'Discard');
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     // Escape keeps the changes.
     await page.keyboard.press('Escape');
     expect(await values(page, 'How long')).toEqual({ 'How long': '15' });
@@ -1073,7 +1073,7 @@ describe.each(targets)('$label', (target) => {
     await page.setViewport({ width: 1400, height: 900 });
     await act(page, 'Delete', 'Stand-up', 'December 16');
     await dialogText(page, 'calendar', 'What to delete');
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     await (await button(page, 'Keep it', 'calendar')).click();
     expect(writes(started)).toEqual([]);
     await finish(started);

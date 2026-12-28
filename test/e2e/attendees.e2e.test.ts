@@ -15,7 +15,7 @@ import { findProperties, findComponents, parameterValues, parseComponent } from 
 import { dav } from '../servers/dav.js';
 import { seedAccount } from '../servers/seed.js';
 import type { Account } from '../servers/stack.js';
-import { accessibilityProblems } from './accessibility.js';
+import { screenProblems } from './accessibility.js';
 import { clean } from './contact-helpers.js';
 import { choose, daySpot, dialogButtons, dialogText, drag, editorOpen, editorText, entries, entryCount, entrySpot, goTo, openEvent, press, retype, withLookups } from './event-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
@@ -164,7 +164,7 @@ describe.each(targets)('$label', (target) => {
       expect((await page.$$eval(`${EDITOR}.found button`, (found) => found.map(({ textContent }) => textContent))).map(clean)).toEqual(['Lise Meitner lise@work.example', 'Lise Meitner lise@home.example']);
     });
     expect(clean(await editorText(page, '.found-count'))).toBe('2 found.');
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
 
     // The first invitation asks who invites; the next ones do not (R-PROTO-50).
     await type(page, '', 'ArrowDown', 'Enter');
@@ -186,7 +186,7 @@ describe.each(targets)('$label', (target) => {
     await vi.waitFor(async () => {
       expect(clean(await editorText(page, '.scheduling'))).toBe('The server tells nobody: Lise Meitner, Otto Hahn, and Marie Curie will not know of this change unless you tell them.');
     });
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
 
     // The organiser notes the answers that reach them otherwise.
     await page.select(`${EDITOR}[data-field=role-1]`, 'OPT-PARTICIPANT');
@@ -211,6 +211,7 @@ describe.each(targets)('$label', (target) => {
     await openEvent(page, summary);
     const link = await page.waitForSelector(`${EVENT}.unsent a`);
     const mail = new URL((await link?.evaluate((a) => a.getAttribute('href'))) ?? '');
+    expect(await screenProblems(page)).toEqual([]);
     expect(mail.pathname).toBe('lise@work.example,otto@example.org,emmy@example.org');
     expect(mail.searchParams.get('subject')).toBe(summary);
     expect(mail.searchParams.get('body')).toMatch(/^Splitting the atom .*\r\n.*January 6, 2027.*\(Europe\/Paris\)$/u);
@@ -222,7 +223,7 @@ describe.each(targets)('$label', (target) => {
     const invited = await readFile(join(folder, saved ?? ''), 'utf8');
     expect(invited).toContain('\r\nMETHOD:REQUEST\r\n');
     expect(people(invited)).toEqual(people(await written(summary)));
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
 
     // The form, open again, has them all, and gives up one.
     await press(page, 'Edit', 'calendar');
@@ -245,7 +246,7 @@ describe.each(targets)('$label', (target) => {
     // A drag moves the event all the same, and says first what becomes of the answers.
     await drag(page, await entrySpot(page, [summary]), await daySpot(page, '2027-01-13'));
     expect(clean(await dialogText(page, 'calendar', 'Change'))).toContain('It takes place at another time: what people answered was for the former one, and they are asked again.');
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     await press(page, 'Change it', 'calendar');
     await vi.waitFor(async () => { expect(people(await written(summary)).invited).toEqual(['Lise Meitner REQ-PARTICIPANT NEEDS-ACTION mailto:lise@work.example', 'Otto Hahn OPT-PARTICIPANT NEEDS-ACTION mailto:otto@example.org']); });
     expect(await violations(page)).toEqual([]);
@@ -273,7 +274,7 @@ describe.each(targets)('$label', (target) => {
     await address?.type('@example.org');
     await page.keyboard.press('Tab');
     await vi.waitFor(async () => { expect(await page.$eval(`${PREFERENCES}#address-hint`, ({ textContent }) => textContent)).toMatch(/^Invitations to your events/u); });
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     await page.click(`${PREFERENCES}form button`);
 
     await vi.waitFor(async () => {
@@ -316,7 +317,7 @@ describe.each(targets)('$label', (target) => {
     await vi.waitFor(async () => { expect(await busy()).toMatch(/^Busy at this time: Lise Meitner \(10:30.{1,3}11:30( AM)?\)\.$/u); });
     const people = ['ORGANIZER:mailto:lena@example.org', 'ATTENDEE:mailto:lise@work.example', 'ATTENDEE:mailto:otto@example.org'];
     await vi.waitFor(async () => { expect(await lastAsked()).toEqual(['DTSTART:20270106T090000Z', 'DTEND:20270106T100000Z', ...people]); });
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     known.busy = '';
     await choose(page, 'Start time', '14:00');
     await vi.waitFor(async () => { expect(await busy()).toBe('Free at this time: Lise Meitner.'); });

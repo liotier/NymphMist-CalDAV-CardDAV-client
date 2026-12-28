@@ -18,7 +18,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { mailServer } from '../../examples/mail/server.mjs';
 import { dav } from '../servers/dav.js';
 import { seedAccount } from '../servers/seed.js';
-import { accessibilityProblems } from './accessibility.js';
+import { screenProblems } from './accessibility.js';
 import { browserTargets, launch, openPage, referenceServer, violations } from './harness.js';
 
 const targets = await browserTargets();
@@ -109,7 +109,7 @@ describe.each(targets)('the elements in the page of another application (M11), i
     await page.waitForSelector('nm-calendar >>> .view >>> ::-p-text(Fission)');
     expect(new Set(requested)).toEqual(new Set([origin]));
     expect(await page.evaluate(() => [sessionStorage.length, localStorage.length])).toEqual([0, 0]);
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     expect(await violations(page)).toEqual([]);
     expect(errors).toEqual([]);
   });

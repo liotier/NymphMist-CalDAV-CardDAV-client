@@ -14,7 +14,7 @@ import type { Browser, BrowserContext, Page } from 'puppeteer-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { dav } from '../servers/dav.js';
 import { seedAccount } from '../servers/seed.js';
-import { accessibilityProblems } from './accessibility.js';
+import { screenProblems } from './accessibility.js';
 import { clean, open, refreshed } from './contact-helpers.js';
 import { goTo, openEvent, withLookups } from './event-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
@@ -180,7 +180,7 @@ describe.each(targets)('$label', (target) => {
     await remind(page, 2);
     expect(await reminders(page)).toEqual([expect.stringMatching(/^Dentist Tue, March 2, 9:00 .*AM · in 15 minutes · Main street$/u), expect.stringMatching(/^School concert Tue, March 2, 9:30 .*AM · in 45 minutes · Main street$/u)]);
     expect(clean(await page.$eval(`${REMINDERS}.announced`, (region) => region.textContent))).toContain('Reminder: Dentist');
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
 
     // The alarms may have rung before the permission was given.
     const before = await systemShows(page);
@@ -243,7 +243,7 @@ describe.each(targets)('$label', (target) => {
       return entries.length > 0 && entries.map((entry) => entry.textContent);
     });
     expect(((await behind.jsonValue()) || []).map(clean)).toEqual([expect.stringContaining('School concert')]);
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
 
     // The choice comes back from the server on another browser.
     await context.close();
@@ -260,7 +260,7 @@ describe.each(targets)('$label', (target) => {
     await page.setOfflineMode(true);
     const offline = await page.waitForSelector(`${STATUS}.offline`);
     expect(clean((await offline?.evaluate((element) => element.textContent)) ?? '')).toMatch(/^This browser is offline\. .* What you see dates from \d{1,2}:\d{2} [AP]M\.$/u);
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     const before = methods.length;
     await openEvent(page, 'Dentist');
     expect(await eventText(page)).toContain('Main street');

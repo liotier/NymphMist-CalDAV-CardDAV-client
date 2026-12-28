@@ -13,7 +13,7 @@ import type { Browser, BrowserContext, KeyInput, Page } from 'puppeteer-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { dav } from '../servers/dav.js';
 import { seedAccount } from '../servers/seed.js';
-import { accessibilityProblems, focusedStop, heard, listen, stickingOut, tabStops } from './accessibility.js';
+import { screenProblems, focusedStop, heard, listen, outOfLine, stickingOut, tabStops } from './accessibility.js';
 import { refreshed } from './contact-helpers.js';
 import { chord, focusEntry, goTo, withLookups } from './event-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
@@ -213,13 +213,13 @@ describe.each(targets)('$label', (target) => {
     return found;
   }
 
-  it('finds nothing against WCAG 2.2 AA on any screen (R-UX-10)', async () => {
+  it('finds nothing against WCAG 2.2 AA on any screen, and nothing out of line (R-UX-10, R-UX-42)', async () => {
     const { page, errors } = await opened();
     await submitForm(page, { username: hedy.user, password: 'wrong' });
     await outcome(page);
-    expect(await accessibilityProblems(page)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     await signIn(page);
-    expect(await against(page, () => accessibilityProblems(page))).toEqual({});
+    expect(await against(page, () => screenProblems(page))).toEqual({});
     expect(await violations(page)).toEqual([]);
     // The password was refused once.
     expect(errors.filter((error) => !error.includes('401'))).toEqual([]);
@@ -230,9 +230,9 @@ describe.each(targets)('$label', (target) => {
     try {
       const { page } = await opened({ from: dark });
       expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true);
-      expect(await accessibilityProblems(page)).toEqual([]);
+      expect(await screenProblems(page)).toEqual([]);
       await signIn(page);
-      expect(await against(page, () => accessibilityProblems(page))).toEqual({});
+      expect(await against(page, () => screenProblems(page))).toEqual({});
     } finally {
       await dark.close();
     }
@@ -251,6 +251,13 @@ describe.each(targets)('$label', (target) => {
     expect(await problems()).toEqual([]);
     await signIn(page);
     expect(await against(page, problems)).toEqual({});
+  });
+
+  it('lines up what stands on a row of a narrow screen too (R-UX-42)', async () => {
+    const { page } = await opened({ width: 360, height: 640 });
+    expect(await outOfLine(page)).toEqual([]);
+    await signIn(page);
+    expect(await against(page, () => outOfLine(page))).toEqual({});
   });
 
   it.each(['en-GB', 'fr-FR', 'de-DE', 'it-IT', 'es-ES', 'pt-BR'])('needs no scrolling sideways at 320 px in %s, even with the text spaced out (R-UX-30, WCAG 2.2, 1.4.10 and 1.4.12)', async (locale) => {
