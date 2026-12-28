@@ -25,6 +25,10 @@ For each milestone whose criteria need more than CI: the evidence for each crite
 - [M7 - Import and export](acceptance/m7.md): invitations at the right times, exports that come back whole, files exchanged with Thunderbird, whom the server writes to.
 - [M8 - Daily-use polish](acceptance/m8.md): preferences that survive a wiped browser, the accessibility audit, what only users of a screen reader can tell.
 
+## Reviews (`reviews/`)
+
+- [28 December 2026](reviews/2026-12-28.md): the whole code read against the specification, between M8 and M9; what was found, corrected, and left.
+
 ## Decisions (`decisions/`)
 
 Architecture Decision Records: one decision per file, with context, the decision, its consequences and its status (Accepted, Proposed, Open or Superseded). A decision changes only through a new or amended record.
