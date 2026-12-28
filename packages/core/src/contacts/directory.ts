@@ -179,9 +179,31 @@ export function entryOf(collection: string, object: StoredObject): ContactEntry 
   };
 }
 
+/** A contact, with what it is sorted by. */
+interface SortedItem {
+  readonly entry: ContactEntry;
+  readonly name: string | undefined;
+  readonly keys: readonly string[];
+}
+
+/** The contacts in the order of `key`, as they were at `version`. */
 interface Sorted {
   readonly key: string;
-  readonly rows: readonly { readonly entry: ContactEntry; readonly name: string | undefined }[];
+  readonly version: number;
+  readonly rows: readonly SortedItem[];
+}
+
+/** Two sorted lists as one. */
+function merged(left: readonly SortedItem[], right: readonly SortedItem[], compare: (a: SortedItem, b: SortedItem) => number): readonly SortedItem[] {
+  if (left.length === 0) return right;
+  const rows: SortedItem[] = [];
+  let next = 0;
+  for (const item of right) {
+    for (let other = left[next]; other !== undefined && compare(other, item) < 0; other = left[++next]) rows.push(other);
+    rows.push(item);
+  }
+  for (; next < left.length; next++) rows.push(left[next] as SortedItem);
+  return rows;
 }
 
 interface Grouping {
@@ -321,10 +343,10 @@ export class ContactDirectory {
           heading = organization;
           started = true;
         }
-        rows.push({ kind: 'contact', ...row });
+        rows.push({ kind: 'contact', entry: row.entry, name: row.name });
       }
     } else {
-      for (const row of selected) rows.push({ kind: 'contact', ...row });
+      for (const row of selected) rows.push({ kind: 'contact', entry: row.entry, name: row.name });
     }
     const listing = { rows, total: sorted.rows.length, count: selected.length };
     this.#listing = { key, listing };
@@ -464,7 +486,6 @@ export class ContactDirectory {
 
   #changed(): void {
     this.#version += 1;
-    this.#sorted = undefined;
     this.#listing = undefined;
     this.#birthdays = undefined;
     this.#duplicates = undefined;
@@ -485,16 +506,9 @@ export class ContactDirectory {
 
   #sort(preferences: ContactListPreferences, locale: string): Sorted {
     const key = orderKey({ preferences, locale });
-    if (this.#sorted?.key === key) return this.#sorted;
+    if (this.#sorted?.key === key && this.#sorted.version === this.#version) return this.#sorted;
     const collator = this.#collator(locale).sort;
-    const items = [...this.#entries.values()]
-      .filter((entry) => entry.kind !== 'group')
-      .map((entry) => ({
-        entry,
-        name: displayName(entry, preferences.nameOrder),
-        keys: sortKeys(entry, preferences.sortBy, preferences.nameOrder),
-      }));
-    items.sort((a, b) => {
+    const compare = (a: SortedItem, b: SortedItem): number => {
       if (preferences.groupByCompany) {
         const left = a.entry.organization;
         const right = b.entry.organization;
@@ -514,8 +528,16 @@ export class ContactDirectory {
         if (order !== 0) return order;
       }
       return a.entry.id < b.entry.id ? -1 : a.entry.id > b.entry.id ? 1 : 0;
-    });
-    this.#sorted = { key, rows: items.map(({ entry, name }) => ({ entry, name })) };
+    };
+    // What was sorted already and has not changed keeps its order: during a synchronisation, only what came since is sorted (9.4).
+    const before = this.#sorted?.key === key ? this.#sorted.rows.filter(({ entry }) => this.#entries.get(entry.id) === entry) : [];
+    const known = new Set(before.map(({ entry }) => entry));
+    const added: SortedItem[] = [];
+    for (const entry of this.#entries.values()) {
+      if (entry.kind === 'group' || known.has(entry)) continue;
+      added.push({ entry, name: displayName(entry, preferences.nameOrder), keys: sortKeys(entry, preferences.sortBy, preferences.nameOrder) });
+    }
+    this.#sorted = { key, version: this.#version, rows: merged(before, added.sort(compare), compare) };
     return this.#sorted;
   }
 

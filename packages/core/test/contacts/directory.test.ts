@@ -269,6 +269,47 @@ describe('changes from the cache', () => {
     expect(d.collections()).toEqual([hrefKey(BOOK)]);
   });
 
+  it('lists after any changes what a directory filled at once lists, whatever it sorted on the way (9.4)', () => {
+    const FAMILY = ['Curie', 'curie', 'Noether', 'Éluard', 'Zoé', ''];
+    const COMPANIES = ['Institut', 'institut', 'Cirey', undefined];
+    // A linear congruential generator: the same changes at each run.
+    let state = 7;
+    const below = (n: number): number => {
+      state = (state * 1103515245 + 12345) % 2147483648;
+      return Math.floor((state / 2147483648) * n);
+    };
+    const orders = [{}, { sortBy: 'given' }, { groupByCompany: true }] satisfies Partial<ContactPreferences>[];
+    const held = new Map([BOOK, WORK].map((book) => [book, new Map<string, StoredObject>()]));
+    const changing = new ContactDirectory();
+    for (let step = 0; step < 300; step++) {
+      const book = [BOOK, WORK][below(2)] ?? BOOK;
+      const kept = held.get(book) ?? new Map<string, StoredObject>();
+      const upserts = Array.from({ length: below(4) }, (_, i) => {
+        const family = FAMILY[below(FAMILY.length)] ?? '';
+        const company = COMPANIES[below(COMPANIES.length)];
+        const kind = below(8) === 0 ? ['X-ADDRESSBOOKSERVER-KIND:group'] : [];
+        return card(book, `c${String(below(30))}`, [`FN:${family}`, `N:${family};${String(below(3))};;;`, ...(company === undefined ? [] : [`ORG:${company}`]), ...kind], `"${String(step)}-${String(i)}"`);
+      });
+      const removals = [...kept.keys()].filter(() => below(12) === 0);
+      for (const key of removals) kept.delete(key);
+      const written = upserts.filter(({ url }) => !removals.includes(hrefKey(url)));
+      for (const object of written) kept.set(hrefKey(object.url), object);
+      const way = below(10);
+      if (way === 0) {
+        changing.drop(hrefKey(book));
+        kept.clear();
+      } else if (way < 3) changing.replace(hrefKey(book), kept);
+      else changing.apply(hrefKey(book), { upserts: written, removals });
+
+      const fresh = new ContactDirectory();
+      for (const [url, all] of held) fresh.replace(hrefKey(url), all);
+      // One order most of the time, so that it is built upon; another now and then.
+      const order = orders[below(6)] ?? {};
+      const seen = (from: ContactDirectory) => list(from, order).rows.map((row) => (row.kind === 'heading' ? `# ${row.organization ?? '-'}` : [row.entry.id, row.entry.etag, row.name]));
+      expect(seen(changing), `after step ${String(step)}`).toEqual(seen(fresh));
+    }
+  });
+
   it('holds an empty address book without counting a change', () => {
     const d = new ContactDirectory();
     expect(d.replace(hrefKey(BOOK), new Map())).toBe(false);
