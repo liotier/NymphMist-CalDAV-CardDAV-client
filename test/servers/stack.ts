@@ -40,7 +40,7 @@ const BAIKAL_FILES = join(REPOSITORY, 'test', 'servers', 'baikal');
 // of accessibility "hedy", those of subscriptions "ines", those of busy
 // times "jane" and "karl", those of attendees "lena": what one file leaves in
 // an account must not reach another.
-const USERS = ['alice', 'bob', 'carol', 'many', 'dave', 'erin', 'fiona', 'gina', 'hedy', 'ines', 'jane', 'karl', 'lena', 'mona', 'nora', 'olga', 'busy'] as const;
+const USERS = ['alice', 'bob', 'carol', 'many', 'dave', 'erin', 'fiona', 'gina', 'hedy', 'ines', 'jane', 'karl', 'lena', 'mona', 'nora', 'busy'] as const;
 /**
  * The calendar that one account shares with another for its busy times, once
  * a test has made it: its name in the home of its owner, and in that of the

@@ -15,9 +15,6 @@ import type { Translation } from './languages.js';
 export const pt: Translation = {
   'common.details': 'Detalhes',
   'common.working': 'Operação em andamento…',
-  'common.undo': 'Desfazer',
-  'common.undone': 'A alteração foi desfeita.',
-  'common.undo.changed': 'Enquanto isso alguém fez outra alteração: nada foi desfeito.',
   'source-link.label': 'Código-fonte',
 
   'shell.signed-in-as': 'Conta: {$user}',

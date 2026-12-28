@@ -2,12 +2,12 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 // Editing events: drafts, scopes, merges, deletions and creation (R-DATA-1 to
-// R-DATA-9, R-DATA-24 to R-DATA-32, R-UX-1 to R-UX-4, R-UX-8).
+// R-DATA-9, R-DATA-24 to R-DATA-32, R-UX-1 to R-UX-4).
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { eventOperations, wallClockIn, type DraftTime, type EventDraft, type SingleField } from '../../src/calendar/draft.js';
-import { deleteEvent, editScopes, newEvent, openDraft, putBack, replayEvent, type EventChoice, type EventTarget, type EventWrite } from '../../src/calendar/edit.js';
+import { deleteEvent, editScopes, newEvent, openDraft, replayEvent, type EventChoice, type EventTarget, type EventWrite } from '../../src/calendar/edit.js';
 import type { RepeatPattern } from '../../src/calendar/pattern.js';
 import { occurrencesOf, readEvents, type EventSeries } from '../../src/calendar/series.js';
 import { readTime } from '../../src/calendar/values.js';
@@ -676,55 +676,6 @@ describe('deleting (R-DATA-25)', () => {
     const text = remove(calendar(['UID:one', 'DTSTART:20270105T100000Z', 'SUMMARY:A'], ['UID:three', 'DTSTART:20270105T100000Z', 'SUMMARY:B']), all);
     expect(text).toContain('SUMMARY:B');
     expect(text).not.toContain('SUMMARY:A');
-  });
-});
-
-describe('an earlier version put back (R-UX-8)', () => {
-  const back = (earlier: string, later?: string): string => serialise(putBack(parseComponent(earlier), later === undefined ? undefined : parseComponent(later), write));
-  const maintained = /^(?:PRODID|DTSTAMP|LAST-MODIFIED):/u;
-  const lines = (text: string) => text.split('\r\n').filter((line) => maintained.test(line));
-
-  it('is one more revision, and nothing else has changed in it (R-DATA-9)', () => {
-    const { text } = edit(SINGLE, all, { time: time('2027-01-06T10:00', '2027-01-06T11:30') });
-    expect(changes(SINGLE, text)).toContain('+SEQUENCE:1');
-    const undone = back(SINGLE, text);
-    expect(changes(SINGLE, undone)).toEqual(['+SEQUENCE:2']);
-    expect(lines(undone)).toEqual(['PRODID:-//Test//Test//EN', 'DTSTAMP:20270102T030405Z', 'LAST-MODIFIED:20270102T030405Z']);
-  });
-
-  it('never goes behind the revision that it takes back, nor counts one where the times are the same', () => {
-    const { text } = edit(SINGLE, all, { summary: 'Dinner' });
-    expect(changes(SINGLE, back(SINGLE, text))).toEqual([]);
-    expect(changes(SINGLE, back(SINGLE, text.replace('SUMMARY:', 'SEQUENCE:4\r\nSUMMARY:')))).toEqual(['+SEQUENCE:4']);
-  });
-
-  it('revises only the events of a series that differ', () => {
-    const { text } = edit(WEEKLY, occurrence('20270126T100000'), { time: time('2027-01-26T12:00', '2027-01-26T13:30') });
-    const undone = back(WEEKLY, text);
-    expect(changes(WEEKLY, undone)).toEqual(['+SEQUENCE:2']);
-    expect(lines(undone).filter((line) => line.startsWith('DTSTAMP'))).toEqual(['DTSTAMP:20260101T000000Z', 'DTSTAMP:20260101T000000Z', 'DTSTAMP:20270102T030405Z']);
-  });
-
-  it('is counted by the series, when an occurrence had no version of its own before', () => {
-    const { text } = edit(WEEKLY, occurrence('20270202T100000'), { time: time('2027-02-02T12:00', '2027-02-02T13:30') });
-    expect(text).toContain('RECURRENCE-ID;TZID=Europe/Paris:20270202T100000');
-    const undone = back(WEEKLY, text);
-    expect(changes(WEEKLY, undone)).toEqual(['+SEQUENCE:2']);
-    expect(undone.indexOf('SEQUENCE:2')).toBeLessThan(undone.indexOf('RECURRENCE-ID'));
-  });
-
-  it('gives back an occurrence, or a whole event, that was deleted', () => {
-    const deletion = deleteEvent(parseComponent(WEEKLY), occurrence('20270112T100000'), write);
-    if (deletion.status !== 'write') throw new Error(deletion.status);
-    // The rule's exception goes, and the occurrence's own version returns.
-    expect(changes(WEEKLY, back(WEEKLY, serialise(deletion.calendar)))).toEqual(['+SEQUENCE:2', '+SEQUENCE:1']);
-    expect(changes(SINGLE, back(SINGLE))).toEqual(['+SEQUENCE:1']);
-    expect(back(SINGLE)).not.toContain('CREATED');
-  });
-
-  it("leaves to the organiser what is the organiser's to count", () => {
-    const invited = SINGLE.replace('SUMMARY:', 'SEQUENCE:3\r\nORGANIZER:mailto:bob@example.org\r\nATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:me@example.org\r\nSUMMARY:');
-    expect(changes(invited, back(invited))).toEqual([]);
   });
 });
 

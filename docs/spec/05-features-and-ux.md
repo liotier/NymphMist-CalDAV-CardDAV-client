@@ -33,7 +33,6 @@ Priorities: **Must**, **Should**, **Could**, **Won't (now)**. "IC" marks feature
 | Free/busy | Could | M9 | G10 |
 | Attendees from the address book; server scheduling | Could | M10 | G11 |
 | Printing (R-UX-31) | Could | M12 | IC |
-| Undo of the last change (R-UX-8) | Could | M12 | |
 
 Calendar details (M5):
 
@@ -193,10 +192,6 @@ Exporting to a file (M7, R-DATA-50 to R-DATA-52):
 - Edits are explicit: an editor has Save and Cancel; leaving with unsaved changes asks for confirmation.
 - Every network operation shows progress when it takes more than 300 ms and has a clear, actionable error when it fails.
 - Destructive actions (delete, move out of a collection, collection deletion) require confirmation, and the confirmation names what will be lost.
-- **R-UX-8** The last change of an event or of a contact - moved in the view, edited, created or deleted - can be taken back, by a button beside the message that reports it, or by Ctrl+Z (Cmd+Z on a Mac) from anywhere in the element but a field or a dialog. The offer has no time limit: it stands until the next action. A drag needs it most, since it writes at once and without a question, where [WCAG 2.2, criterion 3.3.4](https://www.w3.org/TR/WCAG22/#error-prevention-legal-financial-data) wants a change of stored data to be reversible, checked or confirmed. (Added in M12.)
-  - What the change replaced or deleted is written again as one more revision (R-DATA-9), its `SEQUENCE` counted on from the change; what it created is deleted. The focus goes to the event or the contact, and the calendar to where the change was made.
-  - It is written under `If-Match` of the version that the change left, or `If-None-Match: *` where it left none: never over what someone else has written since (R-UX-6), which the user is told.
-  - It is not offered where it would take more than one resource (a series split in two, a move to another collection, an import, a group), where someone else's change was merged into the change, or where the server has told other people of it (R-PROTO-38): they would have to be told again.
 - Read-only data looks read-only and offers no editing affordance.
 - The interface never shows raw server errors alone; the technical detail is available behind a "details" disclosure for bug reports.
 

@@ -11,7 +11,6 @@ import {
   type NameOrder,
   type Session,
   type SortOrder,
-  type UndoableChange,
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { collectionName } from './collection-format.js';
@@ -26,7 +25,7 @@ import { focusedElement, ModalDialogs } from './modal-dialogs.js';
 import type { ContactSavedDetail, NmContactEditor } from './nm-contact-editor.js';
 import type { ContactOpenDetail, ContactSelectDetail } from './nm-contact-list.js';
 import type { NmContactView } from './nm-contact-view.js';
-import { NOT_FETCHED, noticePanel, noticeStyles, operate, UndoController, type Notice } from './operation.js';
+import { NOT_FETCHED, noticePanel, noticeStyles, operate, type Notice } from './operation.js';
 import { SessionController } from './session-controller.js';
 
 const NAME_ORDERS: readonly NameOrder[] = ['formatted', 'given-first', 'family-first'];
@@ -234,7 +233,6 @@ export class NmContacts extends LitElement {
   #english: Messages | undefined;
   /** What takes the focus once rendered, if nothing has it. */
   #focusOn: string | undefined;
-  readonly #undo = new UndoController(this, (change, undone) => { this.#undone(change, undone); });
 
   constructor() {
     super();
@@ -265,8 +263,6 @@ export class NmContacts extends LitElement {
 
   protected override willUpdate(changed: PropertyValues<this>): void {
     super.willUpdate(changed);
-    // What was said, and can be taken back, is the business of the account that has left.
-    if (this.#state.state?.status !== 'signed-in') this.notice = undefined;
     // A group that no longer exists: every contact again.
     const group = this.group;
     const directory = this.session?.contacts;
@@ -360,7 +356,7 @@ export class NmContacts extends LitElement {
           </div>
         </div>
       </div>
-      ${noticePanel(t, this, this.#undo)}
+      ${noticePanel(t, this)}
       <div class="panes" data-pane=${this.pane}>
         <nm-contact-list
           .session=${this.session}
@@ -690,7 +686,7 @@ export class NmContacts extends LitElement {
       }
       const outcome = await session.deleteContact(start.collection, start.object);
       if (outcome.status === 'deleted') {
-        this.notice = { message: 'contacts.deleted', args: { name }, alert: false, undo: session.lastChange };
+        this.notice = { message: 'contacts.deleted', args: { name }, alert: false };
         this.selected = undefined;
         this.pane = 'list';
         this.#focusOn = 'nm-contact-list';
@@ -754,17 +750,7 @@ export class NmContacts extends LitElement {
     this.mode = { kind: 'view' };
     this.selected = id;
     this.#focusOn = '.contact-actions button';
-    this.notice = { message: stale ? 'contacts.saved.stale' : merged ? 'contacts.saved.merged' : 'contacts.saved', alert: false, undo: this.session?.lastChange };
-  }
-
-  /** The contact is back as it was, and shown; one that had been created is gone. */
-  #undone({ before }: UndoableChange, undone: boolean): void {
-    if (undone) {
-      this.selected = before && hrefKey(before.url);
-      this.pane = before === undefined ? 'list' : 'contact';
-    }
-    this.#focusOn = this.selected === undefined ? 'nm-contact-list' : '.contact-actions button';
-    this.requestUpdate();
+    this.notice = { message: stale ? 'contacts.saved.stale' : merged ? 'contacts.saved.merged' : 'contacts.saved', alert: false };
   }
 
   #closed(): void {
