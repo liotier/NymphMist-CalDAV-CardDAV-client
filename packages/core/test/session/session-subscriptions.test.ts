@@ -187,6 +187,20 @@ describe.each([
     expect(subscriptions(second)[0]?.color?.toLowerCase()).toMatch(/^#1badf8/u);
   });
 
+  it('has the colour that the user gives it, else its publisher, else the one kept in hand', async () => {
+    for (const [mine, theirs, expected] of [
+      ['#1badf8', '#AF1E2DFF', '#1badf8'],
+      [undefined, '#AF1E2DFF', '#af1e2d'],
+      [undefined, undefined, '#d9661f'],
+    ] as const) {
+      const place = world({ subscribed });
+      place.state.published.set(HOLIDAYS, feed(['Epiphany'], ['X-WR-CALNAME:Holidays in France', ...(theirs === undefined ? [] : [`X-APPLE-CALENDAR-COLOR:${theirs}`])]));
+      const session = await open(place);
+      await session.addSubscription(HOLIDAYS, '', mine, '#d9661f');
+      expect(subscriptions(session)[0]?.color?.toLowerCase().slice(0, 7)).toBe(expected);
+    }
+  });
+
   it('is renamed and recoloured like a calendar', async () => {
     const session = await open(world({ subscribed }));
     const { key } = await session.addSubscription(HOLIDAYS, '', undefined);

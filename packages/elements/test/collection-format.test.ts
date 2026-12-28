@@ -3,7 +3,7 @@
 
 import type { CollectionInfo } from '@nymphmist/core';
 import { describe, expect, it } from 'vitest';
-import { collectionName, colorInput, safeColor, sortCollections } from '../src/collection-format.js';
+import { COLLECTION_COLORS, collectionName, colorInput, freshColor, safeColor, sortCollections } from '../src/collection-format.js';
 
 function collection(path: string, extra: Partial<CollectionInfo> = {}): CollectionInfo {
   return {
@@ -40,6 +40,40 @@ describe('colorInput (3.6)', () => {
 
   it.each([undefined, 'red', '#12345'])('gives no colour for %s', (value) => {
     expect(colorInput(value)).toBeUndefined();
+  });
+});
+
+describe('freshColor (5.1, R-UX-13)', () => {
+  it('proposes another colour each time, until all are there', () => {
+    const beside: string[] = [];
+    for (const [index] of COLLECTION_COLORS.entries()) {
+      const color = freshColor(beside);
+      expect(beside, String(index)).not.toContain(color);
+      beside.push(color);
+    }
+    expect(new Set(beside)).toEqual(new Set(COLLECTION_COLORS));
+    expect(COLLECTION_COLORS).toContain(freshColor(beside));
+  });
+
+  it('starts with blue, unless what is there looks blue already', () => {
+    expect(freshColor([])).toBe('#3a7bd5');
+    // One without a colour is drawn in blue too.
+    for (const blue of ['#1565C0', '#3b7cd6ff', undefined]) expect(freshColor([blue]), blue).not.toBe('#3a7bd5');
+    expect(freshColor(['#D50000', '#1565C0'])).not.toBe('#cf4a4a');
+  });
+
+  it('is seen on a light background as on a dark one', () => {
+    const luminance = (color: string) =>
+      [0.2126, 0.7152, 0.0722].reduce((sum, weight, index) => {
+        const channel = Number.parseInt(color.slice(1 + 2 * index, 3 + 2 * index), 16) / 255;
+        return sum + weight * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+      }, 0);
+    const contrast = (one: string, other: string) => {
+      const [darker = 0, lighter = 0] = [luminance(one), luminance(other)].sort((a, b) => a - b);
+      return (lighter + 0.05) / (darker + 0.05);
+    };
+    // The page and the tinted frame, light; the page of Firefox, dark.
+    for (const color of COLLECTION_COLORS) for (const background of ['#ffffff', '#f0f1f5', '#1c1b22']) expect(contrast(color, background), `${color} on ${background}`).toBeGreaterThan(3);
   });
 });
 

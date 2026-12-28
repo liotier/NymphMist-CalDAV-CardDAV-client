@@ -952,7 +952,8 @@ describe.each(targets)('$label', (target) => {
       await listNotice(page, 'The calendar Home & choir was created.');
       const created = (await homeCalendars()).find((calendar) => calendar.name === 'Home & choir');
       found.push(created?.url ?? '');
-      expect(created).toMatchObject({ url: expect.stringMatching(/\/[\da-f-]{36}\/$/u) as string, color: '#3A7BD5FF', components: ['VEVENT'] });
+      // Red, beside a green one and a blue one.
+      expect(created).toMatchObject({ url: expect.stringMatching(/\/[\da-f-]{36}\/$/u) as string, color: '#CF4A4AFF', components: ['VEVENT'] });
       expect(await listed(page, 'Calendars')).toEqual(['Home', 'Home & choir', 'Work']);
 
       // It takes events at once.
@@ -974,7 +975,7 @@ describe.each(targets)('$label', (target) => {
       await name.type('Choir');
       await (await listButton(page, 'Save')).click();
       await listNotice(page, 'The calendar Choir was saved.');
-      expect((await homeCalendars()).find((calendar) => calendar.url === created?.url)).toMatchObject({ name: 'Choir', color: '#3A7BD5FF' });
+      expect((await homeCalendars()).find((calendar) => calendar.url === created?.url)).toMatchObject({ name: 'Choir', color: '#CF4A4AFF' });
       await entryCount(page, 'Rehearsal', 1);
 
       await (await listButton(page, 'Edit the calendar Choir')).click();

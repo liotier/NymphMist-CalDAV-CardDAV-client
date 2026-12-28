@@ -16,7 +16,7 @@ import {
   type SignedIn,
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing } from 'lit';
-import { collectionName, colorInput, safeColor, sortCollections } from './collection-format.js';
+import { collectionName, colorInput, freshColor, safeColor, sortCollections } from './collection-format.js';
 import { takesOwnTime } from './availability.js';
 import { controlStyles } from './control-styles.js';
 import { diagnose } from './diagnosis.js';
@@ -33,8 +33,6 @@ import { ModalDialogs, pageBack } from './modal-dialogs.js';
 import { PROGRESS_DELAY_MS } from './nm-sign-in.js';
 import { SessionController } from './session-controller.js';
 
-/** The colour a new collection starts with. */
-const NEW_COLOR = '#3a7bd5';
 
 /** The dialog open on the collections (3.6): the form to create or edit one, or the confirmation of a deletion. */
 type Managing =
@@ -669,7 +667,7 @@ export class NmCollectionList extends LitElement {
           <input
             type="color"
             ?disabled=${color === undefined}
-            .value=${color ?? NEW_COLOR}
+            .value=${color ?? this.#colorFor(kind, collection)}
             @input=${(event: Event) => {
               this.#change({ color: (event.target as HTMLInputElement).value });
             }}
@@ -680,7 +678,7 @@ export class NmCollectionList extends LitElement {
             type="checkbox"
             .checked=${color === undefined}
             @change=${(event: Event) => {
-              this.#change({ color: (event.target as HTMLInputElement).checked ? undefined : NEW_COLOR });
+              this.#change({ color: (event.target as HTMLInputElement).checked ? undefined : this.#colorFor(kind, collection) });
             }}
           />${t.format(address === undefined ? 'collections.no-color' : 'subscriptions.own-color')}</label
         >
@@ -766,12 +764,19 @@ export class NmCollectionList extends LitElement {
     return state.collections.some((other) => other.kind === kind && collectionName(other) === name);
   }
 
+  /** The colour that a collection has, or else one to tell it from the others of its kind. */
+  #colorFor(kind: CollectionKind, collection?: CollectionInfo): string {
+    const state = this.#state.state;
+    const others = state?.status === 'signed-in' ? state.collections.filter((other) => other.kind === kind && other !== collection) : [];
+    return colorInput(collection?.color) ?? freshColor(others.map((other) => other.color));
+  }
+
   #edit(kind: CollectionKind, collection?: CollectionInfo): void {
     this.failure = undefined;
     this.notice = undefined;
     this.managing =
       collection === undefined
-        ? { step: 'form', kind, collection, name: '', color: NEW_COLOR }
+        ? { step: 'form', kind, collection, name: '', color: this.#colorFor(kind) }
         : { step: 'form', kind, collection, name: collectionName(collection), color: colorInput(collection.color) };
   }
 
@@ -832,7 +837,7 @@ export class NmCollectionList extends LitElement {
     const name = typed.trim();
     await this.#run(async () => {
       if (address !== undefined) {
-        const { name: given, colorKept } = await session.addSubscription(address, name, color);
+        const { name: given, colorKept } = await session.addSubscription(address, name, color, this.#colorFor(kind));
         await this.#tell({ message: 'subscriptions.created', args: { name: given }, colorRefused: colorKept ? undefined : kind });
       } else if (collection === undefined) {
         const { colorKept } = await session.createCollection(kind, name, color);

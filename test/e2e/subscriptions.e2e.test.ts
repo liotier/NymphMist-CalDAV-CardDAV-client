@@ -126,6 +126,9 @@ describe.each(targets)('$label', (target) => {
     await listNotice(page, 'You are subscribed to Hill School.');
     expect((await listed(page, 'Subscriptions')).map(clean)).toEqual(['Hill School']);
     expect((await listed(page, 'Calendars')).map(clean)).toEqual(['Home']);
+    // The school gives no colour: it gets one that is not the green of Home.
+    const colors = await page.$$eval(`${LIST}.swatch`, (swatches) => swatches.map((swatch) => (swatch as HTMLElement).style.getPropertyValue('--_collection-color').toLowerCase().slice(0, 7)));
+    expect(colors).toEqual(['#2e7d32', '#8e5bc7']);
     await entryCount(page, 'Start of term', 1);
     await openEvent(page, 'Start of term');
     const actions = await dialogButtons(page);

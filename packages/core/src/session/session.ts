@@ -1017,20 +1017,21 @@ export class Session {
    * first, so that nothing is kept of an address that gives none. The
    * subscription is kept on the server as a collection where it has them,
    * in the preferences otherwise (R-DATA-60), under the name typed, else
-   * the calendar's own.
+   * the calendar's own; in the colour given, else the calendar's own, else
+   * `otherwise`.
    *
    * @throws FeedError when the calendar cannot be read
    * @throws DavError when the server cannot be reached
    */
-  async addSubscription(address: string, name: string, color: string | undefined): Promise<{ readonly key: string; readonly name: string; readonly colorKept: boolean }> {
+  async addSubscription(address: string, name: string, color: string | undefined, otherwise?: string): Promise<{ readonly key: string; readonly name: string; readonly colorKept: boolean }> {
     const account = this.#signedInAccount();
     const source = readFeedAddress(address);
     if (source === undefined) throw new FeedError('address', 'Not the address of a calendar');
     if (this.#published().some((other) => other.source.href === source.href)) throw new FeedError('already', 'The account is subscribed to this calendar');
     const read = await this.#writing(account, () => this.#readFeed(account, source, {}));
     const displayName = oneLine(name) || oneLine(read?.file.name ?? '') || source.hostname;
-    const own = color ?? read?.file.color;
-    const { url, colorKept } = await this.#writing(account, () => this.#keepSubscription(account, source, displayName, own));
+    const chosen = color ?? read?.file.color ?? otherwise;
+    const { url, colorKept } = await this.#writing(account, () => this.#keepSubscription(account, source, displayName, chosen));
     const key = hrefKey(url);
     if (read !== undefined) await this.#storeFeed(account, { url, source }, read);
     const state = this.#state;

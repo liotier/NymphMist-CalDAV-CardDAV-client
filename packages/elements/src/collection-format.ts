@@ -55,3 +55,28 @@ export function colorInput(value: string | undefined): string | undefined {
   const full = hex.length <= 4 ? hex.slice(0, 3).replaceAll(/./gu, (digit) => digit + digit) : hex.slice(0, 6);
   return `#${full}`;
 }
+
+/** The colours proposed for new collections: each is seen on a light background as on a dark one. */
+export const COLLECTION_COLORS = ['#3a7bd5', '#d9661f', '#2e8b4a', '#8e5bc7', '#a87c00', '#168f9e', '#cf4a4a', '#6e8030'] as const;
+
+/** What the calendar draws the events in whose calendar has no colour. */
+const UNCOLORED = '#0b57d0';
+
+/** How far apart two colours `#rrggbb` look: a weighted distance (https://www.compuphase.com/cmetric.htm), close enough to choose among a few. */
+function difference(one: string, other: string): number {
+  const channels = (color: string) => [1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16));
+  const [a, b] = [channels(one), channels(other)];
+  return Math.hypot(...[2, 4, 3].map((weight, index) => Math.sqrt(weight) * ((a[index] ?? 0) - (b[index] ?? 0))));
+}
+
+/** The colour to propose for a new collection: of ours, the one that differs most from those of the collections beside it. */
+export function freshColor(beside: readonly (string | undefined)[]): string {
+  const others = beside.map((color) => colorInput(color) ?? UNCOLORED);
+  let [chosen] = COLLECTION_COLORS as readonly [string, ...string[]];
+  let most = -1;
+  for (const color of COLLECTION_COLORS) {
+    const nearest = Math.min(...others.map((other) => difference(color, other)));
+    if (nearest > most) [chosen, most] = [color, nearest];
+  }
+  return chosen;
+}
