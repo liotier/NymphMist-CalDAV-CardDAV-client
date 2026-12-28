@@ -51,26 +51,25 @@ export class NmSignIn extends LitElement {
   static override styles = [controlStyles, css`
     form {
       display: grid;
-      gap: 0.75rem;
+      gap: 1rem;
       max-inline-size: 24rem;
     }
     label {
       display: grid;
       gap: 0.25rem;
     }
-    h2 {
-      font-size: 1.25rem;
-      margin: 0;
+    /* What has nothing to say takes no room, and is there all the same (R-UX-14). */
+    form > [aria-live]:empty {
+      position: absolute;
     }
     .alert p {
       margin: 0;
       color: var(--nm-error-color, CanvasText);
     }
     .alert p:first-child {
-      font-weight: bold;
+      font-weight: 600;
     }
     .hint {
-      font-size: 0.875rem;
       margin: 0;
     }
     button {

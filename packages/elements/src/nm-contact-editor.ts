@@ -45,6 +45,7 @@ import { labelText, propertyCaption } from './contact-format.js';
 import { diagnose, technicalDetail } from './diagnosis.js';
 import { formStyles } from './form-styles.js';
 import type { MessageKey } from './i18n/en.js';
+import { icon } from './icons.js';
 import { Messages } from './i18n/messages.js';
 import { LeaveGuard } from './leave-guard.js';
 import { alerting, telling } from './live-region.js';
@@ -659,9 +660,9 @@ export class NmContactEditor extends LitElement {
         (row) => row.key,
         (row, index) => this.#itemRow(t, section, row, index, value, what),
       )}
-      <button type="button" data-add=${section} @click=${() => {
+      <button type="button" class="quiet" data-add=${section} @click=${() => {
         this.#add(section);
-      }}>${t.format(add)}</button>
+      }}>${icon('plus')}${t.format(add)}</button>
     </fieldset>`;
   }
 
@@ -687,6 +688,7 @@ export class NmContactEditor extends LitElement {
         ? nothing
         : html`<button
             type="button"
+            class="quiet"
             aria-label=${t.format('editor.remove.label', { what: propertyCaption(property, t), position: index + 1 })}
             @click=${() => {
               this.#remove(row.key, section);
@@ -896,7 +898,7 @@ export class NmContactEditor extends LitElement {
         />
       </label>
       <div class="actions">
-        <button type="button" class="use-photo" @click=${this.#useFraming}>${t.format('editor.photo.use')}</button>
+        <button type="button" class="primary use-photo" @click=${this.#useFraming}>${t.format('editor.photo.use')}</button>
         <button type="button" @click=${this.#stopFraming}>${t.format('editor.cancel')}</button>
       </div>
     </dialog>`;

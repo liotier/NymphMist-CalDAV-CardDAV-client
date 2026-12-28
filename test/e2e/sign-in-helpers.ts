@@ -144,8 +144,13 @@ export async function outcome(page: Page): Promise<Screen> {
       alert: [...(signIn?.querySelectorAll('.alert p') ?? [])].map((p) => clean(p.textContent)),
       details: [...(signIn?.querySelectorAll('details:has(> ul) p, details:has(> ul) li') ?? [])].map((node) => clean(node.textContent)),
       collections,
-      account: shell?.querySelector('.account span') == null ? null : clean(shell.querySelector('.account span')?.textContent),
+      account: shell?.querySelector('.open-account') == null ? null : clean(shell.querySelector('.open-account')?.getAttribute('aria-label')),
     };
   });
 }
 
+/** Opens the menu of the account, and presses one of its buttons. */
+export async function fromAccount(page: Page, button: '.preferences' | '.sign-out'): Promise<void> {
+  await (await page.waitForSelector('nm-shell >>> .open-account'))?.click();
+  await (await page.waitForSelector(`nm-shell >>> #account ${button}`, { visible: true }))?.click();
+}

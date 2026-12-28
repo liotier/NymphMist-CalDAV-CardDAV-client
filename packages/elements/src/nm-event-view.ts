@@ -5,6 +5,7 @@ import { Formats, type HourCycle } from '@nymphmist/calendar-views';
 import { type EventAttachment, type EventRecord, hrefKey, type Occurrence, type Participant, safeLinkUrl, type Session } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { alarmText, attendeeText, browserTimeZone, displayLocale, entryOf, hourCycleOf, issueTexts, participantName, recurrenceTexts } from './calendar-format.js';
+import { themeStyles } from './control-styles.js';
 import { collectionName, safeColor } from './collection-format.js';
 import { mailLink } from './contact-format.js';
 import { cssProperty } from './directives/css-property.js';
@@ -47,14 +48,13 @@ export class NmEventView extends LitElement {
     loaded: { state: true },
   };
 
-  static override styles = css`
+  static override styles = [themeStyles, css`
     :host {
       display: block;
       overflow-wrap: anywhere;
     }
     h2 {
-      margin-block: 0.25rem 0.5rem;
-      font-size: 1.5rem;
+      margin-block-end: 0.75rem;
     }
     h2.cancelled {
       text-decoration: line-through;
@@ -69,7 +69,7 @@ export class NmEventView extends LitElement {
       margin: 0;
     }
     dt {
-      color: color-mix(in srgb, CanvasText 70%, Canvas);
+      color: var(--_muted);
     }
     dd {
       margin: 0;
@@ -80,8 +80,10 @@ export class NmEventView extends LitElement {
       padding: 0;
     }
     .issue {
-      border: 1px solid;
-      padding: 0.5rem;
+      border: 1px solid var(--_error);
+      border-inline-start-width: 0.25rem;
+      border-radius: var(--_radius);
+      padding: 0.5rem 0.75rem;
       margin-block-end: 0.5rem;
     }
     .description {
@@ -89,19 +91,13 @@ export class NmEventView extends LitElement {
     }
     .badge,
     .address {
-      font-size: 0.875rem;
+      font-size: var(--_small);
+      color: var(--_muted);
     }
     .swatch {
-      display: inline-block;
-      inline-size: 0.75rem;
-      block-size: 0.75rem;
-      border-radius: 50%;
-      border: 1px solid CanvasText;
-      background: var(--nm-collection-color, transparent);
-      forced-color-adjust: none;
       margin-inline-end: 0.25rem;
     }
-  `;
+  `];
 
   declare session: Session | undefined;
   declare messages: Messages | undefined;

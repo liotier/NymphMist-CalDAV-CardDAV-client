@@ -212,7 +212,7 @@ describe.each(targets)('$label', (target) => {
 
     await press(page, '.view-agenda');
     await goTo(page, '2026-12-16');
-    await expect.poll(async () => title(page)).toContain('December 16, 2026');
+    await expect.poll(async () => title(page)).toContain('Dec 16, 2026');
     const listed = await entries(page);
     // 09:30 in Paris on Wednesdays; the occurrence of the 18th was moved, that of the 25th deleted.
     expect(listed.filter((name) => name.includes('Stand-up (moved)'))).toHaveLength(1);
@@ -244,7 +244,7 @@ describe.each(targets)('$label', (target) => {
       view?.querySelector<HTMLElement>('[data-day="2026-12-22"]')?.focus();
     });
     await page.keyboard.press('PageDown');
-    await expect.poll(async () => title(page)).toBe('December 27, 2026 – January 2, 2027');
+    await expect.poll(async () => title(page)).toBe('Dec 27, 2026 – Jan 2, 2027');
 
     // Four weeks, one page earlier and back: the same four weeks.
     await press(page, '.view-weeks');
@@ -275,7 +275,7 @@ describe.each(targets)('$label', (target) => {
 
   it('follows the display options, and keeps them (R-DATA-32, R-UX-21)', async () => {
     const { page } = await calendar();
-    await press(page, 'summary');
+    await press(page, '.show-options');
     const choose = async (name: string, value: string) => {
       const select = await page.waitForSelector(`${CALENDAR}select.${name}`);
       expect(await select?.select(value)).toEqual([value]);
@@ -302,7 +302,7 @@ describe.each(targets)('$label', (target) => {
     await page.waitForSelector(`${CALENDAR}h2`);
     await goTo(page, '2026-12-16');
     await expect.poll(review).toContain('18:00 – 19:00');
-    await press(page, 'summary');
+    await press(page, '.show-options');
     await choose('zone', '');
     await expect.poll(review).toContain('10:00 – 11:00');
   });
@@ -417,7 +417,7 @@ describe.each(targets)('$label', (target) => {
     await search('reunion');
     await press(page, '.leave-search');
     await expect.poll(() => title(page)).toBe('December 2026');
-    await expect.poll(active).toBe('search');
+    await expect.poll(active).toBe('Search events');
 
     await page.setViewport({ width: 360, height: 740 });
     await search('reunion');
@@ -524,7 +524,7 @@ describe.each(targets)('$label', (target) => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
     await press(page, '.choose-date');
     await press(page, 'calendar-picker >>> [data-day="2026-12-20"]');
-    await expect.poll(async () => title(page)).toContain('December 20, 2026');
+    await expect.poll(async () => title(page)).toContain('Dec 20, 2026');
     expect(await page.$(`${CALENDAR}#picker:popover-open`)).toBeNull();
     expect(await accessibilityProblems(page)).toEqual([]);
   });

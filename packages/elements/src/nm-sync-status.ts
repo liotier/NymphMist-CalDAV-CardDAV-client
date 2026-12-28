@@ -6,6 +6,7 @@ import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { displayFormats, displayZone } from './calendar-format.js';
 import { controlStyles } from './control-styles.js';
 import { diagnose, technicalDetail } from './diagnosis.js';
+import { icon } from './icons.js';
 import { Messages } from './i18n/messages.js';
 import { telling } from './live-region.js';
 import { PROGRESS_DELAY_MS } from './nm-sign-in.js';
@@ -23,6 +24,12 @@ import { SessionController } from './session-controller.js';
  *
  * Messages are said politely, and once: a refresh that fails every two
  * minutes must not interrupt a screen reader, nor repeat itself.
+ *
+ * In a bar of the host, `display: contents` makes the button one of its
+ * items, and the part `news` another, for which the host finds the room.
+ *
+ * @csspart refresh - the button
+ * @csspart news - what is said when offline or after a failure, and its details
  */
 export class NmSyncStatus extends LitElement {
   static override properties = {
@@ -43,14 +50,62 @@ export class NmSyncStatus extends LitElement {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 0.5rem 1rem;
+      gap: 0.25rem 0.5rem;
+    }
+    /* Beside the button, so that what is around does not move. */
+    .bar .said {
+      order: -1;
+      font-size: var(--_small);
+      color: var(--_muted);
     }
     p {
       margin: 0;
     }
+    .failure,
+    .offline {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 0.5rem;
+      padding: 0.375rem 0.75rem;
+      border-inline-start: 0.25rem solid var(--_error);
+      border-radius: var(--_radius);
+      background: Canvas;
+    }
     .failure p:first-child,
     .offline p:first-child {
-      font-weight: bold;
+      font-weight: 600;
+    }
+    summary {
+      padding: 0.375rem 0.75rem;
+    }
+    details p,
+    details ul {
+      margin-inline: 0.75rem;
+    }
+    /* Narrow, the drawing alone for the eye. */
+    @media (width < 48rem) {
+      .bar button {
+        inline-size: var(--_control);
+        padding: 0;
+      }
+      .label {
+        position: absolute;
+        inline-size: 1px;
+        block-size: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .slow .icon {
+        animation: turn 1s linear infinite;
+      }
+    }
+    @keyframes turn {
+      to {
+        rotate: 1turn;
+      }
     }
   `];
 
@@ -141,10 +196,12 @@ export class NmSyncStatus extends LitElement {
           </div>`;
     return html`
       <div class="bar">
-        <button type="button" part="refresh" aria-disabled=${running ? 'true' : 'false'} @click=${this.#refresh}>${t.format('sync.refresh')}</button>
+        <button type="button" part="refresh" class=${running && this.slow ? 'quiet slow' : 'quiet'} title=${t.format('sync.refresh')} aria-disabled=${running ? 'true' : 'false'} @click=${this.#refresh}>
+          ${icon('refresh')}<span class="label">${t.format('sync.refresh')}</span>
+        </button>
         ${telling(running && this.slow ? t.format('sync.progress') : nothing)}
       </div>
-      ${telling(news)}
+      <div part="news">${telling(news)}
       ${failure === undefined
         ? nothing
         : html`<details>
@@ -153,7 +210,7 @@ export class NmSyncStatus extends LitElement {
             <ul>
               ${technicalDetail(failure, t).map((line) => html`<li>${line}</li>`)}
             </ul>
-          </details>`}
+          </details>`}</div>
     `;
   }
 

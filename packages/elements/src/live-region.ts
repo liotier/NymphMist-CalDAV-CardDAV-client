@@ -34,8 +34,10 @@ export function alerting(content: unknown): TemplateResult {
 /** The frame of what `alerting` says. */
 export const alertStyles = css`
   .alert {
-    border: 1px solid;
-    padding: 0.5rem;
+    border: 1px solid var(--_error, currentColor);
+    border-inline-start-width: 0.25rem;
+    border-radius: 0.375rem;
+    padding: 0.5rem 0.75rem;
     margin-block-end: 0.5rem;
   }
   .alert > :first-child {

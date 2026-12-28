@@ -29,7 +29,7 @@ import {
 } from './event-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
 import { listButton, listDialog, listed, listName, listNotice } from './list-helpers.js';
-import { applicationUrl, multistatus, prepare, propstat, submitForm, WRITE_METHODS, type Interception } from './sign-in-helpers.js';
+import { applicationUrl, fromAccount, multistatus, prepare, propstat, submitForm, WRITE_METHODS, type Interception } from './sign-in-helpers.js';
 
 const targets = await browserTargets();
 const server = referenceServer();
@@ -617,7 +617,7 @@ describe.each(targets)('$label', (target) => {
     await dialogText(page, 'editor', 'Discard');
     await press(page, 'Keep editing');
     expect(await values(page, 'Title')).toEqual({ Title: 'Unfinished' });
-    await (await page.waitForSelector('nm-shell >>> .account .sign-out'))?.click();
+    await fromAccount(page, '.sign-out');
     await dialogText(page, 'editor', 'Discard');
     await press(page, 'Keep editing');
     await contacts();

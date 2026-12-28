@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { css, html, LitElement, nothing } from 'lit';
+import { html, LitElement, nothing } from 'lit';
 import { safeLinkUrl } from '@nymphmist/core';
+import { themeStyles } from './control-styles.js';
 import { Messages } from './i18n/messages.js';
 
 const SOURCE_SCHEMES: ReadonlySet<string> = new Set(['https:', 'http:']);
@@ -17,7 +18,7 @@ const SOURCE_SCHEMES: ReadonlySet<string> = new Set(['https:', 'http:']);
  * so that the emitted code is exactly the code written (ADR 0003).
  *
  * @csspart link - the anchor element
- * @cssprop --nm-link-color - link colour, `LinkText` by default
+ * @cssprop --nm-link-color - link colour; the accent colour by default
  */
 export class NmSourceLink extends LitElement {
   static override properties = {
@@ -25,11 +26,7 @@ export class NmSourceLink extends LitElement {
     messages: { attribute: false },
   };
 
-  static override styles = css`
-    a {
-      color: var(--nm-link-color, LinkText);
-    }
-  `;
+  static override styles = [themeStyles];
 
   declare sourceUrl: string | undefined;
   declare messages: Messages | undefined;

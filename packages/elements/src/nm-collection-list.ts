@@ -8,9 +8,10 @@ import { controlStyles } from './control-styles.js';
 import { diagnose } from './diagnosis.js';
 import { cssProperty } from './directives/css-property.js';
 import { saveExport } from './exporting.js';
+import { icon } from './icons.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
-import { alerting, alertStyles, telling } from './live-region.js';
+import { alerting, alertStyles, spokenOnlyStyles, telling } from './live-region.js';
 import { ModalDialogs, pageBack } from './modal-dialogs.js';
 import { PROGRESS_DELAY_MS } from './nm-sign-in.js';
 import { SessionController } from './session-controller.js';
@@ -72,6 +73,9 @@ interface Notice {
  * which outlives this one when the user goes elsewhere in the application:
  * the host opens it.
  *
+ * What is listed first is for the host to say, with `first`: the calendars
+ * beside a calendar, the address books beside contacts.
+ *
  * @fires nm-import-request - the user wants to import a file
  * @csspart swatch - the colour mark of a collection
  */
@@ -79,19 +83,24 @@ export class NmCollectionList extends LitElement {
   static override properties = {
     session: { attribute: false },
     messages: { attribute: false },
+    first: {},
     managing: { state: true },
     working: { state: true },
     failure: { state: true },
     notice: { state: true },
   };
 
-  static override styles = [alertStyles, controlStyles, css`
-    h2 {
-      font-size: 1.25rem;
+  static override styles = [alertStyles, controlStyles, spokenOnlyStyles, css`
+    section {
+      margin-block-end: 0.5rem;
     }
-    h3 {
-      font-size: 1rem;
-      margin-block-end: 0.25rem;
+    /* The buttons at the end of the lines make a column, that of the heading included. */
+    .heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      min-block-size: var(--_control);
     }
     ul {
       list-style: none;
@@ -105,30 +114,74 @@ export class NmCollectionList extends LitElement {
       gap: 0.5rem;
     }
     li {
-      padding-block: 0.25rem;
-      flex-wrap: wrap;
+      min-block-size: var(--_control);
+      border-radius: var(--_radius);
     }
-    .swatch {
-      inline-size: 0.875rem;
-      block-size: 0.875rem;
-      border-radius: 50%;
-      border: 1px solid CanvasText;
-      background: var(--nm-collection-color, transparent);
-      forced-color-adjust: none;
-      flex: none;
+    li:hover {
+      background: var(--_hover);
+    }
+    li > label {
+      flex: 1;
+      min-block-size: var(--_control);
+    }
+    li .name {
+      min-inline-size: 0;
+      overflow-wrap: anywhere;
     }
     .badge {
-      font-size: 0.875rem;
+      margin-inline-start: auto;
+      padding-inline-end: 0.5rem;
+      font-size: var(--_small);
+      color: var(--_muted);
+    }
+    button.edit {
+      color: var(--_muted);
     }
     .hint {
-      margin-block-start: 0;
-      font-size: 0.875rem;
+      margin-block: 0 0.25rem;
+    }
+    .files {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.25rem;
+      padding-block-start: 0.5rem;
+      border-block-start: 1px solid var(--_edge);
+    }
+    /* The drawings are under the headings, not the frames that they do not have. */
+    .files button {
+      padding-inline: 0.5rem;
+    }
+    .files button:first-child {
+      margin-inline-start: -0.5rem;
+    }
+    dialog ul {
+      list-style: disc;
+      padding-inline-start: 1.25rem;
+    }
+    dialog li {
+      display: list-item;
+      min-block-size: 0;
     }
     dialog {
       max-inline-size: min(32rem, 90vw);
     }
+    dialog h3 {
+      margin-block-end: 0.75rem;
+      font-size: var(--_title);
+      overflow-wrap: anywhere;
+    }
     dialog label {
-      margin-block: 0.5rem;
+      margin-block-end: 0.75rem;
+    }
+    /* A field is under its label, as in the editors; a box is before it. */
+    dialog label:not(:has([type='checkbox'])) {
+      display: grid;
+      justify-items: start;
+      gap: 0.125rem;
+    }
+    dialog [type='text'] {
+      inline-size: 100%;
+      min-inline-size: min(18rem, 70vw);
     }
     .actions {
       display: flex;
@@ -143,6 +196,8 @@ export class NmCollectionList extends LitElement {
 
   declare session: Session | undefined;
   declare messages: Messages | undefined;
+  /** The kind of collections to list first; the address books by default. */
+  declare first: CollectionKind | undefined;
   declare managing: Managing | undefined;
   /** An operation on a collection is running; 'shown' once it has run long enough to say so (5.4). */
   declare working: 'no' | 'quiet' | 'shown';
@@ -179,16 +234,17 @@ export class NmCollectionList extends LitElement {
     const creatable = (kind: CollectionKind) => this.session?.canCreateCollection(kind) === true;
     const { notice } = this;
 
+    const books = this.#group(t, state, 'collections.address-books', addressBooks, 'addressbook');
+    const events = html`${this.#group(t, state, 'collections.calendars', calendars, 'calendar')} ${this.#group(t, state, 'collections.other-calendars', others)}`;
+
     return html`
-      <h2>${t.format('collections.heading')}</h2>
+      <h2 class="spoken-only">${t.format('collections.heading')}</h2>
       ${sorted.length === 0
         ? html`<p>${t.format('collections.none')}</p>
             <p>${t.format(creatable('calendar') || creatable('addressbook') ? 'collections.none.create' : 'collections.none.advice')}</p>`
         : nothing}
       ${state.shown === undefined && sorted.length > 0 ? html`<p class="hint">${t.format('collections.choose')}</p>` : nothing}
-      ${this.#group(t, state, 'collections.address-books', addressBooks, 'addressbook')}
-      ${this.#group(t, state, 'collections.calendars', calendars, 'calendar')}
-      ${this.#group(t, state, 'collections.other-calendars', others)} ${this.#files(t, sorted)}
+      ${this.first === 'calendar' ? html`${events} ${books}` : html`${books} ${events}`} ${this.#files(t, sorted)}
       ${telling(
         notice === undefined
           ? nothing
@@ -208,14 +264,29 @@ export class NmCollectionList extends LitElement {
     }
     return html`
       <section>
-        <h3>${t.format(heading)}</h3>
+        <div class="heading">
+          <h3>${t.format(heading)}</h3>
+          ${creatable
+            ? html`<button
+                type="button"
+                class=${`quiet only-icon new-${kind}`}
+                aria-label=${t.format(`collections.new.${kind}`)}
+                title=${t.format(`collections.new.${kind}`)}
+                @click=${() => {
+                  this.#edit(kind);
+                }}
+              >
+                ${icon('plus')}
+              </button>`
+            : nothing}
+        </div>
         ${kind === undefined ? html`<p class="hint">${t.format('collections.other-calendars.hint')}</p>` : nothing}
         <ul>
           ${collections.map((collection) => {
             const color = safeColor(collection.color);
             const name = html`
               <span part="swatch" class="swatch" ${cssProperty('--nm-collection-color', color)}></span>
-              <span>${collectionName(collection)}</span>
+              <span class="name">${collectionName(collection)}</span>
             `;
             return html`<li>
               ${isSelectable(collection)
@@ -234,29 +305,19 @@ export class NmCollectionList extends LitElement {
               ${kind !== undefined && !collection.readOnly
                 ? html`<button
                     type="button"
-                    class="edit"
+                    class="quiet only-icon edit"
                     aria-label=${t.format(`collections.edit.label.${kind}`, { name: collectionName(collection) })}
+                    title=${t.format(`collections.edit.label.${kind}`, { name: collectionName(collection) })}
                     @click=${() => {
                       this.#edit(kind, collection);
                     }}
                   >
-                    ${t.format('collections.edit')}
+                    ${icon('edit')}
                   </button>`
                 : nothing}
             </li>`;
           })}
         </ul>
-        ${creatable
-          ? html`<button
-              type="button"
-              class=${`new-${kind}`}
-              @click=${() => {
-                this.#edit(kind);
-              }}
-            >
-              ${t.format(`collections.new.${kind}`)}
-            </button>`
-          : nothing}
       </section>
     `;
   }
@@ -266,31 +327,31 @@ export class NmCollectionList extends LitElement {
     const [first] = this.#exportable();
     const importable = collections.some((collection) => isSelectable(collection) && this.session?.canWrite(hrefKey(collection.url)) === true);
     if (first === undefined && !importable) return nothing;
-    return html`<div class="actions">
+    return html`<div class="files">
       ${importable
         ? html`<button
             type="button"
-            class="import"
+            class="quiet import"
             @click=${() => {
               this.notice = undefined;
               this.dispatchEvent(new CustomEvent('nm-import-request', { bubbles: true, composed: true }));
             }}
           >
-            ${t.format('collections.import')}
+            ${icon('import')}${t.format('collections.import')}
           </button>`
         : nothing}
       ${first === undefined
         ? nothing
         : html`<button
             type="button"
-            class="export"
+            class="quiet export"
             @click=${() => {
               this.failure = undefined;
               this.notice = undefined;
               this.managing = { step: 'export', target: hrefKey(first.url) };
             }}
           >
-            ${t.format('collections.export')}
+            ${icon('export')}${t.format('collections.export')}
           </button>`}
     </div>`;
   }
@@ -464,7 +525,7 @@ export class NmCollectionList extends LitElement {
             ? nothing
             : html`<button
                 type="button"
-                class="delete"
+                class="quiet danger delete"
                 aria-disabled=${busy ? 'true' : 'false'}
                 @click=${() => {
                   void this.#askDelete(collection);

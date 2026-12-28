@@ -17,6 +17,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
 import {
   applicationUrl,
+  fromAccount,
+  type Interception,
   multistatus,
   outcome,
   prepare,
@@ -24,7 +26,6 @@ import {
   submitForm,
   typeCredentials,
   WRITE_METHODS,
-  type Interception,
 } from './sign-in-helpers.js';
 
 const targets = await browserTargets();
@@ -81,8 +82,7 @@ describe.each(targets)('$label', (target) => {
     await page.reload({ waitUntil: 'load' });
     expect((await outcome(page)).collections).toEqual(ALICE_COLLECTIONS);
 
-    const button = await page.waitForSelector('nm-shell >>> .account .sign-out');
-    await button?.click();
+    await fromAccount(page, '.sign-out');
     await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-sign-in:not([reauthenticate])') != null);
     expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
     await page.reload({ waitUntil: 'load' });

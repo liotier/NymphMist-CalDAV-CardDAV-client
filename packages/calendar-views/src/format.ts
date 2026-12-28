@@ -69,9 +69,10 @@ export class Formats {
     return this.#format('hour', { hour: this.#hour }).format(new Temporal.PlainTime(hour));
   }
 
-  /** The days from `from` to `to`, included: "1 - 7 March 2027". */
+  /** The days from `from` to `to`, included: "1 - 7 March 2027"; the names of two months are short: "29 Mar - 4 Apr 2027". */
   days(from: Temporal.PlainDate, to: Temporal.PlainDate): string {
-    return this.#range(this.#format('days', { day: 'numeric', month: 'long', year: 'numeric' }), from, to, Temporal.PlainDate.compare(from, to) < 0);
+    const month = from.toPlainYearMonth().equals(to.toPlainYearMonth()) ? 'long' : 'short';
+    return this.#range(this.#format(`days-${month}`, { day: 'numeric', month, year: 'numeric' }), from, to, Temporal.PlainDate.compare(from, to) < 0);
   }
 
   /** When an entry is: "Thu, 4 March, 09:00 - 10:00", or its days alone. */

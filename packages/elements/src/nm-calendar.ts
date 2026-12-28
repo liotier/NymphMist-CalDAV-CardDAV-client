@@ -42,6 +42,8 @@ import { browserTimeZone, calendarText, defaultZone, displayFormats, displayZone
 import { collectionName, sortCollections } from './collection-format.js';
 import { draftZone, newEventTime } from './event-editing.js';
 import { saveExport } from './exporting.js';
+import { closeBehindFocus } from './dropdown.js';
+import { icon } from './icons.js';
 import { Messages } from './i18n/messages.js';
 import { telling } from './live-region.js';
 import type { EventSavedDetail, EventTask, NmEventEditor } from './nm-event-editor.js';
@@ -168,16 +170,16 @@ export class NmCalendar extends LitElement implements Operating {
     :host([hidden]) {
       display: none;
     }
+    /* The search and the toolbar make one line, and what is under them another. */
     .layout {
       display: grid;
       grid-template-columns: 15rem minmax(0, 1fr);
       grid-template-rows: auto minmax(0, 1fr);
-      gap: 1rem;
+      gap: 0.75rem 1rem;
       block-size: 100%;
     }
     search {
       grid-area: 1 / 1;
-      font-size: 0.875rem;
     }
     /* The calendar comes first for the keyboard and when narrow; beside it, the rest is where the contacts have it. */
     .side {
@@ -197,7 +199,11 @@ export class NmCalendar extends LitElement implements Operating {
       /* The buttons of the editor stay at its foot. */
       scroll-padding-block-end: 4rem;
       min-block-size: 0;
-      padding-inline: 0.25rem;
+      padding: 0.75rem 1rem 0;
+      box-sizing: border-box;
+      border: 1px solid var(--_edge);
+      border-radius: var(--_card-radius);
+      background: Canvas;
     }
     /* Under the editor, out of reach: unlike a view that is not displayed, it keeps its scroll position. */
     .editing > .main,
@@ -208,30 +214,63 @@ export class NmCalendar extends LitElement implements Operating {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 0.5rem 1rem;
-      margin-block-end: 0.5rem;
+      gap: 0.5rem 0.75rem;
+      margin-block-end: 0.75rem;
     }
     .buttons {
       display: flex;
       flex-wrap: wrap;
       gap: 0.25rem;
     }
-    [aria-pressed='true'] {
-      font-weight: bold;
-      text-decoration: underline;
+    .move {
+      align-items: center;
+      gap: 0;
     }
-    h2 {
-      font-size: 1.25rem;
-      margin: 0;
-      flex: 1 1 12rem;
+    .move .today {
+      margin-inline-end: 0.25rem;
+    }
+    /* One control of several parts, the one that applies being framed as well as coloured (R-UX-13). */
+    .segments {
+      display: flex;
+      flex-wrap: wrap;
+      border: 1px solid var(--_edge);
+      border-radius: var(--_radius);
+      background: Canvas;
+    }
+    .segments button {
+      min-block-size: calc(var(--_control) - 2px);
+      border-radius: calc(var(--_radius) - 1px);
+      padding-inline: 0.625rem;
+    }
+    .segments [aria-pressed='true'] {
+      color: var(--_accent);
+      background: var(--_tint);
+      box-shadow: inset 0 0 0 1px var(--_accent);
+    }
+    @media (forced-colors: active) {
+      .segments [aria-pressed='true'] {
+        color: SelectedItemText;
+        background: SelectedItem;
+        forced-color-adjust: none;
+      }
+    }
+    .toolbar h2 {
+      flex: 1 1 14rem;
     }
     .main > p {
       margin-block: 0 0.5rem;
-      font-size: 0.875rem;
     }
     .view {
       flex: 1 1 0;
       min-block-size: 0;
+      border-radius: var(--_card-radius);
+    }
+    .view,
+    calendar-picker {
+      --calendar-accent: var(--_accent);
+    }
+    calendar-picker {
+      background: none;
     }
     .more {
       align-self: start;
@@ -243,30 +282,32 @@ export class NmCalendar extends LitElement implements Operating {
       position: static;
       inline-size: auto;
       block-size: auto;
-      margin: 0 0 1rem;
+      margin: 0 0 0.75rem;
       padding: 0;
       border: 0;
       color: inherit;
       background: none;
+      box-shadow: none;
     }
     .choose-date {
       display: none;
     }
-    details {
-      font-size: 0.875rem;
+    .show-options {
+      anchor-name: --nm-options;
     }
-    details[open] {
-      flex-basis: 100%;
+    #display-options {
+      position-anchor: --nm-options;
+      inline-size: min(22rem, 100vw - 2rem);
     }
     .options {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: end;
-      gap: 0.5rem 1rem;
-      padding-block: 0.5rem;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.75rem;
     }
     label {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.125rem;
     }
     fieldset {
       display: flex;
@@ -278,6 +319,7 @@ export class NmCalendar extends LitElement implements Operating {
     }
     legend {
       padding: 0;
+      margin-block-end: 0.125rem;
     }
     fieldset label {
       display: flex;
@@ -287,7 +329,6 @@ export class NmCalendar extends LitElement implements Operating {
     .hint {
       flex-basis: 100%;
       margin: 0;
-      font-size: 0.8125rem;
     }
     dialog {
       box-sizing: border-box;
@@ -299,6 +340,7 @@ export class NmCalendar extends LitElement implements Operating {
       display: flex;
       flex-wrap: wrap;
       gap: 0.25rem;
+      margin-block: -0.25rem 0.75rem;
     }
     .event-actions .close {
       margin-inline-start: auto;
@@ -320,9 +362,6 @@ export class NmCalendar extends LitElement implements Operating {
     .question .scopes {
       flex-direction: column;
       align-items: start;
-    }
-    .question .drops {
-      font-size: 0.875rem;
     }
     @container nm-calendar (inline-size >= 72rem) {
       .layout.editing {
@@ -367,16 +406,37 @@ export class NmCalendar extends LitElement implements Operating {
         inline-size: 17rem;
         block-size: fit-content;
         margin: auto;
-        padding: 0.5rem;
-        border: 1px solid;
+        padding: 0.75rem;
+        border: 1px solid var(--_edge);
         color: CanvasText;
         background: Canvas;
+        box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 25%);
       }
       .picker:not(:popover-open) {
         display: none;
       }
       .choose-date {
-        display: revert;
+        display: inline-flex;
+      }
+      /* The title has its own line, under the buttons that change it. */
+      .toolbar h2 {
+        order: 1;
+        flex-basis: 100%;
+      }
+      .segments {
+        order: 2;
+      }
+      .segments button {
+        padding-inline: 0.5rem;
+      }
+      .show-options {
+        order: 3;
+        margin-inline-start: auto;
+      }
+      .dropdown {
+        inset: 0;
+        margin: auto;
+        position-area: none;
       }
     }
   `];
@@ -617,34 +677,50 @@ export class NmCalendar extends LitElement implements Operating {
     const loading = !state.eventsLoaded || ((found?.events ?? entries.length) === 0 && state.sync.running && state.sync.lastSuccess === undefined);
     const writable = this.#writable(state);
     return html`<div class=${this.editing === undefined ? 'layout' : 'layout editing'}>
-        <search>
-          <label>${t.format('calendar.search')} <input type="search" .value=${this.search} @input=${this.#searched} @keydown=${this.#searchKey} /></label>
+        <search class="search">
+          ${icon('search')}
+          <input
+            type="search"
+            aria-label=${t.format('calendar.search')}
+            placeholder=${t.format('calendar.search')}
+            .value=${this.search}
+            @input=${this.#searched}
+            @keydown=${this.#searchKey}
+          />
         </search>
         <div class="main">
           <div class="toolbar" part="toolbar">
-            ${writable.length === 0 ? nothing : html`<button type="button" class="new-event" @click=${() => { void this.#new(day, display, preferences); }}>${t.format('event.new')}</button>`}
-            ${found === undefined ? html`<div class="buttons" role="group" aria-label=${t.format('calendar.move')}>
-              <button type="button" class="earlier" @click=${() => { this.#page(view, day, -1); }}>${t.format('calendar.earlier')}</button>
+            ${writable.length === 0 ? nothing : html`<button type="button" class="primary new-event" @click=${() => { void this.#new(day, display, preferences); }}>${icon('plus')}${t.format('event.new')}</button>`}
+            ${found === undefined ? html`<div class="buttons move" role="group" aria-label=${t.format('calendar.move')}>
               <button type="button" class="today" @click=${() => { this.#go(Temporal.Now.plainDateISO(timeZone)); }}>${t.format('calendar.today')}</button>
-              <button type="button" class="later" @click=${() => { this.#page(view, day, 1); }}>${t.format('calendar.later')}</button>
-              <button type="button" class="choose-date" popovertarget="picker">${t.format('calendar.picker')}</button>
+              <button type="button" class="quiet only-icon earlier" aria-label=${t.format('calendar.earlier')} title=${t.format('calendar.earlier')} @click=${() => { this.#page(view, day, -1); }}>
+                ${icon('previous')}
+              </button>
+              <button type="button" class="quiet only-icon later" aria-label=${t.format('calendar.later')} title=${t.format('calendar.later')} @click=${() => { this.#page(view, day, 1); }}>
+                ${icon('next')}
+              </button>
+              <button type="button" class="quiet only-icon choose-date" popovertarget="picker" @focusout=${closeBehindFocus} aria-label=${t.format('calendar.picker')} title=${t.format('calendar.picker')}>
+                ${icon('calendar')}
+              </button>
             </div>` : html`<div class="buttons">
               <button type="button" class="leave-search" @click=${this.#leaveSearch}>${t.format('calendar.search.back')}</button>
-              ${found.events === 0 ? nothing : html`<button type="button" class="export-found" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${() => { void this.#exportFound(found); }}>${t.format('calendar.search.export')}</button>`}
+              ${found.events === 0 ? nothing : html`<button type="button" class="quiet export-found" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${() => { void this.#exportFound(found); }}>${icon('export')}${t.format('calendar.search.export')}</button>`}
             </div>`}
             <h2><span aria-live="polite" aria-atomic="true">${found === undefined ? this.#title(view, day, range, formats) : t.format('calendar.search.found', { count: found.events })}</span></h2>
-            ${found === undefined ? html`<div class="buttons" role="group" aria-label=${t.format('calendar.view')}>
+            ${found === undefined ? html`<div class="segments" role="group" aria-label=${t.format('calendar.view')}>
               ${VIEWS.map(
                 (name) =>
-                  html`<button type="button" class=${`view-${name}`} aria-pressed=${name === view} @click=${() => { this.#choose(name); }}>
+                  html`<button type="button" class=${`quiet view-${name}`} aria-pressed=${name === view} @click=${() => { this.#choose(name); }}>
                     ${t.format(`calendar.view.${name}`)}
                   </button>`,
               )}
             </div>` : nothing}
-            <details @toggle=${(event: Event) => { this.options = (event.currentTarget as HTMLDetailsElement).open; }}>
-              <summary>${t.format('calendar.options')}</summary>
+            <button type="button" class="quiet only-icon show-options" popovertarget="display-options" @focusout=${closeBehindFocus} aria-label=${t.format('calendar.options')} title=${t.format('calendar.options')}>
+              ${icon('options')}
+            </button>
+            <div id="display-options" class="dropdown" popover role="group" aria-label=${t.format('calendar.options')} @beforetoggle=${this.#optionsToggled} @focusout=${closeBehindFocus}>
               ${this.options ? this.#options(t, state, display) : nothing}
-            </details>
+            </div>
             <slot name="toolbar"></slot>
           </div>
           ${timeZone === browserTimeZone() ? nothing : html`<p class="zone">${t.format('calendar.zone', { zone: timeZone })}</p>`}
@@ -672,7 +748,7 @@ export class NmCalendar extends LitElement implements Operating {
               @nm-event-closed=${this.#left}
             ></nm-event-editor>`}
         <section class="side" aria-label=${t.format('calendar.side')}>
-          <div class="picker" id="picker" popover>
+          <div class="picker" id="picker" popover @focusout=${closeBehindFocus}>
             <calendar-picker
               .day=${day}
               .range=${range}
@@ -819,19 +895,24 @@ export class NmCalendar extends LitElement implements Operating {
     return session?.canWrite(collection) === true && session.events?.get(collection, resource)?.foreign !== true;
   }
 
+  /** The options are drawn while they are shown: the time zones are many. */
+  #optionsToggled(event: ToggleEvent): void {
+    this.options = event.newState === 'open';
+  }
+
   /** What can be done with the event opened. What may not be changed offers nothing of it (5.4). */
   #actions(t: Messages, state: SignedIn, occurrence: Occurrence) {
     const writable = this.#mayChange(occurrence);
     const movable = writable && (this.session?.moveTargets(occurrence.collection).length ?? 0) > 0;
-    const button = (kind: Action, label: string) => html`<button type="button" class=${kind} @click=${() => { void this.#ask(kind); }}>${label}</button>`;
+    const button = (kind: Action, label: string, rank = 'quiet') => html`<button type="button" class=${`${rank} ${kind}`} @click=${() => { void this.#ask(kind); }}>${label}</button>`;
     return html`<div class="event-actions" role="group" aria-label=${t.format('event.actions')}>
-      ${this.search.trim() === '' ? nothing : html`<button type="button" class="show" @click=${() => { void this.#showInCalendar(occurrence); }}>${t.format('calendar.search.show')}</button>`}
-      ${writable ? button('edit', t.format('event.edit')) : nothing}
+      ${this.search.trim() === '' ? nothing : html`<button type="button" class="quiet show" @click=${() => { void this.#showInCalendar(occurrence); }}>${t.format('calendar.search.show')}</button>`}
+      ${writable ? button('edit', t.format('event.edit'), 'primary') : nothing}
       ${this.#writable(state).length > 0 ? button('copy', t.format('event.duplicate')) : nothing}
       ${movable ? button('move', t.format('event.move')) : nothing}
-      <button type="button" class="export" @click=${() => { void this.#export(occurrence); }}>${t.format('event.export')}</button>
-      ${writable ? button('delete', t.format('event.delete')) : nothing}
-      <button type="button" class="close" autofocus @click=${this.#close}>${t.format('event-view.close')}</button>
+      <button type="button" class="quiet export" @click=${() => { void this.#export(occurrence); }}>${t.format('event.export')}</button>
+      ${writable ? button('delete', t.format('event.delete'), 'quiet danger') : nothing}
+      <button type="button" class="quiet only-icon close" autofocus aria-label=${t.format('event-view.close')} title=${t.format('event-view.close')} @click=${this.#close}>${icon('close')}</button>
     </div>`;
   }
 
@@ -879,7 +960,7 @@ export class NmCalendar extends LitElement implements Operating {
               >`
             : nothing}
           <div class="buttons">
-            <button type="button" class="confirm" @click=${() => { void this.#delete(question); }}>${t.format('event.delete.confirm')}</button>
+            <button type="button" class="primary confirm" @click=${() => { void this.#delete(question); }}>${t.format('event.delete.confirm')}</button>
             <button type="button" class="back" autofocus @click=${this.#back}>${t.format('event.delete.cancel')}</button>
           </div>`;
       }
@@ -893,7 +974,7 @@ export class NmCalendar extends LitElement implements Operating {
             </select></label
           >
           <div class="buttons">
-            <button type="button" class="confirm" @click=${() => { void this.#move(question); }}>${t.format('event.move.confirm')}</button>
+            <button type="button" class="primary confirm" @click=${() => { void this.#move(question); }}>${t.format('event.move.confirm')}</button>
             <button type="button" class="back" @click=${this.#back}>${t.format('event.move.cancel')}</button>
           </div>`;
       }

@@ -114,7 +114,6 @@ export const de: Translation = {
   'collections.none.create': 'Legen Sie unten eines an.',
   'collections.new.addressbook': 'Neues Adressbuch…',
   'collections.new.calendar': 'Neuer Kalender…',
-  'collections.edit': 'Bearbeiten…',
   'collections.edit.label.addressbook': 'Adressbuch {$name} bearbeiten',
   'collections.edit.label.calendar': 'Kalender {$name} bearbeiten',
   'collections.dialog.new.addressbook': 'Neues Adressbuch',
@@ -811,7 +810,6 @@ one {{Der Kontakt verlässt die Gruppe {$groups}, die zu {$book} gehört.}}
   'contacts.saved': 'Gespeichert.',
   'contacts.saved.merged': 'Gespeichert. Änderungen, die inzwischen anderswo vorgenommen wurden, wurden mit Ihren zusammengeführt.',
   'contacts.saved.stale': 'Gespeichert. Der Kontakt wird erneut vom Server gelesen.',
-  'contacts.failed': 'Der Vorgang ist fehlgeschlagen.',
 
   'editor.heading.new': 'Neuer Kontakt',
   'editor.heading.edit': '{$name} bearbeiten',
@@ -879,7 +877,6 @@ one {{Der Kontakt verlässt die Gruppe {$groups}, die zu {$book} gehört.}}
   'editor.add.messaging': 'Messenger-Adresse hinzufügen',
   'editor.add.related': 'Verbundene Person hinzufügen',
   'editor.add.date': 'Datum hinzufügen',
-  'editor.add.note': 'Notiz hinzufügen',
   'editor.save': 'Speichern',
   'editor.cancel': 'Abbrechen',
   'editor.saving': 'Wird gespeichert…',

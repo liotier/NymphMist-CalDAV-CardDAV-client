@@ -98,6 +98,11 @@ async function everyScreen(page: Page, visit: (screen: string) => Promise<void>)
     await shown(page, `${CALENDAR}.view`);
     await visit(`calendar, ${view}`);
   }
+  await click(page, `${CALENDAR}.show-options`);
+  await shown(page, `${CALENDAR}#display-options select.zone`);
+  await visit('display options of the calendar');
+  await page.keyboard.press('Escape');
+  await gone(page, `${CALENDAR}#display-options select.zone`);
   await focusEntry(page, 'Stand-up (moved)');
   await page.keyboard.press('Enter');
   await shown(page, `${CALENDAR}dialog[open] nm-event-view >>> h2`);
@@ -150,7 +155,12 @@ async function everyScreen(page: Page, visit: (screen: string) => Promise<void>)
   await shown(page, `${IMPORT}button.import`);
   await visit('import, before writing');
   await dialogClosed(IMPORT);
-  await click(page, `${SHELL}.account .preferences`);
+  await click(page, `${SHELL}.open-account`);
+  await shown(page, `${SHELL}#account .sign-out`);
+  await visit('account');
+  // The walk with the Tab key leaves the menu, which closes behind it.
+  await page.$eval(`${SHELL}#account`, (menu) => { (menu as HTMLElement).togglePopover(true); });
+  await click(page, `${SHELL}#account .preferences`);
   await shown(page, `${PREFERENCES}dialog[open]`);
   await visit('preferences');
   await dialogClosed(PREFERENCES);
@@ -310,6 +320,7 @@ describe.each(targets)('$label', (target) => {
     await gone(page, `${SHELL}dialog[open]`);
     await focusOn(page, 'Refresh');
 
+    await click(page, `${SHELL}.open-account`);
     await click(page, `${SHELL}.sign-out`);
     await focusOn(page, 'User name');
     expect(await page.title()).toBe('NymphMist');
@@ -395,7 +406,7 @@ describe.each(targets)('$label', (target) => {
       expect(await focusedStop(page)).toBeDefined();
       await press(page, 'Escape');
       await gone(page, `${CONTACTS}dialog[open]`);
-      expect((await focusedStop(page))?.element).toBe(`button.${question}`);
+      expect((await focusedStop(page))?.element).toMatch(new RegExp(`^button\\b.*\\.${question}$`, 'u'));
     }
 
     await click(page, `${CONTACTS}.contact-actions .groups`);
@@ -452,9 +463,11 @@ describe.each(targets)('$label', (target) => {
     await press(page, 'Escape');
     await focusOn(page, 'Import…');
 
-    await click(page, `${SHELL}.account .preferences`);
+    // From the menu, which is gone: the focus goes back to what opened it.
+    await click(page, `${SHELL}.open-account`);
+    await click(page, `${SHELL}.preferences`);
     await focusOn(page, 'Language');
     await press(page, 'Escape');
-    await focusOn(page, 'Preferences…');
+    await focusOn(page, 'Signed in as hedy');
   });
 });

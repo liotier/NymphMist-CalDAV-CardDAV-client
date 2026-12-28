@@ -40,6 +40,9 @@ export class NmPreferences extends LitElement {
       dialog {
         inline-size: min(32rem, calc(100vw - 2rem));
       }
+      dialog > label {
+        margin-block-start: 0.75rem;
+      }
       .kept {
         margin-block: 1rem;
       }

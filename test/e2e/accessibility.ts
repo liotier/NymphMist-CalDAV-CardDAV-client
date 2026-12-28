@@ -140,7 +140,7 @@ export async function focusedStop(page: Page): Promise<Stop | undefined> {
   });
 }
 
-/** Presses Tab from the beginning of the page, or of the dialog that is open, to its end, and tells every stop. */
+/** Presses Tab from the beginning of the page, or of the dialog or the menu that is open, to its end, and tells every stop. */
 export async function tabStops(page: Page, most = 150): Promise<Stop[]> {
   // A button is put at the end for the time of the walk: beyond the last stop
   // comes the browser's own toolbar, from which Firefox without a window does
@@ -151,7 +151,8 @@ export async function tabStops(page: Page, most = 150): Promise<Stop[]> {
     const end = document.createElement('button');
     (dialog ?? document.body).append(end);
     Object.assign(window, { nmEnd: end });
-    const start = dialog ?? document.querySelector('nm-shell')?.shadowRoot?.querySelector('h1');
+    const menus = (root: ParentNode): Element[] => [...root.querySelectorAll('*')].flatMap((element) => [...(element.matches('[popover]:popover-open') && (element as HTMLElement).popover === 'auto' ? [element] : []), ...(element.shadowRoot === null ? [] : menus(element.shadowRoot))]);
+    const start = dialog ?? menus(document).at(-1) ?? document.querySelector('nm-shell')?.shadowRoot?.querySelector('h1');
     if (!(start instanceof HTMLElement)) return;
     start.tabIndex = -1;
     start.focus();

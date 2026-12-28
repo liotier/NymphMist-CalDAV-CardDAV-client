@@ -4,7 +4,7 @@
 import { css, html, nothing, type PropertyDeclarations, type TemplateResult } from 'lit';
 import type { CalendarEntry } from './model.js';
 import { Preview } from './preview.js';
-import { CalendarView, ENTRY_STYLES } from './view.js';
+import { CalendarView, ENTRY_STYLES, FRAME_STYLES } from './view.js';
 
 /** A line of a list: an entry, which may have several. */
 export interface ListLine {
@@ -41,6 +41,7 @@ export abstract class CalendarListView extends CalendarView {
 
   static override styles = [
     ENTRY_STYLES,
+    FRAME_STYLES,
     Preview.styles,
     css`
       :host {
@@ -51,7 +52,6 @@ export abstract class CalendarListView extends CalendarView {
         block-size: 100%;
         box-sizing: border-box;
         overflow-y: auto;
-        border: 1px solid var(--calendar-edge);
         padding: 0 0.75rem 0.75rem;
         scroll-padding-block-start: 3rem;
       }

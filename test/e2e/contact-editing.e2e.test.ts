@@ -28,7 +28,7 @@ import { seedAccount } from '../servers/seed.js';
 import { clean, open, refreshed, waitForCount } from './contact-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
 import { listButton, listDialog, listName, listNotice } from './list-helpers.js';
-import { applicationUrl, prepare, submitForm } from './sign-in-helpers.js';
+import { applicationUrl, fromAccount, prepare, submitForm } from './sign-in-helpers.js';
 
 const targets = await browserTargets();
 const server = referenceServer();
@@ -735,10 +735,7 @@ describe.each(targets)('$label', (target) => {
     expect(await (await field(page, 'Job title')).evaluate((input) => input.value)).toBe('Not to be kept');
 
     // Signing out: the user keeps editing, and stays signed in.
-    await page.evaluate(`(() => {
-      const shell = document.querySelector('nm-shell')?.shadowRoot;
-      [...(shell?.querySelectorAll('.account button') ?? [])].find((b) => b.textContent.trim() === 'Sign out')?.click();
-    })()`);
+    await fromAccount(page, '.sign-out');
     expect(await dialogText(page)).toContain('Discard your changes to this contact ?');
     await (await button(page, 'Keep editing')).click();
     expect(await editorShown(page)).toBe(true);

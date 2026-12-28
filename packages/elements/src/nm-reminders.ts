@@ -6,6 +6,7 @@ import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { displayFormats, displayZone, startText } from './calendar-format.js';
 import { controlStyles } from './control-styles.js';
+import { icon } from './icons.js';
 import { Messages } from './i18n/messages.js';
 import { notify } from './platform/notifications.js';
 import { SessionController } from './session-controller.js';
@@ -48,22 +49,32 @@ export class NmReminders extends LitElement {
   static override styles = [controlStyles, css`
     :host {
       display: block;
+      container: nm-reminders / inline-size;
     }
     section {
       display: flex;
       flex-wrap: wrap;
       align-items: baseline;
-      gap: 0.25rem 1.5rem;
+      gap: 0.25rem 1rem;
       max-block-size: 40dvh;
       overflow-y: auto;
-      padding: 0.25rem 0.75rem;
-      border: 2px solid;
-      border-radius: 0.25rem;
+      padding-block: 0.25rem;
+      padding-inline: 0.75rem 0.25rem;
+      border: 1px solid var(--_edge);
+      border-inline-start: 0.25rem solid var(--_accent);
+      border-radius: var(--_card-radius);
       margin-block-end: 0.5rem;
+      background: var(--_tint);
     }
     h2 {
-      font-size: 1rem;
-      margin: 0;
+      display: flex;
+      align-items: center;
+      gap: 0.375rem;
+      min-block-size: var(--_control);
+      font-size: inherit;
+    }
+    ul {
+      flex: 1 1 20rem;
     }
     ul {
       list-style: none;
@@ -75,15 +86,19 @@ export class NmReminders extends LitElement {
       flex-wrap: wrap;
       align-items: center;
       gap: 0.25rem 0.5rem;
-      padding-block: 0.125rem;
     }
     .what {
+      flex: 1 1 14rem;
       min-inline-size: 0;
-      margin-inline-end: 0.5rem;
       overflow-wrap: anywhere;
     }
+    @container nm-reminders (inline-size < 36rem) {
+      .what {
+        flex-basis: 100%;
+      }
+    }
     .title {
-      font-weight: bold;
+      font-weight: 600;
     }
     .announced {
       position: absolute;
@@ -202,7 +217,7 @@ export class NmReminders extends LitElement {
       ${this.#reminders.length === 0
         ? nothing
         : html`<section aria-labelledby="heading">
-            <h2 id="heading">${t.format('reminders.heading')}</h2>
+            <h2 id="heading">${icon('reminder')}${t.format('reminders.heading')}</h2>
             <ul>
               ${this.#reminders.map((reminder) => {
                 const { occurrence } = reminder;
@@ -214,7 +229,7 @@ export class NmReminders extends LitElement {
                     ${details.map((text, index) => html`${index === 0 ? ' ' : ' · '}<span dir="auto">${text}</span>`)}
                   </div>
                   <button type="button" class="show" aria-label=${t.format('reminders.show.label', { title })} @click=${() => { this.#open(reminder); }}>${t.format('reminders.show')}</button>
-                  <button type="button" class="dismiss" aria-label=${t.format('reminders.dismiss.label', { title })} @click=${() => { void this.#dismiss([reminder]); }}>
+                  <button type="button" class="quiet dismiss" aria-label=${t.format('reminders.dismiss.label', { title })} @click=${() => { void this.#dismiss([reminder]); }}>
                     ${t.format('reminders.dismiss')}
                   </button>
                 </li>`;
@@ -222,7 +237,7 @@ export class NmReminders extends LitElement {
             </ul>
             ${this.#reminders.length === 1
               ? nothing
-              : html`<button type="button" class="all" @click=${() => { void this.#dismiss(this.#reminders); }}>${t.format('reminders.dismiss.all')}</button>`}
+              : html`<button type="button" class="quiet all" @click=${() => { void this.#dismiss(this.#reminders); }}>${t.format('reminders.dismiss.all')}</button>`}
           </section>`}`;
   }
 

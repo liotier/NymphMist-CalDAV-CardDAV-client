@@ -66,8 +66,10 @@ export const noticeStyles = css`
     margin-block: 0 0.5rem;
   }
   .notice[data-alert] {
-    border: 1px solid;
-    padding: 0.5rem 0.5rem 0;
+    border: 1px solid var(--_error);
+    border-inline-start-width: 0.25rem;
+    border-radius: var(--_radius);
+    padding: 0.5rem 0.75rem 0;
     margin-block-end: 0.5rem;
   }
   .notice .alert {

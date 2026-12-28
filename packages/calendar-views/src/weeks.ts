@@ -10,7 +10,7 @@ import type { Weekday } from './model.js';
 import type { ScrollArea } from './mover.js';
 import type { Place, Step } from './placement.js';
 import { properties } from './properties.js';
-import { CalendarView, ENTRY_STYLES } from './view.js';
+import { CalendarView, ENTRY_STYLES, FRAME_STYLES } from './view.js';
 import { Preview } from './preview.js';
 
 /**
@@ -49,6 +49,7 @@ export class CalendarWeeks extends CalendarGrid {
 
   static override styles = [
     ENTRY_STYLES,
+    FRAME_STYLES,
     Preview.styles,
     GRID_STYLES,
     css`
@@ -56,8 +57,6 @@ export class CalendarWeeks extends CalendarGrid {
         display: grid;
         grid-template-rows: auto minmax(0, 1fr);
         block-size: 100%;
-        box-sizing: border-box;
-        border: 1px solid var(--calendar-edge);
       }
       [role='row'] {
         display: grid;

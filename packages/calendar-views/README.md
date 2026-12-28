@@ -93,6 +93,8 @@ The views have one method, `focusEntry(id)`: it gives the focus to the button of
 | `--calendar-lane` | The height of an entry in a row of days; below 24 px, targets are too small for WCAG 2.2 |
 | `--calendar-hour` | The height of an hour |
 
+The frame of a view follows the `border-radius` of its element, so that it can be a card of its host.
+
 Parts: `entry`, `preview`, `ghost` (an entry on its way), `moving` (its new time, when moved by the keyboard).
 
 ## Rules for contributors

@@ -369,6 +369,9 @@ describe.each(targets)('$label', (target) => {
     await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts') != null);
     expect(await page.evaluate(() => { const leaving = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(leaving); return leaving.defaultPrevented; })).toBe(true);
     await page.keyboard.press('Escape');
+    // Once something has been written: on a busy machine, the first answer takes its time.
+    const progress = await page.waitForSelector('nm-shell >>> nm-import-dialog >>> progress');
+    await expect.poll(() => progress?.evaluate((element) => element.value), { timeout: 20_000 }).toBeGreaterThan(0);
     await pressImport(page, 'stop');
     const report = await importText(page, 'You stopped the import.');
     const done = Number(/\b(\d{1,3}) new events? w/u.exec(report)?.[1] ?? 0);

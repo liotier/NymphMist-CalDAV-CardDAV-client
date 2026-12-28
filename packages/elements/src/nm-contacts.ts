@@ -16,6 +16,8 @@ import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { collectionName } from './collection-format.js';
 import type { MapLinks } from './contact-format.js';
 import { saveExport } from './exporting.js';
+import { closeBehindFocus } from './dropdown.js';
+import { icon } from './icons.js';
 import { Messages } from './i18n/messages.js';
 import { focusedElement, ModalDialogs } from './modal-dialogs.js';
 import type { ContactSavedDetail, NmContactEditor } from './nm-contact-editor.js';
@@ -82,38 +84,50 @@ export class NmContacts extends LitElement {
     .toolbar {
       display: flex;
       flex-wrap: wrap;
-      align-items: end;
-      gap: 0.5rem 1rem;
-      margin-block-end: 0.5rem;
+      align-items: center;
+      gap: 0.5rem 0.75rem;
+      margin-block-end: 0.75rem;
+    }
+    /* As wide as the list that it searches. */
+    .search {
+      inline-size: var(--list);
     }
     label {
       display: grid;
-      font-size: 0.875rem;
-    }
-    input[type='search'] {
-      min-inline-size: 12rem;
-    }
-    details {
-      font-size: 0.875rem;
-    }
-    details[open] {
-      flex-basis: 100%;
-    }
-    details > div {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: end;
-      gap: 0.5rem 1rem;
-      padding-block: 0.5rem;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.125rem;
     }
     label.check {
       display: flex;
       align-items: center;
-      gap: 0.25rem;
+      gap: 0.375rem;
+      min-block-size: 1.75rem;
+    }
+    .toolbar > label {
+      display: flex;
+      align-items: center;
+      gap: 0.375rem;
+      min-inline-size: 0;
+    }
+    .show-options {
+      margin-inline-start: auto;
+      anchor-name: --nm-options;
+    }
+    #display-options {
+      position-anchor: --nm-options;
+      inline-size: min(20rem, 100vw - 2rem);
+    }
+    #display-options > div {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.75rem;
+    }
+    .layout {
+      --list: clamp(14rem, 34%, 22rem);
     }
     .panes {
       display: grid;
-      grid-template-columns: minmax(14rem, 22rem) minmax(0, 1fr);
+      grid-template-columns: var(--list) minmax(0, 1fr);
       grid-template-rows: minmax(0, 1fr);
       gap: 1rem;
       min-block-size: 0;
@@ -126,6 +140,11 @@ export class NmContacts extends LitElement {
       /* The buttons of the editor stay at its foot. */
       scroll-padding-block-end: 4rem;
       min-block-size: 0;
+      box-sizing: border-box;
+      padding: 0.75rem 1rem 0;
+      border: 1px solid var(--_edge);
+      border-radius: var(--_card-radius);
+      background: Canvas;
     }
     .back {
       display: none;
@@ -133,11 +152,18 @@ export class NmContacts extends LitElement {
     .contact-actions {
       display: flex;
       flex-wrap: wrap;
-      gap: 0.5rem;
-      margin-block-end: 0.5rem;
+      gap: 0.25rem;
+      margin-block-end: 0.75rem;
+    }
+    nm-contact-view {
+      margin-block-end: 1rem;
     }
     dialog {
       max-inline-size: min(36rem, 90vw);
+    }
+    dialog .contact-actions {
+      gap: 0.5rem;
+      margin-block: 1rem 0;
     }
     .group-choices {
       display: grid;
@@ -150,13 +176,23 @@ export class NmContacts extends LitElement {
       .panes {
         grid-template-columns: minmax(0, 1fr);
       }
+      .search {
+        flex: 1 1 14rem;
+      }
+      .dropdown {
+        inset: 0;
+        margin: auto;
+        position-area: none;
+      }
       .panes[data-pane='list'] .contact,
       .panes[data-pane='contact'] nm-contact-list {
         display: none;
       }
       .back {
-        display: inline-block;
+        display: inline-flex;
         margin-block-end: 0.5rem;
+        margin-inline-start: -0.5rem;
+        padding-inline: 0.5rem;
       }
     }
   `];
@@ -234,10 +270,10 @@ export class NmContacts extends LitElement {
     const groups = session?.contacts?.groups(t.locale) ?? [];
     return html`<div class="layout">
       <div class="toolbar" part="toolbar">
-        <label
-          >${t.format('contacts.search')}
-          <input type="search" .value=${this.search} @input=${this.#searched} />
-        </label>
+        <div class="search">
+          ${icon('search')}
+          <input type="search" aria-label=${t.format('contacts.search')} placeholder=${t.format('contacts.search')} .value=${this.search} @input=${this.#searched} />
+        </div>
         ${groups.length === 0
           ? nothing
           : html`<label
@@ -254,12 +290,14 @@ export class NmContacts extends LitElement {
             </label>`}
         ${this.#newCollection() === undefined || this.mode.kind !== 'view'
           ? nothing
-          : html`<button type="button" class="new" @click=${this.#create}>${t.format('contacts.new')}</button>`}
+          : html`<button type="button" class="primary new" @click=${this.#create}>${icon('plus')}${t.format('contacts.new')}</button>`}
         ${(session?.contacts?.collections().length ?? 0) === 0
           ? nothing
-          : html`<button type="button" class="export-list" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#exportList}>${t.format('contacts.export-list')}</button>`}
-        <details>
-          <summary>${t.format('contacts.options')}</summary>
+          : html`<button type="button" class="quiet export-list" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#exportList}>${icon('export')}${t.format('contacts.export-list')}</button>`}
+        <button type="button" class="quiet only-icon show-options" popovertarget="display-options" @focusout=${closeBehindFocus} aria-label=${t.format('contacts.options')} title=${t.format('contacts.options')}>
+          ${icon('options')}
+        </button>
+        <div id="display-options" class="dropdown" popover role="group" aria-label=${t.format('contacts.options')} @focusout=${closeBehindFocus}>
           <div>
             <label
               >${t.format('contacts.name-order')}
@@ -296,7 +334,7 @@ export class NmContacts extends LitElement {
               />${t.format('contacts.group-by-company')}</label
             >
           </div>
-        </details>
+        </div>
       </div>
       ${noticePanel(t, this)}
       <div class="panes" data-pane=${this.pane}>
@@ -310,7 +348,7 @@ export class NmContacts extends LitElement {
           @nm-contact-open=${this.#opened}
         ></nm-contact-list>
         <div class="contact">
-          <button type="button" class="back" @click=${this.#back}>${t.format('contacts.back')}</button>
+          <button type="button" class="quiet back" @click=${this.#back}>${icon('previous')}${t.format('contacts.back')}</button>
           ${this.mode.kind === 'view' ? this.#viewPane(t) : this.#editorPane(t)}
         </div>
       </div>
@@ -335,21 +373,21 @@ export class NmContacts extends LitElement {
     const movable = writable && session.moveTargets(entry.collection).length > 0;
     const filtered = this.group === undefined ? undefined : session?.contacts?.groups(t.locale).find((g) => g.id === this.group);
     const removable = writable && filtered !== undefined && session.contacts?.members(filtered.id, t.locale)?.has(entry.id) === true;
-    const exported = html`<button type="button" class="export" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#exportOne}>${t.format('contacts.export')}</button>`;
+    const exported = html`<button type="button" class="quiet export" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#exportOne}>${t.format('contacts.export')}</button>`;
     return html`${writable
         ? html`<div class="contact-actions">
             <button type="button" class="edit" @click=${this.#edit}>${t.format('contacts.edit')}</button>
-            <button type="button" class="groups" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#askGroups}>${t.format('contacts.groups')}</button>
+            <button type="button" class="quiet groups" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#askGroups}>${t.format('contacts.groups')}</button>
             ${removable
-              ? html`<button type="button" class="leave-group" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${() => this.#leave(filtered.name)}>
+              ? html`<button type="button" class="quiet leave-group" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${() => this.#leave(filtered.name)}>
                   ${t.format('contacts.groups.remove', { group: filtered.name })}
                 </button>`
               : nothing}
             ${movable
-              ? html`<button type="button" class="move" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#askMove}>${t.format('contacts.move')}</button>`
+              ? html`<button type="button" class="quiet move" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#askMove}>${t.format('contacts.move')}</button>`
               : nothing}
             ${exported}
-            <button type="button" class="delete" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#askDelete}>${t.format('contacts.delete')}</button>
+            <button type="button" class="quiet danger delete" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#askDelete}>${t.format('contacts.delete')}</button>
           </div>`
         : entry === undefined || entry.unreadable
           ? nothing
@@ -391,7 +429,7 @@ export class NmContacts extends LitElement {
     return html`<dialog aria-labelledby="delete-question" @cancel=${this.#keep}>
       <p id="delete-question">${t.format('contacts.delete.question', { name: this.#nameOf(id), book: this.#bookName(collection) })}</p>
       <div class="contact-actions">
-        <button type="button" class="confirm-delete" @click=${this.#delete}>${t.format('contacts.delete.confirm')}</button>
+        <button type="button" class="primary confirm-delete" @click=${this.#delete}>${t.format('contacts.delete.confirm')}</button>
         <button type="button" autofocus @click=${this.#keep}>${t.format('contacts.delete.cancel')}</button>
       </div>
     </dialog>`;
@@ -426,7 +464,7 @@ export class NmContacts extends LitElement {
             })}
           </p>`}
       <div class="contact-actions">
-        <button type="button" class="confirm-move" @click=${this.#move}>${t.format('contacts.move.confirm')}</button>
+        <button type="button" class="primary confirm-move" @click=${this.#move}>${t.format('contacts.move.confirm')}</button>
         <button type="button" @click=${this.#keepHere}>${t.format('contacts.move.cancel')}</button>
       </div>
     </dialog>`;

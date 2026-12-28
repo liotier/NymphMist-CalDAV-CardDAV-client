@@ -12,7 +12,7 @@ import { dav, elementTexts } from '../servers/dav.js';
 import { accessibilityProblems } from './accessibility.js';
 import { clean, refreshed } from './contact-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
-import { applicationUrl, outcome, PREFERENCES, prepare, submitForm, WRITE_METHODS, type Interception } from './sign-in-helpers.js';
+import { applicationUrl, fromAccount, outcome, PREFERENCES, prepare, submitForm, WRITE_METHODS, type Interception } from './sign-in-helpers.js';
 
 const targets = await browserTargets();
 const server = referenceServer();
@@ -76,7 +76,7 @@ describe.each(targets)('$label', (target) => {
   it('preferences survive a browser whose storage is wiped (R-PROTO-50, M8 acceptance)', async () => {
     const one = await signedIn();
     await (await one.page.waitForSelector(`${CALENDAR}.view-week`))?.click();
-    await (await one.page.waitForSelector(`${CALENDAR}summary`))?.click();
+    await (await one.page.waitForSelector(`${CALENDAR}.show-options`))?.click();
     await one.page.waitForSelector(`${CALENDAR}select.zone`);
     await one.page.select(`${CALENDAR}select.zone`, 'Asia/Tokyo');
     await one.page.select(`${CALENDAR}select.first-day`, '7');
@@ -84,7 +84,7 @@ describe.each(targets)('$label', (target) => {
     const chosen = await shown(one.page);
     expect(Object.values(chosen)).toContain(false);
 
-    await (await one.page.waitForSelector('nm-shell >>> .account .preferences'))?.click();
+    await fromAccount(one.page, '.preferences');
     await one.page.waitForSelector(`${DIALOG}dialog[open]`);
     expect(await value(one.page, `${DIALOG}select.refresh`)).toBe('2');
     await one.page.select(`${DIALOG}select.refresh`, '15');
@@ -95,8 +95,8 @@ describe.each(targets)('$label', (target) => {
     await one.page.evaluate(() => {
       location.hash = '#contacts';
     });
-    await (await one.page.waitForSelector(`${CONTACTS}summary`))?.click();
-    await one.page.select(`${CONTACTS}details label:nth-of-type(2) select`, 'given');
+    await (await one.page.waitForSelector(`${CONTACTS}.show-options`))?.click();
+    await one.page.select(`${CONTACTS}#display-options label:nth-of-type(2) select`, 'given');
 
     await vi.waitFor(async () => {
       expect(await held()).toMatchObject({ 'calendar-view': 'week', 'time-zone': 'Asia/Tokyo', 'first-day': '7', 'refresh-interval': '15', 'contact-sort-by': 'given' });
@@ -112,7 +112,7 @@ describe.each(targets)('$label', (target) => {
     expect(await two.page.evaluate(async () => (await indexedDB.databases()).length)).toBe(1);
     await two.page.waitForSelector(`${CALENDAR}.view-week[aria-pressed="true"]`);
     expect(await shown(two.page)).toEqual(chosen);
-    await (await two.page.waitForSelector(`${CALENDAR}summary`))?.click();
+    await (await two.page.waitForSelector(`${CALENDAR}.show-options`))?.click();
     await two.page.waitForSelector(`${CALENDAR}select.zone`);
     expect(await value(two.page, `${CALENDAR}select.zone`)).toBe('Asia/Tokyo');
     expect(await value(two.page, `${CALENDAR}select.first-day`)).toBe('7');
@@ -120,8 +120,8 @@ describe.each(targets)('$label', (target) => {
     await two.page.evaluate(() => {
       location.hash = '#contacts';
     });
-    await two.page.waitForSelector(`${CONTACTS}summary`);
-    expect(await value(two.page, `${CONTACTS}details label:nth-of-type(2) select`)).toBe('given');
+    await two.page.waitForSelector(`${CONTACTS}.show-options`);
+    expect(await value(two.page, `${CONTACTS}#display-options label:nth-of-type(2) select`)).toBe('given');
     // To sign in writes nothing, not even preferences (R-PROTO-21).
     expect(methods.filter((method) => method === PREFERENCES || WRITE_METHODS.has(method))).toEqual([]);
     expect(await violations(two.page)).toEqual([]);
@@ -130,7 +130,7 @@ describe.each(targets)('$label', (target) => {
 
   it('a server that refuses preferences leaves them on the browser, which the dialog says', async () => {
     const { page } = await signedIn({ dav: (method) => (method === 'PROPPATCH' ? { status: 403 } : undefined) });
-    await (await page.waitForSelector('nm-shell >>> .account .preferences'))?.click();
+    await fromAccount(page, '.preferences');
     await page.waitForSelector(`${DIALOG}dialog[open]`);
     await page.select(`${DIALOG}select.refresh`, '0');
     await vi.waitFor(async () => {

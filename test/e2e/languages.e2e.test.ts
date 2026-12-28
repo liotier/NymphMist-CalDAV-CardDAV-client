@@ -12,7 +12,7 @@ import { dav, elementTexts } from '../servers/dav.js';
 import { accessibilityProblems } from './accessibility.js';
 import { clean, refreshed } from './contact-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
-import { applicationUrl, outcome, prepare, submitForm, type Interception } from './sign-in-helpers.js';
+import { applicationUrl, fromAccount, outcome, prepare, submitForm, type Interception } from './sign-in-helpers.js';
 
 const targets = await browserTargets();
 const server = referenceServer();
@@ -72,7 +72,7 @@ describe.each(targets)('$label', (target) => {
   }
 
   async function choose(page: Page, language: string): Promise<void> {
-    await (await page.waitForSelector('nm-shell >>> .account .preferences'))?.click();
+    await fromAccount(page, '.preferences');
     await page.waitForSelector(`${DIALOG}dialog[open]`);
     await page.select(`${DIALOG}select.language`, language);
   }
@@ -108,7 +108,7 @@ describe.each(targets)('$label', (target) => {
     expect(await two.page.evaluate(() => document.documentElement.lang)).toBe('en');
     await signIn(two.page);
     await speaks(two.page, 'fr');
-    expect(await text(two.page, 'nm-shell >>> .account span')).toBe('Compte : alice');
+    expect(await text(two.page, 'nm-shell >>> #account p')).toBe('Compte : alice');
     // Back to the language of the browser, the server keeps none.
     await choose(two.page, '');
     await speaks(two.page, 'en');

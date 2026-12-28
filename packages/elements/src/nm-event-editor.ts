@@ -70,6 +70,7 @@ import {
 import { busyText, colorText, conflictText, FIELD_NAMES, privacyText, statusText, zoneText } from './event-words.js';
 import { formStyles } from './form-styles.js';
 import type { MessageKey } from './i18n/en.js';
+import { icon } from './icons.js';
 import { Messages } from './i18n/messages.js';
 import { LeaveGuard } from './leave-guard.js';
 import { telling } from './live-region.js';
@@ -224,7 +225,6 @@ export class NmEventEditor extends LitElement implements Operating {
         border: 0;
         margin: 0;
         padding: 0;
-        font-size: 0.875rem;
       }
       .weekdays legend {
         font-weight: inherit;
@@ -232,11 +232,11 @@ export class NmEventEditor extends LitElement implements Operating {
       }
       .problem {
         margin: 0.125rem 0 0;
-        font-size: 0.875rem;
-        font-weight: bold;
+        font-weight: 600;
+        color: var(--_error);
       }
       [aria-invalid='true'] {
-        outline: 2px solid;
+        outline: 2px solid var(--_error);
       }
       .item {
         border: 0;
@@ -260,20 +260,13 @@ export class NmEventEditor extends LitElement implements Operating {
         margin-block-end: 1rem;
       }
       summary {
-        font-weight: bold;
-        margin-block-end: 0.5rem;
+        font-weight: 600;
       }
       code {
         overflow-wrap: anywhere;
       }
       .swatch {
-        display: inline-block;
-        inline-size: 0.75rem;
-        block-size: 0.75rem;
-        border-radius: 50%;
-        border: 1px solid CanvasText;
         background: var(--nm-event-color, transparent);
-        forced-color-adjust: none;
         margin-inline-end: 0.25rem;
       }
     `,
@@ -854,7 +847,7 @@ export class NmEventEditor extends LitElement implements Operating {
         ({ key }) => key,
         (row, index) => this.#alarm(t, row, index + 1, formats),
       )}
-      <button type="button" data-add="alarm" @click=${this.#addAlarm}>${t.format('event-editor.alarm.add')}</button>
+      <button type="button" class="quiet" data-add="alarm" @click=${this.#addAlarm}>${icon('plus')}${t.format('event-editor.alarm.add')}</button>
     </fieldset>`;
   }
 
@@ -877,7 +870,7 @@ export class NmEventEditor extends LitElement implements Operating {
               ALARM_RELATIONS.map((relation) => this.#option(relation, t.format(`event-editor.alarm.relation.${relation}`), relation === parts.relation)),
               (relation) => { this.#setAlarm(key, { ...parts, relation: relation as AlarmRelation }); },
             )}`}
-      <button type="button" aria-label=${t.format('event-editor.alarm.remove', { position })} @click=${() => { this.#removeAlarm(key); }}>${t.format('editor.remove')}</button>
+      <button type="button" class="quiet" aria-label=${t.format('event-editor.alarm.remove', { position })} @click=${() => { this.#removeAlarm(key); }}>${t.format('editor.remove')}</button>
     </div>`;
   }
 
@@ -973,7 +966,7 @@ export class NmEventEditor extends LitElement implements Operating {
             }}
           />
         </label>
-        <button type="button" data-add="category" @click=${add}>${t.format('event-editor.category.add')}</button>
+        <button type="button" class="quiet" data-add="category" @click=${add}>${icon('plus')}${t.format('event-editor.category.add')}</button>
       </div>
       <datalist id="known-categories">${known.filter((name) => !draft.categories.includes(name)).map((name) => html`<option value=${name}></option>`)}</datalist>
     </fieldset>`;

@@ -4,6 +4,7 @@
 import { hrefKey, type ContactListing, type ContactRow, type Session, type SignedIn } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { collectionName, safeColor } from './collection-format.js';
+import { themeStyles } from './control-styles.js';
 import { cssProperty } from './directives/css-property.js';
 import { Messages } from './i18n/messages.js';
 import { spokenOnlyStyles, telling } from './live-region.js';
@@ -64,28 +65,34 @@ export class NmContactList extends LitElement {
     visible: { state: true },
   };
 
-  static override styles = [spokenOnlyStyles, css`
+  static override styles = [themeStyles, spokenOnlyStyles, css`
     :host {
       display: flex;
       flex-direction: column;
+      box-sizing: border-box;
       min-block-size: 0;
+      border: 1px solid var(--_edge);
+      border-radius: var(--_card-radius);
+      background: Canvas;
       --nm-contact-row-height: 3.25rem;
     }
     .count {
-      margin: 0 0 0.25rem;
-      font-size: 0.875rem;
+      margin: 0;
+      padding: 0.375rem 0.75rem;
+      border-block-end: 1px solid var(--_edge);
+      font-size: var(--_small);
+      color: var(--_muted);
     }
     .list {
       position: relative;
       flex: 1;
       min-block-size: 6rem;
       overflow-y: auto;
-      border: 1px solid GrayText;
-      border-radius: 0.25rem;
+      border-radius: 0 0 var(--_card-radius) var(--_card-radius);
     }
     .list:focus-visible {
-      outline: 2px solid Highlight;
-      outline-offset: 2px;
+      outline: 2px solid var(--_accent);
+      outline-offset: -1px;
     }
     .content {
       position: relative;
@@ -104,13 +111,13 @@ export class NmContactList extends LitElement {
       grid-template-columns: auto 1fr;
       grid-template-rows: auto auto;
       align-content: center;
-      column-gap: 0.5rem;
-      padding-inline: 0.5rem;
+      column-gap: 0.625rem;
+      padding-inline: 0.75rem;
       cursor: default;
     }
     .row[aria-selected='true'] {
-      background: light-dark(#0b57d0, #a8c7fa);
-      color: light-dark(#fff, #062e6f);
+      background: var(--_accent);
+      color: var(--_on-accent);
     }
     @media (forced-colors: active) {
       .row[aria-selected='true'] {
@@ -120,13 +127,13 @@ export class NmContactList extends LitElement {
       }
     }
     .list:focus-visible .row.active {
-      outline: 2px solid Highlight;
+      outline: 2px solid var(--_accent);
       outline-offset: -2px;
     }
     .heading {
-      font-weight: bold;
+      font-weight: 600;
       align-content: end;
-      border-block-end: 1px solid GrayText;
+      border-block-end: 1px solid var(--_edge);
     }
     .name,
     .detail {
@@ -135,8 +142,18 @@ export class NmContactList extends LitElement {
       white-space: nowrap;
       text-overflow: ellipsis;
     }
+    /* The colour is there when several address books are shown. */
+    .row:not(:has(.swatch)) > * {
+      grid-column: 1 / -1;
+    }
+    .name {
+      font-weight: 500;
+    }
     .detail {
-      font-size: 0.875rem;
+      font-size: var(--_small);
+    }
+    .row:not([aria-selected='true'], .heading) .detail {
+      color: var(--_muted);
     }
     .placeholder {
       font-style: italic;
@@ -144,12 +161,7 @@ export class NmContactList extends LitElement {
     .swatch {
       grid-row: 1 / span 2;
       align-self: center;
-      inline-size: 0.625rem;
-      block-size: 0.625rem;
-      border-radius: 50%;
-      border: 1px solid currentColor;
-      background: var(--nm-collection-color, transparent);
-      forced-color-adjust: none;
+      border-color: currentColor;
     }
     .probe {
       position: absolute;
@@ -157,7 +169,7 @@ export class NmContactList extends LitElement {
       inline-size: 1px;
     }
     .empty {
-      padding: 0.5rem;
+      padding: 0 0.75rem;
     }
   `];
 

@@ -17,9 +17,6 @@ export interface CalendarMoveDetail extends CalendarPlacement {
 export const ENTRY_MOVE = 'calendar-entry-move';
 
 export const GRID_STYLES = css`
-  :host {
-    position: relative;
-  }
   /* The ends that can be dragged. Of a short entry, they leave the middle half. */
   .grip {
     position: absolute;

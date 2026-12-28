@@ -14,6 +14,7 @@ import {
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { collectionName, safeColor } from './collection-format.js';
+import { themeStyles } from './control-styles.js';
 import {
   addressLines,
   addressQuery,
@@ -80,7 +81,7 @@ export class NmContactView extends LitElement {
     loaded: { state: true },
   };
 
-  static override styles = css`
+  static override styles = [themeStyles, css`
     :host {
       display: block;
       overflow-wrap: anywhere;
@@ -102,15 +103,13 @@ export class NmContactView extends LitElement {
       border-radius: 50%;
     }
     h2 {
-      margin-block: 0.25rem;
-      font-size: 1.5rem;
+      margin-block-end: 0.25rem;
     }
     header p {
       margin: 0;
     }
     h3 {
-      font-size: 1rem;
-      margin-block: 1rem 0.25rem;
+      margin-block: 1.25rem 0.25rem;
     }
     dl {
       display: grid;
@@ -119,7 +118,7 @@ export class NmContactView extends LitElement {
       margin: 0;
     }
     dt {
-      color: color-mix(in srgb, CanvasText 70%, Canvas);
+      color: var(--_muted);
     }
     dd {
       margin: 0;
@@ -132,16 +131,10 @@ export class NmContactView extends LitElement {
       margin: 0;
     }
     .pref {
-      font-size: 0.75rem;
+      font-size: var(--_small);
+      color: var(--_muted);
     }
     .swatch {
-      display: inline-block;
-      inline-size: 0.75rem;
-      block-size: 0.75rem;
-      border-radius: 50%;
-      border: 1px solid CanvasText;
-      background: var(--nm-collection-color, transparent);
-      forced-color-adjust: none;
       margin-inline-end: 0.25rem;
     }
     ul.chips {
@@ -153,11 +146,11 @@ export class NmContactView extends LitElement {
       margin: 0;
     }
     ul.chips li {
-      border: 1px solid GrayText;
+      border: 1px solid var(--_edge);
       border-radius: 1rem;
       padding-inline: 0.5rem;
     }
-  `;
+  `];
 
   declare session: Session | undefined;
   declare messages: Messages | undefined;

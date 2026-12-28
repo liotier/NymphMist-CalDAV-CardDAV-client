@@ -13,7 +13,7 @@
 import type { Browser, BrowserContext, Page } from 'puppeteer-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
-import { applicationUrl, outcome, prepare, submitForm, typeCredentials, WRITE_METHODS } from './sign-in-helpers.js';
+import { applicationUrl, fromAccount, outcome, prepare, submitForm, typeCredentials, WRITE_METHODS } from './sign-in-helpers.js';
 
 const targets = await browserTargets();
 const alice = (() => {
@@ -160,7 +160,7 @@ describe.each(targets)('$label', (target) => {
       return label?.querySelector('input')?.checked === false;
     });
 
-    await (await two.page.waitForSelector('nm-shell >>> .account .sign-out'))?.click();
+    await fromAccount(two.page, '.sign-out');
     await signInForm(two.page);
     await (await two.page.waitForSelector('nm-shell >>> .forget button'))?.click();
     await two.page.waitForFunction(() =>

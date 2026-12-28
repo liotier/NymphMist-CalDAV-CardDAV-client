@@ -10,7 +10,7 @@ import type { ScrollArea } from './mover.js';
 import type { Place, Step } from './placement.js';
 import { Preview } from './preview.js';
 import { percent, type Properties, properties } from './properties.js';
-import { CalendarView, ENTRY_STYLES } from './view.js';
+import { CalendarView, ENTRY_STYLES, FRAME_STYLES } from './view.js';
 
 const MINUTES = 1440;
 /** The least length of a block, so that its title can be read. */
@@ -66,6 +66,7 @@ export class CalendarDays extends CalendarGrid {
 
   static override styles = [
     ENTRY_STYLES,
+    FRAME_STYLES,
     Preview.styles,
     GRID_STYLES,
     css`
@@ -75,9 +76,7 @@ export class CalendarDays extends CalendarGrid {
       }
       .grid {
         block-size: 100%;
-        box-sizing: border-box;
         overflow: auto;
-        border: 1px solid var(--calendar-edge);
         scroll-padding-block-start: 8rem;
       }
       .top {

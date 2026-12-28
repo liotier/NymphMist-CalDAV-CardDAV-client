@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import { DEFAULT_APPLICATION_PREFERENCES, indexedDbCacheProvider, Session, webTabs } from '@nymphmist/core';
-import { alerting, alertStyles, controlStyles, chooseLanguage, type DayChangeDetail, domXmlParser, type Language, loadMessages, type MapLinks, Messages, type NmCalendar, type NmContacts, type NmImportDialog, type NmPreferences, type NmSignIn, type ReminderOpenDetail, SessionController, telling } from '@nymphmist/elements';
+import { alerting, alertStyles, closeBehindFocus, controlStyles, chooseLanguage, type DayChangeDetail, domXmlParser, icon, type Language, loadMessages, type MapLinks, Messages, type NmCalendar, type NmContacts, type NmImportDialog, type NmPreferences, type NmSignIn, type ReminderOpenDetail, SessionController, telling } from '@nymphmist/elements';
 import { css, html, LitElement, nothing } from 'lit';
 import { type AppConfig, type ConfigLoad, DEFAULT_TITLE, loadConfig } from './config.js';
 import { tabCredentialStore } from './credential-store.js';
@@ -21,6 +21,12 @@ type Section = (typeof SECTIONS)[number];
 const readImport = workerReader(workerStarter(importWorkerUrl));
 
 type ShellState = { readonly kind: 'starting' } | { readonly kind: 'ready'; readonly config: AppConfig } | Exclude<ConfigLoad, { kind: 'loaded' }>;
+
+/** What the reader takes for the first letter, whatever it is made of. */
+function initialOf(name: string): string {
+  for (const { segment } of new Intl.Segmenter().segment(name)) return segment;
+  return '';
+}
 
 function sectionOf(hash: string): Section | undefined {
   return SECTIONS.find((section) => hash === `#${section}`);
@@ -61,6 +67,10 @@ export class NmShell extends LitElement {
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: auto auto minmax(0, 1fr) auto;
       block-size: 100dvh;
+      /* The frame is tinted; what the user came for is on Canvas, as cards (R-UX-41). */
+      background: var(--nm-frame-color, color-mix(in srgb, color-mix(in srgb, var(--_accent), CanvasText) 6%, Canvas));
+      /* The width of the side of both parts, which the header follows. */
+      --side: 15rem;
     }
     header,
     nm-reminders,
@@ -72,47 +82,131 @@ export class NmShell extends LitElement {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      justify-content: space-between;
-      gap: 0.5rem 1rem;
+      gap: 0.25rem 1rem;
+      padding-block: 0.5rem;
+      box-sizing: border-box;
+      min-block-size: 3.25rem;
     }
     h1 {
-      font-size: 1.5rem;
-      margin-block: 1rem;
+      box-sizing: border-box;
+      min-inline-size: var(--side);
+      margin: 0;
+      font-size: var(--_title);
+      font-weight: 700;
+      line-height: 1.3;
+      letter-spacing: -0.01em;
     }
     nav {
       display: flex;
-      gap: 1rem;
+      gap: 0.25rem;
       margin-inline-end: auto;
     }
     nav a {
-      padding-block: 0.25rem;
-    }
-    [aria-current] {
-      font-weight: bold;
+      display: flex;
+      align-items: center;
+      min-block-size: var(--_control);
+      box-sizing: border-box;
+      padding-inline: 0.75rem;
+      border-radius: var(--_radius);
+      font-weight: 500;
       color: inherit;
-      text-decoration-thickness: 0.1875rem;
+      text-decoration: none;
+    }
+    nav a:hover {
+      background: var(--_hover);
+    }
+    /* Underlined as well as coloured (R-UX-13). */
+    nav [aria-current] {
+      color: var(--_accent);
+      background: var(--_tint);
+      box-shadow: inset 0 -2px 0 var(--_accent);
+      border-end-start-radius: 0;
+      border-end-end-radius: 0;
+    }
+    /* The button is an item of the bar; what is said of the connection has a line of its own. */
+    header nm-sync-status {
+      display: contents;
+    }
+    nm-sync-status::part(news) {
+      order: 1;
+      flex-basis: 100%;
     }
     .account {
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
-      gap: 0.5rem 0.75rem;
+      gap: 0.5rem;
+    }
+    .open-account {
+      anchor-name: --nm-account;
+      padding-inline: 0.375rem;
+    }
+    /* Drawn, not written: the text of the button is the name that follows. */
+    .initial::before {
+      content: attr(data-initial);
+    }
+    .initial {
+      display: grid;
+      place-content: center;
+      inline-size: 1.5rem;
+      block-size: 1.5rem;
+      border-radius: 50%;
+      font-size: var(--_small);
+      font-weight: 600;
+      text-transform: uppercase;
+      color: var(--_on-accent);
+      background: var(--_accent);
+    }
+    .user {
+      max-inline-size: 12rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    #account {
+      position-anchor: --nm-account;
+      min-inline-size: 12rem;
+      max-inline-size: min(20rem, 100vw - 2rem);
+      padding: 0.375rem;
+    }
+    #account p {
+      margin: 0;
+      padding: 0.375rem 0.625rem 0.5rem;
+      border-block-end: 1px solid var(--_edge);
+      margin-block-end: 0.375rem;
+      color: var(--_muted);
+      overflow-wrap: anywhere;
+    }
+    #account button {
+      inline-size: 100%;
+      justify-content: start;
+      padding-inline: 0.625rem;
     }
     main {
       display: grid;
       align-content: start;
-      gap: 1rem;
+      gap: 0.75rem 1rem;
       overflow-y: auto;
     }
+    /* Signed out, one card in the middle. */
+    main:not(.workspace) {
+      justify-content: center;
+      grid-template-columns: minmax(0, 26rem);
+      padding-block: 8vh 1rem;
+    }
+    main > nm-sign-in {
+      padding: 1.5rem;
+      border: 1px solid var(--_edge);
+      border-radius: 0.75rem;
+      background: Canvas;
+    }
     main.workspace {
-      grid-template-areas:
-        'status contacts'
-        'collections contacts';
-      grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr);
-      grid-template-rows: auto minmax(0, 1fr);
+      grid-template-areas: 'collections contacts';
+      grid-template-columns: var(--side) minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
       align-content: stretch;
       overflow: visible;
-      padding-block-end: 0.5rem;
+      /* The dialogs are items too, without a height: no gap for them. */
+      row-gap: 0;
     }
     main.workspace.calendar {
       grid-template-areas: 'calendar';
@@ -122,9 +216,6 @@ export class NmShell extends LitElement {
     nm-calendar {
       grid-area: calendar;
       min-block-size: 0;
-    }
-    .contacts nm-sync-status {
-      grid-area: status;
     }
     .contacts nm-collection-list {
       grid-area: collections;
@@ -141,11 +232,20 @@ export class NmShell extends LitElement {
         block-size: auto;
         min-block-size: 100dvh;
       }
+      h1 {
+        flex-basis: 100%;
+      }
+      .user {
+        display: none;
+      }
       main {
         overflow: visible;
       }
+      main:not(.workspace) {
+        padding-block-start: 1rem;
+      }
       main.workspace {
-        grid-template-areas: 'status' 'contacts' 'collections';
+        grid-template-areas: 'contacts' 'collections';
         grid-template-columns: minmax(0, 1fr);
         grid-template-rows: none;
       }
@@ -154,16 +254,31 @@ export class NmShell extends LitElement {
       }
       nm-contacts {
         block-size: 85dvh;
+        margin-block-end: 0.75rem;
       }
       nm-calendar {
         --nm-calendar-size: 85dvh;
       }
     }
     .forget {
-      max-inline-size: 24rem;
+      padding-inline: calc(1.5rem + 1px);
+    }
+    .forget > button {
+      margin-inline-start: -0.75rem;
     }
     .forget p {
-      font-size: 0.875rem;
+      margin-block: 0.25rem;
+      font-size: var(--_small);
+      color: var(--_muted);
+    }
+    footer p {
+      margin: 0;
+      padding-block: 0.25rem;
+      font-size: var(--_small);
+    }
+    footer nm-source-link {
+      font-size: inherit;
+      --nm-link-color: var(--_muted);
     }
     dialog {
       max-inline-size: min(28rem, calc(100vw - 2rem));
@@ -348,7 +463,7 @@ export class NmShell extends LitElement {
     return html`
       <header>
         <h1>${config?.branding.title ?? DEFAULT_TITLE}</h1>
-        ${this.#renderSections()} ${this.#renderAccount()}
+        ${this.#renderSections()} ${this.#renderStatus(config)} ${this.#renderAccount()}
       </header>
       <nm-reminders
         .session=${this.session}
@@ -428,20 +543,13 @@ export class NmShell extends LitElement {
         this.#day = event.detail.day;
       }}
     >
-      <nm-sync-status slot="toolbar" .session=${this.session} .messages=${t} .locale=${defaults.locale ?? undefined} .timeZone=${defaults.timeZone ?? undefined}></nm-sync-status>
-      <nm-collection-list slot="side" .session=${this.session} .messages=${t} @nm-import-request=${this.#import}></nm-collection-list>
+      <nm-collection-list slot="side" first="calendar" .session=${this.session} .messages=${t} @nm-import-request=${this.#import}></nm-collection-list>
     </nm-calendar>`;
   }
 
   #renderContacts(config: AppConfig) {
     const t = this.messages;
     return html`
-      <nm-sync-status
-        .session=${this.session}
-        .messages=${t}
-        .locale=${config.defaults.locale ?? undefined}
-        .timeZone=${config.defaults.timeZone ?? undefined}
-      ></nm-sync-status>
       <nm-collection-list .session=${this.session} .messages=${t} @nm-import-request=${this.#import}></nm-collection-list>
       <nm-contacts .session=${this.session} .messages=${t} .mapLinks=${this.#mapLinks(config)}></nm-contacts>
     `;
@@ -467,7 +575,14 @@ export class NmShell extends LitElement {
     this.renderRoot.querySelector<HTMLElement>('nav [aria-current]')?.focus();
   }
 
+  /** A dialog gives the focus back to what had it, which must still be there: the button, and not what was in its menu. */
+  #closeAccount(): void {
+    this.renderRoot.querySelector<HTMLElement>('.open-account')?.focus();
+    this.renderRoot.querySelector<HTMLElement>('#account')?.hidePopover();
+  }
+
   #showPreferences(): void {
+    this.#closeAccount();
     this.renderRoot.querySelector<NmPreferences>('nm-preferences')?.show();
   }
 
@@ -508,26 +623,36 @@ export class NmShell extends LitElement {
     return section === null || (await section.requestLeave());
   }
 
+  /** The refresh, at the same place in both parts. */
+  #renderStatus(config: AppConfig | undefined) {
+    if (config === undefined || !this.#workspace()) return nothing;
+    const { locale, timeZone } = config.defaults;
+    return html`<nm-sync-status .session=${this.session} .messages=${this.messages} .locale=${locale ?? undefined} .timeZone=${timeZone ?? undefined}></nm-sync-status>`;
+  }
+
   #renderAccount() {
     const state = this.#session.state;
     if (state?.status !== 'signed-in') {
       return nothing;
     }
     const t = this.messages;
+    const who =
+      this.session?.servers === undefined
+        ? t.format('shell.signed-in-as', { user: state.username })
+        : t.format('shell.signed-in-as-on', { user: state.username, server: state.principal.url.host });
     return html`
       <div class="account">
-        <span
-          >${
-            this.session?.servers === undefined
-              ? t.format('shell.signed-in-as', { user: state.username })
-              : t.format('shell.signed-in-as-on', { user: state.username, server: state.principal.url.host })
-          }</span
-        >
         ${state.reauthentication !== undefined && this.dismissed
           ? html`<button type="button" @click=${this.#reopen}>${t.format('reauth.heading')}</button>`
           : nothing}
-        <button type="button" class="preferences" @click=${this.#showPreferences}>${t.format('shell.preferences')}</button>
-        <button type="button" class="sign-out" @click=${this.#signOut}>${t.format('shell.sign-out')}</button>
+        <button type="button" class="quiet open-account" popovertarget="account" @focusout=${closeBehindFocus} aria-label=${who} title=${who}>
+          <span class="initial" aria-hidden="true" data-initial=${initialOf(state.username)}></span><span class="user" dir="auto">${state.username}</span>${icon('down')}
+        </button>
+        <div id="account" class="dropdown" popover role="group" aria-label=${who} @focusout=${closeBehindFocus}>
+          <p>${who}</p>
+          <button type="button" class="quiet preferences" @click=${this.#showPreferences}>${t.format('shell.preferences')}</button>
+          <button type="button" class="quiet sign-out" @click=${this.#signOut}>${t.format('shell.sign-out')}</button>
+        </div>
       </div>
     `;
   }
@@ -536,7 +661,7 @@ export class NmShell extends LitElement {
     const t = this.messages;
     return html`
       <section class="forget">
-        <button type="button" aria-disabled=${this.forgetting === 'running' ? 'true' : 'false'} @click=${this.#forget} aria-describedby="forget-hint">
+        <button type="button" class="quiet" aria-disabled=${this.forgetting === 'running' ? 'true' : 'false'} @click=${this.#forget} aria-describedby="forget-hint">
           ${t.format('shell.forget')}
         </button>
         <p id="forget-hint">${t.format('shell.forget.hint')}</p>
@@ -547,6 +672,7 @@ export class NmShell extends LitElement {
 
   /** Signs out, once the user has confirmed that unsaved changes are discarded (5.4). */
   async #signOut(): Promise<void> {
+    this.#closeAccount();
     if (!(await this.#leaveSection())) return;
     this.forgetting = undefined;
     this.session?.signOut();

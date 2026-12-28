@@ -24,6 +24,29 @@ export const DAY_CHANGE = 'calendar-day-change';
 export const DAY_OPEN = 'calendar-day-open';
 export const ENTRY_OPEN = 'calendar-entry-open';
 
+/**
+ * The frame, drawn over the edge of the view and not around what scrolls in it:
+ * a box that scrolls loses its round corners in Firefox once its scroll bar is
+ * shown.
+ */
+export const FRAME_STYLES = css`
+  :host {
+    position: relative;
+    box-sizing: border-box;
+    padding: 1px;
+    overflow: clip;
+  }
+  :host::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    border: 1px solid var(--calendar-edge);
+    border-radius: inherit;
+    pointer-events: none;
+  }
+`;
+
 /** The styles that every view shares: the look of an entry, and the hidden text. */
 export const ENTRY_STYLES = css`
   :host {

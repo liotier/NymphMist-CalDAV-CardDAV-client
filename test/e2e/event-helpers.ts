@@ -89,7 +89,7 @@ export async function press(page: Page, text: string, scope: Scope = 'editor'): 
 
 /** The texts of the buttons of the open event, or of the question about it. */
 export async function dialogButtons(page: Page): Promise<string[]> {
-  return page.evaluate(() => [...(nmTest.root('calendar')?.querySelectorAll('dialog[open] button') ?? [])].map((candidate) => nmTest.tidy(candidate.textContent)));
+  return page.evaluate(() => [...(nmTest.root('calendar')?.querySelectorAll('dialog[open] button') ?? [])].map((candidate) => nmTest.tidy(candidate.getAttribute('aria-label') ?? candidate.textContent)));
 }
 
 type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;

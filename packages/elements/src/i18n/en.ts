@@ -108,7 +108,6 @@ export const en = {
   'collections.none.create': 'Create one below.',
   'collections.new.addressbook': 'New address book…',
   'collections.new.calendar': 'New calendar…',
-  'collections.edit': 'Edit…',
   'collections.edit.label.addressbook': 'Edit the address book {$name}',
   'collections.edit.label.calendar': 'Edit the calendar {$name}',
   'collections.dialog.new.addressbook': 'New address book',
@@ -795,7 +794,6 @@ one {{It leaves the group {$groups}, which belongs to {$book}.}}
   'contacts.saved': 'Saved.',
   'contacts.saved.merged': 'Saved. Changes made elsewhere meanwhile were merged with yours.',
   'contacts.saved.stale': 'Saved. The contact will be read again from the server.',
-  'contacts.failed': 'The operation failed.',
 
   'editor.heading.new': 'New contact',
   'editor.heading.edit': 'Edit {$name}',
@@ -861,7 +859,6 @@ one {{It leaves the group {$groups}, which belongs to {$book}.}}
   'editor.add.messaging': 'Add a messaging address',
   'editor.add.related': 'Add a related person',
   'editor.add.date': 'Add a date',
-  'editor.add.note': 'Add a note',
   'editor.save': 'Save',
   'editor.cancel': 'Cancel',
   'editor.saving': 'Saving…',

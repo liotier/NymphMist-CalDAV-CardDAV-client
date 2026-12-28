@@ -96,7 +96,6 @@ export class NmImportDialog extends LitElement {
       max-block-size: 90dvh;
     }
     h2 {
-      font-size: 1.25rem;
       margin-block: 0 0.75rem;
       overflow-wrap: anywhere;
     }
@@ -122,10 +121,10 @@ export class NmImportDialog extends LitElement {
       margin-block-end: 0.75rem;
     }
     fieldset {
-      border: 1px solid GrayText;
-      border-radius: 0.25rem;
+      min-inline-size: 0;
+      border: 0;
       margin: 0 0 0.75rem;
-      padding: 0.25rem 0.75rem;
+      padding: 0;
     }
     fieldset p {
       margin-block: 0.25rem;
@@ -133,26 +132,27 @@ export class NmImportDialog extends LitElement {
     label.check {
       display: flex;
       align-items: baseline;
-      gap: 0.25rem;
+      gap: 0.375rem;
       min-block-size: 1.75rem;
     }
-    .hint {
-      font-size: 0.875rem;
+    legend {
+      padding: 0;
+      font-weight: 600;
     }
     .list {
       max-block-size: 40dvh;
       overflow: auto;
-      border: 1px solid GrayText;
+      border: 1px solid var(--_edge);
+      border-radius: var(--_radius);
       margin-block-end: 0.75rem;
     }
     table {
       border-collapse: collapse;
       inline-size: 100%;
-      font-size: 0.875rem;
     }
     caption {
       text-align: start;
-      font-weight: bold;
+      font-weight: 600;
       padding: 0.25rem 0.5rem;
     }
     th,
@@ -160,7 +160,7 @@ export class NmImportDialog extends LitElement {
       text-align: start;
       vertical-align: top;
       padding: 0.25rem 0.5rem;
-      border-block-start: 1px solid color-mix(in srgb, CanvasText 15%, Canvas);
+      border-block-start: 1px solid var(--_edge);
       overflow-wrap: anywhere;
     }
     td.number {
@@ -183,7 +183,7 @@ export class NmImportDialog extends LitElement {
       position: sticky;
       inset-block-end: 0;
       background: Canvas;
-      padding-block: 0.5rem;
+      padding-block: 0.75rem;
     }
   `];
 
@@ -315,7 +315,7 @@ export class NmImportDialog extends LitElement {
       <div class="actions" role="group" aria-labelledby="encoding-question">
         <button
           type="button"
-          class="accept"
+          class="primary accept"
           @click=${() => {
             this.#look(name, file);
           }}
@@ -440,7 +440,7 @@ export class NmImportDialog extends LitElement {
       ${file.items.length === 0 ? nothing : this.#list(t, file, plan)} ${this.#skipped(t, file)}
       <div class="actions">
         <button type="submit" class="import" ?disabled=${chosen.length === 0}>${t.format(`import.submit.${file.kind}`, { count: chosen.length })}</button>
-        <button type="button" class="other-file" @click=${this.#again}>${t.format('import.other-file')}</button>
+        <button type="button" class="quiet other-file" @click=${this.#again}>${t.format('import.other-file')}</button>
         <button type="button" class="cancel" @click=${this.#leave}>${t.format('import.cancel')}</button>
       </div>
     </form>`;
@@ -663,8 +663,8 @@ export class NmImportDialog extends LitElement {
         : html`<p>${t.format('import.report.failed', { count: failures.length })}</p>
             ${this.#failures(t, file, failures)}`}
       <div class="actions">
-        <button type="button" class="close" @click=${this.#leave}>${t.format('import.close')}</button>
-        <button type="button" class="other-file" @click=${this.#again}>${t.format('import.other-file')}</button>
+        <button type="button" class="primary close" @click=${this.#leave}>${t.format('import.close')}</button>
+        <button type="button" class="quiet other-file" @click=${this.#again}>${t.format('import.other-file')}</button>
       </div>`;
   }
 

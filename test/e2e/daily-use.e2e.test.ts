@@ -18,7 +18,7 @@ import { accessibilityProblems } from './accessibility.js';
 import { clean, open, refreshed } from './contact-helpers.js';
 import { goTo, openEvent, withLookups } from './event-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
-import { applicationUrl, prepare, submitForm, WRITE_METHODS } from './sign-in-helpers.js';
+import { applicationUrl, fromAccount, prepare, submitForm, WRITE_METHODS } from './sign-in-helpers.js';
 
 const targets = await browserTargets();
 const server = referenceServer();
@@ -164,7 +164,7 @@ describe.each(targets)('$label', (target) => {
   it('reminds of events in the page and by the system, until the user answers (5.1)', async () => {
     // Four seconds before both alarms ring: they do when the minute comes, or as soon as the events are there.
     const { page, errors } = await signedIn('08:44:56');
-    await (await page.waitForSelector(`${SHELL}button.preferences`))?.click();
+    await fromAccount(page, '.preferences');
     await page.select(`${PREFERENCES}select.reminders`, 'system');
     await (await page.waitForSelector(`${PREFERENCES}button.allow`))?.click();
     await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-preferences')?.shadowRoot?.querySelector('button.allow') === null);
@@ -223,12 +223,12 @@ describe.each(targets)('$label', (target) => {
     await goTo(page, '2027-03-02');
     await (await page.waitForSelector(`${CALENDAR}.view-month`))?.click();
     await remind(page, 2);
-    await (await page.waitForSelector(`${CALENDAR}summary`))?.click();
+    await (await page.waitForSelector(`${CALENDAR}.show-options`))?.click();
     await (await page.waitForSelector(`${CALENDAR}fieldset.background input[value$="/home"], ${CALENDAR}fieldset.background input[value*="/home"]`))?.click();
     await remind(page, 1);
     expect(await reminders(page)).toEqual([expect.stringContaining('Dentist')]);
     // Without the options, a day has room for its events.
-    await page.click(`${CALENDAR}summary`);
+    await page.click(`${CALENDAR}.show-options`);
     const behind = await page.waitForFunction(() => {
       const view = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot?.querySelector('.view')?.shadowRoot;
       const entries = [...(view?.querySelectorAll('.entry.background') ?? [])];
