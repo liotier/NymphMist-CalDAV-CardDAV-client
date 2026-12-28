@@ -15,6 +15,8 @@ import { seedAccount } from '../servers/seed.js';
 const servers = inject('stack').servers;
 /** What every write maintains (R-DATA-9), and what a server may put in the place of ours. */
 const MAINTAINED = /^(?:PRODID|REV)[:;]/u;
+/** What has no case in a line: its name, and the kind of a card. Baïkal, which converts cards from one version to the other (3.8), writes both in capitals. */
+const CASELESS = /^(?:X-ADDRESSBOOKSERVER-KIND:.*|[^:;]+)/u;
 
 describe.each(servers.map((server) => [server.name, server] as const))('a merge on %s (R-DATA-74, R-PROTO-44)', (_, server) => {
   const found = server.accounts.find(({ user }) => user === 'erin');
@@ -32,6 +34,7 @@ describe.each(servers.map((server) => [server.name, server] as const))('a merge 
     (await get(url))
       .split(/\r?\n/u)
       .filter((line) => line !== '' && !MAINTAINED.test(line))
+      .map((line) => line.replace(CASELESS, (name) => name.toUpperCase()))
       .toSorted();
   const put = async (url: URL, uid: string, ...lines: readonly string[]): Promise<void> => {
     const body = ['BEGIN:VCARD', 'VERSION:3.0', 'PRODID:-//A client//EN', `UID:${uid}-${name}`, ...lines, 'END:VCARD', ''].join('\r\n');
