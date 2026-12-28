@@ -170,7 +170,7 @@ The preferences of the application, in a dialog.
 The import of a file `.ics` or `.vcf`. It comes later (below), and stays in the page while an import goes on.
 
 - Properties: `session`, `messages`, `locale`, `timeZone`; `reader`, to read files in a Web Worker; on the page otherwise.
-- Methods: `show()`.
+- Methods: `show(file)`; a file that the host got otherwise, such as one dropped on its page, is read at once.
 
 ### `nm-availability`
 

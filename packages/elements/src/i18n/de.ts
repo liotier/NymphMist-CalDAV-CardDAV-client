@@ -209,6 +209,8 @@ one {{{$count} Journaleintrag}}
 
   'import.heading': 'Aus einer Datei importieren',
   'import.heading.named': '{$name} importieren',
+  'import.drop': 'Datei hier ablegen, um sie zu importieren',
+  'import.drop.several': 'Nur eine Datei auf einmal',
   'import.intro': 'Termine aus einer .ics-Datei oder Kontakte aus einer .vcf-Datei. Sie sehen den Inhalt, bevor etwas geschrieben wird.',
   'import.file': 'Datei',
   'import.cancel': 'Abbrechen',

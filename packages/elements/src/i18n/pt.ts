@@ -208,6 +208,8 @@ one {{{$count} entrada de diário}}
 
   'import.heading': 'Importar de um arquivo',
   'import.heading.named': 'Importar de {$name}',
+  'import.drop': 'Solte o arquivo para importá-lo',
+  'import.drop.several': 'Um arquivo por vez',
   'import.intro': 'Eventos de um arquivo .ics, ou contatos de um arquivo .vcf. Você vê o que ele contém antes que qualquer coisa seja gravada.',
   'import.file': 'Arquivo',
   'import.cancel': 'Cancelar',

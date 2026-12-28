@@ -189,6 +189,49 @@ describe.each(targets)('$label', (target) => {
     await finish(started);
   });
 
+  it('takes a file dropped anywhere on the page, and never leaves the page for one (5.3)', async () => {
+    const started = await start();
+    const { page } = started;
+    const text = await readFile(fixture('outlook-invitation.ics').path, 'utf8');
+    /** One event of a drag from elsewhere, over the calendar; says what the page makes of it. */
+    const drag = (type: 'dragover' | 'drop', count: number) =>
+      page.evaluate(
+        async (event, content, files) => {
+          const dataTransfer = new DataTransfer();
+          for (let i = 0; i < files; i += 1) dataTransfer.items.add(new File([content], `dropped-${String(i)}.ics`, { type: 'text/calendar' }));
+          const over = new DragEvent(event, { bubbles: true, composed: true, cancelable: true, dataTransfer });
+          const shell = document.querySelector('nm-shell');
+          shell?.shadowRoot?.querySelector('nm-calendar')?.dispatchEvent(over);
+          await new Promise(requestAnimationFrame);
+          return { taken: over.defaultPrevented, words: shell?.shadowRoot?.querySelector('.drop')?.textContent.trim() ?? null };
+        },
+        type,
+        text,
+        count,
+      );
+    // The dialog comes after the first screen.
+    await expect.poll(() => drag('dragover', 1)).toEqual({ taken: true, words: 'Drop the file to import it' });
+    expect(await accessibilityProblems(page)).toEqual([]);
+    // Gone elsewhere, or given up.
+    await expect.poll(() => page.evaluate(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('.drop') ?? null)).toBeNull();
+
+    expect(await drag('dragover', 2)).toEqual({ taken: true, words: 'One file at a time' });
+    expect(await drag('drop', 2)).toEqual({ taken: true, words: null });
+    await importClosed(page);
+
+    await drag('dragover', 1);
+    expect(await drag('drop', 1)).toEqual({ taken: true, words: null });
+    expect(await importText(page, 'is new')).toContain('Import from dropped-0.ics The file holds 1 event.');
+    // Behind an open dialog, a file is refused, and the page stays.
+    expect(await drag('dragover', 1)).toEqual({ taken: true, words: null });
+    await pressImport(page, 'import');
+    expect(await importText(page, 'imported into')).toContain('1 new event was imported into Home.');
+    await pressImport(page, 'close');
+    await entryCount(page, 'Weekly review', 4);
+    expect(writes(started)).toEqual(['PUT']);
+    await finish(started);
+  });
+
   it('says what it leaves out, why and where; and takes nothing from a file that holds nothing (R-DATA-43)', async () => {
     const started = await start();
     const { page } = started;

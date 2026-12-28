@@ -97,6 +97,7 @@ What the end of the plan left worth doing, each part in a commit of its own, so 
 - Dates of contacts without their year, and none that does not exist (R-DATA-17).
 - Undo of the last change of an event or a contact, a drag above all (R-UX-8).
 - A new event drawn on free time in the views that have a grid (5.1).
+- A file dropped on the page to import it (5.3).
 - Words for a server that refuses to delete a shared calendar (3.8); a search of people to invite that stays quick among 10,000 contacts.
 
 ## Packaging, before the announcement

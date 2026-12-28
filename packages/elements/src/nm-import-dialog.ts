@@ -231,9 +231,10 @@ export class NmImportDialog extends LitElement {
     this.shownSkipped = SHOWN_ITEMS;
   }
 
-  /** Opens the dialog, unless it is open. */
-  show(): void {
+  /** Opens the dialog, unless it is open; a file given is read at once, where none was chosen yet. */
+  show(file?: File): void {
     this.stage ??= { step: 'choose' };
+    if (file !== undefined && this.stage.step === 'choose') void this.#read(file);
   }
 
   override connectedCallback(): void {
@@ -334,11 +335,14 @@ export class NmImportDialog extends LitElement {
       </div>`;
   }
 
-  async #chosen(event: Event): Promise<void> {
-    const input = event.currentTarget as HTMLInputElement;
-    const file = input.files?.[0];
+  #chosen(event: Event): void {
+    const file = (event.currentTarget as HTMLInputElement).files?.[0];
+    if (file !== undefined) void this.#read(file);
+  }
+
+  async #read(file: File): Promise<void> {
     const session = this.session;
-    if (file === undefined || session === undefined) return;
+    if (session === undefined) return;
     const { name } = file;
     const task = this.#begin();
     this.stage = { step: 'reading', name };

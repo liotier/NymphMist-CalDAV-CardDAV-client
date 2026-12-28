@@ -203,6 +203,8 @@ one {{{$count} journal entry}}
 
   'import.heading': 'Import from a file',
   'import.heading.named': 'Import from {$name}',
+  'import.drop': 'Drop the file to import it',
+  'import.drop.several': 'One file at a time',
   'import.intro': 'Events from an .ics file, or contacts from a .vcf file. You see what it holds before anything is written.',
   'import.file': 'File',
   'import.cancel': 'Cancel',

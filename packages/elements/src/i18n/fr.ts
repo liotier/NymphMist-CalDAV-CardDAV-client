@@ -208,6 +208,8 @@ one {{{$count} entrée de journal}}
 
   'import.heading': 'Importer un fichier',
   'import.heading.named': 'Importer {$name}',
+  'import.drop': "Déposez le fichier pour l'importer",
+  'import.drop.several': 'Un seul fichier à la fois',
   'import.intro': "Des événements d'un fichier .ics, ou des contacts d'un fichier .vcf. Vous verrez ce qu'il contient avant que rien ne soit écrit.",
   'import.file': 'Fichier',
   'import.cancel': 'Annuler',

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { DEFAULT_APPLICATION_PREFERENCES, indexedDbCacheProvider, Session, webTabs } from '@nymphmist/core';
-import { alerting, alertStyles, closeBehindFocus, controlStyles, chooseLanguage, type DayChangeDetail, defineRest, domXmlParser, icon, type Language, loadMessages, type MapLinks, Messages, type NmAvailability, type NmCalendar, type NmContacts, type NmImportDialog, type NmPreferences, type NmSignIn, type ReminderOpenDetail, SessionController, telling } from '@nymphmist/elements';
+import { DEFAULT_APPLICATION_PREFERENCES, hrefKey, indexedDbCacheProvider, isSelectable, Session, webTabs } from '@nymphmist/core';
+import { alerting, alertStyles, closeBehindFocus, controlStyles, chooseLanguage, type DayChangeDetail, defineRest, domXmlParser, focusedElement, icon, type Language, loadMessages, type MapLinks, Messages, type NmAvailability, type NmCalendar, type NmContacts, type NmImportDialog, type NmPreferences, type NmSignIn, type ReminderOpenDetail, SessionController, telling } from '@nymphmist/elements';
 import { css, html, LitElement, nothing } from 'lit';
 import { type AppConfig, type ConfigLoad, DEFAULT_TITLE, loadConfig } from './config.js';
 import { tabCredentialStore } from './credential-store.js';
+import { FileDropController } from './file-drop.js';
 import { workerReader, workerStarter } from './import-reader.js';
 import importWorkerUrl from './import-worker.ts?worker&url';
 import { startRefreshTriggers } from './refresh-triggers.js';
@@ -307,6 +308,22 @@ export class NmShell extends LitElement {
     dialog {
       max-inline-size: min(28rem, calc(100vw - 2rem));
     }
+    .drop {
+      position: fixed;
+      inset: 0.5rem;
+      z-index: 10;
+      margin: 0;
+      display: grid;
+      place-content: center;
+      border: 2px dashed var(--_accent);
+      border-radius: 0.5rem;
+      background: color-mix(in srgb, Canvas 90%, transparent);
+      font-size: var(--_title);
+      font-weight: bold;
+      text-align: center;
+      /* What is under it still tells what the drag is over. */
+      pointer-events: none;
+    }
   `];
 
   declare state: ShellState;
@@ -322,6 +339,9 @@ export class NmShell extends LitElement {
   /** The language that the interface has, or is about to have. */
   #language: Language = 'en';
   readonly #session = new SessionController(this);
+  readonly #files = new FileDropController(this, () => this.#importable(), (file) => {
+    this.#import(file);
+  });
   /** The triggers that run, and the minutes between their refreshes. */
   #triggers: { readonly minutes: number; readonly stop: () => void } | undefined;
   /** Where the user was in the calendar, to find it again after the contacts. */
@@ -514,6 +534,7 @@ export class NmShell extends LitElement {
           ? nothing
           : html`<p><nm-source-link source-url=${config.sourceUrl.href} .messages=${this.messages}></nm-source-link></p>`}
       </footer>
+      ${this.#files.dragged === undefined ? nothing : html`<p class="drop">${this.messages.format(this.#files.dragged === 'one' ? 'import.drop' : 'import.drop.several')}</p>`}
     `;
   }
 
@@ -589,7 +610,7 @@ export class NmShell extends LitElement {
         .messages=${t}
         .locale=${defaults.locale ?? undefined}
         .timeZone=${defaults.timeZone ?? undefined}
-        @nm-import-request=${this.#import}
+        @nm-import-request=${() => { this.#import(); }}
         @nm-availability-request=${this.#showAvailability}
       ></nm-collection-list>
     </nm-calendar>`;
@@ -603,7 +624,7 @@ export class NmShell extends LitElement {
         .messages=${t}
         .locale=${config.defaults.locale ?? undefined}
         .timeZone=${config.defaults.timeZone ?? undefined}
-        @nm-import-request=${this.#import}
+        @nm-import-request=${() => { this.#import(); }}
         @nm-availability-request=${this.#showAvailability}
       ></nm-collection-list>
       <nm-contacts .session=${this.session} .messages=${t} .mapLinks=${this.#mapLinks(config)} .locale=${config.defaults.locale ?? undefined}></nm-contacts>
@@ -645,8 +666,19 @@ export class NmShell extends LitElement {
     this.renderRoot.querySelector<NmAvailability>('nm-availability')?.show();
   }
 
-  #import(): void {
-    this.renderRoot.querySelector<NmImportDialog>('nm-import-dialog')?.show();
+  #import(file?: File): void {
+    this.renderRoot.querySelector<NmImportDialog>('nm-import-dialog')?.show(file);
+  }
+
+  /** Whether a file dropped on the page can be imported (5.3): the user may write somewhere, the dialog has come, and no other is open. */
+  #importable(): boolean {
+    const state = this.#session.state;
+    return (
+      state?.status === 'signed-in' &&
+      state.collections.some((collection) => isSelectable(collection) && this.session?.canWrite(hrefKey(collection.url)) === true) &&
+      customElements.get('nm-import-dialog') !== undefined &&
+      focusedElement()?.closest('dialog') == null
+    );
   }
 
   #renderSections() {

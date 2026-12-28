@@ -44,6 +44,7 @@ export { en, type MessageKey } from './i18n/en.js';
 export { chooseLanguage, type Language, LANGUAGES, loadMessages } from './i18n/languages.js';
 export { type Catalogue, type MessageArguments, Messages, type MessagesOptions } from './i18n/messages.js';
 export { controlStyles, themeStyles } from './control-styles.js';
+export { focusedElement } from './modal-dialogs.js';
 export { closeBehindFocus } from './dropdown.js';
 export { icon } from './icons.js';
 export { alerting, alertStyles, telling } from './live-region.js';

@@ -208,6 +208,8 @@ one {{{$count} voce di diario}}
 
   'import.heading': 'Importazione da un file',
   'import.heading.named': 'Importazione da {$name}',
+  'import.drop': 'Rilasci il file per importarlo',
+  'import.drop.several': 'Un solo file alla volta',
   'import.intro': 'Eventi da un file .ics, o contatti da un file .vcf. Il contenuto viene mostrato prima di scrivere qualsiasi cosa.',
   'import.file': 'File',
   'import.cancel': 'Annulla',
