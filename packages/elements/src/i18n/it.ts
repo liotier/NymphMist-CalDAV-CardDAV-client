@@ -15,6 +15,9 @@ import type { Translation } from './languages.js';
 export const it: Translation = {
   'common.details': 'Dettagli',
   'common.working': 'Operazione in corso…',
+  'common.undo': 'Annulla questa azione',
+  'common.undone': "L'azione è stata annullata.",
+  'common.undo.changed': "Nel frattempo qualcuno ha fatto un'altra modifica: non è stato annullato nulla.",
   'source-link.label': 'Codice sorgente',
 
   'shell.signed-in-as': 'Account: {$user}',

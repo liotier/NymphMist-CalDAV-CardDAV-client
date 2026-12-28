@@ -18,7 +18,7 @@
  * (R-DATA-3).
  */
 
-import { sameName, type Component, type Property } from '../model/content-line.js';
+import { sameName, serialise, type Component, type Property } from '../model/content-line.js';
 import { component, findComponents, findProperties, firstProperty, parameterValues, property as newProperty, withParameter, withValue } from '../model/edit.js';
 import { matchItems } from '../model/match.js';
 import { encodeText } from '../model/text.js';
@@ -658,6 +658,42 @@ function finish(calendar: Component, before: Component | undefined, origins: Ori
   if (definitions.length > 0) result = { ...result, children: result.children.toSpliced(first, 0, ...definitions) };
   const product = firstProperty(result, 'PRODID');
   return product === undefined ? insertBefore(result, 'VERSION', newProperty('PRODID', encodeText(write.product))) : putProperty(result, withValue(product, encodeText(write.product)));
+}
+
+/** Which event of an object this is, and which of its occurrences. */
+function placeOf(event: Component): string {
+  const occurrence = firstProperty(event, 'RECURRENCE-ID');
+  return [firstProperty(event, 'UID')?.value.trim(), occurrence?.value, ...(occurrence === undefined ? [] : parameterValues(occurrence, 'TZID'))].join('\n');
+}
+
+/**
+ * An earlier version of an object, in the place of `later`, which is gone
+ * when undefined (R-UX-8). It is one more revision: whoever has seen the
+ * change sees it taken back (R-DATA-9, RFC 5546 section 2.1.4).
+ */
+export function putBack(earlier: Component, later: Component | undefined, write: EventWrite): Component {
+  const uidOf = (event: Component) => firstProperty(event, 'UID')?.value.trim();
+  const sequence = (event: Component) => Number(firstProperty(event, 'SEQUENCE')?.value ?? 0);
+  const events = findComponents(earlier, 'VEVENT');
+  const places = new Set(events.map(placeOf));
+  const left = later === undefined ? [] : findComponents(later, 'VEVENT');
+  const replaced = new Map(left.map((event) => [placeOf(event), event] as const));
+  // The occurrences that have had a version of their own only since: their series takes them back.
+  const since = left.filter((event) => !places.has(placeOf(event)));
+  const counted = new Map<Component, Component>();
+  const origins = new Map<Component, Component>();
+  for (const event of events) {
+    const other = replaced.get(placeOf(event));
+    const returned = firstProperty(event, 'RECURRENCE-ID') === undefined ? since.filter((version) => uidOf(version) === uidOf(event)) : [];
+    if (other !== undefined && returned.length === 0 && serialise(other) === serialise(event)) continue;
+    // Counted on from the last revision of them all.
+    const last = [...returned, ...(other === undefined ? [] : [other])].reduce((latest, version) => (sequence(version) > sequence(latest) ? version : latest), event);
+    const reached = last === event ? undefined : firstProperty(last, 'SEQUENCE');
+    const revised = reached === undefined ? event : putProperty(event, reached);
+    counted.set(event, revised);
+    origins.set(revised, other === undefined || returned.length > 0 ? { ...event, children: [] } : other);
+  }
+  return finish(withEvents(earlier, counted), earlier, origins, write);
 }
 
 /** An edited object in which the organiser is named where they must be; `origins` as for `finish`. */

@@ -365,6 +365,7 @@ export {
   type EventChange,
   type EventChangeStart,
   type EventRecord,
+  type UndoableChange,
   type CredentialStore,
   type FeedStatus,
   type KeptCredentials,

@@ -4,7 +4,7 @@
 import { readDetails, readRecurrence, type EventDetails, type EventRecurrence } from '../calendar/details.js';
 import { EventDirectory, type Occurrence, type Reminder } from '../calendar/directory.js';
 import type { EventDraft } from '../calendar/draft.js';
-import { editScopes, isForeign, openDraft, type EditScope, type EventTarget, type EventWrite } from '../calendar/edit.js';
+import { editScopes, isForeign, openDraft, putBack, type EditScope, type EventTarget, type EventWrite } from '../calendar/edit.js';
 import {
   createEvent as createEventOnServer,
   deleteFromServer as deleteEventOnServer,
@@ -21,7 +21,7 @@ import { isMail, readPerson, readUser, roleOf, type CalendarUser } from '../cale
 import { AUTO_SCHEDULE, notifiedOf, serverFeatures, SUBSCRIBED, type Notified } from '../calendar/scheduling.js';
 import { ZoneNames } from '../calendar/zones.js';
 import { ContactDirectory, type ContactEntry } from '../contacts/directory.js';
-import { draftItems, type DraftItem } from '../contacts/edit.js';
+import { draftItems, stamp, type DraftItem } from '../contacts/edit.js';
 import { cardModels, groupKey, newGroupCard, withCategory, withMember, type GroupModel } from '../contacts/groups.js';
 import { CALENDAR_PREFERENCES, readCalendarPreferences, type CalendarPreferences } from '../calendar/preferences.js';
 import { CONTACT_PREFERENCES, readContactPreferences, type ContactPreferences } from '../contacts/names.js';
@@ -54,7 +54,7 @@ import { hrefKey, isWithin } from '../dav/href.js';
 import { type AllowedServers, readServer } from '../dav/server.js';
 import { DavTransport, type Credentials } from '../dav/transport.js';
 import type { XmlParser } from '../dav/xml.js';
-import { writtenUrl, type Written } from '../dav/objects.js';
+import { deleteObject, recreateObject, updateObject, writtenUrl, type Written } from '../dav/objects.js';
 import { createVersion, type DeleteOutcome, type MoveOutcome } from '../dav/writes.js';
 import { ContentLineError } from '../model/content-line.js';
 import { FeedError, type FeedFailure, type FeedRecord, type FeedValidators, feedChange, feedIsDue, fetchFeed, readFeedAddress, readFeedRecord } from '../feeds/feed.js';
@@ -266,6 +266,29 @@ export type ChangeStart =
   | { readonly status: 'refused'; readonly reason: Extract<EditRefusal, 'missing' | 'read-only' | 'stale'> };
 
 /** An event as an edit, a deletion or a move starts from (M6). */
+/** A card that can be edited here (R-DATA-10), or why it cannot. */
+function editableCard(text: string): { readonly card: Component; readonly version: '3.0' | '4.0' } | 'unreadable' | 'version' {
+  let card;
+  try {
+    card = parseComponent(text);
+  } catch {
+    return 'unreadable';
+  }
+  if (card.name.toUpperCase() !== 'VCARD') return 'unreadable';
+  const version = firstProperty(card, 'VERSION')?.value.trim();
+  return version === '3.0' || version === '4.0' ? { card, version } : 'version';
+}
+
+/** A change made here, of one resource, that `Session.undo` can take back (R-UX-8). */
+export interface UndoableChange {
+  /** The `hrefKey` of its calendar or address book. */
+  readonly collection: string;
+  /** What the server held; `undefined` for what was created. */
+  readonly before: StoredObject | undefined;
+  /** What it holds since; `undefined` for what was deleted. */
+  readonly after: StoredObject | undefined;
+}
+
 export interface EventChange {
   /** The `hrefKey` of its calendar. */
   readonly collection: string;
@@ -434,6 +457,7 @@ export class Session {
   #state: SessionState = { status: 'signed-out' };
   #attempt: AbortController | undefined;
   #account: Account | undefined;
+  #lastChange: UndoableChange | undefined;
 
   constructor(options: SessionOptions) {
     // Validates the base once (HTTPS or loopback, no credentials in the URL).
@@ -725,16 +749,9 @@ export class Session {
     const start = await this.startChange(id);
     if (start.status === 'refused') return start;
     const { collection, object } = start;
-    let card;
-    try {
-      card = parseComponent(object.text);
-    } catch {
-      return { status: 'refused', reason: 'unreadable' };
-    }
-    if (card.name.toUpperCase() !== 'VCARD') return { status: 'refused', reason: 'unreadable' };
-    const version = firstProperty(card, 'VERSION')?.value.trim();
-    if (version !== '3.0' && version !== '4.0') return { status: 'refused', reason: 'version' };
-    return { status: 'editable', editing: { id, collection, object, version, items: draftItems(card) } };
+    const read = editableCard(object.text);
+    if (typeof read === 'string') return { status: 'refused', reason: read };
+    return { status: 'editable', editing: { id, collection, object, version: read.version, items: draftItems(read.card) } };
   }
 
   /**
@@ -749,7 +766,11 @@ export class Session {
   async saveContact(collection: string, edit: ContactEdit): Promise<SaveOutcome> {
     const account = this.#signedInAccount();
     const outcome = await this.#writing(account, () => saveOnServer(account.transport, edit, this.#stamp(), this.#writeOptions(account, collection)));
-    if (outcome.status === 'saved') await this.#stored(account, collection, outcome.written, edit.theirs ?? edit.base);
+    if (outcome.status === 'saved') {
+      const known = edit.theirs ?? edit.base;
+      await this.#stored(account, collection, outcome.written, known);
+      if (!outcome.merged) await this.#keepChange(collection, known, outcome.written);
+    }
     return outcome;
   }
 
@@ -777,6 +798,7 @@ export class Session {
       createOnServer(account.transport, book.url, items, this.#stamp(), { ...this.#writeOptions(account, collection), version: this.newContactVersion(collection), id: uid }),
     );
     await this.#stored(account, collection, written, undefined);
+    await this.#keepChange(collection, undefined, written);
     return hrefKey(writtenUrl(written));
   }
 
@@ -790,7 +812,64 @@ export class Session {
     const outcome = await this.#writing(account, () => deleteOnServer(account.transport, object, this.#writeOptions(account, collection)));
     const change: StoreChange = outcome.status === 'deleted' ? { removals: [hrefKey(object.url)] } : { upserts: [outcome.current] };
     await this.#applyWrite(account, collection, change);
+    if (outcome.status === 'deleted') await this.#keepChange(collection, object, undefined);
     return outcome;
+  }
+
+  /**
+   * The change just made, when `undo` can take it back (R-UX-8): of one
+   * resource, read back since, into which nobody else's change was merged, and
+   * of which the server has told nobody. To be read when the write ends; the
+   * next one replaces it.
+   */
+  get lastChange(): UndoableChange | undefined {
+    return this.#lastChange;
+  }
+
+  async #keepChange(collection: string, before: StoredObject | undefined, written: Written | undefined): Promise<void> {
+    if (written?.status === 'stale') return;
+    const after = written?.object;
+    if (before !== undefined && before.etag === after?.etag) return;
+    const invites = [before, after].some((object) => object !== undefined && /^ATTENDEE[;:]/imu.test(object.text));
+    if (invites && (await this.schedules()) !== false) return;
+    this.#lastChange = { collection, before, after };
+  }
+
+  /**
+   * Takes back a change made here (R-UX-8): what it replaced, or deleted, is
+   * written as a new revision, and what it created is deleted; unless
+   * someone has changed it since, in which case nothing is written.
+   *
+   * @throws DavError when the server refuses or cannot be reached: it can then be asked again
+   */
+  async undo({ collection, before, after }: UndoableChange): Promise<'undone' | 'changed'> {
+    const account = this.#signedInAccount();
+    const { transport } = account;
+    const options = this.#writeOptions(account, collection);
+    try {
+      if (before === undefined) {
+        if (after === undefined) return 'undone';
+        await this.#writing(account, () => deleteObject(transport, after, { signal: options.signal }));
+        await this.#applyWrite(account, collection, { removals: [hrefKey(after.url)] });
+        return 'undone';
+      }
+      const type = this.#addressBook(collection) === undefined ? 'icalendar' : 'vcard';
+      const text = type === 'vcard' ? this.#cardPutBack(before.text) : serialise(putBack(parseComponent(before.text), after && parseComponent(after.text), this.#eventWrite()));
+      const written = await this.#writing(account, () => (after === undefined ? recreateObject(transport, before.url, type, text, options) : updateObject(transport, after, type, text, options)));
+      await this.#stored(account, collection, written, after ?? before);
+      return 'undone';
+    } catch (error) {
+      if (!(error instanceof DavError) || error.kind !== 'precondition-failed') throw error;
+      void this.refresh();
+      return 'changed';
+    }
+  }
+
+  /** A card that is only ever deleted here, such as a vCard 2.1, goes back as it was. */
+  #cardPutBack(text: string): string {
+    const read = editableCard(text);
+    // Read from XML, its lines have lost their carriage returns.
+    return typeof read === 'string' ? text.replace(/\r\n|\r|\n/gu, '\r\n') : serialise(stamp(read.card, this.#stamp()));
   }
 
   /**
@@ -1339,7 +1418,9 @@ export class Session {
    */
   async saveEvent(collection: string, edit: EventEdit): Promise<EventSaveOutcome> {
     const account = this.#signedInAccount();
-    return this.#storedEvent(account, collection, edit, await this.#writing(account, () => saveEventOnServer(account.transport, edit, this.#eventWrite(), this.#writeOptions(account, collection))));
+    const outcome = await this.#storedEvent(account, collection, edit, await this.#writing(account, () => saveEventOnServer(account.transport, edit, this.#eventWrite(), this.#writeOptions(account, collection))));
+    if (outcome.status === 'saved' && outcome.created === undefined && !outcome.merged) await this.#keepChange(collection, edit.theirs ?? edit.base, outcome.written);
+    return outcome;
   }
 
   /** Re-creates an event deleted elsewhere while it was edited, with the edit (R-UX-5). */
@@ -1376,6 +1457,7 @@ export class Session {
     const options = { ...this.#writeOptions(account, collection), copyOf, id: uid };
     const result = await this.#writing(account, () => createEventOnServer(account.transport, calendar.url, draft, this.#eventWrite(), options));
     await this.#stored(account, collection, result, undefined);
+    await this.#keepChange(collection, undefined, result);
     return hrefKey(writtenUrl(result));
   }
 
@@ -1393,6 +1475,7 @@ export class Session {
     );
     if (outcome.status === 'saved') await this.#stored(account, collection, outcome.written, object);
     else await this.#applyWrite(account, collection, outcome.status === 'deleted' ? { removals: [hrefKey(object.url)] } : { upserts: [outcome.current] });
+    if (outcome.status !== 'changed') await this.#keepChange(collection, object, outcome.status === 'saved' ? outcome.written : undefined);
     return outcome;
   }
 
@@ -1629,6 +1712,7 @@ export class Session {
 
   /** Runs a write; a 401 asks for the password again, as during a refresh (R-SIGN-10). */
   async #writing<T>(account: Account, task: () => Promise<T>): Promise<T> {
+    this.#lastChange = undefined;
     try {
       return await task();
     } catch (error) {
@@ -2164,6 +2248,7 @@ export class Session {
   #endAccount(): void {
     const account = this.#account;
     this.#account = undefined;
+    this.#lastChange = undefined;
     if (account !== undefined) {
       account.ended.abort();
       account.stopListening();

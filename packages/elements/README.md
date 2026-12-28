@@ -233,6 +233,10 @@ Give `nm-calendar`, `nm-contacts` and `nm-contact-list` a height: their content 
 - **Allow what they need** in its [content security policy](https://www.w3.org/TR/CSP3/): `script-src` and `style-src` need no `'unsafe-inline'`; `connect-src` the DAV server; `img-src data: blob:` for the photos of contacts; under `require-trusted-types-for 'script'`, `trusted-types lit-html nymphmist-xml`.
 - **Run in a recent browser**: Firefox 153 or Chromium 144, or later ([ADR 0006](../../docs/decisions/0006-browser-support-policy.md)).
 
+## Undo
+
+`nm-calendar` and `nm-contacts` offer to take back the last change, beside the message that reports it, and by Ctrl+Z or Cmd+Z while the focus is in the element, outside its fields (R-UX-8). They leave the keys alone when there is nothing to take back.
+
 ## Printing
 
 `nm-calendar` prints its title and its view, or the event that is open; `nm-contacts` prints the contact shown. A page that prints more than one of them, or its own menus with them, says in its `@media print` what to leave out.
