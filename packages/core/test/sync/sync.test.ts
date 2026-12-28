@@ -190,6 +190,8 @@ describe('sync-collection (3.4 steps 1, 2 and 4)', () => {
 
   it.each([
     [401, 'unauthorized'],
+    [408, 'unexpected-status'],
+    [429, 'unexpected-status'],
     [500, 'server-error'],
   ])('reports a %i as an error, not as a forgotten token', async (code, kind) => {
     const store = new MemoryStore();
@@ -348,6 +350,51 @@ describe('refresh (R-PROTO-22)', () => {
     const result = await refresh(dav, store, [new URL('https://dav.example.org/dav/alice/')]);
     expect(result.forgotten).toEqual(['https://dav.example.org/dav/alice/old']);
     expect(await store.collections()).toEqual(['https://dav.example.org/dav/other/kept']);
+  });
+
+  const BOOKS = ['a', 'b', 'c'];
+  /** Three address books, some of which answer something else than their content. */
+  const books = (answers: Readonly<Record<string, () => Response | Promise<Response>>>) =>
+    transport({
+      'PROPFIND /dav/alice/': () => ms(BOOKS.map((name) => ok(`/dav/alice/${name}/`, '<d:resourcetype><d:collection/><card:addressbook/></d:resourcetype><cs:getctag>1</cs:getctag>')).join('')),
+      ...Object.fromEntries(BOOKS.map((name) => [`PROPFIND /dav/alice/${name}/`, answers[name] ?? (() => ms(''))])),
+    });
+  const HOME = [new URL('https://dav.example.org/dav/alice/')];
+
+  it('goes on with the others when one collection fails, and says which', async () => {
+    const { dav } = books({ a: () => new Response('', { status: 500 }) });
+    const store = new MemoryStore();
+    const result = await refresh(dav, store, HOME);
+    expect(result.results.map((r) => r.collection)).toEqual(['https://dav.example.org/dav/alice/b', 'https://dav.example.org/dav/alice/c']);
+    expect(result.failures).toMatchObject([{ collection: 'https://dav.example.org/dav/alice/a', error: { kind: 'server-error', status: 500 } }]);
+    expect(await store.state('https://dav.example.org/dav/alice/a')).toBeUndefined();
+  });
+
+  it.each([
+    ['refuses the credentials', () => new Response('', { status: 401 }), 'unauthorized'],
+    [
+      'cannot be reached',
+      () => {
+        throw new TypeError('Failed to fetch');
+      },
+      'network',
+    ],
+  ] as const)('stops at once when the server %s', async (_what, answer, kind) => {
+    const { dav, requests } = books({ a: answer });
+    await expect(refresh(dav, new MemoryStore(), HOME)).rejects.toMatchObject({ kind });
+    expect(requests.some(({ url }) => url.endsWith('/b/'))).toBe(false);
+  });
+
+  it('stops when the server lets a second collection time out', async () => {
+    const never = () => new Promise<Response>(() => undefined);
+    const fake = routes({
+      'PROPFIND /dav/alice/': () => ms(BOOKS.map((name) => ok(`/dav/alice/${name}/`, '<d:resourcetype><d:collection/><card:addressbook/></d:resourcetype>')).join('')),
+      'PROPFIND /dav/alice/a/': (_request, signal) => Promise.race([never(), untilAborted(signal)]),
+      'PROPFIND /dav/alice/b/': (_request, signal) => Promise.race([never(), untilAborted(signal)]),
+    });
+    const dav = new DavTransport({ base: BASE, fetch: fake.fetch, xml: nodeXmlParser, diagnoseCors: false, timeoutMs: 20 });
+    await expect(refresh(dav, new MemoryStore(), HOME)).rejects.toMatchObject({ kind: 'timeout' });
+    expect(fake.requests.map(({ url }) => new URL(url).pathname)).toEqual(['/dav/alice/', '/dav/alice/a/', '/dav/alice/b/']);
   });
 
   it('synchronises only the collections the filter accepts', async () => {

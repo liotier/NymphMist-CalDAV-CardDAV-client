@@ -80,6 +80,8 @@ A browser reports a CORS refusal, a TLS failure, a DNS failure and a refused con
 | `limits.importMegabytes` | no | The size of the largest file that can be imported (R-DATA-46), in millions of bytes, a whole number from 1; absent or `null`: 50 |
 | `limits.importItems` | no | The largest number of events or contacts in such a file, a whole number from 1; absent or `null`: 20,000 |
 
+The page itself must be served over HTTPS, or from a loopback host: elsewhere the browser does not count it as a [secure context](https://www.w3.org/TR/secure-contexts/), and withholds what the application needs of it ([Web Locks](https://www.w3.org/TR/web-locks/), `crypto.randomUUID()`), and a password typed into it could be read on the way (R-SEC-23). The check of the configuration says so, naming the address, before anything else can fail in a less intelligible manner.
+
 The validator is written by hand rather than generated from a JSON Schema. A schema validator either compiles the schema at run time with `new Function`, which R-SEC-4 forbids ([Ajv security considerations](https://ajv.js.org/security.html)), or needs a build step and still ships a runtime part ([Ajv standalone code](https://github.com/ajv-validator/ajv/blob/master/docs/standalone.md)); for a dozen settings, hand-written checks cost less, add no dependency (R-SEC-50), and report each problem through the message catalogue (R-UX-20). (Changed in M2: the first version of this section called for a JSON Schema.)
 
 - **R-SIGN-20** The configuration never contains credentials or any other secret; a URL carrying a user name or a password is refused. `null` defaults mean "derive from the browser".

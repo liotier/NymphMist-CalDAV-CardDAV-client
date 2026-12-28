@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import type { Session, SignedIn } from '@nymphmist/core';
+import { hrefKey, isShown, type Session, type SignedIn } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { displayFormats, displayZone } from './calendar-format.js';
+import { collectionName } from './collection-format.js';
 import { controlStyles } from './control-styles.js';
 import { diagnose, technicalDetail } from './diagnosis.js';
 import { icon } from './icons.js';
@@ -174,7 +175,7 @@ export class NmSyncStatus extends LitElement {
     if (state?.status !== 'signed-in') {
       return nothing;
     }
-    const { running, error, lastSuccess } = state.sync;
+    const { running, error, lastSuccess, failed } = state.sync;
     // Some systems say "offline" of a computer that is not: a refresh that works is worth more.
     const offline = this.offlineSince !== undefined && !(lastSuccess !== undefined && lastSuccess.getTime() > this.offlineSince);
     const asOf = lastSuccess === undefined ? nothing : html`<p class="as-of">${t.format('sync.as-of', { time: this.#timeText(lastSuccess, state, t) })}</p>`;
@@ -188,7 +189,12 @@ export class NmSyncStatus extends LitElement {
         </div>`
       : failure === undefined
         ? nothing
-        : html`<div class="failure">
+        : failed.length > 0 && state.collections.some((collection) => isShown(state.shown, collection) && !failed.includes(hrefKey(collection.url)))
+          ? html`<div class="failure">
+            <p>${t.format('sync.failed.some', { names: this.#names(failed, state, t) })}</p>
+            <p>${t.format('diagnosis.other.advice')}</p>
+          </div>`
+          : html`<div class="failure">
             <p>${t.format('sync.failed')}</p>
             <p>${t.format(diagnose(failure).message)}</p>
             <p>${t.format(diagnose(failure).advice)}</p>
@@ -212,6 +218,12 @@ export class NmSyncStatus extends LitElement {
             </ul>
           </details>`}</div>
     `;
+  }
+
+  /** The names of collections, as a list. */
+  #names(keys: readonly string[], state: SignedIn, t: Messages): string {
+    const names = state.collections.filter(({ url }) => keys.includes(hrefKey(url))).map(collectionName);
+    return displayFormats(state.calendarPreferences, t, this.locale).list(names);
   }
 
   /** The time of today, or the day too. */

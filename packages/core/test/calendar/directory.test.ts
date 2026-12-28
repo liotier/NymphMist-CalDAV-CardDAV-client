@@ -175,6 +175,9 @@ describe('changes', () => {
     expect(summaries()).toEqual(['a2', 'b']);
     const key = week(events)[0]?.resource ?? '';
     expect(events.replace(WORK, new Map([[key, at(`${WORK}a.ics`, 'unread', '"2"')]]))).toBe(false);
+    // Nothing says that an object of unknown ETag is the same.
+    for (const summary of ['a3', 'a4']) expect(events.replace(WORK, new Map([[key, at(`${WORK}a.ics`, summary, '')]]))).toBe(true);
+    expect(summaries()).toEqual(['a4', 'b']);
     expect(events.replace(WORK, new Map())).toBe(true);
     expect(summaries()).toEqual(['b']);
     expect(events.drop(HOME)).toBe(true);

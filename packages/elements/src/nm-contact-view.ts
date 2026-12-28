@@ -13,6 +13,7 @@ import {
   type Session,
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from 'lit';
+import { displayLocale } from './calendar-format.js';
 import { collectionName, safeColor } from './collection-format.js';
 import { themeStyles } from './control-styles.js';
 import {
@@ -77,6 +78,7 @@ export class NmContactView extends LitElement {
     session: { attribute: false },
     messages: { attribute: false },
     mapLinks: { attribute: false },
+    locale: {},
     contact: {},
     loaded: { state: true },
   };
@@ -156,6 +158,8 @@ export class NmContactView extends LitElement {
   declare messages: Messages | undefined;
   /** Where map links lead; none when undefined. */
   declare mapLinks: MapLinks | undefined;
+  /** The region whose habits dates follow; the browser's by default. */
+  declare locale: string | undefined;
   /** The `id` of the contact shown. */
   declare contact: string | undefined;
   declare loaded: Loaded;
@@ -385,7 +389,7 @@ export class NmContactView extends LitElement {
       case 'related':
         return this.#link(safeLinkUrl(field.text, WEB), field.text);
       case 'date':
-        return field.date === undefined ? field.text : formatPartialDate(field.date, t.locale);
+        return field.date === undefined ? field.text : formatPartialDate(field.date, displayLocale(t.locale, this.locale ?? navigator.language));
       case 'note':
         return html`<p class="note">${field.text}</p>`;
       case 'binary':

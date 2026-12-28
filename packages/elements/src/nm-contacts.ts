@@ -60,6 +60,7 @@ export class NmContacts extends LitElement {
     session: { attribute: false },
     messages: { attribute: false },
     mapLinks: { attribute: false },
+    locale: {},
     search: { state: true },
     group: { state: true },
     selected: { state: true },
@@ -191,6 +192,8 @@ export class NmContacts extends LitElement {
   declare messages: Messages | undefined;
   /** Where map links lead; none when undefined. */
   declare mapLinks: MapLinks | undefined;
+  /** The region whose habits dates follow; the browser's by default. */
+  declare locale: string | undefined;
   declare search: string;
   declare group: string | undefined;
   declare selected: string | undefined;
@@ -386,7 +389,7 @@ export class NmContacts extends LitElement {
         : entry === undefined || entry.unreadable
           ? nothing
           : html`<div class="contact-actions">${exported}</div>`}
-      <nm-contact-view .session=${this.session} .messages=${t} .mapLinks=${this.mapLinks} .contact=${this.selected}></nm-contact-view>
+      <nm-contact-view .session=${this.session} .messages=${t} .mapLinks=${this.mapLinks} .locale=${this.locale} .contact=${this.selected}></nm-contact-view>
       ${this.deleting && entry !== undefined ? this.#deleteDialog(t, entry.collection) : nothing}
       ${this.moving !== undefined && entry !== undefined ? this.#moveDialog(t, entry.collection, this.moving) : nothing}
       ${this.grouping !== undefined && entry !== undefined ? this.#groupsDialog(t, this.grouping) : nothing}`;

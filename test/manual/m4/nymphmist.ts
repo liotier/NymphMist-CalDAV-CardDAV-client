@@ -101,7 +101,7 @@ async function createInVersion4(): Promise<void> {
         { property: 'EMAIL', parts: [[email]], ...plain },
       ],
       { now: new Date(), product: productId(VERSION) },
-      { version: '4.0', accept: undefined },
+      { version: '4.0' },
     );
     console.log(`NymphMist: ${given} ${family} created in vCard 4.0.`);
   }

@@ -142,6 +142,16 @@ describe('Session (R-ARCH-3, R-ARCH-5)', () => {
     expect((await s.resume())?.status).toBe('signed-in');
   });
 
+  it('forgets credentials kept for another server, and sends them nowhere (R-SEC-12)', async () => {
+    // The site offered other servers (7.2) until its administrator pinned it to its own.
+    const fake = server();
+    const store = memoryStore({ ...ALICE, server: 'https://elsewhere.example/dav/alice/' } as Credentials);
+    const { session: s } = session(fake.fetch, store);
+    expect(await s.resume()).toBeUndefined();
+    expect(store.value).toBeUndefined();
+    expect(fake.requests).toEqual([]);
+  });
+
   it('does nothing on resume when no credentials are stored', async () => {
     const fake = server();
     const { session: s, states } = session(fake.fetch, memoryStore());

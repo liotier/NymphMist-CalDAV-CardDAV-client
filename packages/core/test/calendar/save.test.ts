@@ -215,7 +215,7 @@ describe('an occurrence and those that follow, in two objects (R-DATA-25)', () =
   it('are written before the series is shortened', async () => {
     const { transport, base, requests, starts } = setup();
     expect(await saveEvent(transport, review(base), write)).toMatchObject({ status: 'saved', written: { status: 'stored' }, created: { status: 'stored', object: { url: `https://dav.example.org${TAIL}` } } });
-    expect(requests()).toEqual(['GET event.ics', 'PUT second-half.ics', 'GET second-half.ics', 'PUT event.ics', 'GET event.ics']);
+    expect(requests()).toEqual(['REPORT ', 'PUT second-half.ics', 'GET second-half.ics', 'PUT event.ics', 'GET event.ics']);
     expect(starts()).toEqual(SPLIT);
   });
 
@@ -348,13 +348,13 @@ describe('an occurrence and those that follow, in two objects (R-DATA-25)', () =
 });
 
 describe('creating, deleting and moving', () => {
-  it('creates under a fresh name (R-PROTO-30), as a copy or not', async () => {
+  it('creates under a name of its own (R-PROTO-30), as a copy or not', async () => {
     const { transport, base, server, starts } = setup();
     const draft = openDraft(parseComponent(DAILY), { ...following, scope: 'this' }, write);
     if (draft === undefined) throw new Error('No draft');
-    const written = await createEvent(transport, `https://dav.example.org${CALENDAR}`, { ...draft, summary: 'Copy' }, write, { uid: 'copy', name: () => 'fresh', copyOf: { object: base, target: { ...following, scope: 'this' } } });
-    expect(written).toMatchObject({ status: 'stored', object: { url: `https://dav.example.org${CALENDAR}fresh.ics` } });
-    expect(server.objects.get(`${CALENDAR}fresh.ics`)?.text).toContain('UID:copy');
+    const written = await createEvent(transport, `https://dav.example.org${CALENDAR}`, { ...draft, summary: 'Copy' }, write, { id: 'copy', copyOf: { object: base, target: { ...following, scope: 'this' } } });
+    expect(written).toMatchObject({ status: 'stored', object: { url: `https://dav.example.org${CALENDAR}copy.ics` } });
+    expect(server.objects.get(`${CALENDAR}copy.ics`)?.text).toContain('UID:copy');
     expect(starts()).toContain('8 Copy');
   });
 
@@ -376,9 +376,28 @@ describe('creating, deleting and moving', () => {
     const theirs = DAILY.replace('Stand-up', 'Theirs');
     server.put(PATH, theirs);
     for (const target of [all, following, { ...following, scope: 'this' } as const]) {
-      expect(await deleteFromServer(transport, base, target, write)).toMatchObject({ status: 'changed', current: { text: theirs } });
+      expect(await deleteFromServer(transport, base, target, write)).toMatchObject({ status: 'changed', current: { text: expect.stringContaining('SUMMARY:Theirs') as string } });
     }
     expect(starts()).toHaveLength(6);
+  });
+
+  it('created again after an answer that was lost, is written over what the first attempt left (R-PROTO-30)', async () => {
+    const { transport, base, server, starts, requests } = setup();
+    const draft = openDraft(parseComponent(DAILY), { ...following, scope: 'this' }, write);
+    if (draft === undefined) throw new Error('No draft');
+    const options = { id: 'copy', copyOf: { object: base, target: { ...following, scope: 'this' } as const } };
+    const collection = `https://dav.example.org${CALENDAR}`;
+    let lost = false;
+    server.before = (request) => {
+      if (lost || !isPut(request, `${CALENDAR}copy.ics`)) return undefined;
+      lost = true;
+      server.put(`${CALENDAR}copy.ics`, request.body ?? '');
+      return new Response(null, { status: 504 });
+    };
+    await expect(createEvent(transport, collection, { ...draft, summary: 'Copy' }, write, options)).rejects.toMatchObject({ status: 504 });
+    expect(await createEvent(transport, collection, { ...draft, summary: 'Copy, amended' }, write, options)).toMatchObject({ status: 'stored' });
+    expect(starts().filter((start) => start.includes('Copy'))).toEqual(['8 Copy, amended']);
+    expect(requests()).toEqual(['PUT copy.ics', 'PUT copy.ics', 'REPORT ', 'PUT copy.ics', 'GET copy.ics']);
   });
 
   it('asks the server not to answer the organiser, only when told so (R-PROTO-38)', async () => {

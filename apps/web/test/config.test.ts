@@ -194,6 +194,25 @@ describe('parseConfig (7.6)', () => {
     const result = parseConfig({ ...MINIMAL, dav: { mode: 'pinned', base: 'http://localhost:5232/' } }, LOCATION);
     expect(result.ok).toBe(true);
   });
+
+  it.each([
+    ['pinned mode', MINIMAL.dav],
+    ['open mode', { mode: 'open', servers: 'any' }],
+  ])('refuses to start from a page served over plain http, in %s, and says so of the page (R-SEC-23)', (_name, dav) => {
+    const at = (page: string) => parseConfig({ ...MINIMAL, dav }, new URL('config.json', page));
+    expect(at('http://192.0.2.7:8080/')).toEqual({ ok: false, problems: [{ path: 'http://192.0.2.7:8080', code: 'insecure' }] });
+    // The browser trusts the way to its own machine.
+    expect(at('http://localhost:8080/').ok).toBe(true);
+    expect(at('http://127.0.0.1:8080/').ok).toBe(true);
+  });
+
+  it('says so too of a base elsewhere that is not served over https', () => {
+    const result = parseConfig({ ...MINIMAL, dav: { mode: 'pinned', base: 'http://dav.example/' } }, new URL('http://192.0.2.7:8080/config.json'));
+    expect(!result.ok && result.problems).toEqual([
+      { path: 'http://192.0.2.7:8080', code: 'insecure' },
+      { path: 'dav.base', code: 'insecure' },
+    ]);
+  });
 });
 
 describe('loadConfig', () => {

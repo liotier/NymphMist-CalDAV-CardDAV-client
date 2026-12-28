@@ -14,7 +14,7 @@ import { tzidsOf } from '../calendar/edit.js';
 import { notifiedOf } from '../calendar/scheduling.js';
 import { readEvents, type EventVersion } from '../calendar/series.js';
 import { formatTime } from '../calendar/values.js';
-import { ZoneNames } from '../calendar/zones.js';
+import { ZoneNames, zoneName } from '../calendar/zones.js';
 import { parseComponent, sameName, serialise, type Component, type Property } from '../model/content-line.js';
 import { component, findProperties, firstProperty, insertChild, parameterValues, property } from '../model/edit.js';
 import { decodeText, encodeText } from '../model/text.js';
@@ -109,7 +109,7 @@ class MadeDefinitions {
 function definitionsFor(events: readonly Found[], made: MadeDefinitions): Component[] {
   const start = Math.min(...events.flatMap(({ event }) => readStart(event)?.wall ?? []));
   return [...new Set(events.flatMap(({ event }) => [...tzidsOf(event)]))].flatMap(
-    (tzid) => events.flatMap(({ zones }) => zones).find((zone) => firstProperty(zone, 'TZID')?.value.trim() === tzid.trim()) ?? made.find(tzid, start) ?? [],
+    (tzid) => events.flatMap(({ zones }) => zones).find((zone) => zoneName(zone) === tzid.trim()) ?? made.find(tzid, start) ?? [],
   );
 }
 

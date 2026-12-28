@@ -51,6 +51,8 @@ export interface DavServer {
   readonly name: 'radicale' | 'baikal';
   /** nginx, serving the application and the DAV server under /dav/. */
   readonly origin: string;
+  /** The same behind another nginx, which compresses every answer and then weakens the entity tag of its header (3.8). */
+  readonly compressed: string;
   /** Where the well-known paths lead, through nginx (RFC 6764). */
   readonly contextPath: string;
   /** The same context on the DAV server itself, bypassing nginx (for controls). */
@@ -294,6 +296,7 @@ export async function findNginx(): Promise<string> {
 
 interface NginxSite {
   readonly port: number;
+  readonly compressedPort: number;
   readonly upstreamName: string;
   readonly upstreamPort: number;
   /** Server-context file that maps /dav/ and the well-known paths. */
@@ -323,6 +326,21 @@ function nginxConfig(directory: string, sites: readonly NginxSite[], corsPort: n
         index index.html;
         include ${quote(join(DEPLOY, 'nymphmist-headers.conf'))};
         include ${quote(site.davSnippet)};
+    }
+
+    # An outer proxy that compresses all that it serves. Radicale would
+    # compress by itself, and leave its entity tag strong, if it were asked to.
+    server {
+        listen 127.0.0.1:${String(site.compressedPort)};
+        server_name localhost;
+        gzip on;
+        gzip_types *;
+        gzip_min_length 0;
+        gzip_proxied any;
+        location / {
+            proxy_pass       http://127.0.0.1:${String(site.port)};
+            proxy_set_header Accept-Encoding "";
+        }
     }`,
     )
     .join('\n');
@@ -468,11 +486,11 @@ export async function startStack(): Promise<Stack> {
   try {
     const credentials: Credentials[] = USERS.map((user) => ({ user, password: randomBytes(18).toString('base64url') }));
     const sites: NginxSite[] = [];
-    const pending: Omit<DavServer, 'origin'>[] = [];
+    const pending: Omit<DavServer, 'origin' | 'compressed'>[] = [];
 
     const radicale = await startRadicale(directory, credentials);
     services.push(radicale.service);
-    sites.push({ port: await freePort(), upstreamName: 'nymphmist_dav', upstreamPort: radicale.port, davSnippet: join(DEPLOY, 'nymphmist-dav.conf') });
+    sites.push({ port: await freePort(), compressedPort: await freePort(), upstreamName: 'nymphmist_dav', upstreamPort: radicale.port, davSnippet: join(DEPLOY, 'nymphmist-dav.conf') });
     pending.push({
       name: 'radicale',
       contextPath: '/dav/',
@@ -485,7 +503,7 @@ export async function startStack(): Promise<Stack> {
     if (missing === undefined) {
       const baikal = await startBaikal(directory, credentials);
       services.push(baikal.service);
-      sites.push({ port: await freePort(), upstreamName: 'nymphmist_baikal', upstreamPort: baikal.port, davSnippet: join(BAIKAL_FILES, 'nginx-dav.conf') });
+      sites.push({ port: await freePort(), compressedPort: await freePort(), upstreamName: 'nymphmist_baikal', upstreamPort: baikal.port, davSnippet: join(BAIKAL_FILES, 'nginx-dav.conf') });
       pending.push({
         name: 'baikal',
         contextPath: '/dav/dav.php/',
@@ -505,7 +523,11 @@ export async function startStack(): Promise<Stack> {
 
     const corsPort = await freePort();
     services.push(await startNginx(directory, sites, corsPort));
-    const servers: DavServer[] = pending.map((server, index) => ({ ...server, origin: `http://127.0.0.1:${String(sites[index]?.port)}` }));
+    const servers: DavServer[] = pending.map((server, index) => ({
+      ...server,
+      origin: `http://127.0.0.1:${String(sites[index]?.port)}`,
+      compressed: `http://127.0.0.1:${String(sites[index]?.compressedPort)}`,
+    }));
 
     let caddy: CaddyFront | undefined;
     const caddyExecutable = await findCaddy();

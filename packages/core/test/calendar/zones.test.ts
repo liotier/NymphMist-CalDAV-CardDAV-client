@@ -121,6 +121,13 @@ describe('zones an object defines', () => {
     expect(custom.find('Another')).toBeUndefined();
   });
 
+  it('are found by name, whether its commas were escaped or not', () => {
+    for (const name of ['Brussels, Paris', 'Brussels\\, Paris']) {
+      const zones = new ObjectZones(names, zoneObject(name, ['STANDARD', '16010101T000000', '+0545', '+0545']));
+      expect(zones.find('Brussels, Paris')?.toInstant(wall('20270701T120000'))).toBe(instant('2027-07-01T06:15:00Z'));
+    }
+  });
+
   it('keep the offset of the last observance once its rule has ended, and that before the first', () => {
     const zones = new ObjectZones(
       names,

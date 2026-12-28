@@ -28,7 +28,7 @@ import {
   productId,
   saveContact,
   serialise,
-  vcardAccept,
+  vcardVersion,
   type CollectionInfo,
   type Component,
   type DraftItem,
@@ -124,7 +124,7 @@ describe.each(servers.map((server) => [server.name, server] as const))('the corp
     fetch: recording,
     xml: nodeXmlParser,
   });
-  let read: { readonly accept: string | undefined };
+  let read: { readonly vcard: '4.0' | undefined };
 
   beforeAll(async () => {
     await seedAccount(
@@ -135,7 +135,7 @@ describe.each(servers.map((server) => [server.name, server] as const))('the corp
       (c) => hrefKey(c.url) === hrefKey(book),
     );
     if (info === undefined) throw new Error('The scratch address book is not listed.');
-    read = { accept: vcardAccept(info) };
+    read = { vcard: vcardVersion(info) };
   });
 
   afterAll(async () => {

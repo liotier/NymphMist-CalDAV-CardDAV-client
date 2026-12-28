@@ -8,7 +8,7 @@
 
 import { DavError } from './errors.js';
 import { hrefKey, sameResource } from './href.js';
-import type { MultiStatusResponse } from './multistatus.js';
+import type { MultiStatus, MultiStatusResponse } from './multistatus.js';
 import type { DavTransport } from './transport.js';
 import { attributeOf, childElements, childNamed, childrenNamed, clark, isElement, nameOf, NS, textOf, type XmlName, type XmlNodeLike } from './xml.js';
 
@@ -118,11 +118,6 @@ export interface CollectionInfo {
  */
 export function vcardVersion(collection: Pick<CollectionInfo, 'addressData'>): '4.0' | undefined {
   return collection.addressData.some((type) => type.contentType.toLowerCase() === 'text/vcard' && type.version === '4.0') ? '4.0' : undefined;
-}
-
-/** The `Accept` header that asks for the version of {@link vcardVersion}, if any. */
-export function vcardAccept(collection: Pick<CollectionInfo, 'addressData'>): string | undefined {
-  return vcardVersion(collection) === undefined ? undefined : 'text/vcard; version=4.0';
 }
 
 export interface Discovery {
@@ -261,8 +256,19 @@ async function askPrincipal(
  */
 export async function listCollections(transport: DavTransport, homes: readonly URL[], signal?: AbortSignal): Promise<CollectionInfo[]> {
   const collections = new Map<string, CollectionInfo>();
+  let missing: DavError | undefined;
+  let found = false;
   for (const home of uniqueUrls(homes)) {
-    const status = await transport.propfind(home, '1', COLLECTION_PROPERTIES, withSignal(signal));
+    let status: MultiStatus;
+    try {
+      status = await transport.propfind(home, '1', COLLECTION_PROPERTIES, withSignal(signal));
+      found = true;
+    } catch (error) {
+      // A home that is not there holds nothing: an account may have one of the two services.
+      if (!(error instanceof DavError) || error.kind !== 'not-found') throw error;
+      missing ??= error;
+      continue;
+    }
     for (const response of status.responses) {
       // The home itself is listed too; it is kept only if it is a calendar
       // or an address book, as when a collection URL is typed (7.2).
@@ -275,6 +281,7 @@ export async function listCollections(transport: DavTransport, homes: readonly U
       }
     }
   }
+  if (missing !== undefined && !found) throw missing;
   return [...collections.values()];
 }
 

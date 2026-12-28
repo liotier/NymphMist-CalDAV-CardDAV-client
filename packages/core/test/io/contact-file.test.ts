@@ -125,6 +125,16 @@ describe('the details of vCard 2.1', () => {
     expect(written(convert('NOTE;ENCODING=QUOTED-PRINTABLE:1+1=2, naïve 🙂'), 'NOTE')).toEqual(['NOTE:1+1=2\\, naïve 🙂']);
   });
 
+  it('leaves no line break in an address, where one would cut the line written (R-DATA-11)', () => {
+    const lines = ['URL;ENCODING=QUOTED-PRINTABLE:http://example.com/=0D=0ANOTE:not a note', 'PHOTO;VALUE=URL;ENCODING=QUOTED-PRINTABLE:http://example.com/a=0Ab.png', 'UID;ENCODING=QUOTED-PRINTABLE:urn:uuid:1=0A2'];
+    for (const text of [convert(...lines), convert4(...lines)]) {
+      expect(written(text, 'URL')).toEqual(['URL:http://example.com/NOTE:notanote']);
+      expect(written(text, 'NOTE')).toEqual([]);
+      expect(contact(text).photos).toEqual([{ kind: 'external', uri: 'http://example.com/ab.png' }]);
+    }
+    expect(written(convert4(...lines), 'UID')).toEqual(['UID:urn:uuid:12']);
+  });
+
   it('escapes what 2.1 leaves as it is', () => {
     expect(written(convert('NOTE:a, b; c\\d'), 'NOTE')).toEqual(['NOTE:a\\, b\\; c\\\\d']);
     expect(written(convert('ORG:R\\;D;Sales, too'), 'ORG')).toEqual(['ORG:R\\;D;Sales\\, too']);

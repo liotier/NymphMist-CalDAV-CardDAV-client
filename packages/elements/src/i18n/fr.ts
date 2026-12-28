@@ -368,6 +368,7 @@ one {{Exporté dans {$file}, sans {$count} élément illisible.}}
   'sync.refresh': 'Actualiser',
   'sync.progress': 'Actualisation…',
   'sync.failed': 'La dernière actualisation a échoué.',
+  'sync.failed.some': 'Non actualisé\u00A0: {$names}. Le reste est à jour.',
   'sync.offline': 'Ce navigateur est hors ligne.',
   'sync.offline.advice': "Vous pouvez lire ce qu'il conserve. Rien ne peut être enregistré avant le retour de la connexion.",
   'sync.as-of': 'Ce que vous voyez date de {$time}.',

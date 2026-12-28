@@ -145,6 +145,9 @@ function split21(value: string): string[] {
 
 const plain = (value: string): string => split21(value).join(';');
 
+/** A URI, in which no white space is allowed: quoted-printable may hide a line break in one, which would cut the line written. */
+const uri = (value: string): string => plain(value).replaceAll(/\s+/gu, '');
+
 /** The types that vCard 4.0 knows (RFC 6350 sections 5.6 and 6.4.1); the others are of the age of modems. */
 const TYPES_4: ReadonlySet<string> = new Set(['HOME', 'WORK', 'TEXT', 'VOICE', 'FAX', 'CELL', 'VIDEO', 'PAGER', 'TEXTPHONE']);
 const TEXTS: ReadonlySet<string> = new Set(['FN', 'TITLE', 'ROLE', 'NOTE', 'EMAIL', 'TEL', 'TZ']);
@@ -218,12 +221,13 @@ export function convert21(lines: readonly string[], version: '3.0' | '4.0'): Con
         add(line, name, v4 ? `geo:${latitude},${longitude}` : `${latitude};${longitude}`, []);
       }
     } else if (name === 'URL') {
-      add(line, name, plain(value).trim());
+      add(line, name, uri(value));
     } else if (name === 'PHOTO' || name === 'LOGO' || name === 'SOUND' || name === 'KEY') {
       addBinary(line, v4, children);
     } else if (name === 'UID') {
       const uid = plain(value).trim();
-      add(line, name, v4 && /^urn:/iu.test(uid) ? uid : encodeText(uid), v4 && !/^urn:/iu.test(uid) ? [{ name: 'VALUE', values: ['text'] }] : []);
+      const urn = v4 && /^urn:/iu.test(uid);
+      add(line, name, urn ? uri(uid) : encodeText(uid), v4 && !urn ? [{ name: 'VALUE', values: ['text'] }] : []);
     } else if (name === ANDROID) {
       const [kind = '', first = '', type = ''] = value.split(';');
       const text = first.trim();
@@ -252,7 +256,7 @@ function addBinary(line: Line21, v4: boolean, children: Property[]): void {
   const group = line.group === undefined ? {} : { group: line.group };
   if (!binary) {
     if (valueType !== 'URL' && valueType !== 'URI') return;
-    children.push(property(name, line.value.trim(), { ...group, parameters: v4 ? [] : [{ name: 'VALUE', values: ['uri'] }] }));
+    children.push(property(name, uri(line.value), { ...group, parameters: v4 ? [] : [{ name: 'VALUE', values: ['uri'] }] }));
     return;
   }
   const data = cleanBase64(line.value);

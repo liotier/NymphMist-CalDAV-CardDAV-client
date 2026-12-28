@@ -363,6 +363,7 @@ one {{Exportado a {$file}, sin {$count} elemento que no se puede leer.}}
   'sync.refresh': 'Actualizar',
   'sync.progress': 'Actualizando…',
   'sync.failed': 'La última actualización ha fallado.',
+  'sync.failed.some': 'Sin actualizar: {$names}. Lo demás está al día.',
   'sync.offline': 'Este navegador no tiene conexión.',
   'sync.offline.advice': 'Puede leer lo que guarda. Los cambios no se pueden guardar hasta que vuelva la conexión.',
   'sync.as-of': 'Última actualización correcta: {$time}.',

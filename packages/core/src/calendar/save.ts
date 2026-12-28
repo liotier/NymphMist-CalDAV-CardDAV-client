@@ -13,15 +13,18 @@
  */
 
 import { DavError } from '../dav/errors.js';
-import { createObject, deleteObject, EXTENSIONS, recreateObject, updateObject, type Written, type WriteOptions } from '../dav/objects.js';
+import { deleteObject, EXTENSIONS, recreateObject, updateObject, type Written, type WriteOptions } from '../dav/objects.js';
 import type { DavTransport } from '../dav/transport.js';
 import {
+  createVersion,
   currentObject,
   deleteVersion,
   isPreconditionFailed,
   keepsChanging,
   moveVersion,
+  onVersion,
   recreateVersion,
+  sameText,
   SAVE_ATTEMPTS,
   saveVersion,
   standingChoices,
@@ -164,28 +167,18 @@ function wasRefused(error: DavError): boolean {
   return error.status !== undefined && error.status >= 400 && error.status < 500;
 }
 
-/** Writes the second half at its address, over what a former attempt left there. */
-async function putHalf(transport: DavTransport, url: URL, text: string, options: WriteOptions): Promise<Written> {
-  try {
-    return await recreateObject(transport, url, 'icalendar', text, options);
-  } catch (error) {
-    if (!isPreconditionFailed(error)) throw error;
-  }
-  const former = await currentObject(transport, url.href, options);
-  return former === undefined ? recreateObject(transport, url, 'icalendar', text, options) : updateObject(transport, former, 'icalendar', text, options);
-}
-
 async function saveSplit(transport: DavTransport, edit: EventEdit, write: EventWrite, options: WriteOptions, recreate: boolean): Promise<EventSaveOutcome> {
   const { base, target, splitUid } = edit;
   const { original } = target;
-  const url = new URL(`${encodeURIComponent(splitUid)}${EXTENSIONS.icalendar}`, new URL('.', transport.resolve(base.url)));
+  const calendar = new URL('.', transport.resolve(base.url));
+  const url = new URL(`${encodeURIComponent(splitUid)}${EXTENSIONS.icalendar}`, calendar);
   let created: Written | undefined;
 
   /** Ends without the first half written: the second goes too, or the user is told that it stays. */
   const withdraw = async (): Promise<EventSaveOutcome | undefined> => {
     if (created === undefined) return undefined;
     try {
-      const half = await currentObject(transport, url.href, options);
+      const half = await currentObject(transport, 'icalendar', url.href, options);
       if (half !== undefined) await deleteObject(transport, half, options.signal === undefined ? {} : { signal: options.signal });
       return undefined;
     } catch (error) {
@@ -195,19 +188,18 @@ async function saveSplit(transport: DavTransport, edit: EventEdit, write: EventW
   };
 
   // Read again first: it is cheaper than taking back a half made from an old version.
-  let version = await currentObject(transport, base.url, options);
+  let version = await currentObject(transport, 'icalendar', base.url, options);
   if (version === undefined && !recreate) return { status: 'deleted' };
   for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
     const from = version ?? base;
-    // Not the text: that of a REPORT has lost its carriage returns to the XML parser (XML 1.0, section 2.11), that of a GET has them.
-    const merged = from.etag !== base.etag;
+    const merged = !sameText(from.text, base.text);
     const applied = applyEdit(edit, from, write);
     if (applied.status === 'refused') return (await withdraw()) ?? { ...applied.refusal, theirs: from };
     if (applied.status === 'unchanged' || applied.created === undefined) {
-      return (await withdraw()) ?? { status: 'saved', written: { status: 'stored', object: from }, created: undefined, merged };
+      return (await withdraw()) ?? { status: 'saved', written: { status: 'stored', object: from }, created: undefined, merged: merged && edit.theirs !== undefined };
     }
     if (version?.etag === '') throw new DavError('precondition-failed', 'The server gives no entity tag to write under', { url: base.url, method: 'PUT' });
-    created = await putHalf(transport, url, applied.created, options);
+    created = await createVersion(transport, 'icalendar', calendar, splitUid, applied.created, options);
     try {
       const written =
         version === undefined
@@ -223,7 +215,7 @@ async function saveSplit(transport: DavTransport, edit: EventEdit, write: EventW
       }
       let current: StoredObject | undefined;
       try {
-        current = await currentObject(transport, base.url, options);
+        current = await currentObject(transport, 'icalendar', base.url, options);
       } catch {
         // Not known: both halves stay, whatever the first one holds.
         return { status: 'partial', created, cause: error };
@@ -249,10 +241,8 @@ async function saveSplit(transport: DavTransport, edit: EventEdit, write: EventW
 }
 
 export interface CreateEventOptions extends WriteOptions {
-  /** A UUID for the new event (R-DATA-5); `crypto.randomUUID()` by default. */
-  readonly uid?: string;
-  /** Draws a resource name; `crypto.randomUUID()` by default (R-PROTO-30). */
-  readonly name?: () => string;
+  /** A UUID drawn for the event, its UID and its resource name (R-DATA-5, R-PROTO-30): the same when it is saved again after a failure. */
+  readonly id?: string;
   /** The event that this one is a copy of. */
   readonly copyOf?: { readonly object: StoredObject; readonly target: EventTarget } | undefined;
 }
@@ -263,11 +253,11 @@ export async function createEvent(
   collection: string | URL,
   draft: EventDraft,
   write: EventWrite,
-  { uid, copyOf, ...options }: CreateEventOptions = {},
+  { id = crypto.randomUUID(), copyOf, ...options }: CreateEventOptions = {},
 ): Promise<Written> {
   const source: NewEventOptions['copyOf'] = copyOf === undefined ? undefined : { calendar: parseComponent(copyOf.object.text), target: copyOf.target };
-  const event = newEvent(draft, { ...write, uid: uid ?? crypto.randomUUID(), copyOf: source });
-  return createObject(transport, collection, 'icalendar', serialise(event), options);
+  const event = newEvent(draft, { ...write, uid: id, copyOf: source });
+  return createVersion(transport, 'icalendar', collection, id, serialise(event), options);
 }
 
 /** How a deletion ended. */
@@ -297,14 +287,11 @@ export async function deleteFromServer(
   refuseForeign(object, 'DELETE');
   const deletion = deleteEvent(parseComponent(object.text), target, write);
   if (deletion.status === 'gone') return { status: 'deleted' };
-  if (deletion.status === 'object') return deleteVersion(transport, object, scheduleReply === undefined ? options : { ...options, scheduleReply });
-  try {
-    return { status: 'saved', written: await updateObject(transport, object, 'icalendar', serialise(deletion.calendar), options) };
-  } catch (error) {
-    if (!isPreconditionFailed(error) || object.etag === '') throw error;
-  }
-  const newer = await currentObject(transport, object.url, options);
-  return newer === undefined ? { status: 'deleted' } : { status: 'changed', current: newer };
+  if (deletion.status === 'object') return deleteVersion(transport, 'icalendar', object, scheduleReply === undefined ? options : { ...options, scheduleReply });
+  const text = serialise(deletion.calendar);
+  const answer = await onVersion(transport, 'icalendar', object, (version) => updateObject(transport, version, 'icalendar', text, options), options);
+  if (answer.status === 'done') return { status: 'saved', written: answer.result };
+  return answer.status === 'gone' ? { status: 'deleted' } : answer;
 }
 
 /** Moves the version of an event the user saw to another calendar of the same account, with all its occurrences (R-PROTO-34). */

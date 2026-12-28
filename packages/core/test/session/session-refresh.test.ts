@@ -49,6 +49,8 @@ function world() {
     cards: { ann: '1', bob: '1' } as Record<string, string>,
     events: {} as Record<string, string>,
     failure: undefined as Route | undefined,
+    /** The path of a collection that answers 500. */
+    broken: undefined as string | undefined,
     /** Holds the next listing of the contacts until released. */
     gate: undefined as Promise<undefined> | undefined,
   };
@@ -97,6 +99,7 @@ function world() {
       if (request.headers.get('Authorization') !== basicAuthorization({ username: 'alice', password: state.password })) {
         return new Response('', { status: 401 });
       }
+      if (state.broken !== undefined && new URL(request.url).pathname === state.broken) return new Response('', { status: 500 });
       return state.failure === undefined ? route(request, signal) : state.failure(request, signal);
     };
   const fake = routes({
@@ -173,7 +176,7 @@ describe('Session refresh (R-PROTO-20, R-PROTO-22, R-ARCH-5)', () => {
     await s.refresh();
 
     const state = signedIn(s.state);
-    expect(state.sync).toEqual({ running: false, lastSuccess: expect.any(Date) as Date, error: undefined });
+    expect(state.sync).toEqual({ running: false, lastSuccess: expect.any(Date) as Date, error: undefined, failed: [] });
     expect(state.revision).toBe(1);
     expect(described(server.requests).filter((line) => line === 'PROPFIND /dav/alice/ 1')).toHaveLength(1);
     const stored = await (await cache.open(new URL(BASE), 'alice')).objects(CONTACTS);
@@ -239,6 +242,29 @@ describe('Session refresh (R-PROTO-20, R-PROTO-22, R-ARCH-5)', () => {
     server.state.failure = undefined;
     await s.refresh();
     expect(signedIn(s.state).sync.error).toBeUndefined();
+  });
+
+  it('brings the other collections up to date when one fails, and says which (3.4)', async () => {
+    const server = world();
+    let now = 1000;
+    const { session: s } = session(server.fetch, { now: () => now });
+    await s.signIn(ALICE());
+    await s.refresh();
+    expect(signedIn(s.state).sync.lastSuccess).toEqual(new Date(1000));
+
+    now = 2000;
+    server.state.cards = { ann: '2', bob: '1' };
+    server.state.events['meeting'] = '1';
+    server.state.broken = '/dav/alice/contacts/';
+    await s.refresh();
+    const partly = signedIn(s.state);
+    expect(partly.sync).toMatchObject({ running: false, lastSuccess: new Date(1000), error: { kind: 'server-error' }, failed: [CONTACTS] });
+    expect(s.events?.occurrences({ from: Temporal.PlainDate.from('2026-12-15'), to: Temporal.PlainDate.from('2026-12-16'), timeZone: 'UTC' }).map(({ summary }) => summary)).toEqual(['meeting 1']);
+    expect(partly.revision).toBe(2);
+
+    server.state.broken = undefined;
+    await s.refresh();
+    expect(signedIn(s.state).sync).toEqual({ running: false, lastSuccess: new Date(2000), error: undefined, failed: [] });
   });
 
   it('does nothing when signed out', async () => {

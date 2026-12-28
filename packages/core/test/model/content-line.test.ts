@@ -120,6 +120,13 @@ describe('serialisation of new and edited lines', () => {
   });
 });
 
+describe('a property made by code', () => {
+  it('is refused when a line break would cut its line', () => {
+    expect(serialise(component('VCARD', [property('NOTE', encodeText('one\ntwo'))]))).toContain('NOTE:one\\ntwo');
+    for (const value of ['one\ntwo', 'one\rtwo']) expect(() => serialise(component('VCARD', [property('URL', value)]))).toThrow(RangeError);
+  });
+});
+
 describe('text values', () => {
   it('decodes and encodes escapes', () => {
     expect(decodeText('a\\,b\\;c\\\\d\\ne\\Nf')).toBe('a,b;c\\d\ne\nf');

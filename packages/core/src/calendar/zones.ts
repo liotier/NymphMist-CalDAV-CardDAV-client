@@ -11,6 +11,7 @@
 
 import type { Component } from '../model/content-line.js';
 import { findComponents, findProperties, firstProperty } from '../model/edit.js';
+import { decodeText } from '../model/text.js';
 import { DAY_SECONDS, dayOf, wallOf, wallToDate } from './civil.js';
 import { expandRule } from './expand.js';
 import { parseRule, type RecurrenceRule } from './rule.js';
@@ -85,6 +86,15 @@ export function platformZone(id: string): Zone {
       return instant + last.offset;
     },
   };
+}
+
+/**
+ * The name that a VTIMEZONE defines, as the times that use it give it. It is
+ * a TEXT, whose commas some producers escape, while a parameter escapes
+ * nothing (RFC 5545 sections 3.8.3.1 and 3.2.19).
+ */
+export function zoneName(definition: Component): string {
+  return decodeText(firstProperty(definition, 'TZID')?.value ?? '').trim();
 }
 
 /** STANDARD or DAYLIGHT: from each onset on, clocks change from one offset to another. */
@@ -241,7 +251,7 @@ export class ObjectZones {
     const zone = this.#names.find(tzid);
     if (zone !== undefined) return zone;
     if (!this.#embedded.has(tzid)) {
-      const definition = this.#definitions.find((item) => firstProperty(item, 'TZID')?.value.trim() === tzid.trim());
+      const definition = this.#definitions.find((item) => zoneName(item) === tzid.trim());
       this.#embedded.set(tzid, definition === undefined ? undefined : embeddedZone(definition));
     }
     return this.#embedded.get(tzid);

@@ -248,6 +248,13 @@ describe('changes from the cache', () => {
     expect(d.version).toBe(version + 1);
   });
 
+  it('reads an object of unknown ETag each time: nothing says that it is the same', () => {
+    const d = directory(card(BOOK, 'ann', ['FN:Ann'], ''));
+    expect(d.replace(hrefKey(BOOK), objects(card(BOOK, 'ann', ['FN:Anna'], '')))).toBe(true);
+    expect(d.apply(hrefKey(BOOK), { upserts: [card(BOOK, 'ann', ['FN:Annette'], '')] })).toBe(true);
+    expect(names(list(d).rows)).toEqual(['Annette']);
+  });
+
   it('applies upserts and removals, and forgets an address book', () => {
     const d = new ContactDirectory();
     expect(d.apply(hrefKey(BOOK), { upserts: [card(BOOK, 'ann', ['FN:Ann'])] })).toBe(true);

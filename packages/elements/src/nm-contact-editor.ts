@@ -215,6 +215,8 @@ export class NmContactEditor extends LitElement {
   #editing: ContactEditing | undefined;
   /** What the form was loaded for. */
   #loadedFor: string | undefined;
+  /** The UID of a new contact, drawn once, so that saving again after a failure never makes two (R-PROTO-30). */
+  #newUid = '';
   #nextKey = 0;
   /** FN follows N while the user has not typed it, and it was N's form or empty (R-DATA-16). */
   #nameFollows = true;
@@ -306,6 +308,7 @@ export class NmContactEditor extends LitElement {
 
   #start(editing: ContactEditing | undefined, from: 'loading' | 'new'): void {
     this.#editing = editing;
+    this.#newUid = crypto.randomUUID();
     const items: DraftItem[] = editing === undefined ? [] : [...editing.items];
     const present = new Set(items.map((item) => item.property));
     for (const [property, parts] of editing === undefined ? [...FIXED, ...STARTERS] : FIXED) {
@@ -1043,7 +1046,7 @@ export class NmContactEditor extends LitElement {
       if (collection === undefined) return;
       const items = this.#items();
       await this.#busy(async () => {
-        const id = await session.createContact(collection, items);
+        const id = await session.createContact(collection, items, this.#newUid);
         this.#loadedFor = undefined;
         this.#saved({ id, merged: false, stale: session.contacts?.get(id) === undefined });
       });

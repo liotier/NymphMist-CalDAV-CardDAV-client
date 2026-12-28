@@ -12,6 +12,7 @@
 
 import type { Browser, BrowserContext, Page } from 'puppeteer-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { clean, waitForCount } from './contact-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
 import { applicationUrl, fromAccount, outcome, prepare, submitForm, typeCredentials, WRITE_METHODS } from './sign-in-helpers.js';
 
@@ -140,6 +141,31 @@ describe.each(targets)('$label', (target) => {
     await refreshed(page);
     expect(await page.evaluate(() => sessionStorage.length)).toBe(1);
     expect(methods.filter((method) => WRITE_METHODS.has(method))).toEqual([]);
+    expect(await violations(page)).toEqual([]);
+  });
+
+  it('names the calendar that the server fails on, shows the rest, and takes the calendar up again (R-PROTO-23, 5.4)', async () => {
+    const server = { fails: true };
+    const { page } = await openApplication(context, applicationUrl, {
+      prepare: prepare([], {
+        dav: (method, path) => (server.fails && method === 'REPORT' && path === `${alice.calendarHome}personal/` ? { status: 500, body: 'out of order', contentType: 'text/plain' } : undefined),
+      }),
+    });
+    await signedIn(page);
+    const news = () =>
+      page.evaluate(() =>
+        [...(document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-sync-status')?.shadowRoot?.querySelectorAll('.failure p') ?? [])].map((line) => line.textContent),
+      );
+    expect(clean((await news())[0] ?? '')).toBe('Not refreshed: Personal. The rest is up to date.');
+    // The contacts were read all the same.
+    await page.evaluate(() => {
+      location.hash = '#contacts';
+    });
+    await waitForCount(page, '2 contacts');
+
+    server.fails = false;
+    await (await page.waitForSelector('nm-shell >>> nm-sync-status >>> button'))?.click();
+    await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-sync-status')?.shadowRoot?.querySelector('.failure') === null);
     expect(await violations(page)).toEqual([]);
   });
 

@@ -36,7 +36,6 @@ import {
   stamp,
   syncCollection,
   updateObject,
-  vcardAccept,
   vcardVersion,
   type CollectionInfo,
   type DraftItem,
@@ -101,7 +100,7 @@ describe.each(servers.map((server) => [server.name, server] as const))('writing 
   let info: CollectionInfo;
   /** The version the address book is read in (R-DATA-10), and in which contacts are created there. */
   let version: '3.0' | '4.0';
-  let read: { readonly accept: string | undefined };
+  let read: { readonly vcard: '4.0' | undefined };
 
   beforeAll(async () => {
     await seedAccount(
@@ -112,7 +111,7 @@ describe.each(servers.map((server) => [server.name, server] as const))('writing 
     if (listed === undefined) throw new Error('The scratch address book is not listed.');
     info = listed;
     version = vcardVersion(info) ?? '3.0';
-    read = { accept: vcardAccept(info) };
+    read = { vcard: vcardVersion(info) };
   });
 
   afterAll(async () => {

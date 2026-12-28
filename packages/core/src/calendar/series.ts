@@ -27,7 +27,7 @@ export type EventIssue =
   | 'incomplete';
 
 /** How long an event lasts: `days` on the calendar, then exact seconds. */
-interface Span {
+export interface Span {
   readonly days: number;
   readonly seconds: number;
 }

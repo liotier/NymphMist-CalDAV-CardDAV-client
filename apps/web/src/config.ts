@@ -100,6 +100,12 @@ export function parseConfig(value: unknown, location: URL): ConfigResult {
   }
   check.allowOnly(root, '', ['dav', 'feedFetcher', 'sourceUrl', 'branding', 'defaults', 'maps', 'limits']);
 
+  // A page fetched over plain HTTP is not a secure context: the browser gives
+  // it neither Web Locks nor random UUIDs, and whoever is on the way can read
+  // the password typed into it (R-SEC-23).
+  const securePage = isSecureOrigin(location);
+  if (!securePage) check.report(location.origin, 'insecure');
+
   let dav: AppConfig['dav'] | undefined;
   const davObject = check.required(root, '', 'dav') ? check.object(root['dav'], 'dav') : undefined;
   if (davObject !== undefined) {
@@ -114,7 +120,8 @@ export function parseConfig(value: unknown, location: URL): ConfigResult {
       check.allowOnly(davObject, 'dav', ['mode', 'base']);
       const base = check.url(davObject, 'dav', 'base');
       if (base !== undefined && !isSecureOrigin(base)) {
-        check.report('dav.base', 'insecure');
+        // Of the page's own origin, it is the page that is to be served otherwise.
+        if (securePage || base.origin !== location.origin) check.report('dav.base', 'insecure');
       } else if (base !== undefined && mode === 'pinned') {
         if (!base.pathname.endsWith('/')) {
           base.pathname += '/';

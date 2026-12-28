@@ -2,13 +2,16 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 /**
- * Writes of single objects (3.5): creation under a fresh name, update,
- * deletion and move under the stored entity tag, and the read that follows
- * every write, whose text and entity tag are what is stored (R-PROTO-30 to
- * R-PROTO-36).
+ * Reads and writes of single objects (3.5): creation under a fresh name,
+ * update, deletion and move under the stored entity tag, and the read that
+ * follows every write, whose text and entity tag are what is stored
+ * (R-PROTO-30 to R-PROTO-36).
  */
 
+import { PROPERTY } from './discovery.js';
 import { DavError, kindForStatus } from './errors.js';
+import { sameResource } from './href.js';
+import { dataProperty, multigetBody } from './requests.js';
 import type { DavResponse, DavTransport } from './transport.js';
 import type { StoredObject } from '../sync/store.js';
 
@@ -25,8 +28,8 @@ const encoder = new TextEncoder();
 /** How an object is read. */
 export interface ReadOptions {
   readonly signal?: AbortSignal;
-  /** The `Accept` header: the vCard version asked for (R-DATA-10, `vcardAccept`). */
-  readonly accept?: string | undefined;
+  /** The vCard version to ask an address book for (R-DATA-10, `vcardVersion`). */
+  readonly vcard?: '4.0' | undefined;
 }
 
 export interface WriteOptions extends ReadOptions {
@@ -70,21 +73,46 @@ function checkSize(text: string, options: WriteOptions, url: URL): void {
   }
 }
 
-/** Reads one object: its text and entity tag (R-PROTO-32). A missing ETag reads as an empty one, which the next synchronisation replaces. */
+/** Reads one object with a GET: its text, and the entity tag of the header, empty when there is none. */
 export async function fetchObject(transport: DavTransport, url: string | URL, options: ReadOptions = {}): Promise<StoredObject> {
   const response = await transport.request({
     method: 'GET',
     url,
-    ...(options.accept === undefined ? {} : { headers: { Accept: options.accept } }),
+    ...(options.vcard === undefined ? {} : { headers: { Accept: `text/vcard; version=${options.vcard}` } }),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   });
   if (response.status !== 200) throw failure(response);
   return { url: response.requestUrl.href, etag: response.headers.get('ETag') ?? '', text: response.text };
 }
 
-async function readBack(transport: DavTransport, url: URL, options: WriteOptions): Promise<Written> {
+/**
+ * Reads one object with a multiget, as the synchronisation reads them all
+ * (3.4 step 4). Its entity tag is then a property, which reaches the client
+ * as the server wrote it. That of a header may not: a proxy that compresses
+ * the answer makes it weak (nginx) or lengthens it (Apache), and the server
+ * takes no write under it (3.8).
+ */
+export async function readObject(transport: DavTransport, type: ObjectType, url: string | URL, options: ReadOptions = {}): Promise<StoredObject> {
+  const target = transport.resolve(url);
+  const kind = type === 'vcard' ? 'addressbook' : 'calendar';
+  const data = dataProperty(kind, options.vcard);
+  const report = multigetBody(kind, [`${target.pathname}${target.search}`], [PROPERTY.getEtag, data]);
+  const response = await transport.report(new URL('.', target), '1', report, options.signal === undefined ? {} : { signal: options.signal });
+  const found = transport.multiStatus(response).responses.find((member) => sameResource(member.url, target));
+  const status = found?.status ?? found?.propStatus(data);
+  if (status === 404 || status === 410) throw new DavError('not-found', 'The object is not in the collection', { url: target.href, method: 'REPORT', status });
+  const text = found?.text(data);
+  // An answer that does not speak of the object: only the object itself can tell.
+  if (found === undefined || text === undefined) return fetchObject(transport, target, options);
+  return { url: target.href, etag: found.text(PROPERTY.getEtag)?.trim() ?? '', text };
+}
+
+/** Reads what a write left (R-PROTO-32); where the header has no entity tag to write under, the property tells it. */
+async function readBack(transport: DavTransport, type: ObjectType, url: URL, options: ReadOptions): Promise<Written> {
   try {
-    return { status: 'stored', object: await fetchObject(transport, url, options) };
+    const object = await fetchObject(transport, url, options);
+    if (object.etag !== '' && !/^W\//iu.test(object.etag)) return { status: 'stored', object };
+    return { status: 'stored', object: await readObject(transport, type, url, options) };
   } catch (error) {
     if (error instanceof DavError && error.kind !== 'aborted') return { status: 'stale', url: url.href, cause: error };
     throw error;
@@ -126,7 +154,7 @@ export async function createObject(
   text: string,
   options: CreateOptions = {},
 ): Promise<Written> {
-  return readBack(transport, await putNew(transport, collection, type, text, options), options);
+  return readBack(transport, type, await putNew(transport, collection, type, text, options), options);
 }
 
 /**
@@ -157,12 +185,13 @@ export async function putOver(transport: DavTransport, object: StoredObject, typ
  * conflict flow starts (5.5).
  */
 export async function updateObject(transport: DavTransport, object: StoredObject, type: ObjectType, text: string, options: WriteOptions = {}): Promise<Written> {
-  return readBack(transport, await putOver(transport, object, type, text, options), options);
+  return readBack(transport, type, await putOver(transport, object, type, text, options), options);
 }
 
 /**
- * Re-creates an object that someone else deleted while it was edited
- * (R-UX-5): `PUT` to its former URL with `If-None-Match: *`.
+ * Writes an object at an address that must be free, `PUT` with
+ * `If-None-Match: *`: that of an object that someone else deleted while it
+ * was edited (R-UX-5), or one drawn for a new object (R-PROTO-30).
  */
 export async function recreateObject(transport: DavTransport, url: string | URL, type: ObjectType, text: string, options: WriteOptions = {}): Promise<Written> {
   const target = transport.resolve(url);
@@ -176,7 +205,7 @@ export async function recreateObject(transport: DavTransport, url: string | URL,
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   });
   if (response.status !== 201 && response.status !== 204 && response.status !== 200) throw failure(response);
-  return readBack(transport, target, options);
+  return readBack(transport, type, target, options);
 }
 
 /**
@@ -213,7 +242,7 @@ export async function deleteObject(
  *   or the destination is taken, which only the caller can tell apart; 405,
  *   501 or 502 when the server does not move objects there
  */
-export async function moveObject(transport: DavTransport, object: StoredObject, destination: string | URL, options: WriteOptions = {}): Promise<Written> {
+export async function moveObject(transport: DavTransport, type: ObjectType, object: StoredObject, destination: string | URL, options: WriteOptions = {}): Promise<Written> {
   const url = transport.resolve(object.url);
   const target = transport.resolve(destination);
   if (object.etag === '') {
@@ -226,5 +255,5 @@ export async function moveObject(transport: DavTransport, object: StoredObject, 
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   });
   if (response.status !== 201 && response.status !== 204) throw failure(response);
-  return readBack(transport, target, options);
+  return readBack(transport, type, target, options);
 }

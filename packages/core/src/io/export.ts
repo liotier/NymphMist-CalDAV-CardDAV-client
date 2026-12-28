@@ -11,9 +11,9 @@
 import { DAY_SECONDS } from '../calendar/civil.js';
 import { zoneDefinition } from '../calendar/definition.js';
 import { readTime } from '../calendar/values.js';
-import { ZoneNames } from '../calendar/zones.js';
+import { ZoneNames, zoneName } from '../calendar/zones.js';
 import { parseComponent, sameName, serialise, type Component, type Property } from '../model/content-line.js';
-import { component, findComponents, firstProperty, parameterValues, property, withParameter, withValue } from '../model/edit.js';
+import { component, findComponents, parameterValues, property, withParameter, withValue } from '../model/edit.js';
 import { encodeText } from '../model/text.js';
 import type { WriteStamp } from '../product.js';
 import { pacer } from './pause.js';
@@ -136,7 +136,7 @@ export async function exportCalendar(texts: Iterable<string>, options: ExportOpt
         (child): child is Component => child.kind === 'component' && (options.whole ? !sameName(child.name, 'VTIMEZONE') : sameName(child.name, 'VEVENT')),
       );
       if (parts.length === 0) throw new RangeError('Nothing to export');
-      objects.push({ parts, zones: new Map(findComponents(calendar, 'VTIMEZONE').map((zone) => [firstProperty(zone, 'TZID')?.value.trim() ?? '', zone])) });
+      objects.push({ parts, zones: new Map(findComponents(calendar, 'VTIMEZONE').map((zone) => [zoneName(zone), zone])) });
     } catch {
       left++;
     }

@@ -24,7 +24,6 @@ import {
   readContact,
   saveChange,
   serialise,
-  vcardAccept,
   vcardVersion,
   withCategory,
   withMember,
@@ -69,7 +68,7 @@ describe.each(fronts.map((server) => ['label' in server ? server.label : server.
     xml: nodeXmlParser,
   });
   let info: CollectionInfo;
-  let read: { readonly accept: string | undefined };
+  let read: { readonly vcard: '4.0' | undefined };
 
   beforeAll(async () => {
     await seedAccount(
@@ -79,7 +78,7 @@ describe.each(fronts.map((server) => ['label' in server ? server.label : server.
     const listed = (await listCollections(transport, [new URL(alice.addressbookHome, server.origin)])).find((c) => hrefKey(c.url) === hrefKey(book));
     if (listed === undefined) throw new Error('The scratch address book is not listed.');
     info = listed;
-    read = { accept: vcardAccept(info) };
+    read = { vcard: vcardVersion(info) };
   });
 
   afterAll(async () => {

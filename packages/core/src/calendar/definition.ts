@@ -8,6 +8,7 @@
 
 import type { Component, Property } from '../model/content-line.js';
 import { component, property } from '../model/edit.js';
+import { encodeText } from '../model/text.js';
 import { civilOf, DAY_SECONDS, dayOf, dayOfWall, daysInMonth, modulo, wallOf, weekdayOf } from './civil.js';
 import { WEEKDAYS } from './rule.js';
 import { formatOffset, formatTime } from './values.js';
@@ -181,5 +182,5 @@ export function zoneDefinition(tzid: string, id: string, since: number, now: num
     const dates = others.map((change) => formatTime({ type: 'floating', wall: change.wall }));
     add(first.wall, observance(key.split(',')[0] ?? 'STANDARD', first.from, first.to, first.wall, dates.length === 0 ? [] : [property('RDATE', dates.join())]));
   }
-  return component('VTIMEZONE', [property('TZID', tzid), ...observances.sort((a, b) => a.start - b.start).map(({ item }) => item)]);
+  return component('VTIMEZONE', [property('TZID', encodeText(tzid)), ...observances.sort((a, b) => a.start - b.start).map(({ item }) => item)]);
 }

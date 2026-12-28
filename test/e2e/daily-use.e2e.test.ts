@@ -76,6 +76,14 @@ function installClockAndNotifications(present: number): void {
   const real = Date.now.bind(Date);
   const offset = present - real();
   Date.now = () => real() + offset;
+  const instant = () => Temporal.Instant.fromEpochMilliseconds(Date.now());
+  const zoned = (zone: Temporal.TimeZoneLike = Temporal.Now.timeZoneId()) => instant().toZonedDateTimeISO(zone);
+  Object.assign(Temporal.Now, {
+    instant,
+    zonedDateTimeISO: zoned,
+    plainDateTimeISO: (zone?: Temporal.TimeZoneLike) => zoned(zone).toPlainDateTime(),
+    plainDateISO: (zone?: Temporal.TimeZoneLike) => zoned(zone).toPlainDate(),
+  });
   const shown: unknown[] = [];
   class TestNotification extends EventTarget {
     static permission = 'default';

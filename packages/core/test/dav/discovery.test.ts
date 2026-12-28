@@ -171,6 +171,13 @@ describe('collections (3.3 steps 4 and 5)', () => {
       ),
     );
 
+  it('takes a home that is not there as empty, when another is (an account with one of the two services)', async () => {
+    const { dav } = transport({ 'PROPFIND /dav/card/': addressbooks });
+    const homes = [new URL(`${BASE}cal/`), new URL(`${BASE}card/`)];
+    expect((await listCollections(dav, homes)).map((c) => c.url.pathname)).toEqual(['/dav/card/people/']);
+    await expect(listCollections(dav, homes.slice(0, 1))).rejects.toMatchObject({ kind: 'not-found' });
+  });
+
   it('classifies calendars and address books, and nothing else', async () => {
     const { dav, requests } = transport({ 'PROPFIND /dav/cal/': listing, 'PROPFIND /dav/card/': addressbooks });
     const collections = await listCollections(dav, [new URL(`${BASE}cal/`), new URL(`${BASE}card/`), new URL(`${BASE}cal`)]);

@@ -360,6 +360,18 @@ export function renderProperty(property: Property): string {
   return `${name}${parameters}:${property.value}`;
 }
 
+/**
+ * The physical lines of a property. A line break in a value would cut the
+ * line, and make another property, or an object that nobody can read, of
+ * what follows: whoever made such a property made a mistake.
+ */
+function linesOf(property: Property): readonly string[] {
+  if (property.raw !== undefined) return property.raw;
+  const line = renderProperty(property);
+  if (/[\r\n]/u.test(line)) throw new RangeError(`${property.name} holds a line break that is not encoded`);
+  return fold(line);
+}
+
 function emit(lines: string[], component: Component): void {
   // Iterative, so that nesting depth never touches the call stack.
   const stack: { component: Component; next: number }[] = [{ component, next: 0 }];
@@ -375,7 +387,7 @@ function emit(lines: string[], component: Component): void {
     }
     frame.next++;
     if (child.kind === 'property') {
-      lines.push(...(child.raw ?? fold(renderProperty(child))));
+      lines.push(...linesOf(child));
     } else {
       lines.push(...(child.begin ?? [`BEGIN:${child.name}`]));
       stack.push({ component: child, next: 0 });

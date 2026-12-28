@@ -46,14 +46,14 @@ import {
   type CollectionKind,
   type CollectionWrite,
 } from '../dav/collections.js';
-import { discover, readPrincipal, vcardAccept, vcardVersion, type CollectionInfo, type Principal } from '../dav/discovery.js';
+import { discover, readPrincipal, vcardVersion, type CollectionInfo, type Principal } from '../dav/discovery.js';
 import { asDavError, DavError } from '../dav/errors.js';
 import { hrefKey } from '../dav/href.js';
 import { type AllowedServers, readServer } from '../dav/server.js';
 import { DavTransport, type Credentials } from '../dav/transport.js';
 import type { XmlParser } from '../dav/xml.js';
-import { createObject, writtenUrl, type Written } from '../dav/objects.js';
-import type { DeleteOutcome, MoveOutcome } from '../dav/writes.js';
+import { writtenUrl, type Written } from '../dav/objects.js';
+import { createVersion, type DeleteOutcome, type MoveOutcome } from '../dav/writes.js';
 import { exportCalendar, exportContacts, type ExportedFile } from '../io/export.js';
 import { DEFAULT_IMPORT_LIMITS, type ImportFile, type ImportLimits, type ImportOptions } from '../io/item.js';
 import { chosenItems, importSteps, planImport, type ImportChoices, type ImportPlan } from '../io/plan.js';
@@ -138,6 +138,8 @@ export interface SyncStatus {
   readonly lastSuccess: Date | undefined;
   /** Why the last refresh failed; `undefined` after a success. */
   readonly error: DavError | undefined;
+  /** The collections that `error` is about (keys, `hrefKey`), the others being up to date; none when it is about the whole refresh. */
+  readonly failed: readonly string[];
 }
 
 /**
@@ -336,6 +338,8 @@ interface Account {
   published: number;
   /** Whether the server sends invitations by itself (R-PROTO-38), asked once. */
   schedules: Promise<boolean | undefined> | undefined;
+  /** The UIDs drawn for groups whose creation has not succeeded yet, by address book and name (R-PROTO-30). */
+  readonly newGroups: Map<string, string>;
   /** Preferences changed on this browser that the server may not have (R-PROTO-50). */
   unkept: boolean;
   /** They could not be written: to try again after a refresh that succeeds. */
@@ -698,16 +702,18 @@ export class Session {
 
   /**
    * Creates a contact in an address book (R-PROTO-30), in the version that
-   * the address book takes (R-DATA-10). Returns its `id`.
+   * the address book takes (R-DATA-10). `uid` is a UUID drawn once for it,
+   * so that saving again after a failure without an answer never makes two.
+   * Returns its `id`.
    */
-  async createContact(collection: string, items: readonly DraftItem[]): Promise<string> {
+  async createContact(collection: string, items: readonly DraftItem[], uid: string = crypto.randomUUID()): Promise<string> {
     const account = this.#signedInAccount();
     const book = this.#addressBook(collection);
     if (book === undefined || book.readOnly) {
       throw new DavError('forbidden', 'This address book cannot be written', { url: collection, method: 'PUT' });
     }
     const written = await this.#writing(account, () =>
-      createOnServer(account.transport, book.url, items, this.#stamp(), { ...this.#writeOptions(account, collection), version: this.newContactVersion(collection) }),
+      createOnServer(account.transport, book.url, items, this.#stamp(), { ...this.#writeOptions(account, collection), version: this.newContactVersion(collection), id: uid }),
     );
     await this.#stored(account, collection, written, undefined);
     return hrefKey(writtenUrl(written));
@@ -997,15 +1003,21 @@ export class Session {
 
   /**
    * Creates an event in a calendar (R-PROTO-30), as a copy of another one or
-   * not. Returns the `hrefKey` of its resource.
+   * not. `uid` is a UUID drawn once for it, as for a contact. Returns the
+   * `hrefKey` of its resource.
    */
-  async createEvent(collection: string, draft: EventDraft, copyOf?: { readonly object: StoredObject; readonly target: EventTarget }): Promise<string> {
+  async createEvent(
+    collection: string,
+    draft: EventDraft,
+    copyOf?: { readonly object: StoredObject; readonly target: EventTarget },
+    uid: string = crypto.randomUUID(),
+  ): Promise<string> {
     const account = this.#signedInAccount();
     const calendar = this.#collection(collection);
     if (calendar?.eventCalendar !== true || calendar.readOnly) {
       throw new DavError('forbidden', 'This calendar cannot be written', { url: collection, method: 'PUT' });
     }
-    const options = { ...this.#writeOptions(account, collection), copyOf };
+    const options = { ...this.#writeOptions(account, collection), copyOf, id: uid };
     const result = await this.#writing(account, () => createEventOnServer(account.transport, calendar.url, draft, this.#eventWrite(), options));
     await this.#stored(account, collection, result, undefined);
     return hrefKey(writtenUrl(result));
@@ -1109,8 +1121,13 @@ export class Session {
       if (own === '3.0' || own === '4.0') version = own;
       model = cardModels(card).includes('apple') || version === '3.0' ? 'apple' : 'kind';
     }
-    const text = serialise(newGroupCard(name, [uid], { ...this.#stamp(), version, model, uid: crypto.randomUUID() }));
-    const written = await this.#writing(account, () => createObject(account.transport, book.url, 'vcard', text, this.#writeOptions(account, collection)));
+    // Asked for again after a failure without an answer, the same group: never two of a name.
+    const key = `${collection}\n${groupKey(name)}`;
+    const id = account.newGroups.get(key) ?? crypto.randomUUID();
+    account.newGroups.set(key, id);
+    const text = serialise(newGroupCard(name, [uid], { ...this.#stamp(), version, model, uid: id }));
+    const written = await this.#writing(account, () => createVersion(account.transport, 'vcard', book.url, id, text, this.#writeOptions(account, collection)));
+    account.newGroups.delete(key);
     await this.#stored(account, collection, written, undefined);
   }
 
@@ -1221,7 +1238,7 @@ export class Session {
 
   #writeOptions(account: Account, collection: string) {
     const book = this.#addressBook(collection);
-    return { signal: account.ended.signal, maxResourceSize: this.#collection(collection)?.maxResourceSize, accept: book === undefined ? undefined : vcardAccept(book) };
+    return { signal: account.ended.signal, maxResourceSize: this.#collection(collection)?.maxResourceSize, vcard: book === undefined ? undefined : vcardVersion(book) };
   }
 
   /** Runs a write; a 401 asks for the password again, as during a refresh (R-SIGN-10). */
@@ -1345,6 +1362,7 @@ export class Session {
         queue: Promise.resolve(),
         published: 0,
         schedules: undefined,
+        newGroups: new Map(),
         unkept: false,
         waiting: unkept,
         keeping: undefined,
@@ -1356,7 +1374,7 @@ export class Session {
         principal: discovery.principal,
         collections: discovery.collections,
         shown: preferences.shown,
-        sync: { running: false, lastSuccess: undefined, error: undefined },
+        sync: { running: false, lastSuccess: undefined, error: undefined, failed: [] },
         revision: 0,
         reauthentication: undefined,
         contactsLoaded: false,
@@ -1395,9 +1413,9 @@ export class Session {
     const kept = this.#options.credentialStore?.load();
     if (kept === undefined) return undefined;
     const { username, password, server } = kept;
-    if (this.servers === undefined) return this.signIn({ username, password });
-    if (server === undefined || !readServer(server, this.servers).ok) {
-      // Kept in another mode, or for a server that is no longer allowed.
+    if (this.servers === undefined && server === undefined) return this.signIn({ username, password });
+    if (this.servers === undefined || server === undefined || !readServer(server, this.servers).ok) {
+      // Kept in another mode, for another server than this one's (R-SEC-12), or for one that is no longer allowed.
       this.#options.credentialStore?.clear();
       return undefined;
     }
@@ -1499,7 +1517,7 @@ export class Session {
       }
       account.transport = transport;
       this.#keepCredentials(credentials, state.principal.url);
-      this.#update(account, (current) => ({ ...current, reauthentication: undefined, sync: { ...current.sync, error: undefined } }));
+      this.#update(account, (current) => ({ ...current, reauthentication: undefined, sync: { ...current.sync, error: undefined, failed: [] } }));
       void this.refresh();
     } catch (error) {
       if (!account.ended.signal.aborted) {
@@ -1565,7 +1583,7 @@ export class Session {
       }
       this.#update(account, (state) => ({
         ...state,
-        sync: { ...state.sync, running: false, error: failure },
+        sync: { ...state.sync, running: false, error: failure, failed: [] },
         ...(failure.kind === 'unauthorized' ? { reauthentication: { status: 'needed' } as const } : {}),
       }));
       return;
@@ -1582,7 +1600,12 @@ export class Session {
     this.#update(account, (state) => ({
       ...state,
       collections: result.collections,
-      sync: { running: false, lastSuccess: new Date(), error: undefined },
+      sync: {
+        running: false,
+        lastSuccess: result.failures.length > 0 ? state.sync.lastSuccess : new Date((this.#options.now ?? Date.now)()),
+        error: result.failures[0]?.error,
+        failed: result.failures.map(({ collection }) => collection),
+      },
       revision: changed ? state.revision + 1 : state.revision,
     }));
     // Collections that the listing no longer shows (removed, or of another

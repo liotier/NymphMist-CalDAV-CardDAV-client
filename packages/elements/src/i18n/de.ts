@@ -371,6 +371,7 @@ one {{Nach {$file} exportiert, ohne {$count} nicht lesbaren Eintrag.}}
   'sync.refresh': 'Aktualisieren',
   'sync.progress': 'Wird aktualisiert…',
   'sync.failed': 'Die letzte Aktualisierung ist fehlgeschlagen.',
+  'sync.failed.some': 'Nicht aktualisiert: {$names}. Alles andere ist auf dem neuesten Stand.',
   'sync.offline': 'Dieser Browser ist offline.',
   'sync.offline.advice': 'Sie können lesen, was er gespeichert hat. Änderungen lassen sich erst speichern, wenn die Verbindung wieder besteht.',
   'sync.as-of': 'Was Sie sehen, ist auf dem Stand von {$time}.',

@@ -12,10 +12,10 @@
  */
 
 import { listCollections, PROPERTY, vcardVersion, type CollectionInfo } from '../dav/discovery.js';
-import { DavError, kindForStatus } from '../dav/errors.js';
+import { DavError, kindForStatus, type DavErrorKind } from '../dav/errors.js';
 import { hrefKey, isWithin } from '../dav/href.js';
 import { isSuccess } from '../dav/multistatus.js';
-import { multigetBody, syncCollectionBody } from '../dav/requests.js';
+import { dataProperty, multigetBody, syncCollectionBody } from '../dav/requests.js';
 import type { DavResponse, DavTransport } from '../dav/transport.js';
 import { childNamed, NS } from '../dav/xml.js';
 import type { CollectionState, StoreChange, StoredObject, SyncStore } from './store.js';
@@ -66,13 +66,23 @@ export interface RefreshResult {
   readonly results: readonly SyncResult[];
   /** Collections removed from the store because the server no longer lists them. */
   readonly forgotten: readonly string[];
+  /** Collections that could not be synchronised, and why: they stay as they were, and the next refresh takes them up again. */
+  readonly failures: readonly { readonly collection: string; readonly error: DavError }[];
 }
 
 const MAX_SYNC_ROUNDS = 1000;
 
+/** Failures that every other collection would meet too: the refresh ends there. */
+const FOR_ALL: ReadonlySet<DavErrorKind> = new Set(['unauthorized', 'aborted', 'network', 'cors']);
+
 /**
  * A refresh (R-PROTO-22): one PROPFIND per home set, then synchronisation of
- * the collections that changed or were never synchronised.
+ * the collections that changed or were never synchronised. One that fails by
+ * itself does not keep the others from being synchronised.
+ *
+ * @throws DavError when the listing fails, or a collection does for a reason
+ *   that holds for all: no connection, credentials refused, or a server that
+ *   lets a second collection time out
  */
 export async function refresh(
   transport: DavTransport,
@@ -82,9 +92,15 @@ export async function refresh(
 ): Promise<RefreshResult> {
   const collections = options.collections ?? (await listCollections(transport, homes, options.signal));
   const results: SyncResult[] = [];
+  const failures: { collection: string; error: DavError }[] = [];
   for (const collection of collections) {
-    if (options.filter === undefined || options.filter(collection)) {
+    if (options.filter !== undefined && !options.filter(collection)) continue;
+    try {
       results.push(await syncCollection(transport, store, collection, options));
+    } catch (error) {
+      if (!(error instanceof DavError) || FOR_ALL.has(error.kind)) throw error;
+      if (error.kind === 'timeout' && failures.some((failure) => failure.error.kind === 'timeout')) throw error;
+      failures.push({ collection: hrefKey(collection.url), error });
     }
   }
   const listed = new Set(collections.map((collection) => hrefKey(collection.url)));
@@ -95,7 +111,7 @@ export async function refresh(
       forgotten.push(known);
     }
   }
-  return { collections, results, forgotten };
+  return { collections, results, forgotten, failures };
 }
 
 /** Whether a collection changed since its stored state, as far as the listing tells. */
@@ -138,6 +154,9 @@ interface Member {
   readonly etag: string | undefined;
 }
 
+/** Client errors that say nothing of a sync token: credentials (401), a slow request (408), too many of them (429). */
+const NOT_ABOUT_TOKENS: ReadonlySet<number> = new Set([401, 408, 429]);
+
 /**
  * `sync-collection` (3.4 steps 1 and 2). Returns `undefined` when the server
  * refuses the report even without a token, so that the caller falls back to
@@ -163,7 +182,7 @@ async function viaSyncCollection(
     }
     const response = await transport.report(collection.url, '1', syncCollectionBody(token, [PROPERTY.getEtag]), withSignal(options.signal));
     if (response.status !== 207) {
-      const clientError = response.status >= 400 && response.status < 500 && response.status !== 401;
+      const clientError = response.status >= 400 && response.status < 500 && !NOT_ABOUT_TOKENS.has(response.status);
       if (token !== '' && clientError) {
         // The server forgot or refuses the token: start again from nothing.
         token = '';
@@ -280,10 +299,6 @@ async function viaListing(transport: DavTransport, store: SyncStore, collection:
 }
 
 /**
- * Fetches members with multiget reports (3.4 step 4), in batches that halve
- * after a timeout, and stores each batch as it arrives.
- */
-/**
  * Fetches members with multiget reports of `batchSize` hrefs, one request
  * ahead: the next report is sent before the answer to the current one is
  * parsed and stored, so that the server's work overlaps the client's
@@ -299,11 +314,7 @@ async function fetchMembers(
   members: readonly Member[],
   options: SyncOptions,
 ): Promise<{ count: number; gone: string[]; incomplete: boolean }> {
-  const version = collection.kind === 'addressbook' ? vcardVersion(collection) : undefined;
-  const data =
-    collection.kind === 'calendar'
-      ? PROPERTY.calendarData
-      : { ...PROPERTY.addressData, ...(version === undefined ? {} : { attributes: { 'content-type': 'text/vcard', version } }) };
+  const data = dataProperty(collection.kind, vcardVersion(collection));
   let size = Math.max(1, Math.floor(options.batchSize ?? 100));
   let count = 0;
   let incomplete = false;

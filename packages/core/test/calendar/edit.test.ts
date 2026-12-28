@@ -388,6 +388,17 @@ describe('one occurrence (R-DATA-25)', () => {
     expect(edit(nights, occurrence('20270327T230000'), { summary: 'Short night' }).text).toContain('DTEND;TZID=Europe/Paris:20270328T080000');
   });
 
+  it('keeps the length of its own that a period gives it (RFC 5545 section 3.8.5.2)', () => {
+    const dates = calendar(['UID:one', 'DTSTART;TZID=Europe/Paris:20270105T100000', 'DURATION:PT1H', 'RDATE;TZID=Europe/Paris;VALUE=PERIOD:20270107T100000/PT3H', 'RDATE;TZID=Europe/Paris:20270108T100000', 'SUMMARY:Dates']);
+    const long = edit(dates, occurrence('20270107T100000'), (draft) => {
+      expect(draft.time.end.toString()).toBe('2027-01-07T13:00:00');
+      return { summary: 'Long' };
+    });
+    expect(long.text).toContain('DTSTART;TZID=Europe/Paris:20270107T100000\r\nDTEND;TZID=Europe/Paris:20270107T130000\r\n');
+    expect(list([long.text], '20270101', '20270201')).toEqual(['2027-01-05T10:00/2027-01-05T11:00 Dates', '2027-01-07T10:00/2027-01-07T13:00 Long', '2027-01-08T10:00/2027-01-08T11:00 Dates']);
+    expect(edit(dates, occurrence('20270108T100000'), { summary: 'X' }).text).toContain('DTSTART;TZID=Europe/Paris:20270108T100000\r\nDURATION:PT1H\r\n');
+  });
+
   it('cannot be edited once deleted, or if it never was', () => {
     for (const original of ['20270119T100000', '20270106T100000', '20270112T150000']) expect(openDraft(parseComponent(WEEKLY), occurrence(original), write)).toBeUndefined();
   });

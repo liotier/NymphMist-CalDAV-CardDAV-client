@@ -97,10 +97,10 @@ describe.each(fronts.map((server) => ['label' in server ? server.label : server.
     // Radicale advertises no vCard 4.0 but stores the 4.0 contacts of other
     // clients, which the editor edits: the photo is written in 4.0 all the
     // same, and asked for in 4.0 where the server converts (R-DATA-10).
-    const accept = version === '4.0' && vcardVersion(info) === '4.0' ? 'text/vcard; version=4.0' : undefined;
+    const vcard = version === '4.0' ? vcardVersion(info) : undefined;
     const first = jpeg(45_000);
     const created = stored(
-      await createContact(transport, book, [item('FN', 'Ada Lovelace'), item('NOTE', 'Keep me'), item('PHOTO', first)], WRITE, { version, accept }),
+      await createContact(transport, book, [item('FN', 'Ada Lovelace'), item('NOTE', 'Keep me'), item('PHOTO', first)], WRITE, { version, vcard }),
     );
     expect(photoOf(created.text)).toBe(first);
     const unfolded = created.text.replaceAll(/\r\n[ \t]/gu, '');
@@ -111,14 +111,14 @@ describe.each(fronts.map((server) => ['label' in server ? server.label : server.
     const items = draftItems(parseComponent(created.text));
     const replacing = editOperations(items, items.map((i) => (i.property === 'PHOTO' ? { ...i, parts: [[second]] } : i)));
     expect(replacing).toHaveLength(1);
-    const replaced = saved(await saveContact(transport, { base: created, operations: replacing }, WRITE, { accept }));
+    const replaced = saved(await saveContact(transport, { base: created, operations: replacing }, WRITE, { vcard }));
     expect(photoOf(replaced.text)).toBe(second);
     expect(readContact(parseComponent(replaced.text)).photos).toHaveLength(1);
     expect(replaced.text).toContain('NOTE:Keep me');
 
     const after = draftItems(parseComponent(replaced.text));
     const removing = editOperations(after, after.filter((i) => i.property !== 'PHOTO'));
-    const removed = saved(await saveContact(transport, { base: replaced, operations: removing }, WRITE, { accept }));
+    const removed = saved(await saveContact(transport, { base: replaced, operations: removing }, WRITE, { vcard }));
     expect(readContact(parseComponent(removed.text)).photos).toEqual([]);
     expect(removed.text).toContain('NOTE:Keep me');
   });

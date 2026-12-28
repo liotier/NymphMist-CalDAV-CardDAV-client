@@ -44,6 +44,16 @@ export function multigetBody(kind: 'calendar' | 'addressbook', hrefs: readonly s
   return xml({ ns, name: `${kind}-multiget` }, [prop(properties), ...hrefs.map((href) => xml(D('href'), [href]))]);
 }
 
+/**
+ * The property of a multiget that holds the data of an object (RFC 4791
+ * section 9.6, RFC 6352 section 10.4): a vCard in the version asked for, if
+ * any (R-DATA-10).
+ */
+export function dataProperty(kind: 'calendar' | 'addressbook', version?: '4.0'): RequestedProperty {
+  if (kind === 'calendar') return { ns: NS.CALDAV, name: 'calendar-data' };
+  return { ns: NS.CARDDAV, name: 'address-data', ...(version === undefined ? {} : { attributes: { 'content-type': 'text/vcard', version } }) };
+}
+
 /** `calendar-query` (RFC 4791 section 7.8) for the objects that hold a component of this name. */
 export function calendarQueryBody(component: string, properties: readonly XmlName[]): XmlElementSpec {
   const C = (name: string): XmlName => ({ ns: NS.CALDAV, name });

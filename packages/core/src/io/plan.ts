@@ -9,6 +9,7 @@
 
 import { ownAttendee, roleOf } from '../calendar/draft.js';
 import { isForeign } from '../calendar/edit.js';
+import { zoneName } from '../calendar/zones.js';
 import { memberUri } from '../contacts/groups.js';
 import { newUid as uidProperty } from '../contacts/edit.js';
 import { memberKey } from '../contacts/vcard.js';
@@ -222,14 +223,14 @@ function unannounced(event: Component, me: readonly string[], told: boolean): Co
 function updated(object: Component, item: Component): Component {
   if (!sameName(item.name, 'VCALENDAR') || master(item) !== undefined || master(object) === undefined) return item;
   const occurrences = new Map(findComponents(item, 'VEVENT').map((event) => [recurrenceKey(event), event]));
-  const zones = new Set(findComponents(object, 'VTIMEZONE').map((zone) => firstProperty(zone, 'TZID')?.value.trim()));
+  const zones = new Set(findComponents(object, 'VTIMEZONE').map(zoneName));
   const replaced = mapEvents(object, (event) => {
     const key = recurrenceKey(event);
     const newer = occurrences.get(key);
     occurrences.delete(key);
     return newer ?? event;
   });
-  const missing = findComponents(item, 'VTIMEZONE').filter((zone) => !zones.has(firstProperty(zone, 'TZID')?.value.trim()));
+  const missing = findComponents(item, 'VTIMEZONE').filter((zone) => !zones.has(zoneName(zone)));
   const first = replaced.children.findIndex((child) => child.kind === 'component');
   return { ...replaced, children: [...replaced.children.slice(0, first), ...missing, ...replaced.children.slice(first), ...occurrences.values()] };
 }

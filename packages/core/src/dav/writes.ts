@@ -7,13 +7,13 @@
  * started from (R-PROTO-31). When someone else wrote meanwhile (412), the
  * newer version is fetched and the edit applied to it (R-UX-2, R-UX-3), or
  * the caller is told why it cannot be, and nothing is written (R-UX-4,
- * R-UX-6). A deletion refused with 412 is not retried (R-UX-7); nor is a
- * move (R-PROTO-34).
+ * R-UX-6). A deletion or a move refused with 412 is made again only if the
+ * object is as the user saw it (R-UX-7, R-PROTO-34).
  */
 
 import type { StoredObject } from '../sync/store.js';
 import { DavError } from './errors.js';
-import { createObject, deleteObject, EXTENSIONS, fetchObject, moveObject, recreateObject, updateObject, type ObjectType, type ReadOptions, type Written, type WriteOptions } from './objects.js';
+import { createObject, deleteObject, EXTENSIONS, moveObject, readObject, recreateObject, updateObject, type ObjectType, type ReadOptions, type Written, type WriteOptions } from './objects.js';
 import type { DavTransport } from './transport.js';
 
 /** How many times a save follows a version that keeps changing before it gives up. */
@@ -86,12 +86,55 @@ export function isPreconditionFailed(error: unknown): boolean {
 }
 
 /** The server's current version, or `undefined` when it was deleted. */
-export async function currentObject(transport: DavTransport, url: string, options: ReadOptions): Promise<StoredObject | undefined> {
+export async function currentObject(transport: DavTransport, type: ObjectType, url: string, options: ReadOptions): Promise<StoredObject | undefined> {
   try {
-    return await fetchObject(transport, url, options);
+    return await readObject(transport, type, url, options);
   } catch (error) {
     if (error instanceof DavError && error.kind === 'not-found') return undefined;
     throw error;
+  }
+}
+
+const plain = (text: string): string => text.replaceAll('\r\n', '\n').trimEnd();
+
+/** Whether two texts of an object say the same: an XML parser takes the carriage returns away (XML 1.0 section 2.11), a GET keeps them. */
+export function sameText(a: string, b: string): boolean {
+  return a === b || plain(a) === plain(b);
+}
+
+export type VersionAnswer<Result> =
+  | { readonly status: 'done'; readonly result: Result }
+  /** Someone else changed it meanwhile: nothing was done; the user sees this version and confirms again (R-UX-7). */
+  | { readonly status: 'changed'; readonly current: StoredObject }
+  | { readonly status: 'gone' };
+
+/**
+ * Runs `request` under the entity tag of the version of an object the user
+ * saw, and of no other (R-UX-7). When it is refused although the object says
+ * the same, the tag was not the server's own: a proxy had altered it on its
+ * way (3.8), and the request is made again under the one the server tells.
+ */
+export async function onVersion<Result>(
+  transport: DavTransport,
+  type: ObjectType,
+  object: StoredObject,
+  request: (version: StoredObject) => Promise<Result>,
+  options: ReadOptions = {},
+): Promise<VersionAnswer<Result>> {
+  let version = object;
+  for (let attempt = 1; ; attempt++) {
+    let refusal: unknown;
+    try {
+      return { status: 'done', result: await request(version) };
+    } catch (error) {
+      if (!isPreconditionFailed(error) || object.etag === '') throw error;
+      refusal = error;
+    }
+    const current = await currentObject(transport, type, object.url, options);
+    if (current === undefined) return { status: 'gone' };
+    if (!sameText(current.text, object.text)) return { status: 'changed', current };
+    if (attempt === SAVE_ATTEMPTS || current.etag === version.etag) throw refusal;
+    version = current;
   }
 }
 
@@ -110,16 +153,17 @@ export function keepsChanging(url: string): DavError {
 export async function saveVersion<Refusal>(transport: DavTransport, edit: VersionEdit<Refusal>, options: WriteOptions = {}): Promise<VersionOutcome<Refusal>> {
   let target = edit.theirs ?? edit.base;
   for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
-    const merged = target.etag !== edit.base.etag || target.text !== edit.base.text;
+    const merged = !sameText(target.text, edit.base.text);
     const applied = edit.apply(target, merged);
     if (applied.status === 'refused') return { status: 'refused', theirs: target, refusal: applied.refusal };
-    if (applied.status === 'unchanged') return { status: 'saved', written: { status: 'stored', object: target }, merged };
+    // Without a choice of the user's, it most likely holds the edit because a former attempt wrote it, whose answer was lost.
+    if (applied.status === 'unchanged') return { status: 'saved', written: { status: 'stored', object: target }, merged: merged && edit.theirs !== undefined };
     try {
       return { status: 'saved', written: await updateObject(transport, target, edit.type, applied.text, options), merged };
     } catch (error) {
       if (!isPreconditionFailed(error) || target.etag === '') throw error;
     }
-    const newer = await currentObject(transport, target.url, options);
+    const newer = await currentObject(transport, edit.type, target.url, options);
     if (newer === undefined) return { status: 'deleted' };
     target = newer;
   }
@@ -140,11 +184,29 @@ export async function recreateVersion<Refusal>(transport: DavTransport, edit: Ve
   } catch (error) {
     if (!isPreconditionFailed(error)) throw error;
   }
-  const newer = await currentObject(transport, edit.base.url, options);
+  const newer = await currentObject(transport, edit.type, edit.base.url, options);
   if (newer === undefined) {
     throw new DavError('precondition-failed', 'The address is taken, yet nothing can be read there', { url: edit.base.url, method: 'PUT', status: 412 });
   }
   return saveVersion(transport, { ...edit, theirs: newer }, options);
+}
+
+/**
+ * Creates an object under a name drawn once for it, its UID too (R-PROTO-30).
+ * Created again after a failure that left no answer, it finds at that
+ * address what the first attempt wrote, and writes over it, not beside it.
+ */
+export async function createVersion(transport: DavTransport, type: ObjectType, collection: string | URL, id: string, text: string, options: WriteOptions = {}): Promise<Written> {
+  const parent = transport.resolve(collection);
+  if (!parent.pathname.endsWith('/')) parent.pathname += '/';
+  const url = new URL(`${encodeURIComponent(id)}${EXTENSIONS[type]}`, parent);
+  try {
+    return await recreateObject(transport, url, type, text, options);
+  } catch (error) {
+    if (!isPreconditionFailed(error)) throw error;
+  }
+  const former = await currentObject(transport, type, url.href, options);
+  return former === undefined ? recreateObject(transport, url, type, text, options) : updateObject(transport, former, type, text, options);
 }
 
 /** How a deletion ended. */
@@ -159,15 +221,9 @@ export interface DeleteOptions extends ReadOptions {
 }
 
 /** Deletes the version of an object the user saw, and no other (R-PROTO-33, R-UX-7). */
-export async function deleteVersion(transport: DavTransport, object: StoredObject, options: DeleteOptions = {}): Promise<DeleteOutcome> {
-  try {
-    await deleteObject(transport, object, options);
-    return { status: 'deleted' };
-  } catch (error) {
-    if (!isPreconditionFailed(error) || object.etag === '') throw error;
-  }
-  const newer = await currentObject(transport, object.url, options);
-  return newer === undefined ? { status: 'deleted' } : { status: 'changed', current: newer };
+export async function deleteVersion(transport: DavTransport, type: ObjectType, object: StoredObject, options: DeleteOptions = {}): Promise<DeleteOutcome> {
+  const answer = await onVersion(transport, type, object, (version) => deleteObject(transport, version, options), options);
+  return answer.status === 'changed' ? answer : { status: 'deleted' };
 }
 
 /** How a move ended (R-PROTO-34). Failures that left both collections unchanged are thrown as `DavError`. */
@@ -204,8 +260,9 @@ function memberName(url: URL): string {
  * Moves the version of an object the user saw to another collection of the
  * same account (R-PROTO-34): `MOVE` under its own name, or a fresh one when
  * that name is taken in the target. A 412 is told apart by reading the
- * object again: changed or deleted meanwhile, nothing is moved; unchanged,
- * the name was taken. A server that does not move objects gets a copy
+ * object again: changed or deleted meanwhile, nothing is moved; the same
+ * under another entity tag, that one is used; the same altogether, the name
+ * was taken. A server that does not move objects gets a copy
  * (`PUT` with `If-None-Match: *`, the same text and UID) then a deletion
  * under the entity tag; the source is never deleted before the copy
  * succeeded, and a failed deletion is reported, not hidden.
@@ -222,35 +279,41 @@ export async function moveVersion(transport: DavTransport, type: ObjectType, obj
   }
   const fresh = options.name ?? (() => crypto.randomUUID());
   let name = memberName(source);
-  for (let attempt = 0; attempt < 3; attempt++) {
+  let version = object;
+  for (let names = 1; names <= 3; ) {
     try {
-      const written = await moveObject(transport, object, new URL(name, target), options);
+      const written = await moveObject(transport, type, version, new URL(name, target), options);
       return { status: 'moved', written, copied: false };
     } catch (error) {
       if (!(error instanceof DavError)) throw error;
-      if (error.status !== undefined && MOVE_FALLBACK_STATUSES.has(error.status)) return copyThenDelete(transport, type, object, target, options);
+      if (error.status !== undefined && MOVE_FALLBACK_STATUSES.has(error.status)) return copyThenDelete(transport, type, version, target, options);
       if (error.kind === 'not-found') return { status: 'gone' };
       if (!isPreconditionFailed(error) || object.etag === '') throw error;
     }
-    const newer = await currentObject(transport, object.url, options);
-    if (newer === undefined) return { status: 'gone' };
-    // A server that sends no ETag with GET: the text tells.
-    if (newer.etag === '' ? newer.text !== object.text : newer.etag !== object.etag) return { status: 'changed', current: newer };
+    const current = await currentObject(transport, type, object.url, options);
+    if (current === undefined) return { status: 'gone' };
+    if (!sameText(current.text, object.text)) return { status: 'changed', current };
+    if (version === object && current.etag !== version.etag) {
+      version = current;
+      continue;
+    }
     name = `${encodeURIComponent(fresh())}${EXTENSIONS[type]}`;
+    names++;
   }
   throw new DavError('precondition-failed', 'Three names were all taken in the target', { url: target.href, method: 'MOVE', status: 412 });
 }
 
 async function copyThenDelete(transport: DavTransport, type: ObjectType, object: StoredObject, target: URL, options: MoveOptions): Promise<MoveOutcome> {
   const written = await createObject(transport, target, type, object.text, {
-    accept: options.accept,
+    vcard: options.vcard,
     maxResourceSize: options.maxResourceSize,
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     ...(options.name === undefined ? {} : { name: options.name }),
   });
   try {
-    await deleteObject(transport, object, options.signal === undefined ? {} : { signal: options.signal });
-    return { status: 'moved', written, copied: true };
+    const { status } = await deleteVersion(transport, type, object, { vcard: options.vcard, ...(options.signal === undefined ? {} : { signal: options.signal }) });
+    if (status === 'deleted') return { status: 'moved', written, copied: true };
+    return { status: 'copied', written, cause: new DavError('precondition-failed', 'The object changed while it was copied', { url: object.url, method: 'DELETE', status: 412 }) };
   } catch (error) {
     if (!(error instanceof DavError) || error.kind === 'aborted') throw error;
     return { status: 'copied', written, cause: error };

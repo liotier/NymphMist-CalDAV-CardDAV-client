@@ -204,7 +204,8 @@ export class ContactDirectory {
     let changed = false;
     for (const [key, object] of objects) {
       const previous = known?.get(key);
-      if (previous !== undefined && previous.etag === object.etag) {
+      // An unknown tag says nothing of the text.
+      if (previous?.etag === object.etag && previous.etag !== '') {
         next.set(key, previous);
       } else {
         next.set(key, entryOf(collection, object));

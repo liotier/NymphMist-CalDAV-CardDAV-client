@@ -7,9 +7,10 @@
  * (R-UX-2).
  */
 
-import { createObject, type ReadOptions, type Written, type WriteOptions } from '../dav/objects.js';
+import type { ReadOptions, Written, WriteOptions } from '../dav/objects.js';
 import type { DavTransport } from '../dav/transport.js';
 import {
+  createVersion,
   deleteVersion,
   keepsChanging,
   moveVersion,
@@ -122,10 +123,8 @@ export async function recreateContact(transport: DavTransport, edit: ContactEdit
 
 export interface CreateContactOptions extends SaveOptions {
   readonly version: '3.0' | '4.0';
-  /** A UUID for the new contact (R-DATA-5); `crypto.randomUUID()` by default. */
-  readonly uid?: string;
-  /** Draws a resource name; `crypto.randomUUID()` by default (R-PROTO-30). */
-  readonly name?: () => string;
+  /** A UUID drawn for the contact, its UID and its resource name (R-DATA-5, R-PROTO-30): the same when it is saved again after a failure. */
+  readonly id?: string;
 }
 
 /** Creates a contact in `collection` from the editor's items (R-PROTO-30, R-DATA-10). */
@@ -134,20 +133,14 @@ export async function createContact(
   collection: string | URL,
   items: readonly DraftItem[],
   write: WriteStamp,
-  options: CreateContactOptions,
+  { version, id = crypto.randomUUID(), ...options }: CreateContactOptions,
 ): Promise<Written> {
-  const card = newContact(items, { ...write, version: options.version, uid: options.uid ?? crypto.randomUUID() });
-  return createObject(transport, collection, 'vcard', serialise(card), {
-    accept: options.accept,
-    maxResourceSize: options.maxResourceSize,
-    ...(options.signal === undefined ? {} : { signal: options.signal }),
-    ...(options.name === undefined ? {} : { name: options.name }),
-  });
+  return createVersion(transport, 'vcard', collection, id, serialise(newContact(items, { ...write, version, uid: id })), options);
 }
 
 /** Deletes the version of a contact the user saw, and no other (R-PROTO-33, R-UX-7). */
 export function deleteContact(transport: DavTransport, object: StoredObject, options: ReadOptions = {}): Promise<DeleteOutcome> {
-  return deleteVersion(transport, object, options);
+  return deleteVersion(transport, 'vcard', object, options);
 }
 
 /** Moves the version of a contact the user saw to another address book of the same account (R-PROTO-34). */

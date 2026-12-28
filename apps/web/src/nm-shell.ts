@@ -551,7 +551,7 @@ export class NmShell extends LitElement {
     const t = this.messages;
     return html`
       <nm-collection-list .session=${this.session} .messages=${t} @nm-import-request=${this.#import}></nm-collection-list>
-      <nm-contacts .session=${this.session} .messages=${t} .mapLinks=${this.#mapLinks(config)}></nm-contacts>
+      <nm-contacts .session=${this.session} .messages=${t} .mapLinks=${this.#mapLinks(config)} .locale=${config.defaults.locale ?? undefined}></nm-contacts>
     `;
   }
 

@@ -313,8 +313,8 @@ export class NmEventEditor extends LitElement implements Operating {
   #repeatSetAt: DraftTime | undefined;
   /** What a whole-day event gets when it takes hours again. */
   #hours: Hours | undefined;
-  /** Drawn once for the edit, so that saving again completes a series split in two (R-PROTO-39). */
-  #splitUid = '';
+  /** The UID of what the edit creates: an event, or the second half of a series split in two. Drawn once, so that saving again never makes two (R-PROTO-30, R-PROTO-39). */
+  #newUid = '';
   #nextKey = 0;
   /** The control to give the focus to once rendered. */
   #focusOn: string | undefined;
@@ -382,7 +382,7 @@ export class NmEventEditor extends LitElement implements Operating {
   #start(task: EventTask | undefined): void {
     this.#clear();
     if (task === undefined) return;
-    this.#splitUid = crypto.randomUUID();
+    this.#newUid = crypto.randomUUID();
     const read = task.kind === 'new' ? emptyDraft(task.time) : this.session?.openEvent(task.change, task.scope);
     if (read === undefined) {
       this.notice = { message: 'event.refused.missing', alert: true };
@@ -1080,7 +1080,7 @@ export class NmEventEditor extends LitElement implements Operating {
       return;
     }
     const { change, scope } = task;
-    await this.#persist({ base: change.object, target: { uid: change.uid, original: change.original, scope }, operations, splitUid: this.#splitUid });
+    await this.#persist({ base: change.object, target: { uid: change.uid, original: change.original, scope }, operations, splitUid: this.#newUid });
   }
 
   /** Creates an event: a new one, a copy, or the edit of an occurrence that is not there any more. */
@@ -1089,7 +1089,7 @@ export class NmEventEditor extends LitElement implements Operating {
     const draft = this.#result();
     if (session === undefined || collection === undefined || draft === undefined) return;
     await this.#run(async () => {
-      const resource = await session.createEvent(collection, draft, copyOf);
+      const resource = await session.createEvent(collection, draft, copyOf, this.#newUid);
       this.#saved({ collection, resource, created: true, merged: false, stale: session.events?.get(collection, resource) === undefined, day: this.#dayOf(draft) });
     });
   }

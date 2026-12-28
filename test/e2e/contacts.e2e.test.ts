@@ -241,6 +241,19 @@ describe.each(targets)('$label', (target) => {
       await context.close();
     });
 
+    it('writes dates as the region of the site does, in the language of the interface (R-UX-21, 7.6)', async () => {
+      const context = await browser.createBrowserContext();
+      const config = { dav: { mode: 'pinned', base: '/dav/' }, sourceUrl: 'https://example.org/source', defaults: { locale: 'en-FR', timeZone: null } };
+      const { page } = await openApplication(context, applicationUrl, { prepare: prepare([], { config }) });
+      await submitForm(page, { username: carol.user, password: carol.password });
+      await waitForCount(page, '6 contacts');
+      await refreshed(page);
+      const contact = readContact(parseComponent(await readFile(new URL('apple-contact.vcf', CORPUS), 'utf8')));
+      await open(page, contact.formattedName ?? '');
+      expect((await view(page)).text).toContain('7 November 1867');
+      await context.close();
+    });
+
     it('lists the groups of the three models with their sizes, and filters by group (R-DATA-12)', async () => {
       const context = await browser.createBrowserContext();
       const methods: string[] = [];

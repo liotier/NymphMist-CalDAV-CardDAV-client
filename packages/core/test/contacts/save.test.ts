@@ -74,7 +74,7 @@ function saved(outcome: SaveOutcome) {
 describe('saveContact (R-PROTO-31, R-UX-2 to R-UX-6)', () => {
   it('writes the edit under the base entity tag and keeps what the server returns', async () => {
     const { server, fake, transport, base } = setup();
-    const { object, merged } = saved(await saveContact(transport, edit(base, note('Mathematician')), WRITE, { accept: 'text/vcard; version=4.0' }));
+    const { object, merged } = saved(await saveContact(transport, edit(base, note('Mathematician')), WRITE, { vcard: '4.0' }));
     expect(merged).toBe(false);
     expect(object.text).toContain('NOTE:Mathematician');
     expect(object.text).toContain('REV:20261215T100000Z');
@@ -97,7 +97,8 @@ describe('saveContact (R-PROTO-31, R-UX-2 to R-UX-6)', () => {
     const { server, fake, transport, base } = setup();
     const etag = server.put(PATH, CARD.replace('NOTE:Analyst', 'NOTE:Mathematician'));
     const outcome = saved(await saveContact(transport, edit(base, note('Mathematician')), WRITE));
-    expect(outcome).toMatchObject({ merged: true, object: { etag } });
+    // Most likely what an attempt of the user's wrote, whose answer was lost: nobody else's change to speak of.
+    expect(outcome).toMatchObject({ merged: false, object: { etag } });
     expect(fake.requests.filter((r) => r.method === 'PUT')).toHaveLength(1);
   });
 
@@ -220,18 +221,27 @@ describe('saveContact (R-PROTO-31, R-UX-2 to R-UX-6)', () => {
 });
 
 describe('createContact (R-PROTO-30, R-DATA-5, R-DATA-10)', () => {
-  it('creates the contact in the version given, under a fresh name, and reads it back', async () => {
+  const items: DraftItem[] = [
+    { property: 'FN', parts: [['Grace Hopper']], label: { types: [], custom: undefined }, preferred: false, origin: undefined },
+    { property: 'EMAIL', parts: [['grace@example.org']], label: { types: [], custom: undefined }, preferred: false, origin: undefined },
+  ];
+
+  it('creates the contact in the version given, under its UID, and reads it back', async () => {
     const { server, transport } = setup();
-    const items: DraftItem[] = [
-      { property: 'FN', parts: [['Grace Hopper']], label: { types: [], custom: undefined }, preferred: false, origin: undefined },
-      { property: 'EMAIL', parts: [['grace@example.org']], label: { types: [], custom: undefined }, preferred: false, origin: undefined },
-    ];
-    const written = await createContact(transport, BOOK, items, WRITE, { version: '3.0', uid: 'fixed-uid', name: () => 'grace' });
-    expect(written).toMatchObject({ status: 'stored', object: { url: `https://dav.example.org${BOOK}grace.vcf` } });
-    const text = server.objects.get(`${BOOK}grace.vcf`)?.text ?? '';
+    const written = await createContact(transport, BOOK, items, WRITE, { version: '3.0', id: 'fixed-uid' });
+    expect(written).toMatchObject({ status: 'stored', object: { url: `https://dav.example.org${BOOK}fixed-uid.vcf` } });
+    const text = server.objects.get(`${BOOK}fixed-uid.vcf`)?.text ?? '';
     expect(text.split('\r\n')).toEqual(
       expect.arrayContaining(['VERSION:3.0', 'UID:fixed-uid', 'FN:Grace Hopper', 'EMAIL;TYPE=internet:grace@example.org', 'N:;;;;']),
     );
+  });
+
+  it('draws a UUID when it is given none', async () => {
+    const { server, transport } = setup();
+    await createContact(transport, BOOK, items, WRITE, { version: '4.0' });
+    const path = [...server.objects.keys()].find((key) => key !== PATH) ?? '';
+    const uuid = /([0-9a-f-]{36})\.vcf$/u.exec(path)?.[1] ?? 'none';
+    expect(server.objects.get(path)?.text).toContain(uuid);
   });
 });
 
@@ -266,7 +276,7 @@ describe('moveContact (R-PROTO-34)', () => {
 
   it('moves the version seen under its own name, with Overwrite: F, If-Match and an absolute path as Destination, then reads it back', async () => {
     const { server, fake, transport, base } = setup();
-    const { object, copied } = moved(await moveContact(transport, base, WORK, { accept: 'text/vcard; version=4.0' }));
+    const { object, copied } = moved(await moveContact(transport, base, WORK, { vcard: '4.0' }));
     expect(copied).toBe(false);
     expect(object).toEqual({ url: `https://dav.example.org${WORK}ada.vcf`, etag: base.etag, text: CARD });
     expect(server.objects.has(PATH)).toBe(false);

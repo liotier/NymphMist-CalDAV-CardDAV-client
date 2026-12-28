@@ -21,7 +21,6 @@ import {
   newContact,
   productId,
   serialise,
-  vcardAccept,
   vcardVersion,
   type CollectionInfo,
   type MoveOutcome,
@@ -108,10 +107,10 @@ describe.each(fronts.map((server) => ['label' in server ? server.label : server.
         { ...WRITE, version, uid },
       ),
     );
-    return stored(await createObject(transport, from, 'vcard', text, { accept: vcardAccept(source) }));
+    return stored(await createObject(transport, from, 'vcard', text, { vcard: vcardVersion(source) }));
   }
 
-  const options = () => ({ accept: vcardAccept(target), maxResourceSize: target.maxResourceSize });
+  const options = () => ({ vcard: vcardVersion(target), maxResourceSize: target.maxResourceSize });
   const exists = async (url: string) => (await dav(url, { method: 'GET', credentials: alice })).status === 200;
 
   it('moves a contact under its own name with MOVE; its text arrives unchanged, and the source is gone', async () => {
@@ -119,7 +118,7 @@ describe.each(fronts.map((server) => ['label' in server ? server.label : server.
     const after = moved(await moveContact(transport, object, to, options()));
     const name = new URL(object.url).pathname.split('/').at(-1) ?? '';
     expect(after.url).toBe(new URL(name, to).href);
-    expect(after.text.replaceAll('\r\n', '\n')).toBe((await fetchObject(transport, after.url, { accept: vcardAccept(source) })).text.replaceAll('\r\n', '\n'));
+    expect(after.text.replaceAll('\r\n', '\n')).toBe((await fetchObject(transport, after.url, { vcard: vcardVersion(source) })).text.replaceAll('\r\n', '\n'));
     expect(after.text).toContain('FN:Ada Lovelace');
     expect(await exists(object.url)).toBe(false);
   });
@@ -156,7 +155,7 @@ describe.each(fronts.map((server) => ['label' in server ? server.label : server.
   it('leaves both address books unchanged where the server refuses a UID the target holds', async () => {
     const uid = crypto.randomUUID();
     const object = await created('Sophie Germain', uid);
-    const twin = await createObject(transport, to, 'vcard', object.text, { accept: vcardAccept(target) });
+    const twin = await createObject(transport, to, 'vcard', object.text, { vcard: vcardVersion(target) });
     if (REFUSES_DUPLICATE_UID[server.name] === true) {
       await expect(moveContact(transport, object, to, options())).rejects.toMatchObject({ kind: 'conflict', status: 409 });
       expect(await exists(object.url)).toBe(true);

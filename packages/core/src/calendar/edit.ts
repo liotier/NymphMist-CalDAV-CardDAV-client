@@ -42,9 +42,9 @@ import {
   type SingleField,
 } from './draft.js';
 import { withRuleEnd } from './pattern.js';
-import { isRecurring, readEvents, RecurrenceSet, type EventSeries, type EventVersion } from './series.js';
+import { isRecurring, readEvents, RecurrenceSet, type EventSeries, type EventVersion, type Span } from './series.js';
 import { formatTime, readPeriod, readTime, type TimeValue } from './values.js';
-import { UTC, type ObjectZones, type ZoneNames } from './zones.js';
+import { UTC, zoneName, type ObjectZones, type ZoneNames } from './zones.js';
 
 export type EditScope = 'this' | 'following' | 'all';
 
@@ -166,6 +166,15 @@ function placedAt(event: Component, zones: ObjectZones, wall: number): Component
   return putProperty(result, withValue(written, formatTime(like(end, shifted))));
 }
 
+/** The event with the end that a span gives it. */
+function lasting(event: Component, zones: ObjectZones, { days, seconds }: Span): Component {
+  const start = readStart(event);
+  if (start === undefined) return event;
+  const zone = zones.of(start) ?? UTC;
+  const end = zone.toWall(zone.toInstant(start.wall + days * DAY_SECONDS) + seconds);
+  return putProperty(removeProperties(event, ['DTEND', 'DURATION']), named('DTEND', like(start, end)), 'DTSTART');
+}
+
 /** An override for an occurrence that has none, saying what its master says of it. */
 function deriveOverride({ series, set, events }: Found, original: number): Component | undefined {
   const { master, zones } = series;
@@ -180,7 +189,9 @@ function deriveOverride({ series, set, events }: Found, original: number): Compo
   if (event === undefined) return undefined;
   const shift = future?.recurrenceId === undefined ? 0 : future.start.wall - set.wallOf(future.recurrenceId);
   const placed = placedAt(removeProperties(event, SERIES_PROPERTIES), zones, original + shift);
-  return insertBefore(placed, 'DTSTART', named('RECURRENCE-ID', like(master.start, original)));
+  // A date given with a period has its own length (RFC 5545 section 3.8.5.2), where no rule gives it too.
+  const own = future !== undefined || master.start.type === 'date' || set.byRule(original) ? undefined : series.dates.find(({ start }) => set.wallOf(start) === original)?.span;
+  return insertBefore(own === undefined ? placed : lasting(placed, zones, own), 'DTSTART', named('RECURRENCE-ID', like(master.start, original)));
 }
 
 function insertBefore(event: Component, name: string, property: Property): Component {
@@ -591,7 +602,7 @@ function finish(calendar: Component, before: Component | undefined, origins: Ori
   const touched = new Map([...origins].map(([event, origin]) => [event, touch(event, origin, write)] as const));
   let result = withEvents(calendar, touched);
   const known = new Set(before === undefined ? [] : findComponents(before, 'VEVENT').flatMap((event) => [...tzidsOf(event)]));
-  const defined = new Set(findComponents(result, 'VTIMEZONE').map((zone) => firstProperty(zone, 'TZID')?.value.trim() ?? ''));
+  const defined = new Set(findComponents(result, 'VTIMEZONE').map(zoneName));
   const events = findComponents(result, 'VEVENT');
   const needed = new Set(events.flatMap((event) => [...tzidsOf(event)]).filter((tzid) => !known.has(tzid) && !defined.has(tzid.trim())));
   const definitions = [...needed].flatMap((tzid) => {
@@ -737,6 +748,6 @@ export function newEvent(draft: EventDraft, options: NewEventOptions): Component
     const before = timeValue(source.draft.time, 'start');
     if (!sameValue(before, start)) event = datesAlong(followStart(event, before, start, zones), source.found.set, before, start);
   }
-  const calendar = { ...shell, children: [...shell.children, ...definitions.filter((zone) => tzidsOf(event).has(firstProperty(zone, 'TZID')?.value.trim() ?? '')), event] };
+  const calendar = { ...shell, children: [...shell.children, ...definitions.filter((zone) => tzidsOf(event).has(zoneName(zone))), event] };
   return finish(calendar, undefined, new Map([[event, undefined]]), options);
 }

@@ -158,7 +158,7 @@ Address books (M4c, 3.6):
 | Link to the source code of the deployed version (AGPL section 13) | Must | M2 |
 | Sharing management (server-specific APIs) | Won't (now) | |
 
-Offline (M8c): while the browser says that it is offline, the application says so in a line under its header, whose "Refresh" is at the same place in both parts, with what can still be done - read, not save - and the time of the last refresh, from which what is on screen dates. When a refresh fails although the browser is online, the diagnosis (7.4) carries the same time. Everything shown is read from the cache (2.5): opening an event or a contact, searching and moving about ask nothing of the network. A browser may say "offline" of a computer that is not: a refresh that succeeds since then is believed instead.
+Offline (M8c): while the browser says that it is offline, the application says so in a line under its header, whose "Refresh" is at the same place in both parts, with what can still be done - read, not save - and the time of the last refresh, from which what is on screen dates. When a refresh fails although the browser is online, the diagnosis (7.4) carries the same time. When some collections alone could not be refreshed (R-PROTO-23), the line names them and says that the rest is up to date. Everything shown is read from the cache (2.5): opening an event or a contact, searching and moving about ask nothing of the network. A browser may say "offline" of a computer that is not: a refresh that succeeds since then is believed instead.
 
 Importing a file (M7, R-DATA-40 to R-DATA-47):
 
