@@ -11,7 +11,10 @@ export type Translation = Readonly<Record<MessageKey, string>>;
 const CATALOGUES = {
   en: () => Promise.resolve(en),
   de: async () => (await import('./de.js')).de,
+  es: async () => (await import('./es.js')).es,
   fr: async () => (await import('./fr.js')).fr,
+  it: async () => (await import('./it.js')).it,
+  pt: async () => (await import('./pt.js')).pt,
 } as const satisfies Readonly<Record<string, () => Promise<Translation>>>;
 
 export type Language = keyof typeof CATALOGUES;

@@ -253,7 +253,7 @@ describe.each(targets)('$label', (target) => {
     expect(await against(page, problems)).toEqual({});
   });
 
-  it.each(['en-GB', 'fr-FR', 'de-DE'])('needs no scrolling sideways at 320 px in %s, even with the text spaced out (R-UX-30, WCAG 2.2, 1.4.10 and 1.4.12)', async (locale) => {
+  it.each(['en-GB', 'fr-FR', 'de-DE', 'it-IT', 'es-ES', 'pt-BR'])('needs no scrolling sideways at 320 px in %s, even with the text spaced out (R-UX-30, WCAG 2.2, 1.4.10 and 1.4.12)', async (locale) => {
     const { page } = await opened({ width: 320, height: 640, interception: siteIn(locale) });
     expect(await stickingOut(page)).toEqual([]);
     await signIn(page);

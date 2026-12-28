@@ -5,9 +5,12 @@ import { MessageFormat } from 'messageformat';
 import { describe, expect, it, vi } from 'vitest';
 import { de } from '../../src/i18n/de.js';
 import { en, EN_EXAMPLES, type MessageKey } from '../../src/i18n/en.js';
+import { es } from '../../src/i18n/es.js';
 import { fr } from '../../src/i18n/fr.js';
+import { it as italian } from '../../src/i18n/it.js';
 import { chooseLanguage, LANGUAGES, loadMessages, ownName } from '../../src/i18n/languages.js';
 import { Messages } from '../../src/i18n/messages.js';
+import { pt } from '../../src/i18n/pt.js';
 
 const FSI = String.fromCodePoint(0x2068);
 const PDI = String.fromCodePoint(0x2069);
@@ -18,7 +21,10 @@ type Sources = Readonly<Record<MessageKey, string>>;
 const CATALOGUES = [
   { language: 'en', catalogue: en as Sources },
   { language: 'de', catalogue: de },
+  { language: 'es', catalogue: es },
   { language: 'fr', catalogue: fr },
+  { language: 'it', catalogue: italian },
+  { language: 'pt', catalogue: pt },
 ] as const;
 
 /** The text of a message, each expression ({$name}, {$count :number}) standing as a word. */
@@ -29,8 +35,20 @@ function argumentsOf(source: string): readonly string[] {
   return [...new Set([...source.matchAll(/\$([a-z]\w*)/giu)].map((match) => match[1] ?? ''))].sort();
 }
 
-/** The variants of a message, `1 one` for example; none for a message without choice. */
-const variantsOf = (source: string): readonly string[] => [...source.matchAll(/^((?:\S+ )+)\{\{/gmu)].map((match) => (match[1] ?? '').trim());
+/**
+ * The variants of a message: by number, `1 one` for example, and by word, for
+ * the messages in which a word chooses too (the gender of a day of the week).
+ * None for a message without choice.
+ */
+function variantsOf(source: string): readonly { readonly numbers: string; readonly words: string }[] {
+  const words = new Set([...source.matchAll(/^\.input \{\$(\w+) :string\}$/gmu)].map((match) => match[1]));
+  const selectors = /^\.match (.+)$/mu.exec(source)?.[1]?.split(' ').map((selector) => words.has(selector.slice(1))) ?? [];
+  return [...source.matchAll(/^((?:\S+ )+)\{\{/gmu)].map((match) => {
+    const keys = (match[1] ?? '').trim().split(' ');
+    expect(keys, source).toHaveLength(selectors.length);
+    return { numbers: keys.filter((_key, i) => selectors[i] !== true).join(' '), words: keys.filter((_key, i) => selectors[i] === true).join(' ') };
+  });
+}
 
 describe.each(CATALOGUES)('the catalogue in $language (R-UX-20, R-UX-23, ADR 0015)', ({ language, catalogue }) => {
   it.each(KEYS)('%s compiles and formats without error', (key) => {
@@ -52,14 +70,23 @@ describe.each(CATALOGUES)('the catalogue in $language (R-UX-20, R-UX-23, ADR 001
     const plurals = new Set(new Intl.PluralRules(language).resolvedOptions().pluralCategories);
     for (const key of KEYS) {
       const variants = variantsOf(catalogue[key]);
-      expect(variants.length > 0, key).toBe(variantsOf(en[key]).length > 0);
-      if (variants.length > 0) expect(variants.at(-1), key).toMatch(/^\*(?: \*)*$/u);
-      expect(new Set(variants).size, key).toBe(variants.length);
-      for (const selector of variants.flatMap((variant) => variant.split(' '))) {
+      const byNumber = [...new Set(variants.map(({ numbers }) => numbers))].filter((numbers) => numbers !== '');
+      const english = variantsOf(en[key]).map(({ numbers }) => numbers);
+      expect(byNumber.length > 0, key).toBe(english.length > 0);
+      expect(new Set(variants.map(({ numbers, words }) => `${numbers} | ${words}`)).size, key).toBe(variants.length);
+      const last = variants.at(-1);
+      if (last !== undefined) expect(`${last.numbers} ${last.words}`.trim(), key).toMatch(/^\*(?: \*)*$/u);
+      for (const selector of byNumber.flatMap((numbers) => numbers.split(' '))) {
         if (!/^(?:\*|-?\d+)$/u.test(selector)) expect(plurals.has(selector as Intl.LDMLPluralRule), `${key}: ${selector}`).toBe(true);
       }
-      const numbers = (keys: readonly string[]) => keys.filter((variant) => /\d/u.test(variant));
-      expect(variants, key).toEqual(expect.arrayContaining(numbers(variantsOf(en[key]))));
+      expect(byNumber, key).toEqual(expect.arrayContaining(english.filter((numbers) => /\d/u.test(numbers))));
+    }
+  });
+
+  it('has, for each number, a variant for the words that it does not name', () => {
+    for (const key of KEYS) {
+      const variants = variantsOf(catalogue[key]).filter(({ words }) => words !== '');
+      for (const { numbers } of variants) expect(variants, key).toContainEqual({ numbers, words: '*' });
     }
   });
 
@@ -100,8 +127,22 @@ describe('the typography of each language (R-UX-24)', () => {
     }
   });
 
-  it('German: no space before a mark', () => {
-    for (const key of KEYS) expect(textOf(de[key]), key).not.toMatch(/[ \u00A0\u202F][?!:;,.]\B/u);
+  it.each([
+    ['German', de],
+    ['Spanish', es],
+    ['Italian', italian],
+    ['Portuguese', pt],
+  ])('%s: no space before a mark, nor inside guillemets', (_language, catalogue) => {
+    for (const key of KEYS) expect(textOf(catalogue[key]), key).not.toMatch(/[ \u00A0\u202F][?!:;,.]\B|\u00AB\s|\s\u00BB/u);
+  });
+
+  it('Spanish: a question and an exclamation open with their mark', () => {
+    const marks = (text: string) => text.replaceAll(/[^\u00A1!\u00BF?]/gu, '');
+    for (const key of KEYS) {
+      const text = textOf(es[key]);
+      expect(marks(text), key).toMatch(/^(?:\u00BF\?|\u00A1!)*$/u);
+      expect(text, key).not.toMatch(/[\u00A1\u00BF]\s/u);
+    }
   });
 });
 
@@ -109,9 +150,12 @@ describe('the choice of a language (R-UX-23)', () => {
   it.each([
     [['fr-CA', 'en'], 'fr'],
     [['de'], 'de'],
-    [['es-ES', 'it', 'de-AT', 'en'], 'de'],
+    [['nl-NL', 'ja', 'de-AT', 'en'], 'de'],
+    [['es-MX', 'en'], 'es'],
+    [['it-CH', 'fr-CH'], 'it'],
+    [['pt-PT'], 'pt'],
     [['en-GB', 'fr'], 'en'],
-    [['es'], 'en'],
+    [['nl'], 'en'],
     [['not a tag', '', 'fr'], 'fr'],
     [[], 'en'],
   ])('offers for %j the catalogue in %s', (wanted, language) => {
@@ -120,7 +164,39 @@ describe('the choice of a language (R-UX-23)', () => {
 
   it('loads the catalogue of each language, and names it in its own words', async () => {
     const said = await Promise.all(LANGUAGES.map(async (language) => [ownName(language), (await loadMessages(language)).format('shell.sign-out')]));
-    expect(Object.fromEntries(said)).toEqual({ English: 'Sign out', Deutsch: 'Abmelden', 'français': 'Se déconnecter' });
+    expect(Object.fromEntries(said)).toEqual({
+      English: 'Sign out',
+      Deutsch: 'Abmelden',
+      'español': 'Cerrar sesión',
+      'français': 'Se déconnecter',
+      italiano: 'Esci',
+      'português': 'Sair',
+    });
+  });
+});
+
+describe('the days of the week, whose names come from the browser (R-UX-23)', () => {
+  /** From Monday 4 January 2027 to Sunday the 10th. */
+  const weekdays = (locale: string) =>
+    [4, 5, 6, 7, 8, 9, 10].map((day) => new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(Date.UTC(2027, 0, day)));
+  const said = (messages: Messages, key: MessageKey, values: Readonly<Record<string, unknown>>) =>
+    messages.format(key, values).replaceAll(/[\u2066-\u2069]/gu, '');
+
+  it.each([
+    ['it-IT', italian, ['il primo', 'il primo', 'il primo', 'il primo', 'il primo', 'il primo', 'la prima'], ["L'ultimo", "L'ultima"]],
+    ['es-ES', es, ['el primer', 'el primer', 'el primer', 'el primer', 'el primer', 'el primer', 'el primer'], ['El último', 'El último']],
+    ['pt-BR', pt, ['na primeira', 'na primeira', 'na primeira', 'na primeira', 'na primeira', 'no primeiro', 'no primeiro'], ['A última', 'O último']],
+    ['pt-PT', pt, ['na primeira', 'na primeira', 'na primeira', 'na primeira', 'na primeira', 'no primeiro', 'no primeiro'], ['A última', 'O último']],
+  ])('%s: the ordinal has the gender of the day', (locale, catalogue, first, [lastMonday, lastSunday]) => {
+    const messages = new Messages(locale.slice(0, 2), catalogue);
+    const names = weekdays(locale);
+    for (const [i, weekday] of names.entries()) {
+      const expected = [first[i], weekday].join(' ');
+      expect(said(messages, 'recurrence.monthly-weekday', { interval: 1, ordinal: 1, weekday })).toContain(expected);
+      expect(said(messages, 'recurrence.yearly-weekday', { interval: 2, ordinal: 1, weekday, month: 'X' })).toContain(expected);
+    }
+    expect(said(messages, 'event-editor.repeat.on.last-weekday', { weekday: names[0] })).toContain([lastMonday, names[0]].join(' '));
+    expect(said(messages, 'event-editor.repeat.on.last-weekday', { weekday: names[6] })).toContain([lastSunday, names[6]].join(' '));
   });
 });
 

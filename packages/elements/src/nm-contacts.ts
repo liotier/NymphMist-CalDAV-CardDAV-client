@@ -15,6 +15,7 @@ import {
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { collectionName } from './collection-format.js';
 import type { MapLinks } from './contact-format.js';
+import { paneStyles } from './control-styles.js';
 import { saveExport } from './exporting.js';
 import { closeBehindFocus } from './dropdown.js';
 import { icon } from './icons.js';
@@ -71,7 +72,7 @@ export class NmContacts extends LitElement {
     working: { state: true },
   };
 
-  static override styles = [noticeStyles, css`
+  static override styles = [noticeStyles, paneStyles, css`
     :host {
       display: block;
       container: nm-contacts / inline-size;
@@ -134,17 +135,6 @@ export class NmContacts extends LitElement {
     }
     nm-contact-list {
       min-block-size: 0;
-    }
-    .contact {
-      overflow-y: auto;
-      /* The buttons of the editor stay at its foot. */
-      scroll-padding-block-end: 4rem;
-      min-block-size: 0;
-      box-sizing: border-box;
-      padding: 0.75rem 1rem 0;
-      border: 1px solid var(--_edge);
-      border-radius: var(--_card-radius);
-      background: Canvas;
     }
     .back {
       display: none;
@@ -240,6 +230,8 @@ export class NmContacts extends LitElement {
 
   protected override updated(changed: PropertyValues<this>): void {
     super.updated(changed);
+    // Another contact is read from its top.
+    if (changed.has('selected')) this.renderRoot.querySelector('.contact > div')?.scrollTo(0, 0);
     // What had the focus gave way to something else: an editor to the contact, a deleted contact to the list.
     const target = this.#focusOn;
     if (target === undefined || this.renderRoot.querySelector('dialog') !== null) return;
@@ -347,9 +339,11 @@ export class NmContacts extends LitElement {
           @nm-contact-select=${this.#chosen}
           @nm-contact-open=${this.#opened}
         ></nm-contact-list>
-        <div class="contact">
-          <button type="button" class="quiet back" @click=${this.#back}>${icon('previous')}${t.format('contacts.back')}</button>
-          ${this.mode.kind === 'view' ? this.#viewPane(t) : this.#editorPane(t)}
+        <div class="contact pane">
+          <div>
+            <button type="button" class="quiet back" @click=${this.#back}>${icon('previous')}${t.format('contacts.back')}</button>
+            ${this.mode.kind === 'view' ? this.#viewPane(t) : this.#editorPane(t)}
+          </div>
         </div>
       </div>
     </div>`;

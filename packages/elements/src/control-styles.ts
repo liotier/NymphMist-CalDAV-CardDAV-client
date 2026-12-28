@@ -258,3 +258,28 @@ export const controlStyles = css`
     }
   }
 `;
+
+/**
+ * A pane: a card whose one child scrolls. The frame is apart from what
+ * scrolls, because Firefox squares the corners of a box whose scroll bar is
+ * shown (R-UX-41).
+ */
+export const paneStyles = css`
+  .pane {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    box-sizing: border-box;
+    min-block-size: 0;
+    overflow: clip;
+    border: 1px solid var(--_edge);
+    border-radius: var(--_card-radius);
+    background: Canvas;
+  }
+  .pane > * {
+    box-sizing: border-box;
+    overflow-y: auto;
+    padding: 0.75rem 1rem 0;
+    /* The buttons of an editor stay at its foot. */
+    scroll-padding-block-end: 4rem;
+  }
+`;

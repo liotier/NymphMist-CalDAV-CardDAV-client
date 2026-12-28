@@ -41,6 +41,7 @@ import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { browserTimeZone, calendarText, defaultZone, displayFormats, displayZone, entryOf, hourCycleOf, schedulingText } from './calendar-format.js';
 import { collectionName, sortCollections } from './collection-format.js';
 import { draftZone, newEventTime } from './event-editing.js';
+import { paneStyles } from './control-styles.js';
 import { saveExport } from './exporting.js';
 import { closeBehindFocus } from './dropdown.js';
 import { icon } from './icons.js';
@@ -162,7 +163,7 @@ export class NmCalendar extends LitElement implements Operating {
     working: { state: true },
   };
 
-  static override styles = [noticeStyles, css`
+  static override styles = [noticeStyles, paneStyles, css`
     :host {
       display: block;
       container: nm-calendar / inline-size;
@@ -195,15 +196,7 @@ export class NmCalendar extends LitElement implements Operating {
     }
     .editor {
       grid-area: 1 / 2 / span 2;
-      overflow-y: auto;
-      /* The buttons of the editor stay at its foot. */
-      scroll-padding-block-end: 4rem;
       min-block-size: 0;
-      padding: 0.75rem 1rem 0;
-      box-sizing: border-box;
-      border: 1px solid var(--_edge);
-      border-radius: var(--_card-radius);
-      background: Canvas;
     }
     /* Under the editor, out of reach: unlike a view that is not displayed, it keeps its scroll position. */
     .editing > .main,
@@ -734,19 +727,19 @@ export class NmCalendar extends LitElement implements Operating {
         </div>
         ${this.editing === undefined
           ? nothing
-          : html`<nm-event-editor
-              class="editor"
-              part="editor"
-              .session=${this.session}
-              .messages=${this.messages}
-              .task=${this.editing}
-              .locale=${formats.locale}
-              .hourCycle=${display.hourCycle}
-              .timeZone=${timeZone}
-              .firstDay=${firstDay}
-              @nm-event-saved=${this.#saved}
-              @nm-event-closed=${this.#left}
-            ></nm-event-editor>`}
+          : html`<div class="editor pane" part="editor">
+              <nm-event-editor
+                .session=${this.session}
+                .messages=${this.messages}
+                .task=${this.editing}
+                .locale=${formats.locale}
+                .hourCycle=${display.hourCycle}
+                .timeZone=${timeZone}
+                .firstDay=${firstDay}
+                @nm-event-saved=${this.#saved}
+                @nm-event-closed=${this.#left}
+              ></nm-event-editor>
+            </div>`}
         <section class="side" aria-label=${t.format('calendar.side')}>
           <div class="picker" id="picker" popover @focusout=${closeBehindFocus}>
             <calendar-picker

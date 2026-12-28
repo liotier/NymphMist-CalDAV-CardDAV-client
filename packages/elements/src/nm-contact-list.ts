@@ -71,6 +71,7 @@ export class NmContactList extends LitElement {
       flex-direction: column;
       box-sizing: border-box;
       min-block-size: 0;
+      overflow: clip;
       border: 1px solid var(--_edge);
       border-radius: var(--_card-radius);
       background: Canvas;
@@ -88,7 +89,6 @@ export class NmContactList extends LitElement {
       flex: 1;
       min-block-size: 6rem;
       overflow-y: auto;
-      border-radius: 0 0 var(--_card-radius) var(--_card-radius);
     }
     .list:focus-visible {
       outline: 2px solid var(--_accent);
