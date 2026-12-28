@@ -513,7 +513,7 @@ export class NmCalendar extends LitElement implements Operating {
   #display: { readonly key: string; readonly value: Display } | undefined;
   #text: { readonly messages: Messages; readonly value: CalendarText } | undefined;
   #entries: { readonly of: readonly unknown[]; readonly value: readonly CalendarEntry[] } | undefined;
-  #results: { readonly of: readonly unknown[]; readonly sections: readonly CalendarSection[]; readonly text: CalendarText } | undefined;
+  #results: { readonly of: readonly unknown[]; readonly occurrences: readonly Occurrence[]; readonly sections: readonly CalendarSection[]; readonly text: CalendarText } | undefined;
   /** What the view, or the list of results, shows. */
   #occurrences: readonly Occurrence[] = [];
   /** The birthdays that the view shows, by the `id` of their entries (R-DATA-72). */
@@ -660,9 +660,10 @@ export class NmCalendar extends LitElement implements Operating {
     const { background, birthdays: withBirthdays } = state.calendarPreferences;
     const birthdays = withBirthdays ? session?.contacts?.birthdays({ ...range, preferences: state.contactPreferences, locale: t.locale }) : undefined;
     const of = [occurrences, state.collections, t, placing, background, birthdays];
+    // Each time, even when nothing changed: a search may have been shown in between.
+    this.#occurrences = occurrences;
     if (this.#entries?.of.every((value, index) => value === of[index]) !== true) {
       const calendars = new Map(state.collections.map((collection) => [hrefKey(collection.url), collection]));
-      this.#occurrences = occurrences;
       const value = occurrences.map((occurrence) => entryOf(occurrence, calendars.get(occurrence.collection), t, { movable: this.#mayChange(occurrence), background: background.includes(occurrence.collection) }));
       const placed = placing === undefined ? value : value.map((entry) => (entry.id === placing.id ? { ...entry, ...placing } : entry));
       const celebrations = (birthdays ?? []).map((birthday) => ({ contact: birthday.contact, entry: birthdayEntryOf(birthday, t) }));
@@ -689,9 +690,9 @@ export class NmCalendar extends LitElement implements Operating {
       const coming = found.coming.slice(0, shownResults);
       const past = found.past.slice(0, shownResults);
       const entries = (list: readonly Occurrence[]) => list.map((occurrence) => entryOf(occurrence, calendars.get(occurrence.collection), t, { background: background.includes(occurrence.collection) }));
-      this.#occurrences = [...coming, ...past];
       this.#results = {
         of,
+        occurrences: [...coming, ...past],
         sections: [
           { heading: t.format('calendar.search.coming'), entries: entries(coming) },
           { heading: t.format('calendar.search.past'), entries: entries(past) },
@@ -699,6 +700,7 @@ export class NmCalendar extends LitElement implements Operating {
         text: { ...this.#textOf(t), empty: t.format('calendar.search.none') },
       };
     }
+    this.#occurrences = this.#results.occurrences;
     const left = found.coming.length + found.past.length - this.#occurrences.length;
     return html`<calendar-results
         class="view"

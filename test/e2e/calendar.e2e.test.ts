@@ -418,6 +418,13 @@ describe.each(targets)('$label', (target) => {
     await press(page, '.leave-search');
     await expect.poll(() => title(page)).toBe('December 2026');
     await expect.poll(active).toBe('Search events');
+    // Its events open, though nothing but the search came in between; so does the one found, when the same search comes back.
+    await openEvent(page, 'Project review');
+    await page.keyboard.press('Escape');
+    await search('reunion');
+    await expect.poll(() => title(page)).toBe('1 event found');
+    await openEvent(page, 'Réunion de lancement');
+    await page.keyboard.press('Escape');
 
     await page.setViewport({ width: 360, height: 740 });
     await search('reunion');
