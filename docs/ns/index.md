@@ -22,6 +22,7 @@ Each setting is a dead property ([RFC 4918 section 4](https://www.rfc-editor.org
 | `contact-name-order` | `formatted` (as the contact writes it), `given-first` or `family-first` | `formatted` |
 | `contact-sort-by` | `family`, `given` or `display` | `family` |
 | `contacts-by-company` | `true` or `false` | `false` |
+| `distinct-contacts` | Pairs of contacts that look like one person and are two, separated by a space; in a pair, the UIDs of the two in lower case, without `urn:uuid:`, percent-encoded ([RFC 3986 section 2.1](https://www.rfc-editor.org/rfc/rfc3986#section-2.1)) and separated by a comma | none |
 | `language` | Language of the interface, a [BCP 47](https://www.rfc-editor.org/info/bcp47) tag such as `fr` | that of the browser |
 | `refresh-interval` | Minutes between two refreshes, `1` to `1440`; `0` to refresh only on request | `2` |
 | `reminders` | Where the reminders of events are shown: `page`, `system` (in the page and as notifications of the system) or `none` | `page` |

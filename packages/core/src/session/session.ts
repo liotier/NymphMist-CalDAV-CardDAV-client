@@ -22,8 +22,10 @@ import { isMail, readPerson, readUser, roleOf, type CalendarUser } from '../cale
 import { autoSchedules, notifiedOf, type Notified } from '../calendar/scheduling.js';
 import { ZoneNames } from '../calendar/zones.js';
 import { ContactDirectory, type ContactEntry } from '../contacts/directory.js';
+import { distinctPair, type DuplicatePair } from '../contacts/duplicates.js';
 import { draftItems, stamp, type DraftItem } from '../contacts/edit.js';
-import { cardModels, groupKey, newGroupCard, withCategory, withMember, type GroupModel } from '../contacts/groups.js';
+import { cardModels, groupKey, newGroupCard, withCategory, withMember, withMemberReplaced, type GroupModel } from '../contacts/groups.js';
+import { mergeCards, type MergeChoices } from '../contacts/merge.js';
 import { CALENDAR_PREFERENCES, readCalendarPreferences, type CalendarPreferences } from '../calendar/preferences.js';
 import { CONTACT_PREFERENCES, readContactPreferences, type ContactPreferences } from '../contacts/names.js';
 import {
@@ -37,7 +39,7 @@ import {
   type ContactEdit,
   type SaveOutcome,
 } from '../contacts/save.js';
-import { readContact, type Contact } from '../contacts/vcard.js';
+import { memberKey, readContact, type Contact } from '../contacts/vcard.js';
 import {
   colorValue,
   countContents,
@@ -56,7 +58,7 @@ import { type AllowedServers, readServer } from '../dav/server.js';
 import { DavTransport, type Credentials } from '../dav/transport.js';
 import type { XmlParser } from '../dav/xml.js';
 import { deleteObject, recreateObject, updateObject, writtenUrl, type Written } from '../dav/objects.js';
-import { createVersion, type DeleteOutcome, type MoveOutcome } from '../dav/writes.js';
+import { createVersion, currentObject, deleteVersion, onVersion, sameText, type DeleteOutcome, type MoveOutcome } from '../dav/writes.js';
 import { ContentLineError } from '../model/content-line.js';
 import { exportCalendar, exportContacts, exportInvitation, type ExportedFile } from '../io/export.js';
 import { DEFAULT_IMPORT_LIMITS, type ImportFile, type ImportLimits, type ImportOptions } from '../io/item.js';
@@ -262,7 +264,16 @@ function editableCard(text: string): { readonly card: Component; readonly versio
   return version === '3.0' || version === '4.0' ? { card, version } : 'version';
 }
 
-/** A change made here, of one resource, that `Session.undo` can take back (R-UX-8). */
+/** How the merge of two contacts ended (R-PROTO-44). */
+export type MergeOutcome =
+  /** One contact is left, `id`. */
+  | { readonly status: 'merged'; readonly id: string }
+  /** Someone changed or deleted one of them meanwhile: nothing was written, and the cache has what is there now. */
+  | { readonly status: 'changed' }
+  /** The merged card is written, but the other could not be deleted after it, or was changed meanwhile (`cause` is then `undefined`): both are there. */
+  | { readonly status: 'both'; readonly id: string; readonly cause: DavError | undefined };
+
+/** A change made here that `Session.undo` can take back (R-UX-8): of one resource, but for a merge. */
 export interface UndoableChange {
   /** The `hrefKey` of its calendar or address book. */
   readonly collection: string;
@@ -270,6 +281,8 @@ export interface UndoableChange {
   readonly before: StoredObject | undefined;
   /** What it holds since; `undefined` for what was deleted. */
   readonly after: StoredObject | undefined;
+  /** What was written before it, the last first: of a merge, whose deletion is taken back first. */
+  readonly also?: readonly UndoableChange[];
 }
 
 /** An event as an edit, a deletion or a move starts from (M6). */
@@ -427,6 +440,8 @@ export class Session {
   #attempt: AbortController | undefined;
   #account: Account | undefined;
   #lastChange: UndoableChange | undefined;
+  /** The changes taken back already, of those that write several resources. */
+  readonly #undone = new WeakSet<UndoableChange>();
 
   constructor(options: SessionOptions) {
     // Validates the base once (HTTPS or loopback, no credentials in the URL).
@@ -804,11 +819,27 @@ export class Session {
   /**
    * Takes back a change made here (R-UX-8): what it replaced, or deleted, is
    * written as a new revision, and what it created is deleted; unless
-   * someone has changed it since, in which case nothing is written.
+   * someone has changed it since, in which case nothing is written. Of a
+   * merge, what was deleted comes back first; where someone has changed one
+   * of the other resources since, that one stays as it is (`partly`).
    *
-   * @throws DavError when the server refuses or cannot be reached: it can then be asked again
+   * @throws DavError when the server refuses or cannot be reached: it can
+   *   then be asked again, and goes on where it stopped
    */
-  async undo({ collection, before, after }: UndoableChange): Promise<'undone' | 'changed'> {
+  async undo(change: UndoableChange): Promise<'undone' | 'changed' | 'partly'> {
+    let changed = false;
+    for (const part of [change, ...(change.also ?? [])]) {
+      if (this.#undone.has(part)) continue;
+      if ((await this.#undoOne(part)) === 'changed') {
+        if (part === change) return 'changed';
+        changed = true;
+      }
+      this.#undone.add(part);
+    }
+    return changed ? 'partly' : 'undone';
+  }
+
+  async #undoOne({ collection, before, after }: UndoableChange): Promise<'undone' | 'changed'> {
     const account = this.#signedInAccount();
     const { transport } = account;
     const options = this.#writeOptions(account, collection);
@@ -1308,6 +1339,91 @@ export class Session {
     for (const card of cards) await membership(card, true);
     if (cards.length === 0 && !asCategory) await this.#createGroup(account, collection, name, uid, held.cards[0]);
     return { status: 'saved' };
+  }
+
+  /** The pairs of contacts that may be the same person (R-DATA-73), in the address books shown that the account may write. */
+  duplicates(locale: string): readonly DuplicatePair[] {
+    const state = this.#state;
+    const directory = this.#account?.directory;
+    if (state.status !== 'signed-in' || directory === undefined) return [];
+    const preferences = state.contactPreferences;
+    const among = new Set(directory.collections().filter((collection) => this.canWrite(collection)));
+    return directory.duplicates({ among, distinct: preferences.distinct, preferences, locale });
+  }
+
+  /** Records that two contacts are not the same person (R-DATA-75). */
+  async setDistinct([one, other]: readonly [string, string]): Promise<void> {
+    const directory = this.#account?.directory;
+    const [a, b] = [directory?.get(one), directory?.get(other)];
+    const state = this.#state;
+    if (a === undefined || b === undefined || state.status !== 'signed-in') return;
+    await this.setContactPreferences({ distinct: [...state.contactPreferences.distinct, distinctPair(a, b)] });
+  }
+
+  /**
+   * Merges two contacts, as `startEdit` read them and the user saw them
+   * (R-DATA-74, R-PROTO-44): `kept` takes what `other` has besides, `choices`
+   * settling what contradicts, and takes its place in its groups; `other` is
+   * then deleted. A failure before the last step leaves both, and merging
+   * them again goes on from there.
+   *
+   * @throws DavError when nothing was written: the server refuses, or cannot be reached
+   */
+  async mergeContacts(kept: ContactEditing, other: ContactEditing, choices: MergeChoices = new Map()): Promise<MergeOutcome> {
+    const account = this.#signedInAccount();
+    const { transport, directory } = account;
+    const [{ card }, guest] = [kept, other].map(({ object }) => ({ card: parseComponent(object.text) })) as [{ card: Component }, { card: Component }];
+    const changed = async (collection: string, object: StoredObject, current: StoredObject | undefined): Promise<MergeOutcome> => {
+      await this.#applyWrite(account, collection, current === undefined ? { removals: [hrefKey(object.url)] } : { upserts: [current] });
+      return { status: 'changed' };
+    };
+
+    const seen = await this.#writing(account, () => currentObject(transport, 'vcard', other.object.url, this.#writeOptions(account, other.collection)));
+    if (seen === undefined || !sameText(seen.text, other.object.text)) return changed(other.collection, other.object, seen);
+
+    const [uid, former] = [card, guest.card].map((one) => firstProperty(one, 'UID')?.value.trim() ?? '') as [string, string];
+    const beside = kept.collection === other.collection;
+    const cards = beside && uid !== '' && former !== '' ? directory.groupsIn(other.collection).cards.filter(({ members }) => members.includes(memberKey(former))) : [];
+    const groups = beside ? [] : directory.cardGroupsOf(other.id, 'und').filter(({ id }) => directory.members(id, 'und')?.has(kept.id) !== true);
+
+    // What to take back, the last first; nothing once a step cannot be.
+    let steps: readonly UndoableChange[] | undefined = groups.length === 0 ? [] : undefined;
+    const step = (collection: string, before: StoredObject, written: Written | undefined): void => {
+      steps = written?.status === 'stale' ? undefined : steps && [{ collection, before, after: written?.object }, ...steps];
+    };
+
+    const merged = mergeCards(card, guest.card, choices);
+    if (merged.changed) {
+      const text = serialise(stamp(merged.card, this.#stamp()));
+      const options = this.#writeOptions(account, kept.collection);
+      const answer = await this.#writing(account, () => onVersion(transport, 'vcard', kept.object, (version) => updateObject(transport, version, 'vcard', text, options), options));
+      if (answer.status !== 'done') return changed(kept.collection, kept.object, answer.status === 'gone' ? undefined : answer.current);
+      await this.#stored(account, kept.collection, answer.result, kept.object);
+      step(kept.collection, kept.object, answer.result);
+    }
+
+    try {
+      for (const { id } of cards) {
+        const known = await account.cache.object(other.collection, id);
+        if (known === undefined) continue;
+        const outcome = await this.#writing(account, () =>
+          saveChange(transport, known, (items) => withMemberReplaced(items, former, uid), this.#stamp(), this.#writeOptions(account, other.collection)),
+        );
+        await this.#changed(account, other.collection, outcome, known);
+        if (outcome.status === 'saved') step(other.collection, known, outcome.written);
+      }
+      for (const { name } of groups) await this.setMembership(kept.id, name, true);
+      const outcome = await this.#writing(account, () => deleteVersion(transport, 'vcard', seen, this.#writeOptions(account, other.collection)));
+      await this.#applyWrite(account, other.collection, outcome.status === 'deleted' ? { removals: [other.id] } : { upserts: [outcome.current] });
+      if (outcome.status === 'changed') return { status: 'both', id: kept.id, cause: undefined };
+      step(other.collection, seen, undefined);
+    } catch (error) {
+      if (!(error instanceof DavError)) throw error;
+      return { status: 'both', id: kept.id, cause: error };
+    }
+    const [last, ...also] = steps ?? [];
+    this.#lastChange = last && { ...last, also };
+    return { status: 'merged', id: kept.id };
   }
 
   /** A new group card in an address book, in the model and version of one it holds, else as R-DATA-12 says. */

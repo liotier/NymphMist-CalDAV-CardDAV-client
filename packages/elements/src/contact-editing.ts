@@ -167,28 +167,6 @@ export function newItem(property: string, parts: ItemParts, label: Label = NO_LA
   return { property, parts, label, preferred: false, origin: undefined };
 }
 
-/** The property that holds a related person's name: RELATED in vCard 4.0, Apple's X-ABRELATEDNAMES in 3.0 (R-DATA-13). */
-export function relatedProperty(version: '3.0' | '4.0'): string {
-  return version === '4.0' ? 'RELATED' : 'X-ABRELATEDNAMES';
-}
-
-/**
- * An item of a new contact in the version of the address book it is now to
- * be created in, when the user chooses another one (R-DATA-10, R-DATA-13): a
- * related person takes that version's property, and an anniversary becomes
- * Apple's labelled X-ABDATE in 3.0, which has no ANNIVERSARY. Other items are
- * kept; dates are read from their fields when the contact is written.
- */
-export function forVersion(item: DraftItem, version: '3.0' | '4.0'): DraftItem {
-  let { property, label } = item;
-  if (property === 'RELATED' || property === 'X-ABRELATEDNAMES') property = relatedProperty(version);
-  if (property === 'ANNIVERSARY' && version === '3.0') {
-    property = 'X-ABDATE';
-    label = { types: ['anniversary'], custom: undefined };
-  }
-  return property === item.property && label === item.label ? item : { ...item, property, label };
-}
-
 /** Where each property is edited. */
 export type Section = 'name' | 'work' | 'phone' | 'email' | 'address' | 'url' | 'messaging' | 'related' | 'date' | 'note';
 

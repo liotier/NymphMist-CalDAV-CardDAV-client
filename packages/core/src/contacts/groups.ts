@@ -100,6 +100,20 @@ export function withMember(items: readonly DraftItem[], uid: string, present: bo
   return next.length === items.length ? undefined : next;
 }
 
+/**
+ * A group card's items with one contact named in place of another, in each
+ * model that names the latter; `undefined` when none does. A contact that is
+ * a member already is named once.
+ */
+export function withMemberReplaced(items: readonly DraftItem[], former: string, uid: string): DraftItem[] | undefined {
+  const models = (Object.keys(MEMBER_PROPERTY) as GroupModel[]).filter((model) =>
+    items.some((item) => item.property.toUpperCase() === MEMBER_PROPERTY[model] && memberKey(item.parts[0]?.[0] ?? '') === memberKey(former)),
+  );
+  if (models.length === 0) return undefined;
+  const joined = withMember(items, uid, true, models) ?? items;
+  return memberKey(former) === memberKey(uid) ? undefined : withMember(joined, former, false, models);
+}
+
 export interface NewGroupOptions extends WriteStamp {
   readonly version: '3.0' | '4.0';
   /** `kind` needs vCard 4.0, which defines KIND and MEMBER. */

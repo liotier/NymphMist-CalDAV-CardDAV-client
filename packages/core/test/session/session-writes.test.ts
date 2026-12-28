@@ -492,3 +492,153 @@ describe('Session.setMembership (R-DATA-12)', () => {
     expect(requests.filter((r) => WRITES.has(r.method))).toEqual([]);
   });
 });
+
+describe('Session.mergeContacts (R-DATA-74, R-PROTO-44)', () => {
+  const person = (uid: string, ...lines: string[]) => ['BEGIN:VCARD', 'VERSION:4.0', `UID:${uid}`, 'FN:Marie Curie', ...lines, 'END:VCARD', ''].join('\r\n');
+  const group = (name: string, ...members: string[]) =>
+    ['BEGIN:VCARD', 'VERSION:4.0', `UID:${name}`, 'KIND:group', `FN:${name}`, ...members.map((uid) => `MEMBER:urn:uuid:${uid}`), 'END:VCARD', ''].join('\r\n');
+  const at = (name: string, book = 'contacts') => `/dav/alice/${book}/${name}.vcf`;
+  const id = (name: string, book?: string) => hrefKey(`${ORIGIN}${at(name, book)}`);
+  const text = (server: ObjectServer, path: string) => server.objects.get(path)?.text;
+
+  /** Two cards of Marie Curie in one address book, each in a group. */
+  const pair = async () => {
+    const all = await ready({
+      before: (server) => {
+        server.put(at('one'), person('one', 'TEL:+33100000006'));
+        server.put(at('two'), person('two', 'TEL:01 00 00 00 06', 'EMAIL:marie@example.org'));
+        server.put(at('physics'), group('Physics', 'two', 'ada'));
+        server.put(at('chemistry'), group('Chemistry', 'one', 'two'));
+      },
+    });
+    const writes = () => all.requests.filter(({ method }) => WRITES.has(method)).map(({ method, url }) => `${method} ${new URL(url).pathname.split('/').at(-1) ?? ''}`);
+    return { ...all, writes, kept: await editing(all.session, id('one')), other: await editing(all.session, id('two')) };
+  };
+
+  it('finds the pair, in the address books that may be written, with its reasons (R-DATA-73)', async () => {
+    const { session, server } = await pair();
+    expect(session.duplicates('en')).toEqual([
+      {
+        ids: [id('one'), id('two')],
+        reasons: [
+          { kind: 'name', text: 'Marie Curie' },
+          { kind: 'phone', text: '+33100000006' },
+        ],
+      },
+    ]);
+    // The same array until something changes, whatever asks for it.
+    expect(session.duplicates('en')).toBe(session.duplicates('en'));
+    server.put(at('three', 'shared'), person('three'));
+    await session.refresh();
+    expect(session.duplicates('en')).toHaveLength(1);
+  });
+
+  it('no longer proposes two people, here or in the next browser, until asked to (R-DATA-75)', async () => {
+    const { session } = await pair();
+    await session.setDistinct([id('two'), id('one')]);
+    expect(session.duplicates('en')).toEqual([]);
+    expect(signedIn(session.state).contactPreferences.distinct).toEqual([['one', 'two']]);
+    await session.setContactPreferences({ distinct: [] });
+    expect(session.duplicates('en')).toHaveLength(1);
+  });
+
+  it('writes the merged card, then the groups, and deletes last', async () => {
+    const { session, server, writes, kept, other } = await pair();
+    expect(await session.mergeContacts(kept, other)).toEqual({ status: 'merged', id: id('one') });
+    expect(writes()).toEqual(['PUT one.vcf', 'PUT physics.vcf', 'PUT chemistry.vcf', 'DELETE two.vcf']);
+    expect(text(server, at('one'))).toContain('EMAIL:marie@example.org');
+    expect(text(server, at('one'))).toContain('REV:20261215T100000Z');
+    expect(text(server, at('physics'))).toMatch(/MEMBER:urn:uuid:ada\r\nMEMBER:urn:uuid:one/u);
+    expect(text(server, at('chemistry'))?.match(/MEMBER/gu)).toHaveLength(1);
+    expect(server.objects.has(at('two'))).toBe(false);
+    expect(session.contacts?.get(id('two'))).toBeUndefined();
+    expect(session.duplicates('en')).toEqual([]);
+  });
+
+  it('is taken back, the deletion first (R-UX-8)', async () => {
+    const { session, server, writes, kept, other } = await pair();
+    const before = [at('one'), at('two'), at('physics'), at('chemistry')].map((path) => text(server, path));
+    await session.mergeContacts(kept, other);
+    const change = session.lastChange;
+    if (change === undefined) throw new Error('nothing to take back');
+    const done = writes().length;
+    expect(await session.undo(change)).toBe('undone');
+    expect(writes().slice(done)).toEqual(['PUT two.vcf', 'PUT chemistry.vcf', 'PUT physics.vcf', 'PUT one.vcf']);
+    const withoutRevision = (card: string | undefined) => card?.replace(/REV:.*\r\n/u, '');
+    expect([at('one'), at('two'), at('physics'), at('chemistry')].map((path) => withoutRevision(text(server, path)))).toEqual(before);
+    expect(session.duplicates('en')).toHaveLength(1);
+  });
+
+  it('goes on taking back where a failure stopped it, and leaves alone what someone changed since', async () => {
+    const { session, server, kept, other } = await pair();
+    await session.mergeContacts(kept, other);
+    const change = session.lastChange;
+    if (change === undefined) throw new Error('nothing to take back');
+    server.before = ({ method, url }) => (method === 'PUT' && url.endsWith('chemistry.vcf') ? new Response(null, { status: 503 }) : undefined);
+    await expect(session.undo(change)).rejects.toMatchObject({ status: 503 });
+    expect(server.objects.has(at('two'))).toBe(true);
+    server.before = undefined;
+    server.put(at('one'), person('one', 'NOTE:Changed elsewhere'));
+    expect(await session.undo(change)).toBe('partly');
+    expect(text(server, at('one'))).toContain('Changed elsewhere');
+    expect(text(server, at('chemistry'))?.match(/MEMBER/gu)).toHaveLength(2);
+  });
+
+  it('writes nothing when either card changed since the user saw it', async () => {
+    for (const name of ['one', 'two']) {
+      const { session, server, kept, other } = await pair();
+      server.put(at(name), person(name, 'NOTE:Changed elsewhere'));
+      expect(await session.mergeContacts(kept, other)).toEqual({ status: 'changed' });
+      expect(server.objects.has(at('two'))).toBe(true);
+      expect(text(server, at('one'))).not.toContain('marie@example.org');
+      expect((await editing(session, id(name))).object.text).toContain('Changed elsewhere');
+      expect(session.lastChange).toBeUndefined();
+    }
+  });
+
+  it('leaves nothing to merge when one of them was deleted meanwhile', async () => {
+    const { session, server, kept, other } = await pair();
+    server.remove(at('two'));
+    expect(await session.mergeContacts(kept, other)).toEqual({ status: 'changed' });
+    expect(session.duplicates('en')).toEqual([]);
+    expect(text(server, at('one'))).not.toContain('marie@example.org');
+  });
+
+  it.each(['PUT physics.vcf', 'PUT chemistry.vcf', 'DELETE two.vcf'])('leaves both contacts when %s fails, and ends with one when merged again', async (failing) => {
+    const { session, server, kept, other } = await pair();
+    server.before = ({ method, url }) => (`${method} ${url.split('/').at(-1) ?? ''}` === failing ? new Response(null, { status: 503 }) : undefined);
+    expect(await session.mergeContacts(kept, other)).toMatchObject({ status: 'both', id: id('one'), cause: { status: 503 } });
+    expect(server.objects.has(at('two'))).toBe(true);
+    expect(session.lastChange).toBeUndefined();
+    server.before = undefined;
+    expect(await session.mergeContacts(await editing(session, id('one')), await editing(session, id('two')))).toMatchObject({ status: 'merged' });
+    expect(server.objects.has(at('two'))).toBe(false);
+    expect(text(server, at('one'))?.match(/^EMAIL/gmu)).toHaveLength(1);
+    for (const card of ['physics', 'chemistry']) expect(text(server, at(card))).not.toContain('uuid:two');
+  });
+
+  it('throws when nothing could be written', async () => {
+    const { session, server, state, kept, other } = await pair();
+    state.refusePut = 507;
+    await expect(session.mergeContacts(kept, other)).rejects.toMatchObject({ status: 507 });
+    expect(server.objects.has(at('two'))).toBe(true);
+  });
+
+  it('keeps the contact of the address book that the user chooses, which joins the groups of the other there', async () => {
+    const { session, server, writes } = await ready({
+      before: (objects) => {
+        objects.put(at('one'), person('one', 'TEL:+33100000006'));
+        objects.put(at('physics'), group('Physics', 'one'));
+        objects.put(at('two', 'work'), person('two', 'EMAIL:marie@example.org').replace('VERSION:4.0', 'VERSION:3.0'));
+      },
+    }).then((all) => ({ ...all, writes: () => all.requests.filter(({ method }) => WRITES.has(method)).map(({ method, url }) => `${method} ${new URL(url).pathname.split('/').at(-2) ?? ''}`) }));
+    const [kept, other] = [await editing(session, id('two', 'work')), await editing(session, id('one'))];
+    expect(await session.mergeContacts(kept, other)).toEqual({ status: 'merged', id: id('two', 'work') });
+    expect(writes()).toEqual(['PUT work', 'PUT work', 'DELETE contacts']);
+    const made = [...server.objects].find(([path, object]) => path.startsWith('/dav/alice/work/') && object.text.includes('X-ADDRESSBOOKSERVER-KIND:group'));
+    expect(made?.[1].text).toContain('FN:Physics');
+    expect(made?.[1].text).toContain('X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:two');
+    // A group was made: that is more than one can take back.
+    expect(session.lastChange).toBeUndefined();
+  });
+});

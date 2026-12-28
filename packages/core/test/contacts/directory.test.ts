@@ -136,6 +136,7 @@ describe('naming and sorting (5.2)', () => {
       nameOrder: 'given-first',
       sortBy: 'family',
       groupByCompany: false,
+      distinct: [],
     });
     expect(readContactPreferences(null)).toEqual(DEFAULT_CONTACT_PREFERENCES);
   });

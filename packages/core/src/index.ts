@@ -185,6 +185,7 @@ export {
   displayName,
   readContactPreferences,
   sortKeys,
+  type ContactListPreferences,
   type ContactPreferences,
   type NameOrder,
   type Naming,
@@ -199,8 +200,10 @@ export {
   EDITABLE_PROPERTIES,
   editContact,
   editOperations,
+  forVersion,
   nameFromParts,
   newContact,
+  relatedProperty,
   replay,
   sameItem,
   SINGLE_PROPERTIES,
@@ -236,6 +239,7 @@ export {
   newGroupCard,
   withCategory,
   withMember,
+  withMemberReplaced,
   type GroupModel,
   type NewGroupOptions,
 } from './contacts/groups.js';
@@ -251,6 +255,11 @@ export {
   type ContactRow,
 } from './contacts/directory.js';
 export type { Birthday } from './contacts/birthdays.js';
+
+// Contacts that may be the same person, and their merge (M13, 4.11, R-DATA-73 to R-DATA-75).
+export { distinctPair, findDuplicates, type DistinctPair, type DuplicatePair, type DuplicateReason } from './contacts/duplicates.js';
+export { mergeCards, weightOf, type MergeChoice, type MergeChoices, type MergedCards, type MergeQuestion } from './contacts/merge.js';
+export { samePhone } from './contacts/phone.js';
 
 // Calendars, read (5.1, R-DATA-20 to R-DATA-32).
 export { RuleError, parseRule, type Frequency, type RecurrenceRule, type RuleDay } from './calendar/rule.js';
@@ -367,6 +376,7 @@ export {
   type CredentialStore,
   type KeptCredentials,
   type MembershipOutcome,
+  type MergeOutcome,
   type CollectionDeletion,
   type Reauthentication,
   type SessionListener,

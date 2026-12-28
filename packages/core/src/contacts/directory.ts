@@ -25,8 +25,9 @@ import { addressKey, mailAddress, type CalendarUser } from '../calendar/people.j
 import { hrefKey } from '../dav/href.js';
 import { parseComponent } from '../model/content-line.js';
 import type { StoreChange, StoredObject } from '../sync/store.js';
-import { displayName, sortKeys, type ContactPreferences, type Naming } from './names.js';
+import { displayName, sortKeys, type ContactListPreferences, type Naming } from './names.js';
 import { celebrations, dayOfBirth, type Birthday, type DayOfBirth } from './birthdays.js';
+import { type DistinctPair, type DuplicatePair, findDuplicates } from './duplicates.js';
 import { groupKey } from './groups.js';
 import { beginsWords, foldText, matchesTerms, nationalDigits, phoneDigits, searchTerms } from './search.js';
 import { memberKey, readContact, type Contact } from './vcard.js';
@@ -42,6 +43,8 @@ export interface ContactEntry extends Naming {
   readonly uid: string | undefined;
   /** Its e-mail addresses, the preferred one first. */
   readonly emails: readonly string[];
+  /** Its telephone numbers, as written. */
+  readonly phones: readonly string[];
   readonly categories: readonly string[];
   /** The day and the month of its birthday, if both are known (R-DATA-72). */
   readonly birthday: DayOfBirth | undefined;
@@ -58,7 +61,7 @@ export type ContactRow =
   | { readonly kind: 'heading'; readonly organization: string | undefined };
 
 export interface ContactQuery {
-  readonly preferences: ContactPreferences;
+  readonly preferences: ContactListPreferences;
   /** The locale of the collation. */
   readonly locale: string;
   readonly search?: string;
@@ -143,6 +146,7 @@ export function entryOf(collection: string, object: StoredObject): ContactEntry 
       phone: undefined,
       uid: undefined,
       emails: [],
+      phones: [],
       categories: [],
       birthday: undefined,
       members: [],
@@ -166,6 +170,7 @@ export function entryOf(collection: string, object: StoredObject): ContactEntry 
     phone: first(phones, (field) => field.preferred)?.text,
     uid: contact.uid === undefined ? undefined : memberKey(contact.uid),
     emails: email === undefined ? [] : [...new Set([email, ...emails.map((field) => field.text)])],
+    phones: phones.map((field) => field.text),
     categories: contact.categories,
     birthday: contact.kind === 'group' ? undefined : dayOfBirth(contact),
     members: contact.kind === 'group' ? contact.members.map((member) => memberKey(member)) : [],
@@ -186,6 +191,11 @@ interface Grouping {
   readonly members: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
+/** What the order of the contacts depends on. */
+function orderKey({ preferences: { nameOrder, sortBy, groupByCompany }, locale }: Pick<ContactQuery, 'preferences' | 'locale'>): string {
+  return JSON.stringify([nameOrder, sortBy, groupByCompany, locale]);
+}
+
 export class ContactDirectory {
   readonly #collections = new Map<string, Map<string, ContactEntry>>();
   readonly #entries = new Map<string, ContactEntry>();
@@ -195,6 +205,7 @@ export class ContactDirectory {
   readonly #addressed = new WeakMap<ContactEntry, readonly string[]>();
   #listing: { readonly key: string; readonly listing: ContactListing } | undefined;
   #birthdays: { readonly key: string; readonly found: readonly Birthday[] } | undefined;
+  #duplicates: { readonly key: string; readonly distinct: readonly DistinctPair[]; readonly found: readonly DuplicatePair[] } | undefined;
   #grouping: Grouping | undefined;
 
   /** Grows at every change. */
@@ -289,7 +300,7 @@ export class ContactDirectory {
   /** The contacts listed for a query, groups excluded, sorted by the preferences. */
   list(query: ContactQuery): ContactListing {
     const terms = searchTerms(query.search ?? '');
-    const key = JSON.stringify([this.#version, query.preferences, query.locale, terms, query.group ?? null]);
+    const key = JSON.stringify([this.#version, orderKey(query), terms, query.group ?? null]);
     if (this.#listing?.key === key) return this.#listing.listing;
     const sorted = this.#sort(query.preferences, query.locale);
     const members = query.group === undefined ? undefined : (this.#groupsFor(query.locale).members.get(query.group) ?? new Set<string>());
@@ -368,7 +379,7 @@ export class ContactDirectory {
    * changes.
    */
   birthdays({ from, to, preferences, locale }: { readonly from: Temporal.PlainDate; readonly to: Temporal.PlainDate } & Pick<ContactQuery, 'preferences' | 'locale'>): readonly Birthday[] {
-    const key = JSON.stringify([from, to, preferences, locale]);
+    const key = JSON.stringify([from, to, orderKey({ preferences, locale })]);
     if (this.#birthdays?.key !== key) {
       const found = this.#sort(preferences, locale).rows.flatMap(({ entry, name }) =>
         entry.birthday === undefined ? [] : [...celebrations(entry.birthday, from, to)].map((celebration) => ({ contact: entry.id, name, ...celebration })),
@@ -376,6 +387,19 @@ export class ContactDirectory {
       this.#birthdays = { key, found: found.sort((a, b) => Temporal.PlainDate.compare(a.date, b.date)) };
     }
     return this.#birthdays.found;
+  }
+
+  /**
+   * The pairs of contacts that may be the same person (R-DATA-73), of the
+   * address books of `among`; the same array until something changes.
+   */
+  duplicates({ among, distinct, preferences, locale }: { readonly among: ReadonlySet<string>; readonly distinct: readonly DistinctPair[] } & Pick<ContactQuery, 'preferences' | 'locale'>): readonly DuplicatePair[] {
+    const key = JSON.stringify([orderKey({ preferences, locale }), ...among]);
+    if (this.#duplicates?.key !== key || this.#duplicates.distinct !== distinct) {
+      const entries = this.#sort(preferences, locale).rows.flatMap(({ entry }) => (among.has(entry.collection) ? [entry] : []));
+      this.#duplicates = { key, distinct, found: findDuplicates(entries, distinct) };
+    }
+    return this.#duplicates.found;
   }
 
   /** What a search for correspondents reads of each address of a contact, folded once and not at each key press. */
@@ -443,6 +467,7 @@ export class ContactDirectory {
     this.#sorted = undefined;
     this.#listing = undefined;
     this.#birthdays = undefined;
+    this.#duplicates = undefined;
     this.#grouping = undefined;
   }
 
@@ -458,8 +483,8 @@ export class ContactDirectory {
     return collators;
   }
 
-  #sort(preferences: ContactPreferences, locale: string): Sorted {
-    const key = JSON.stringify([preferences, locale]);
+  #sort(preferences: ContactListPreferences, locale: string): Sorted {
+    const key = orderKey({ preferences, locale });
     if (this.#sorted?.key === key) return this.#sorted;
     const collator = this.#collator(locale).sort;
     const items = [...this.#entries.values()]

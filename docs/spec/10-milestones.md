@@ -101,6 +101,12 @@ What the end of the plan left worth doing, each part in a commit of its own, so 
 - A file dropped on the page to import it (5.3), and the application installed in a window of its own (8.1).
 - Words for a server that refuses to delete a shared calendar (3.8); a search of people to invite that stays quick among 10,000 contacts.
 
+## M13 - Duplicate contacts
+
+- Finding the contacts that may be the same person (R-DATA-73), and remembering those who are not (R-DATA-75).
+- Merging a pair, with the user's choices, its groups, and its undo (R-DATA-74, R-PROTO-44, R-UX-8).
+- **Accepted when** no property of either card is lost without having been named to the user, for every pair of the fixture corpus; every failure between two writes leaves both contacts, and merging again ends with one; a merged contact is right in DAVx5 and in CardBook, its groups included; pairs are found among 10,000 contacts without the page being held up (9.4).
+
 ## Packaging, before the announcement
 
 Not numbered: it waits for the owner's decision to announce NymphMist, not for its turn.
@@ -110,11 +116,10 @@ Not numbered: it waits for the owner's decision to announce NymphMist, not for i
 
 ## Later
 
-What could follow, as weighed on 28 December 2026, at the end of M12. None of it is decided: the opinions are those of the session that wrote M12, for the owner to contradict, and each part would begin with requirements of its own.
+What could follow, as weighed on 28 December 2026, at the end of M12. None of it is decided: the opinions are those of the session that wrote M12, for the owner to contradict, and each part would begin with requirements of its own. The first of them, duplicates among contacts, has since become M13.
 
 Worth doing next, in this order:
 
-- **Duplicates among contacts.** Years of synchronised telephones leave several cards for one person. The directory already has what finds them: the same e-mail address, the same telephone number without its punctuation, the same name; and the form of conflicts (5.5) already compares two cards field by field. But to merge is to write one resource and to delete another, which no server does in one step. It must remain the act of the user, one pair at a time, the deletion last: a button that merges them all is how address books are ruined. Medium cost, and the greatest benefit to somebody whose contacts are old.
 - **An MCP server on the headless core.** The core was kept free of any browser for this (1.5, R-ARCH-1), and Node.js 26 has the `Temporal` that the core needs ([release notes](https://nodejs.org/en/blog/release/v26.0.0)). What is left to decide is trust, not code. Much of a calendar is written by others, and any invitation can carry instructions for the agent that reads it ([indirect prompt injection](https://genai.owasp.org/llmrisk/llm01-prompt-injection/)): an agent that may also write can thus be made to write by a stranger. Hence reading alone at first, in a process of the user's own, with the credentials of the user; writing later, each change confirmed outside the conversation. Medium cost.
 - **Answers that come as a file.** On a server that does not schedule, such as Radicale, those invited answer by e-mail, often with a `REPLY` ([RFC 5546 section 3.2.3](https://www.rfc-editor.org/rfc/rfc5546#section-3.2.3)), which the import refuses today with its reason. The organiser notes the answer by hand instead (R-DATA-29). Read, the file would say "Lise Meitner accepts" and need one click; an answer from somebody who was not invited, or to a time that has changed since (`SEQUENCE`), would have to be refused. Small cost, small benefit: the hand does it already.
 - **Sign-in left to the web server.** A household or an association with a single sign-on in front of its services still needs a password for the DAV server. Radicale can take the name of the user from the web server ([`http_x_remote_user`](https://radicale.org/v3.html)); the application would then ask for nothing. Little code and much thought: what an expired session looks like to `fetch`, what protects a write from a forged request once a cookie is enough for it, what signing out means. A decision record first, and somebody who needs it.

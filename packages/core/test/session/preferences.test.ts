@@ -31,7 +31,7 @@ const CHOSEN: Preferences = {
     background: [hrefKey('https://dav.example.org/dav/alice/holidays/')],
     birthdays: true,
   },
-  contacts: { nameOrder: 'family-first', sortBy: 'given', groupByCompany: true },
+  contacts: { nameOrder: 'family-first', sortBy: 'given', groupByCompany: true, distinct: [['7b1c', 'https://dav.example.org/a, b.vcf'], ['a', 'b']] },
   application: { language: 'pt-BR', refreshMinutes: 15, reminders: 'system', address: 'Alice <alice@example.org>' },
   shown: new Set([hrefKey('https://dav.example.org/dav/alice/work/'), hrefKey('https://dav.example.org/dav/alice/été 2026/')]),
 };
@@ -51,6 +51,7 @@ describe('Preferences as text (R-PROTO-50)', () => {
       'contact-name-order': 'family-first',
       'contact-sort-by': 'given',
       'contacts-by-company': 'true',
+      'distinct-contacts': '7b1c,https%3A%2F%2Fdav.example.org%2Fa%2C%20b.vcf a,b',
       language: 'pt-BR',
       'refresh-interval': '15',
       reminders: 'system',

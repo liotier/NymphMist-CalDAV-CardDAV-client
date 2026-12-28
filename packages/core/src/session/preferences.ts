@@ -90,6 +90,15 @@ function whole(text: string | undefined): number | undefined {
   return text !== undefined && WHOLE.test(text) ? Number(text) : undefined;
 }
 
+/** The text that a percent-encoded one stands for; empty when it is not one. */
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return '';
+  }
+}
+
 /** What a text may set: values not yet checked, which the readers of each group check. */
 interface Values {
   readonly calendar?: Readonly<Partial<Record<keyof CalendarPreferences, unknown>>>;
@@ -131,6 +140,10 @@ const SETTINGS = {
   'contacts-by-company': {
     text: ({ contacts }) => String(contacts.groupByCompany),
     values: (text) => ({ contacts: { groupByCompany: text === 'true' } }),
+  },
+  'distinct-contacts': {
+    text: ({ contacts: { distinct } }) => (distinct.length === 0 ? undefined : distinct.map((pair) => pair.map(encodeURIComponent).join(',')).join(' ')),
+    values: (text) => ({ contacts: { distinct: text.split(' ').map((pair) => pair.split(',').map(decoded)) } }),
   },
   language: { text: ({ application }) => application.language, values: (text) => ({ application: { language: text } }) },
   'refresh-interval': {

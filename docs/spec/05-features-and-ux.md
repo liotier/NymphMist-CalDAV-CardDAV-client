@@ -107,7 +107,7 @@ The time of people (M9):
 | Create, delete, move contacts between address books | Must | M4 | IC |
 | Country-aware address entry and formatting | Should | M4 | IC |
 | Create, rename, recolour, delete address books | Should | M4 | R-PROTO-41, R-PROTO-42 |
-| Duplicate detection and contact merging | Could | later | |
+| Duplicate contacts: finding them (R-DATA-73), merging a pair (R-DATA-74) | Could | M13 | |
 
 Contact list details (M3):
 
@@ -155,6 +155,13 @@ Address books (M4c, 3.6):
 - **Deleting** is offered in the edit dialog. Its confirmation names the address book and the number of contacts it holds, says that every device and program using it loses it, and that nothing undoes it; "Keep it" has the focus. When the number changed meanwhile, nothing is deleted and the confirmation is asked again with the new number (R-PROTO-42).
 - **The outcome** is told under the list: created, saved or deleted, and, on a server that stores no colour for address books, that it has none (R-PROTO-41). A failure is shown in the dialog, which stays open; nothing was changed.
 
+Duplicate contacts (M13, 4.11):
+
+- **"Duplicates…"** stands beside "Export" above the list when an address book shown may be written. Nothing counts the pairs before it is pressed: housekeeping is offered, not demanded.
+- **One pair at a time** takes the place of the contact: the question whether they are the same person, the reasons that make it, and both contacts whole, side by side or one above the other. "Merge…", "Not the same person", and the pairs before and after. Leaving is choosing any contact of the list.
+- **The merge** is confirmed in a dialog, which asks what must be chosen (the address book when there are two, then each value of R-DATA-74, photos shown small), lists what cannot be taken over, and shows the contact as it will be. It changes with each choice.
+- **Afterwards** the message names the contact, with "Undo" (R-UX-8), and the next pair is there. With none left, that is said, with the number of pairs set aside and a button that proposes them again.
+
 ## 5.3 Shared
 
 | Feature | Priority | Milestone |
@@ -198,7 +205,8 @@ Exporting to a file (M7, R-DATA-50 to R-DATA-52):
 - **R-UX-8** The last change of an event or of a contact - moved in the view, edited, created or deleted - can be taken back, by a button beside the message that reports it, or by Ctrl+Z (Cmd+Z on a Mac) from anywhere in the element but a field or a dialog. The offer has no time limit: it stands until the next action. A drag needs it most, since it writes at once and without a question, where [WCAG 2.2, criterion 3.3.4](https://www.w3.org/TR/WCAG22/#error-prevention-legal-financial-data) wants a change of stored data to be reversible, checked or confirmed. (Added in M12.)
   - What the change replaced or deleted is written again as one more revision (R-DATA-9), its `SEQUENCE` counted on from the change; what it created is deleted. The focus goes to the event or the contact, and the calendar to where the change was made.
   - It is written under `If-Match` of the version that the change left, or `If-None-Match: *` where it left none: never over what someone else has written since (R-UX-6), which the user is told.
-  - It is not offered where it would take more than one resource (a series split in two, a move to another collection, an import, a group), where someone else's change was merged into the change, or where the server has told other people of it (R-PROTO-38): they would have to be told again.
+  - A merge of two contacts (R-DATA-74), which writes several resources, is taken back in the opposite order, what was deleted first: a failure in between leaves too much, never too little, and undoing can be asked again.
+  - It is not offered for the other changes that take more than one resource (a series split in two, a move to another collection, an import, a group), where someone else's change was merged into the change, or where the server has told other people of it (R-PROTO-38): they would have to be told again.
 - Read-only data looks read-only and offers no editing affordance.
 - The interface never shows raw server errors alone; the technical detail is available behind a "details" disclosure for bug reports.
 

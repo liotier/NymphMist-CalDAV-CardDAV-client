@@ -5,18 +5,25 @@
 // it (FN) or built from its parts (N), sorted by family name, given name or
 // displayed name. Companies are named and sorted by their organisation.
 
+import type { DistinctPair } from './duplicates.js';
 import type { ContactKind, StructuredName } from './vcard.js';
 
 export type NameOrder = 'formatted' | 'given-first' | 'family-first';
 export type SortOrder = 'family' | 'given' | 'display';
 
-/** The user's choices for the contact list (5.2), which the server keeps with the other preferences (R-PROTO-50). */
-export interface ContactPreferences {
+/** How the user wants contacts named and sorted (5.2). */
+export interface ContactListPreferences {
   /** FN as written, "Marie Salomea Curie", or "Curie, Marie Salomea". */
   readonly nameOrder: NameOrder;
   readonly sortBy: SortOrder;
   /** Lists contacts under the name of their organisation. */
   readonly groupByCompany: boolean;
+}
+
+/** The user's choices for the contacts (5.2), which the server keeps with the other preferences (R-PROTO-50). */
+export interface ContactPreferences extends ContactListPreferences {
+  /** The pairs that look like one person and are two (R-DATA-75). */
+  readonly distinct: readonly DistinctPair[];
 }
 
 /** The local preference that holds the contact preferences. */
@@ -26,7 +33,17 @@ export const DEFAULT_CONTACT_PREFERENCES: ContactPreferences = Object.freeze({
   nameOrder: 'formatted',
   sortBy: 'family',
   groupByCompany: false,
+  distinct: Object.freeze([]),
 });
+
+/** The most pairs kept, the latest: a property of the server is no place for more. */
+const MOST_DISTINCT = 1000;
+
+function readDistinct(value: unknown): readonly DistinctPair[] {
+  if (!Array.isArray(value)) return DEFAULT_CONTACT_PREFERENCES.distinct;
+  const pairs = value.filter((pair): pair is DistinctPair => Array.isArray(pair) && pair.length === 2 && pair.every((one) => typeof one === 'string' && one !== ''));
+  return pairs.length === 0 ? DEFAULT_CONTACT_PREFERENCES.distinct : pairs.slice(-MOST_DISTINCT);
+}
 
 const NAME_ORDERS: readonly string[] = ['formatted', 'given-first', 'family-first'];
 const SORT_ORDERS: readonly string[] = ['family', 'given', 'display'];
@@ -38,10 +55,12 @@ export function readContactPreferences(value: unknown): ContactPreferences {
   const nameOrder = record['nameOrder'];
   const sortBy = record['sortBy'];
   const groupByCompany = record['groupByCompany'];
+  const distinct = record['distinct'];
   return {
     nameOrder: typeof nameOrder === 'string' && NAME_ORDERS.includes(nameOrder) ? (nameOrder as NameOrder) : DEFAULT_CONTACT_PREFERENCES.nameOrder,
     sortBy: typeof sortBy === 'string' && SORT_ORDERS.includes(sortBy) ? (sortBy as SortOrder) : DEFAULT_CONTACT_PREFERENCES.sortBy,
     groupByCompany: typeof groupByCompany === 'boolean' ? groupByCompany : DEFAULT_CONTACT_PREFERENCES.groupByCompany,
+    distinct: readDistinct(distinct),
   };
 }
 

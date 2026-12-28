@@ -6,12 +6,12 @@
 // form, dates in each vCard version (R-DATA-10), and where each property is
 // edited.
 
+import { forVersion, relatedProperty } from '@nymphmist/core';
 import { describe, expect, it } from 'vitest';
 import {
   choiceOf,
   dateFields,
   dateOrder,
-  forVersion,
   LABEL_CHOICES,
   linesFromText,
   listFromText,
@@ -19,7 +19,6 @@ import {
   NO_LABEL,
   partText,
   readDate,
-  relatedProperty,
   sectionOf,
   withPart,
 } from '../src/contact-editing.js';

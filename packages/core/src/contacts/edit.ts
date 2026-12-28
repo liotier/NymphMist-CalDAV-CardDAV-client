@@ -350,13 +350,49 @@ function locate(card: Component): Map<string, Located[]> {
   return items;
 }
 
+/** An editable item with the property that holds it. */
+export interface EditableItem {
+  /** The property, upper-cased. */
+  readonly property: string;
+  /** Its position among the items of the same property. */
+  readonly origin: number;
+  readonly value: ItemValue;
+  readonly source: Property;
+}
+
+/** The editable items of a card, in the card's order. */
+export function editableItems(card: Component): EditableItem[] {
+  return [...locate(card)]
+    .flatMap(([property, list]) => list.map((located, origin) => ({ index: located.index, item: { property, origin, value: located.value, source: located.property } })))
+    .sort((a, b) => a.index - b.index)
+    .map(({ item }) => item);
+}
+
 /** The editable items of a card, in the card's order, each with its origin. */
 export function draftItems(card: Component): DraftItem[] {
-  const items: { readonly index: number; readonly item: DraftItem }[] = [];
-  for (const [property, list] of locate(card)) {
-    list.forEach((located, origin) => items.push({ index: located.index, item: { ...located.value, property, origin } }));
+  return editableItems(card).map(({ property, origin, value }) => ({ ...value, property, origin }));
+}
+
+/** The property that holds a related person's name: RELATED in vCard 4.0, Apple's X-ABRELATEDNAMES in 3.0 (R-DATA-13). */
+export function relatedProperty(version: '3.0' | '4.0'): string {
+  return version === '4.0' ? 'RELATED' : 'X-ABRELATEDNAMES';
+}
+
+/**
+ * An item in the form of a card of `version` that it is to join, or to be
+ * created in (R-DATA-10, R-DATA-13): a related person takes that version's
+ * property, and an anniversary becomes Apple's labelled X-ABDATE in 3.0,
+ * which has no ANNIVERSARY. Other items are kept; dates are read from their
+ * fields when the contact is written.
+ */
+export function forVersion(item: DraftItem, version: '3.0' | '4.0'): DraftItem {
+  let { property, label } = item;
+  if (property === 'RELATED' || property === 'X-ABRELATEDNAMES') property = relatedProperty(version);
+  if (property === 'ANNIVERSARY' && version === '3.0') {
+    property = 'X-ABDATE';
+    label = { types: ['anniversary'], custom: undefined };
   }
-  return items.sort((a, b) => a.index - b.index).map(({ item }) => item);
+  return property === item.property && label === item.label ? item : { ...item, property, label };
 }
 
 function valueOf(item: ItemValue): ItemValue {

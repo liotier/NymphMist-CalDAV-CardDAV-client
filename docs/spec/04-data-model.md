@@ -98,3 +98,22 @@ Free/busy for others is therefore a scheduling feature that depends on server su
 ## 4.10 Birthdays of contacts
 
 - **R-DATA-72** The calendar shows the birthdays of the contacts (`BDAY`) to those who want them: the list of calendars offers them like a calendar, unticked at first, and the choice follows the user (R-PROTO-50). They are read from the address books shown, at each display, and written nowhere: a copy in a calendar would be out of date at the first change of a contact. A birthday needs a day and a month; with a year, the age reached that day is told. Someone born on 29 February is celebrated on the 28th in the years that have no 29th. Contacts with a date of death (`DEATHDATE`, [RFC 6474](https://www.rfc-editor.org/rfc/rfc6474)) are left out. Birthdays stand back as the calendars in the background do (5.1): they are the first to be left out of a day that has no room for all, they ring no alarm, they take no time (R-DATA-70), and nobody can move them. One that is opened shows its contact, with the number to call and the address to write to.
+
+## 4.11 Duplicate contacts
+
+Years of synchronised telephones, imports and moves leave several cards for one person. A program can find them, but only the user knows whether two cards are one person. (Added in M13.)
+
+- **R-DATA-73 Finding pairs.** Among the address books shown that the account may write, two contacts, never a group, are proposed to the user as a pair in any of these cases, each of which is told as the reason:
+  - they have the same UID, as a copy left in another address book has;
+  - they have the same name: the same words in the given and family names, in whatever order, ignoring case, accents and punctuation. Two contacts whose birthdays are both known, and differ, are not proposed for their name;
+  - they share an e-mail address, ignoring case, and their names have a word in common;
+  - they share a telephone number, and their names do not contradict each other: every word of one is a word of the other, or its initial. Numbers are compared by their digits; an international one equals a national one that ends likewise, the trunk prefix 0 apart, when at least seven digits are the same.
+
+  A contact without a name contradicts no other. The two last cases are narrow on purpose: couples, families and offices share a telephone or a mailbox, and a list of false pairs is a list that nobody reads. Somebody who changed name altogether is therefore not found.
+- **R-DATA-74 Merging a pair** is the act of the user, one pair at a time, after having seen the result; there is no command that merges them all. One card is kept, and stays the same resource with its UID; it takes what the other one has besides, then the other is deleted (R-PROTO-44).
+  - The card kept is the one that holds more, or, for two address books, the one in the address book that the user chooses.
+  - What only one of them says is kept. So is every item of a list (telephone numbers, addresses, dates, related people, categories, nicknames), once each: numbers equal as above, addresses and texts that differ by case or white space alone. Of two dates or two organisations of which one says more ("7 November" and "7 November 1867"), the one that says more is kept. Two notes become one, one after the other, unless one contains the other.
+  - Where only one of two values can stay - the name with all that belongs to it, a birthday, an anniversary, the gender, the photo - or where the first is the one that programs show - organisation, title, role -, the user chooses, the card kept being proposed. Nothing is chosen in silence.
+  - An item is taken over as it was written, with its parameters and Apple's label (R-DATA-13); its preference (`PREF`) is dropped when the card kept prefers another. Between a card of version 3.0 and one of 4.0, the items that NymphMist edits are written in the form of the version kept.
+  - Properties that NymphMist does not know are taken over too (R-DATA-1), unless the card kept has the same with another value and no standard allows several, or unless they hold binary data in the form of the other version. These are named to the user before the merge.
+- **R-DATA-75 Two people after all.** The user can say that two contacts are not the same person. The pair is then no longer proposed, on any browser: the answer is a preference (R-PROTO-50), which names both by their UID. The pairs set aside can be proposed again, all at once.

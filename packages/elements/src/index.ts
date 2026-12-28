@@ -17,7 +17,6 @@ export {
   newItem,
   NO_LABEL,
   partText,
-  relatedProperty,
   sectionOf,
   withPart,
   type LabelChoice,
