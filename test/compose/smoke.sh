@@ -98,6 +98,18 @@ request GET "$app/feeds/" -H 'Feed-URL: https://localhost/' --netrc-file "$work/
 [ "$status" = 403 ] && grep -q '"private"' "$work/body" || fail "the feed fetcher reaches nothing private (status $status)"
 pass 'the feed fetcher answers users only, and reaches nothing private (R-SEC-31)'
 
+# Out to the Internet, which is what it is for: a file of this repository, at
+# this commit. Only where this machine reaches it by itself, so that neither
+# an outage nor a proxy between makes the test fail.
+public=https://raw.githubusercontent.com/liotier/NymphMist-CalDAV-CardDAV-client/$(git -C "$root" rev-parse HEAD)/test/fixtures/corpus/google-event.ics
+if curl --silent --fail --noproxy '*' --max-time 20 --output "$work/public.ics" "$public"; then
+	request GET "$app/feeds/" -H "Feed-URL: $public" --netrc-file "$work/netrc"
+	[ "$status" = 200 ] && cmp -s "$work/public.ics" "$work/body" || fail "the feed fetcher reaches the Internet (status $status): $(head -c 300 "$work/body")"
+	pass 'the feed fetcher brings a calendar from the Internet, as it is (8.4)'
+else
+	echo "skipped: this machine does not reach $public by itself"
+fi
+
 cat >"$work/mkcol.xml" <<'EOF'
 <?xml version="1.0" encoding="utf-8"?>
 <mkcol xmlns="DAV:" xmlns:C="urn:ietf:params:xml:ns:carddav">

@@ -16,7 +16,7 @@ git pull
 ./test/manual/m6/m6.sh up
 ```
 
-Then, before anything else, NymphMist gives the stand-up another title, after the phone and Thunderbird have each changed some of its days; number 9 looks at what became of it. The command also checks that nothing else has changed since your last `check`: if you have edited events since, that line fails, and does not matter.
+If NymphMist is open in a browser, reload it: the page there is still the former one. Then, before anything else, NymphMist gives the stand-up another title, after the phone and Thunderbird have each changed some of its days; number 9 looks at what became of it. The command also checks that nothing else has changed since your last `check`: if you have edited events since, that line fails, and does not matter.
 
 ```bash
 ./test/manual/m6/m6.sh edit N4

@@ -307,7 +307,12 @@ up() {
 	echo "  NymphMist at http://localhost:$app_port/, on this machine"
 	for address in "$@"; do echo "  NymphMist at https://$address:$app_https_port/, for a phone: its browser warns of the certificate above"; done
 	[ $# -gt 0 ] || alone
-	echo "Next: $program seed"
+	# Each check keeps what it saw: a review is under way.
+	if compgen -G "$state/*.json" >/dev/null; then
+		echo "The review goes on where it was: take its next step. (\"$program seed\" would start it again, and delete what it has made.)"
+	else
+		echo "Next: $program seed"
+	fi
 }
 
 # One line for each thing that a client may ask for; from this machine, so
