@@ -110,6 +110,8 @@ export const en = {
   'collections.none': 'No calendars or address books exist on this account yet.',
   'collections.none.advice': 'Create them with another application, or ask whoever runs the server.',
   'collections.none.create': 'Create one below.',
+  'collections.empty.addressbook': 'No address book yet.',
+  'collections.empty.calendar': 'No calendar yet.',
   'collections.new.addressbook': 'New address book…',
   'collections.new.calendar': 'New calendar…',
   'collections.edit.label.addressbook': 'Edit the address book {$name}',

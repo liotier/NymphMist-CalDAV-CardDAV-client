@@ -14,6 +14,7 @@
 import { createServer } from 'node:net';
 import type { Browser } from 'puppeteer-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { screenProblems } from './accessibility.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
 import {
   applicationUrl,
@@ -159,20 +160,24 @@ describe.each(targets)('$label', (target) => {
     await page.close();
   });
 
-  it('row "home sets empty": signs in and says there are no collections yet (7.4)', async () => {
-    const methods: string[] = [];
+  /** An account whose homes hold what is given, if anything. */
+  const nobody = (held = ''): Interception => {
     const principal = '<d:current-user-principal><d:href>/dav/nobody/</d:href></d:current-user-principal>';
     const homes = '<c:calendar-home-set><d:href>/dav/nobody/</d:href></c:calendar-home-set><card:addressbook-home-set><d:href>/dav/nobody/</d:href></card:addressbook-home-set>';
-    const interception: Interception = {
+    return {
       dav: (method, path, depth) => {
+        if (method === 'REPORT') return multistatus('');
         if (method !== 'PROPFIND') return undefined;
         if (path === '/dav/') return multistatus(propstat('/dav/', principal));
         if (path === '/dav/nobody/' && depth === '0') return multistatus(propstat('/dav/nobody/', principal + homes));
-        if (path === '/dav/nobody/') return multistatus(propstat('/dav/nobody/', '<d:resourcetype><d:collection/></d:resourcetype>'));
+        if (path === '/dav/nobody/') return multistatus(propstat('/dav/nobody/', '<d:resourcetype><d:collection/></d:resourcetype>') + held);
         return { status: 404 };
       },
     };
-    const { page } = await openApplication(browser, applicationUrl, { prepare: prepare(methods, interception) });
+  };
+
+  it('row "home sets empty": signs in and says there are no collections yet (7.4)', async () => {
+    const { page } = await openApplication(browser, applicationUrl, { prepare: prepare([], nobody()) });
     await submitForm(page, { username: 'nobody', password: 'x' });
     const screen = await outcome(page);
     // Both can be created in the empty homes (3.6).
@@ -184,6 +189,18 @@ describe.each(targets)('$label', (target) => {
       'Address books': [],
       Calendars: [],
     });
+    await page.close();
+  });
+
+  it('says that an account with a calendar has no address book yet, in the list and in place of its contacts (5.2)', async () => {
+    const work = propstat('/dav/nobody/work/', '<d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>Work</d:displayname>');
+    const { page } = await openApplication(browser, applicationUrl, { prepare: prepare([], nobody(work)) });
+    await submitForm(page, { username: 'nobody', password: 'x' });
+    expect((await outcome(page)).collections).toMatchObject({ 'Address books': [], Calendars: ['Work'] });
+    await page.evaluate(() => { location.hash = '#contacts'; });
+    await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot?.querySelector('nm-contact-list')?.shadowRoot?.querySelector('.empty')?.textContent === 'No address book yet.');
+    expect(await page.$$eval('nm-shell >>> nm-collection-list >>> section .hint', (hints) => hints.map((hint) => hint.textContent))).toEqual(['No address book yet.']);
+    expect(await screenProblems(page)).toEqual([]);
     await page.close();
   });
 

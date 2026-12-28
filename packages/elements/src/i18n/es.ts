@@ -112,6 +112,8 @@ export const es: Translation = {
   'collections.none': 'Esta cuenta no tiene todavía calendarios ni libretas de direcciones.',
   'collections.none.advice': 'Créelos con otra aplicación, o consulte a quien gestiona el servidor.',
   'collections.none.create': 'Cree uno a continuación.',
+  'collections.empty.addressbook': 'Todavía no hay ninguna libreta de direcciones.',
+  'collections.empty.calendar': 'Todavía no hay ningún calendario.',
   'collections.new.addressbook': 'Nueva libreta de direcciones…',
   'collections.new.calendar': 'Nuevo calendario…',
   'collections.edit.label.addressbook': 'Editar la libreta de direcciones {$name}',

@@ -276,23 +276,24 @@ export class NmContactList extends LitElement {
     for (let i = Math.max(0, this.first - OVERSCAN); i < last; i++) indices.push(i);
     if (active !== -1 && !indices.includes(active)) indices.push(active);
     const { positions, several } = this.#factsOf(listing);
+    const empty = listing.rows.length === 0;
 
+    // What says that there is none is beside the list, which takes nothing but options.
     return html`
+      ${empty ? html`<p class="empty" id="empty">${t.format(books.size === 0 ? 'collections.empty.addressbook' : listing.total === 0 ? 'contact-list.none' : 'contact-list.no-match')}</p>` : nothing}
       <div
         class="list"
         part="list"
         role="listbox"
         tabindex="0"
         aria-label=${t.format('contact-list.label')}
+        aria-describedby=${empty ? 'empty' : nothing}
         aria-activedescendant=${active === -1 ? nothing : `row-${String(active)}`}
         @scroll=${this.#scrolled}
         @keydown=${this.#keydown}
         @click=${this.#clicked}
       >
         <div class="probe" aria-hidden="true"></div>
-        ${listing.rows.length === 0
-          ? html`<p class="empty">${t.format(listing.total === 0 ? 'contact-list.none' : 'contact-list.no-match')}</p>`
-          : nothing}
         <div class="content" role="presentation" ${cssProperty('--_rows', String(listing.rows.length))}>
           ${indices.map((index) => {
             const row = listing.rows[index];

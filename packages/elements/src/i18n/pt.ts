@@ -115,6 +115,8 @@ export const pt: Translation = {
   'collections.none': 'Esta conta ainda não tem calendários nem catálogos de endereços.',
   'collections.none.advice': 'Crie-os com outra aplicação, ou consulte quem cuida do servidor.',
   'collections.none.create': 'Crie um abaixo.',
+  'collections.empty.addressbook': 'Ainda não há catálogo de endereços.',
+  'collections.empty.calendar': 'Ainda não há calendário.',
   'collections.new.addressbook': 'Novo catálogo de endereços…',
   'collections.new.calendar': 'Novo calendário…',
   'collections.edit.label.addressbook': 'Editar o catálogo de endereços {$name}',

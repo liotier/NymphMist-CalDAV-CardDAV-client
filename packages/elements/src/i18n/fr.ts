@@ -115,6 +115,8 @@ export const fr: Translation = {
   'collections.none': "Ce compte n'a encore ni calendrier ni carnet d'adresses.",
   'collections.none.advice': 'Créez-en avec une autre application, ou adressez-vous à la personne qui gère le serveur.',
   'collections.none.create': 'Créez-en un ci-dessous.',
+  'collections.empty.addressbook': "Pas encore de carnet d'adresses.",
+  'collections.empty.calendar': 'Pas encore de calendrier.',
   'collections.new.addressbook': "Nouveau carnet d'adresses…",
   'collections.new.calendar': 'Nouveau calendrier…',
   'collections.edit.label.addressbook': "Modifier le carnet d'adresses {$name}",

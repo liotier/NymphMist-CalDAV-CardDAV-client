@@ -115,6 +115,8 @@ export const it: Translation = {
   'collections.none': 'Questo account non ha ancora né calendari né rubriche.',
   'collections.none.advice': "Crearli con un'altra applicazione, o chiedere a chi gestisce il server.",
   'collections.none.create': 'Crearne uno qui sotto.',
+  'collections.empty.addressbook': 'Ancora nessuna rubrica.',
+  'collections.empty.calendar': 'Ancora nessun calendario.',
   'collections.new.addressbook': 'Nuova rubrica…',
   'collections.new.calendar': 'Nuovo calendario…',
   'collections.edit.label.addressbook': 'Modifica la rubrica {$name}',

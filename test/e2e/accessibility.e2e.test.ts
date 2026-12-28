@@ -88,6 +88,15 @@ async function everyScreen(page: Page, visit: (screen: string) => Promise<void>)
     await page.keyboard.press('Escape');
     await gone(page, `${root}dialog[open]`);
   };
+  /** A search that finds nothing, then the field empty again. */
+  const foundNothing = async (root: string, nothing: string, screen: string) => {
+    await page.type(`${root}input[type="search"]`, 'zzzz');
+    await shown(page, nothing);
+    await visit(screen);
+    await page.$eval(`${root}input[type="search"]`, (input) => { (input as HTMLInputElement).select(); });
+    await page.keyboard.press('Backspace');
+    await gone(page, nothing);
+  };
 
   await show('#calendar');
   await goTo(page, DAY);
@@ -98,6 +107,7 @@ async function everyScreen(page: Page, visit: (screen: string) => Promise<void>)
     await shown(page, `${CALENDAR}.view`);
     await visit(`calendar, ${view}`);
   }
+  await foundNothing(CALENDAR, `${CALENDAR}calendar-results`, 'events, none found');
   await click(page, `${CALENDAR}.show-options`);
   await shown(page, `${CALENDAR}#display-options select.zone`);
   await visit('display options of the calendar');
@@ -121,6 +131,7 @@ async function everyScreen(page: Page, visit: (screen: string) => Promise<void>)
   await show('#contacts');
   await shown(page, `${CONTACTS}nm-contact-list >>> [role="option"]`);
   await visit('contacts');
+  await foundNothing(CONTACTS, `${CONTACTS}nm-contact-list >>> .empty`, 'contacts, none found');
   await page.focus(LIST);
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');

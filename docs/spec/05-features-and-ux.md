@@ -154,7 +154,7 @@ Moves between address books (M4c, R-PROTO-34):
 
 Address books (M4c, 3.6):
 
-- **"New address book…"** is beside the heading of the list when the account has an address-book home, even when it has none yet; **"Edit"** is at the end of the line of each address book the account may write. The dialog asks for a name, required, and a colour, or none. A new address book is shown at once, also when the user has chosen what to show (7.3).
+- **"New address book…"** is beside the heading of the list when the account has an address-book home, even when it has none yet, which is then said under the heading and in place of the contacts; **"Edit"** is at the end of the line of each address book the account may write. The dialog asks for a name, required, and a colour, or none. A new address book is shown at once, also when the user has chosen what to show (7.3).
 - **Deleting** is offered in the edit dialog. Its confirmation names the address book and the number of contacts it holds, says that every device and program using it loses it, and that nothing undoes it; "Keep it" has the focus. When the number changed meanwhile, nothing is deleted and the confirmation is asked again with the new number (R-PROTO-42).
 - **The outcome** is told under the list: created, saved or deleted, and, on a server that stores no colour for address books, that it has none (R-PROTO-41). A failure is shown in the dialog, which stays open; nothing was changed.
 

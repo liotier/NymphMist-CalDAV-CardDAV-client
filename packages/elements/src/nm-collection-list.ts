@@ -330,6 +330,7 @@ export class NmCollectionList extends LitElement {
             : nothing}
         </div>
         ${kind === undefined ? html`<p class="hint">${t.format('collections.other-calendars.hint')}</p>` : nothing}
+        ${kind !== undefined && collections.length === 0 && state.collections.length > 0 ? html`<p class="hint">${t.format(`collections.empty.${kind}`)}</p>` : nothing}
         <ul>
           ${collections.map((collection) => {
             return html`<li>
