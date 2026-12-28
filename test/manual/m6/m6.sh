@@ -79,6 +79,8 @@ edit)
 	done
 	# After NymphMist's edits, the turn of the phone.
 	case " ${*^^} " in *' N3 '*) set -- "$@" A ;; esac
+	# ../guide.sh says by itself what comes next.
+	[ -z "${M4_GUIDED:-}" ] || exit 0
 	tool m6/m6.ts steps "${@^^}"
 	;;
 check)

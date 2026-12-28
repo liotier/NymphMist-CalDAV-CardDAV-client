@@ -1,11 +1,12 @@
 # Material for manual tests
 
-Data for the tests that a person runs by hand, with clients that CI cannot drive. Each folder belongs to a protocol in `docs/acceptance/`, which says how to use it. Names, addresses and identifiers are invented, as in `test/fixtures/`; the `.vcf` files keep their CRLF line endings (`.gitattributes`).
+Data for the tests that a person runs by hand, with clients that CI cannot drive. `guide.sh` leads through those that await the owner, one step at a time, as [`for-the-owner.md`](../../docs/acceptance/for-the-owner.md) says them; it can be left and taken up again at any step. Each folder belongs to a protocol in `docs/acceptance/`, which says how to use it. Names, addresses and identifiers are invented, as in `test/fixtures/`; the `.vcf` files keep their CRLF line endings (`.gitattributes`).
 
 | Folder | Protocol | Content |
 |---|---|---|
 | `m4/` | [M4 acceptance](../../docs/acceptance/m4.md), section 3 | Three address books, one per group model of R-DATA-12: Apple's group cards in vCard 3.0, categories, `KIND:group` in vCard 4.0; `m4.sh`, which starts the stack, seeds them, makes NymphMist's edits (`nymphmist.ts`) and checks the server after each step (`m4.ts`) |
 | `m6/` | [M6 acceptance](../../docs/acceptance/m6.md), section 5 | `m6.sh`, on the stack of `m4/`: a calendar seeded as another client writes it, NymphMist's edits of events (`nymphmist.ts`), and the checks of the server after each step (`m6.ts`) |
+| `clients/` | [What awaits the owner](../../docs/acceptance/for-the-owner.md), parts 2 to 4 | `clients.sh`, on the same stack: birthdays without a year, events with guests, two contacts to merge, as NymphMist writes them (`nymphmist.ts`), and what the server holds once another client has edited them (`clients.ts`) |
 
 After each `git pull`, run `m4.sh up` or `m6.sh up` again: the stack is otherwise still made of the former version, and the other commands refuse to run on it. When a client cannot connect, `status` says what answers, at which addresses, and who reached Radicale.
 
