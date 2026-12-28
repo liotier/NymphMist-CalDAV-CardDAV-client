@@ -52,7 +52,7 @@ async function reset(): Promise<void> {
     { name: 'work', kind: 'calendar', displayName: 'Work', color: '#1565C0', components: ['VEVENT', 'VTODO'], items: ['event-single.ics', 'event-recurring.ics', 'task-in-mixed-calendar.ics'] },
     { name: 'home', kind: 'calendar', displayName: 'Home', color: '#2E7D32', components: ['VEVENT'], items: ['../corpus/google-event.ics'] },
     { name: 'friends', kind: 'addressbook', displayName: 'Friends', items: ['contact-v3.vcf', '../corpus/vcard4-group.vcf'] },
-    { name: 'family', kind: 'addressbook', displayName: 'Family', items: ['../corpus/vcard4-contact.vcf'] },
+    { name: 'family', kind: 'addressbook', displayName: 'Family', items: ['../corpus/vcard4-contact.vcf', 'contact-v3.vcf'] },
   ]);
 }
 
@@ -221,6 +221,11 @@ describe.skipIf(!(STEPS > 0)).each(targets)('$label, at random', (target) => {
       await refreshed(page);
       await goTo(page, '2026-12-18');
       if (seed % 2 === 0) await page.evaluate(() => { location.hash = '#contacts'; });
+      // Henri Poincaré stands in both address books: the merge of a pair (R-DATA-74) is hard to come by at random.
+      if (seed % 4 === 0) {
+        await (await page.waitForSelector('nm-shell >>> nm-contacts >>> .duplicates'))?.click();
+        await (await page.waitForSelector('nm-shell >>> nm-contacts >>> nm-duplicates >>> .merge'))?.click();
+      }
 
       const found = (what: string) => { findings.push(`${what}\n  after: ${steps.slice(-8).join(' | ')}`); };
       let known = 0;

@@ -730,14 +730,20 @@ export class NmContacts extends LitElement {
       const outcome = await session.deleteContact(start.collection, start.object);
       if (outcome.status === 'deleted') {
         this.notice = { message: 'contacts.deleted', args: { name }, alert: false, undo: session.lastChange };
-        this.selected = undefined;
-        this.pane = 'list';
-        this.#focusOn = 'nm-contact-list';
+        this.#gone(id);
       } else {
         // Nothing deleted: the view shows the newer version (R-UX-7).
         this.notice = { message: 'contacts.delete.changed', alert: true };
       }
     });
+  }
+
+  /** The contact is no longer there to show: the list again, unless another one was opened while the server answered. */
+  #gone(id: string): void {
+    if (this.selected !== id) return;
+    this.selected = undefined;
+    this.pane = 'list';
+    this.#focusOn = 'nm-contact-list';
   }
 
   /** Moves the contact to the chosen address book (R-PROTO-34); the selection follows it there when that one is listed. */
@@ -764,9 +770,11 @@ export class NmContacts extends LitElement {
             const moved = hrefKey(writtenUrl(outcome.written));
             const listed = session.contacts?.get(moved) !== undefined;
             this.notice = { message: listed ? 'contacts.moved' : 'contacts.moved.hidden', args: { name, book: targetName }, alert: false };
-            this.selected = listed ? moved : undefined;
-            if (!listed) this.pane = 'list';
-            this.#focusOn = listed ? '.contact-actions button' : 'nm-contact-list';
+            if (!listed) this.#gone(id);
+            else if (this.selected === id) {
+              this.selected = moved;
+              this.#focusOn = '.contact-actions button';
+            }
             break;
           }
           case 'copied':
@@ -778,9 +786,7 @@ export class NmContacts extends LitElement {
             break;
           case 'gone':
             this.notice = { message: 'contacts.move.gone', alert: true };
-            this.selected = undefined;
-            this.pane = 'list';
-            this.#focusOn = 'nm-contact-list';
+            this.#gone(id);
             break;
         }
       },

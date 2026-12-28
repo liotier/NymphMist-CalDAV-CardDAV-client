@@ -552,6 +552,25 @@ describe.each(targets)('$label', (target) => {
     await finish(started);
   });
 
+  it('leaves alone the contact that was opened while another was deleted (R-PROTO-33)', async () => {
+    const started = await start();
+    const { page } = started;
+    await open(page, 'Henri Poincaré');
+    await (await button(page, 'Delete', 'contacts')).click();
+    await page.waitForFunction(`${CONTACTS}?.querySelector('dialog[open] .confirm-delete') != null`);
+    // Both at once: the server cannot have answered in between.
+    await page.evaluate(() => {
+      const contacts = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot;
+      contacts?.querySelector<HTMLElement>('dialog[open] .confirm-delete')?.click();
+      const others = [...(contacts?.querySelector('nm-contact-list')?.shadowRoot?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
+      others.find((option) => option.getAttribute('aria-selected') !== 'true')?.click();
+    });
+    await notice(page, 'Henri Poincaré was deleted.');
+    await waitForCount(page, '1 contact');
+    await viewShows(page, 'Ada Lovelace');
+    await finish(started);
+  });
+
   it('moves a contact to another address book after a confirmation that names the groups it leaves (R-PROTO-34, R-DATA-12)', async () => {
     const before = await onServer(HENRI);
     await seedAccount({ origin: server.origin, calendarHome: dave.calendarHome, addressbookHome: dave.addressbookHome, credentials: dave }, [
