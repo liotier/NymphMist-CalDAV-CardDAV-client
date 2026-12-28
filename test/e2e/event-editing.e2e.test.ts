@@ -262,7 +262,7 @@ describe.each(targets)('$label', (target) => {
     await press(page, 'Add a reminder');
     await retype(page, 'How long', '2');
     await choose(page, 'Unit', 'hours');
-    await retype(page, 'Place', 'Salle des fêtes, Courbevoie');
+    await retype(page, 'Place', 'Salle des fêtes, Orléans');
     await press(page, 'Save');
     await notice(page, 'The event was created in Home.');
     await editorOpen(page, false);
@@ -278,7 +278,7 @@ describe.each(targets)('$label', (target) => {
         'DTSTART;TZID=Europe/Paris:20261217T190000',
         'DTEND;TZID=Europe/Paris:20261217T211500',
         expect.stringMatching(/^RRULE:FREQ=WEEKLY;(?=.*COUNT=3)(?=.*BYDAY=TH)/u),
-        'LOCATION:Salle des fêtes\\, Courbevoie',
+        'LOCATION:Salle des fêtes\\, Orléans',
         'BEGIN:VALARM',
         'ACTION:DISPLAY',
         'TRIGGER:-PT2H',

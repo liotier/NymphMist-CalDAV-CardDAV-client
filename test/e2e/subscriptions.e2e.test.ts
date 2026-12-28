@@ -14,7 +14,7 @@ import { dav } from '../servers/dav.js';
 import { seedAccount } from '../servers/seed.js';
 import { accessibilityProblems } from './accessibility.js';
 import { clean } from './contact-helpers.js';
-import { dialogButtons, entries, entryCount, goTo, openEvent, press, withLookups } from './event-helpers.js';
+import { dialogButtons, editorOpen, entries, entryCount, goTo, notice, openEvent, press, retype, withLookups } from './event-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
 import { listButton, listDialog, listed, listName, listNotice } from './list-helpers.js';
 import { applicationUrl, prepare, submitForm } from './sign-in-helpers.js';
@@ -129,9 +129,15 @@ describe.each(targets)('$label', (target) => {
     await entryCount(page, 'Start of term', 1);
     await openEvent(page, 'Start of term');
     const actions = await dialogButtons(page);
-    expect(actions).toContain('Close');
-    expect(actions).not.toContain('Edit');
-    await press(page, 'Close', 'calendar');
+    expect(actions).toEqual(['Duplicate', 'Export', 'Close']);
+
+    // A copy of one goes to a calendar of the user.
+    await press(page, 'Duplicate', 'calendar');
+    await editorOpen(page, true);
+    await retype(page, 'Title', 'Buy pencils');
+    await press(page, 'Save');
+    await notice(page, 'The event was created in Home.');
+    await entryCount(page, 'Buy pencils', 1);
 
     // The same address again.
     await (await listButton(page, 'Subscribe to a calendar…')).click();
@@ -171,7 +177,8 @@ describe.each(targets)('$label', (target) => {
     await listNotice(page, 'You are no longer subscribed to School.');
     expect(await listed(page, 'Subscriptions')).toEqual([]);
     await entryCount(page, 'Parents evening', 0);
-    expect(await entries(page)).toEqual([]);
+    // Of the subscription nothing stays; the copy is the user's.
+    expect(await entries(page)).toEqual(['Buy pencils, Wed, January 6, Home']);
 
     expect(await violations(page)).toEqual([]);
     // The browser itself reports the answers 502 of the fetcher.
