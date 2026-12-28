@@ -8,6 +8,7 @@
 import { safeLinkUrl, type Address, type Label, type PartialDate } from '@nymphmist/core';
 import type { MessageKey } from './i18n/en.js';
 import type { Messages } from './i18n/messages.js';
+import type { ComposeMailDetail } from './links.js';
 
 /**
  * Where map links lead (R-SEC-3: a `geo:` value and an address become a
@@ -81,6 +82,14 @@ export function mailLink(address: string): string | undefined {
   if (/\s/u.test(text)) return undefined;
   const local = text.slice(0, at).replace(/[%/&=]/gu, (character) => encodeURIComponent(character));
   return safeLinkUrl(`mailto:${local}${text.slice(at).replaceAll('%', '%25')}`);
+}
+
+/** The `mailto:` URI of a message to several people, with what it proposes (RFC 6068); `undefined` when none of them has an address of e-mail. */
+export function messageLink({ addresses, subject, body }: ComposeMailDetail): string | undefined {
+  const to = addresses.flatMap((address) => mailLink(address)?.slice('mailto:'.length) ?? []);
+  if (to.length === 0) return undefined;
+  const fields = Object.entries({ subject, body }).flatMap(([name, value]) => (value === undefined || value === '' ? [] : [`${name}=${encodeURIComponent(value.replaceAll(/\r?\n/gu, '\r\n'))}`]));
+  return `mailto:${to.join(',')}${fields.length === 0 ? '' : `?${fields.join('&')}`}`;
 }
 
 /** The lines of an address, in the order most of Europe writes them; country-aware formats come with M4 (5.2). */

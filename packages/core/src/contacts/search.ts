@@ -45,6 +45,16 @@ export function matchesTerms(folded: string, terms: readonly string[]): boolean 
   return terms.every((term) => folded.includes(term));
 }
 
+/** Whether each term begins a word of folded text. */
+export function beginsWords(folded: string, terms: readonly string[]): boolean {
+  return terms.every((term) => {
+    for (let at = folded.indexOf(term); at !== -1; at = folded.indexOf(term, at + 1)) {
+      if (at === 0 || !/[\p{L}\p{N}]/u.test(folded.charAt(at - 1))) return true;
+    }
+    return false;
+  });
+}
+
 /** The digits of a telephone number, so that "0600" finds "06 00 00 00 03". */
 export function phoneDigits(number: string): string {
   let out = '';

@@ -22,6 +22,7 @@ import type { StoreChange, StoredObject } from '../sync/store.js';
 import { dayOf, dayOfWall, wallOf, wallToDateTime } from './civil.js';
 import { isForeign } from './edit.js';
 import { takesTime, type WallSpan } from './free-busy.js';
+import { ownAnswer } from './people.js';
 import { alarmsOf } from './reminders.js';
 import { eventSearchText, eventTerms, nearestOccurrences } from './search.js';
 import { isRecurring, occurrencesOf, readEvents, type EventIssue, type EventSeries, type EventSummary, type SeriesOccurrence } from './series.js';
@@ -69,6 +70,8 @@ export interface Occurrence extends EventSummary {
   readonly startsAt: number;
   readonly endsAt: number;
   readonly recurring: boolean;
+  /** What the user answered to the invitation, a PARTSTAT in upper case; `undefined` for an event of their own, or of someone who did not invite them (R-DATA-29). */
+  readonly answer: string | undefined;
   readonly issues: ReadonlySet<EventIssue>;
 }
 
@@ -151,7 +154,7 @@ function byTime(a: Placed, b: Placed): number {
   return one.startsAt - other.startsAt || other.endsAt - one.endsAt || (one.summary < other.summary ? -1 : one.summary > other.summary ? 1 : one.id < other.id ? -1 : 1);
 }
 
-function placedOf(entry: EventEntry, position: number, series: EventSeries, found: SeriesOccurrence, issues: ReadonlySet<EventIssue>, display: Zone): Placed {
+function placedOf(entry: EventEntry, position: number, series: EventSeries, found: SeriesOccurrence, issues: ReadonlySet<EventIssue>, display: Zone, me: readonly string[]): Placed {
   const { key, original, version, allDay, start, end } = found;
   const from = allDay ? start : display.toWall(start);
   return {
@@ -171,6 +174,7 @@ function placedOf(entry: EventEntry, position: number, series: EventSeries, foun
       startsAt: (allDay ? display.toInstant(start) : start) * 1000,
       endsAt: (allDay ? display.toInstant(end) : end) * 1000,
       recurring: isRecurring(series),
+      answer: ownAnswer(version.answers, me),
       issues,
     },
   };
@@ -180,6 +184,7 @@ export class EventDirectory {
   readonly #collections = new Map<string, Map<string, EventEntry>>();
   readonly #names = new ZoneNames();
   #version = 0;
+  #me: readonly string[] = [];
   /** The last answers of `occurrences`, the oldest first: a view asks for the same range again and again, and a form for another beside it. */
   readonly #listings = new Map<string, readonly Occurrence[]>();
   /** The texts folded for comparison, at the first search: folding all of them would double the time to load a calendar. */
@@ -189,6 +194,13 @@ export class EventDirectory {
   /** Grows at every change. */
   get version(): number {
     return this.#version;
+  }
+
+  /** Says which calendar addresses are the user's: their answers to invitations are known by them (R-DATA-29). */
+  knowUser(addresses: readonly string[]): void {
+    if (addresses.length === this.#me.length && addresses.every((address, i) => address === this.#me[i])) return;
+    this.#me = [...addresses];
+    this.#changed();
   }
 
   /** Keys of the calendars held. */
@@ -292,7 +304,7 @@ export class EventDirectory {
       for (const entry of entries.values()) {
         for (const [position, series] of entry.series.entries()) {
           const { occurrences, issues } = occurrencesOf(series, range);
-          for (const occurrence of occurrences) placed.push(placedOf(entry, position, series, occurrence, issues, display));
+          for (const occurrence of occurrences) placed.push(placedOf(entry, position, series, occurrence, issues, display, this.#me));
         }
       }
     }
@@ -336,7 +348,7 @@ export class EventDirectory {
         if (!matches.includes(true)) continue;
         for (const [position, series] of entry.series.entries()) {
           const nearest = nearestOccurrences(series, Math.floor(now / 1000), display, ({ index }) => matches[index] === true);
-          const place = (found: SeriesOccurrence): Placed => placedOf(entry, position, series, found, nearest.issues, display);
+          const place = (found: SeriesOccurrence): Placed => placedOf(entry, position, series, found, nearest.issues, display, this.#me);
           coming.push(...nearest.coming.map(place));
           past.push(...nearest.past.map(place));
           if (nearest.coming.length + nearest.past.length > 0) events += 1;
@@ -364,9 +376,9 @@ export class EventDirectory {
       if (except?.has(collection) === true) continue;
       for (const entry of entries.values()) {
         for (const [position, series] of entry.series.entries()) {
-          for (const { at, occurrence } of alarmsOf(series, range)) {
+          for (const { at, occurrence } of alarmsOf(series, range, this.#me)) {
             const id = `${entry.id}#${String(position)}.${String(occurrence.key)}@${String(at)}`;
-            reminders.set(id, { id, at: at * 1000, occurrence: placedOf(entry, position, series, occurrence, series.issues, display).occurrence });
+            reminders.set(id, { id, at: at * 1000, occurrence: placedOf(entry, position, series, occurrence, series.issues, display, this.#me).occurrence });
           }
         }
       }

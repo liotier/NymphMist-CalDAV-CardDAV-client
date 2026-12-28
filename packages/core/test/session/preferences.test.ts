@@ -31,7 +31,7 @@ const CHOSEN: Preferences = {
     background: [hrefKey('https://dav.example.org/dav/alice/holidays/')],
   },
   contacts: { nameOrder: 'family-first', sortBy: 'given', groupByCompany: true },
-  application: { language: 'pt-BR', refreshMinutes: 15, reminders: 'system' },
+  application: { language: 'pt-BR', refreshMinutes: 15, reminders: 'system', address: 'Alice <alice@example.org>' },
   shown: new Set([hrefKey('https://dav.example.org/dav/alice/work/'), hrefKey('https://dav.example.org/dav/alice/été 2026/')]),
   subscriptions: [{ id: 'a-1', source: 'https://calendars.example.net/holidays.ics', name: 'Holidays', color: '#1badf8' }],
 };
@@ -53,6 +53,7 @@ describe('Preferences as text (R-PROTO-50)', () => {
       language: 'pt-BR',
       'refresh-interval': '15',
       reminders: 'system',
+      'own-address': 'Alice <alice@example.org>',
       'shown-collections': '%C3%A9t%C3%A9%202026/ work/',
       subscriptions: '[{"id":"a-1","source":"https://calendars.example.net/holidays.ics","name":"Holidays","color":"#1badf8"}]',
     });
@@ -106,6 +107,7 @@ describe('Preferences as text (R-PROTO-50)', () => {
     ['hours in the wrong order', { 'business-hours': '18-8' }],
     ['hours of three parts', { 'business-hours': '8-12-18' }],
     ['days that are none', { weekend: '6 8' }],
+    ['an address that is none', { 'own-address': 'Alice' }],
     ['unknown words', { clock: 'sundial', 'contact-name-order': '<b>', 'contact-sort-by': '', 'contacts-by-company': 'yes' }],
   ])('has the default for %s', (_what, texts) => {
     expect(readPreferenceTexts(texts, RADICALE)).toEqual(DEFAULT_PREFERENCES);
@@ -118,7 +120,7 @@ describe('Preferences as text (R-PROTO-50)', () => {
   it.each([[undefined], [null], [{ refreshMinutes: 1.5 }], [{ refreshMinutes: -1 }], [{ refreshMinutes: '5' }], [{ refreshMinutes: 100_000 }]])(
     'refreshes every 2 minutes unless told otherwise: %o (R-PROTO-20)',
     (value) => {
-      expect(readApplicationPreferences(value)).toEqual({ language: undefined, refreshMinutes: 2, reminders: 'page' });
+      expect(readApplicationPreferences(value)).toEqual({ language: undefined, refreshMinutes: 2, reminders: 'page', address: undefined });
     },
   );
 });

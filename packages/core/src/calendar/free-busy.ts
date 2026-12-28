@@ -84,9 +84,9 @@ export function busyEvents(periods: readonly BusyPeriod[]): readonly { readonly 
 
 // ----- The user's own time (R-DATA-70) -----
 
-/** Whether an event takes the time of its owner. */
-export function takesTime({ transparent, status }: { readonly transparent: boolean; readonly status: EventStatus | undefined }): boolean {
-  return !transparent && status !== 'cancelled';
+/** Whether an event takes the time of its owner: not one that is cancelled, nor one that they declined. */
+export function takesTime({ transparent, status, answer }: { readonly transparent: boolean; readonly status: EventStatus | undefined; readonly answer?: string | undefined }): boolean {
+  return !transparent && status !== 'cancelled' && answer !== 'DECLINED';
 }
 
 /** A time on the wall clock of the display. */

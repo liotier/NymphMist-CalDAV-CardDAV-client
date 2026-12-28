@@ -9,8 +9,9 @@
 
 import { civilOf, DAY_SECONDS, dayOf, dayOfWall, wallOf } from '../calendar/civil.js';
 import { zoneDefinition } from '../calendar/definition.js';
-import { ownAttendee, readStart } from '../calendar/draft.js';
+import { readStart } from '../calendar/draft.js';
 import { tzidsOf } from '../calendar/edit.js';
+import { ownAttendee } from '../calendar/people.js';
 import { notifiedOf } from '../calendar/scheduling.js';
 import { readEvents, type EventVersion } from '../calendar/series.js';
 import { formatTime, readDuration } from '../calendar/values.js';

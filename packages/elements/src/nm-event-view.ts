@@ -2,16 +2,20 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import { Formats, type HourCycle } from '@nymphmist/calendar-views';
-import { type EventAttachment, type EventRecord, hrefKey, type Occurrence, type Participant, safeLinkUrl, type Session } from '@nymphmist/core';
+import { type EventAttachment, type EventRecord, hrefKey, type Occurrence, type Participant, readableAddress, safeLinkUrl, sameAddress, type Session } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
-import { alarmText, attendeeText, browserTimeZone, displayLocale, entryOf, hourCycleOf, issueTexts, participantName, recurrenceTexts, titleOf } from './calendar-format.js';
-import { themeStyles } from './control-styles.js';
+import { alarmText, attendeeText, browserTimeZone, displayLocale, entryOf, hourCycleOf, issueTexts, participantName, recurrenceTexts, statusTexts, titleOf } from './calendar-format.js';
+import { controlStyles, themeStyles } from './control-styles.js';
 import { collectionName, safeColor } from './collection-format.js';
-import { mailLink } from './contact-format.js';
+import { mailLink, messageLink } from './contact-format.js';
 import { cssProperty } from './directives/css-property.js';
+import { saveExport } from './exporting.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
-import { linkTo } from './links.js';
+import { icon } from './icons.js';
+import { type ComposeMailDetail, linkTo } from './links.js';
+import { telling } from './live-region.js';
+import type { Notice } from './operation.js';
 import { SessionController } from './session-controller.js';
 
 const WEB: ReadonlySet<string> = new Set(['https:', 'http:']);
@@ -33,8 +37,12 @@ type Loaded =
  * R-SEC-3; a click first dispatches `nm-open-url` or `nm-compose-mail`
  * (R-EMB-3). Attachments and images are named, never loaded (R-SEC-21).
  *
+ * Where the server tells nobody of the user's own events, those invited are
+ * told by the user (R-DATA-29): a message to all of them, and the invitation
+ * as a file to attach to it.
+ *
  * @fires nm-open-url - a link is about to be followed; detail `{ url }`; cancelable
- * @fires nm-compose-mail - an e-mail address is about to be opened; detail `{ addresses }`; cancelable
+ * @fires nm-compose-mail - an e-mail address is about to be opened; detail `{ addresses, subject, body }`, the last two for a message to all those invited; cancelable
  * @csspart swatch - the colour of the event's calendar
  */
 export class NmEventView extends LitElement {
@@ -46,9 +54,11 @@ export class NmEventView extends LitElement {
     hourCycle: { attribute: 'hour-cycle' },
     timeZone: { attribute: 'time-zone' },
     loaded: { state: true },
+    schedules: { state: true },
+    saved: { state: true },
   };
 
-  static override styles = [themeStyles, css`
+  static override styles = [themeStyles, controlStyles, css`
     :host {
       display: block;
       overflow-wrap: anywhere;
@@ -97,6 +107,19 @@ export class NmEventView extends LitElement {
     .swatch {
       margin-inline-end: 0.25rem;
     }
+    .unreached {
+      display: block;
+      color: var(--_error);
+    }
+    .unsent {
+      margin-block-start: 1rem;
+    }
+    .unsent p {
+      margin-block-end: 0.5rem;
+    }
+    .unsent button {
+      margin-inline-end: 1rem;
+    }
   `];
 
   declare session: Session | undefined;
@@ -109,6 +132,10 @@ export class NmEventView extends LitElement {
   /** The zone the occurrence's times are in; the browser's when undefined. */
   declare timeZone: string | undefined;
   declare loaded: Loaded;
+  /** Whether the server tells those invited by itself, when the user invites someone; `undefined` when it cannot be told, or as long as it is not known. */
+  declare schedules: boolean | undefined;
+  /** What became of the invitation saved. */
+  declare saved: Notice | undefined;
 
   readonly #state = new SessionController(this);
   #english: Messages | undefined;
@@ -118,6 +145,8 @@ export class NmEventView extends LitElement {
     super();
     this.occurrence = undefined;
     this.loaded = { status: 'none' };
+    this.schedules = undefined;
+    this.saved = undefined;
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
@@ -135,6 +164,7 @@ export class NmEventView extends LitElement {
     if (key === this.#readFor) return;
     this.#readFor = key;
     this.loaded = { status: 'loading' };
+    this.saved = undefined;
     void this.#read(occurrence, key);
   }
 
@@ -147,6 +177,16 @@ export class NmEventView extends LitElement {
     }
     if (this.#readFor !== key) return;
     this.loaded = record === undefined ? { status: 'missing' } : { status: 'loaded', record };
+    if (record === undefined || this.#invited(record).length === 0) return;
+    const schedules = await this.session?.schedules();
+    if (this.#readFor === key) this.schedules = schedules;
+  }
+
+  /** Those whom the user invites to an event of their own; nobody for the event of someone else. */
+  #invited({ details: { organizer, attendees } }: EventRecord): readonly Participant[] {
+    const own = (this.session?.ownAddresses() ?? []).map(readableAddress);
+    const mine = ({ address }: Participant): boolean => own.some((other) => sameAddress(other, address));
+    return organizer !== undefined && mine(organizer) ? attendees.filter((attendee) => !mine(attendee)) : [];
   }
 
   override render() {
@@ -163,7 +203,8 @@ export class NmEventView extends LitElement {
     }
   }
 
-  #renderRecord(t: Messages, { occurrence, details, recurrence }: EventRecord) {
+  #renderRecord(t: Messages, record: EventRecord) {
+    const { occurrence, details, recurrence } = record;
     const state = this.#state.state;
     if (state?.status !== 'signed-in') return nothing;
     const formats = new Formats(this.locale ?? displayLocale(t.locale, navigator.language), this.hourCycle ?? hourCycleOf(navigator.language));
@@ -172,15 +213,11 @@ export class NmEventView extends LitElement {
     const entry = entryOf(occurrence, calendar, t);
     const zone = details.start?.type === 'zoned' ? details.start.tzid : undefined;
     const { location, url, organizer } = details;
-    const status = [
-      occurrence.status === 'tentative' ? t.format('calendar.note.tentative') : undefined,
-      occurrence.status === 'cancelled' ? t.format('calendar.note.cancelled') : undefined,
-      entry.free === true ? t.format('calendar.note.free') : undefined,
-    ];
+    const status = [...statusTexts(occurrence, t), entry.free === true ? t.format('calendar.note.free') : undefined];
     const privacy =
       details.classification === 'PRIVATE' ? 'event-view.private' : details.classification === 'CONFIDENTIAL' ? 'event-view.confidential' : undefined;
     return html`<article>
-      <h2 class=${occurrence.status === 'cancelled' ? 'cancelled' : ''}>${titleOf(occurrence.summary, calendar, t)}</h2>
+      <h2 class=${entry.status === 'cancelled' ? 'cancelled' : ''}>${titleOf(occurrence.summary, calendar, t)}</h2>
       ${calendar?.busyOnly === true ? html`<p class="hint">${t.format('event-view.busy-only')}</p>` : nothing}
       ${issueTexts(occurrence.issues, t).map((issue) => html`<p class="issue">${issue}</p>`)}
       <dl>
@@ -195,7 +232,13 @@ export class NmEventView extends LitElement {
         ${this.#row(t, 'event-view.url', [url === undefined ? '' : linkTo(this, safeLinkUrl(url), url)])}
         ${this.#row(t, 'event-view.description', [details.description === '' ? '' : html`<p class="description">${details.description}</p>`])}
         ${this.#row(t, 'event-view.organizer', organizer === undefined ? [] : [this.#person(organizer, participantName(organizer))])}
-        ${this.#row(t, 'event-view.attendees', details.attendees.map((attendee) => this.#person(attendee, attendeeText(attendee, t))))}
+        ${this.#row(
+          t,
+          'event-view.attendees',
+          details.attendees.map(
+            (attendee) => html`${this.#person(attendee, attendeeText(attendee, t))}${attendee.unreached ? html`<span class="unreached">${t.format('event-view.attendee.unreached')}</span>` : nothing}`,
+          ),
+        )}
         ${this.#row(t, 'event-view.alarms', details.alarms.map((alarm) => alarmText(alarm, t, formats, timeZone)))}
         ${this.#row(t, 'event-view.categories', [formats.list(details.categories)])}
         ${this.#row(t, 'event-view.attachments', details.attachments.map((attachment) => this.#attachment(t, attachment)))}
@@ -206,7 +249,35 @@ export class NmEventView extends LitElement {
                 ${calendar.readOnly ? html`<span class="badge">${t.format(calendar.busyOnly ? 'collections.busy-only' : 'collections.read-only')}</span>` : nothing}`,
             ])}
       </dl>
+      ${this.schedules === false
+        ? this.#unsent(t, record, {
+            subject: occurrence.summary,
+            // The zone is that of the reader here, not of whoever reads the message.
+            body: [occurrence.summary, `${formats.when(entry, { year: true })}${occurrence.allDay ? '' : ` (${timeZone})`}`, location, ...details.conferences.map(({ uri }) => uri)].filter((line) => line !== '').join('\n'),
+          })
+        : nothing}
     </article>`;
+  }
+
+  /** Those invited, where the server tells nobody: how to tell them (R-DATA-29). */
+  #unsent(t: Messages, record: EventRecord, message: Omit<ComposeMailDetail, 'addresses'>) {
+    const invited = this.#invited(record);
+    if (invited.length === 0) return nothing;
+    const mail = { ...message, addresses: invited.map(({ address }) => address) };
+    const link = messageLink(mail);
+    return html`<div class="unsent">
+      <p>${t.format('event-view.unsent')}</p>
+      <p>
+        <button type="button" class="invitation" @click=${() => { void this.#saveInvitation(record, t); }}>${icon('export')}${t.format('event-view.unsent.save')}</button>
+        ${link === undefined ? nothing : linkTo(this, link, t.format('event-view.unsent.write'), { mail })}
+      </p>
+      ${telling(this.saved === undefined ? nothing : t.format(this.saved.message, this.saved.args))}
+    </div>`;
+  }
+
+  async #saveInvitation({ occurrence }: EventRecord, t: Messages): Promise<void> {
+    const file = await this.session?.exportInvitation(occurrence.collection, occurrence.resource);
+    this.saved = file === undefined ? { message: 'event-view.missing', alert: true } : saveExport(file, 'calendar', occurrence.summary || t.format('calendar.untitled'));
   }
 
   /** A caption and its values, one a line; nothing without values. */
@@ -221,7 +292,8 @@ export class NmEventView extends LitElement {
   #person(person: Participant, text: string) {
     const { address } = person;
     const mail = mailLink(address);
-    if (participantName(person) === address && text === address) return linkTo(this, mail, address, { mail: address });
+    // Someone without a name is known by the address: once is enough.
+    if (participantName(person) === address) return linkTo(this, mail, text, { mail: address });
     return html`${text} <span class="address">(${linkTo(this, mail, address, { mail: address })})</span>`;
   }
 

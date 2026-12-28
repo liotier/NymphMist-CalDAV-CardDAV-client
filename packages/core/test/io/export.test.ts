@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { readEvents } from '../../src/calendar/series.js';
 import { ZoneNames } from '../../src/calendar/zones.js';
-import { contentKey, exportCalendar, exportContacts, fileNameOf, findComponents, firstProperty, parseComponent, type Component } from '../../src/index.js';
-import { fixture, lines, NOW, PRODUCT, readText } from './support.js';
+import { contentKey, exportCalendar, exportContacts, exportInvitation, fileNameOf, findComponents, firstProperty, parseComponent, type Component } from '../../src/index.js';
+import { fixture, lines, NOW, onlyItem, PRODUCT, readText } from './support.js';
 
 const WHOLE = { now: NOW, product: PRODUCT, name: 'Work, home; and more', whole: true } as const;
 const EVENTS = { now: NOW, product: PRODUCT, whole: false } as const;
@@ -105,6 +105,36 @@ describe('an event (R-DATA-50)', () => {
   it('goes without the task that shares its object (R-DATA-52)', async () => {
     const mixed = object('a', ':20270101T100000Z').replace('END:VCALENDAR', 'BEGIN:VTODO\r\nUID:a\r\nEND:VTODO\r\nEND:VCALENDAR');
     expect((await exportCalendar([mixed], EVENTS)).text).not.toContain('VTODO');
+  });
+});
+
+describe('an invitation (R-DATA-29, RFC 5546 section 3.2.2)', () => {
+  const event = (...more: string[]): string[] => ['BEGIN:VEVENT', 'UID:a', 'DTSTAMP:20261201T000000Z', 'DTSTART;TZID=Europe/Paris:20270105T100000', ...more, 'END:VEVENT'];
+  const invited = ['ORGANIZER;SCHEDULE-AGENT=CLIENT:mailto:me@example.org', 'ATTENDEE;PARTSTAT=NEEDS-ACTION;SCHEDULE-STATUS="1.2,3.7";CN=Lise:mailto:lise@example.org'];
+  const alarm = ['BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT15M', 'DESCRIPTION:D', 'END:VALARM'];
+  const calendar = (...events: string[][]): string => lines('BEGIN:VCALENDAR', 'VERSION:2.0', ...zone('Europe/Paris'), ...events.flat(), 'END:VCALENDAR');
+
+  it('is a request with the event and its zone, without the reminders of the organiser nor the notes of a server', async () => {
+    const { text, items, left } = await exportInvitation(calendar(event('SUMMARY:Tea', ...invited, ...alarm)), { now: NOW, product: PRODUCT });
+    expect({ items, left }).toEqual({ items: 1, left: 0 });
+    const file = parseComponent(text);
+    expect(firstProperty(file, 'METHOD')?.value).toBe('REQUEST');
+    expect(tzids(file)).toEqual(['Europe/Paris']);
+    expect(text).toContain('ORGANIZER:mailto:me@example.org\r\nATTENDEE;PARTSTAT=NEEDS-ACTION;CN=Lise:mailto:lise@example.org\r\n');
+    expect(text).not.toMatch(/VALARM|SCHEDULE-/u);
+  });
+
+  it('leaves out the occurrences to which nobody is invited', async () => {
+    const series = calendar(event('RRULE:FREQ=WEEKLY', 'SUMMARY:Tea', 'ORGANIZER:mailto:me@example.org'), event('RECURRENCE-ID;TZID=Europe/Paris:20270112T100000', 'SUMMARY:Tea with Lise', ...invited));
+    const { text } = await exportInvitation(series, { now: NOW, product: PRODUCT });
+    expect(findComponents(parseComponent(text), 'VEVENT').map((found) => firstProperty(found, 'SUMMARY')?.value)).toEqual(['Tea with Lise']);
+  });
+
+  it('is read by the import as an event to add (R-DATA-43)', async () => {
+    const { text } = await exportInvitation(calendar(event('SUMMARY:Tea', ...invited)), { now: NOW, product: PRODUCT });
+    const file = readText(text, { me: ['mailto:lise@example.org'] });
+    expect(file.skipped).toEqual([]);
+    expect(onlyItem(file)).toMatchObject({ title: 'Tea' });
   });
 });
 

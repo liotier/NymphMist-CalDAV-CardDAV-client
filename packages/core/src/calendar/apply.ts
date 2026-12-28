@@ -8,8 +8,9 @@ import { sameName, type Component, type Property } from '../model/content-line.j
 import { component, findComponents, findProperties, firstProperty, parameterValues, property as newProperty, withParameter, withValue } from '../model/edit.js';
 import { decodeText, encodeText, sanitiseInput, splitValue } from '../model/text.js';
 import { DAY_SECONDS, modulo } from './civil.js';
-import { impliedEnd, ownAttendee, readStart, sameAlarm, timeValue, type DraftAlarm, type DraftTime, type EventDraft, type Repeat, type SingleField } from './draft.js';
+import { impliedEnd, readStart, sameAlarm, timeValue, type DraftAlarm, type DraftTime, type EventDraft, type Repeat, type SingleField } from './draft.js';
 import { fitPattern, movePattern, readPattern, withRuleEnd, writePattern } from './pattern.js';
+import { ownAttendee, withAnswer } from './people.js';
 import { parseRule } from './rule.js';
 import { formatDuration, formatTime, type TimeValue } from './values.js';
 import { UTC, type ObjectZones } from './zones.js';
@@ -154,11 +155,11 @@ export function followStart(event: Component, before: TimeValue, after: TimeValu
   return putProperty(event, withValue(property, withRuleEnd(property.value, `UNTIL=${formatTime(end)}`)));
 }
 
-/** Answers an invitation (RFC 5545 section 3.2.12): on the user's own ATTENDEE, whose RSVP is then settled (section 3.2.17). */
+/** Answers an invitation, on the user's own ATTENDEE. */
 function setParticipation(event: Component, answer: string | undefined, me: readonly string[]): Component {
   const property = findProperties(event, 'ATTENDEE')[ownAttendee(event, me)];
   if (property === undefined || answer === undefined) return event;
-  const answered = withParameter(withParameter(property, 'PARTSTAT', [answer]), 'RSVP', undefined);
+  const answered = withAnswer(property, answer);
   return { ...event, children: event.children.map((child) => (child === property ? answered : child)) };
 }
 

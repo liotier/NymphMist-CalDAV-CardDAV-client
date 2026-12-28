@@ -50,7 +50,9 @@ export function entryOf(
   t: Messages,
   { movable = false, background = false }: { readonly movable?: boolean; readonly background?: boolean } = {},
 ): CalendarEntry {
-  const { status, transparent, allDay } = occurrence;
+  const { transparent, allDay, answer } = occurrence;
+  // What the user declined is as good as cancelled for them, and what they have not answered yet, or not for good, is as open.
+  const status = answer === 'DECLINED' ? 'cancelled' : occurrence.status === undefined || occurrence.status === 'confirmed' ? (answer === 'NEEDS-ACTION' || answer === 'TENTATIVE' ? 'tentative' : undefined) : occurrence.status;
   // Whole days are free by default in most programs: nothing worth a mark.
   const free = transparent && !allDay;
   return {
@@ -62,18 +64,28 @@ export function entryOf(
     color: occurrence.color ?? safeColor(calendar?.color),
     calendar: calendar === undefined ? undefined : collectionName(calendar),
     location: occurrence.location,
-    status: status === 'confirmed' ? undefined : status,
+    status,
     free,
     background,
     movable,
     notes: [
       ...(occurrence.recurring ? [t.format('calendar.note.repeats')] : []),
-      ...(status === 'tentative' ? [t.format('calendar.note.tentative')] : []),
-      ...(status === 'cancelled' ? [t.format('calendar.note.cancelled')] : []),
+      ...statusTexts(occurrence, t),
       ...(free ? [t.format('calendar.note.free')] : []),
       ...issueTexts(occurrence.issues, t),
     ],
   };
+}
+
+/** What is said of an event that may not take place, or that the user may not attend; nothing is left to answer once it is cancelled. */
+export function statusTexts({ status, answer }: Pick<Occurrence, 'status' | 'answer'>, t: Messages): string[] {
+  return [
+    ...(status === 'tentative' ? [t.format('calendar.note.tentative')] : []),
+    ...(status === 'cancelled' ? [t.format('calendar.note.cancelled')] : []),
+    ...(answer === 'DECLINED' ? [t.format('calendar.note.declined')] : []),
+    ...(answer === 'TENTATIVE' && status !== 'cancelled' ? [t.format('calendar.note.perhaps')] : []),
+    ...(answer === 'NEEDS-ACTION' && status !== 'cancelled' ? [t.format('calendar.note.unanswered')] : []),
+  ];
 }
 
 /** The zone in which times are shown (R-DATA-32): that of the user, else of the host, else of the browser. */
@@ -252,7 +264,7 @@ export function attendeeText(attendee: Participant, t: Messages): string {
  */
 export function schedulingText({ as, people }: Notified, schedules: boolean | undefined, t: Messages, formats: Formats): string {
   const known = schedules === undefined ? 'maybe' : schedules ? 'yes' : 'no';
-  return t.format(`scheduling.${as}.${known}`, { people: formats.list(people.map(({ name }) => name)) });
+  return t.format(`scheduling.${as}.${known}`, { people: new Intl.ListFormat(formats.locale, { type: 'conjunction' }).format(people.map(({ name }) => name)) });
 }
 
 /** How an event repeats, one line for the pattern and one for its end; patterns beyond the common ones say so. */

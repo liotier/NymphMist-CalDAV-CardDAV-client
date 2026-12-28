@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import type { ApplicationPreferences, Session, SignedIn } from '@nymphmist/core';
+import { readPerson, writePerson, type ApplicationPreferences, type Session, type SignedIn } from '@nymphmist/core';
 import { css, html, LitElement, nothing } from 'lit';
+import { live } from 'lit/directives/live.js';
 import { formStyles } from './form-styles.js';
 import { type Language, LANGUAGES, ownName } from './i18n/languages.js';
 import { Messages } from './i18n/messages.js';
@@ -32,6 +33,7 @@ export class NmPreferences extends LitElement {
     messages: { attribute: false },
     defaultLanguage: { attribute: false },
     access: { state: true },
+    address: { state: true },
   };
 
   static override styles = [
@@ -55,6 +57,8 @@ export class NmPreferences extends LitElement {
   declare defaultLanguage: Language;
   /** Whether this browser lets the site show notifications. */
   declare access: NotificationAccess;
+  /** What is typed for an address and is none. */
+  declare address: string | undefined;
 
   readonly #state = new SessionController(this);
   #english: Messages | undefined;
@@ -63,11 +67,13 @@ export class NmPreferences extends LitElement {
     super();
     this.defaultLanguage = 'en';
     this.access = notificationAccess();
+    this.address = undefined;
   }
 
   /** Opens the dialog; nothing happens unless the session is signed in. */
   show(): void {
     this.access = notificationAccess();
+    this.address = undefined;
     const dialog = this.renderRoot.querySelector('dialog');
     if (dialog !== null && !dialog.open) dialog.showModal();
   }
@@ -78,7 +84,7 @@ export class NmPreferences extends LitElement {
     const t = this.messages ?? (this.#english ??= new Messages());
     return html`<dialog aria-labelledby="heading">
       <h2 id="heading">${t.format('preferences.heading')}</h2>
-      ${this.#renderLanguage(t, state)} ${this.#renderRefresh(t, state)} ${this.#renderReminders(t, state)}
+      ${this.#renderLanguage(t, state)} ${this.#renderRefresh(t, state)} ${this.#renderReminders(t, state)} ${this.#renderAddress(t, state)}
       ${telling(t.format(`preferences.kept.${state.preferencesKept}`), { name: 'kept' })}
       <form method="dialog"><button>${t.format('preferences.close')}</button></form>
     </dialog>`;
@@ -132,6 +138,34 @@ export class NmPreferences extends LitElement {
     await this.updateComplete;
     // The button that had the focus is gone.
     if (this.access !== 'default') this.renderRoot.querySelector<HTMLElement>('.reminders')?.focus();
+  }
+
+  /** The user's own address (R-DATA-29), where the server does not know it. */
+  #renderAddress(t: Messages, state: SignedIn) {
+    if (this.session?.organizer()?.source === 'server') return nothing;
+    return html`<label
+        >${t.format('preferences.address')}
+        <input
+          type="text"
+          inputmode="email"
+          class="address"
+          autocomplete="email"
+          spellcheck="false"
+          .value=${live(this.address ?? state.applicationPreferences.address ?? '')}
+          aria-invalid=${this.address === undefined ? nothing : 'true'}
+          aria-describedby="address-hint"
+          @change=${this.#addressGiven}
+        />
+      </label>
+      <p id="address-hint" class=${this.address === undefined ? 'hint' : 'problem'}>${t.format(this.address === undefined ? 'preferences.address.hint' : 'preferences.address.invalid')}</p>`;
+  }
+
+  #addressGiven(event: Event): void {
+    const text = (event.target as HTMLInputElement).value.trim();
+    const person = readPerson(text);
+    // What is no address stays as it is typed, and is not kept.
+    this.address = text === '' || person !== undefined ? undefined : text;
+    if (this.address === undefined) void this.session?.setApplicationPreferences({ address: person && writePerson(person) });
   }
 
   #remindersChosen(event: Event): void {

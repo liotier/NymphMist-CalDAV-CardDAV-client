@@ -377,6 +377,9 @@ one {{Exportado para {$file}, sem {$count} item que não pode ser lido.}}
   'preferences.reminders.denied':
     'Este navegador não permite que este site mostre notificações: os lembretes são mostrados somente nesta página. Talvez você possa mudar isso nas configurações dele.',
   'preferences.reminders.unsupported': 'Este navegador não pode mostrar notificações deste site: os lembretes são mostrados somente nesta página.',
+  'preferences.address': 'O seu endereço de e-mail',
+  'preferences.address.hint': 'É por ele que os convites para os seus eventos identificam você. O seu servidor não o informa; ele é guardado com as suas preferências.',
+  'preferences.address.invalid': 'Isto não é um endereço de e-mail: não é guardado.',
   'preferences.kept.server':
     'Seu servidor guarda estas preferências, as opções de exibição do calendário e dos contatos, e a escolha das coleções mostradas: você as encontra em qualquer navegador em que entrar.',
   'preferences.kept.pending':
@@ -467,6 +470,9 @@ one {{{$count} evento de {$name} não pode ser lido, e não é mostrado.}}
   'calendar.note.repeats': 'se repete',
   'calendar.note.tentative': 'provisório',
   'calendar.note.cancelled': 'cancelado',
+  'calendar.note.declined': 'você recusou',
+  'calendar.note.perhaps': 'talvez você vá',
+  'calendar.note.unanswered': 'espera a sua resposta',
   'calendar.note.free': 'deixa o horário livre',
   'calendar.issue.unknown-zone': 'O fuso horário dele é desconhecido: a hora mostrada pode estar errada.',
   'calendar.issue.rule': 'Não foi possível ler a repetição dele: somente a primeira data é mostrada.',
@@ -487,6 +493,10 @@ one {{{$count} evento de {$name} não pode ser lido, e não é mostrado.}}
   'event-view.attendees': 'Participantes',
   'event-view.attendee': '{$name}: {$answer}',
   'event-view.attendee.optional': '{$name} (opcional): {$answer}',
+  'event-view.attendee.unreached': 'O servidor não conseguiu entregar o convite.',
+  'event-view.unsent': 'O seu servidor não escreve a ninguém: as pessoas convidadas ficam sabendo deste evento, e das suas alterações, por você. A maioria dos calendários entende um convite anexado a uma mensagem.',
+  'event-view.unsent.save': 'Salvar o convite',
+  'event-view.unsent.write': 'Escrever a todos',
   'event-view.answer.accepted': 'aceitou',
   'event-view.answer.declined': 'recusou',
   'event-view.answer.tentative': 'talvez',
@@ -679,6 +689,30 @@ domingo {{O último domingo do mês}}
   'event-editor.category': 'Nova categoria',
   'event-editor.category.add': 'Adicionar',
   'event-editor.category.remove': 'Remover a categoria {$name}',
+  'event-editor.person': 'Convidar',
+  'event-editor.person.hint': 'Um nome ou um grupo dos seus contatos, ou um endereço de e-mail.',
+  'event-editor.person.add': 'Adicionar',
+  'event-editor.person.remove': 'Remover {$name}',
+  'event-editor.person.role': 'Presença',
+  'event-editor.person.answer': 'Resposta',
+  'event-editor.person.group': `.input {$count :number}
+.match $count
+one {{grupo, {$count} pessoa}}
+* {{grupo, {$count} pessoas}}`,
+  'event-editor.person.found': `.input {$count :number}
+.match $count
+0 {{Ninguém encontrado. Quem não está nos seus contatos pode ser convidado pelo endereço de e-mail completo.}}
+one {{{$count} resultado.}}
+* {{{$count} resultados.}}`,
+  'event-editor.person.found.first': '{$count} resultados; aqui estão os primeiros {$shown}. Com mais letras aparecem os outros.',
+  'event-editor.person.unknown': 'Não há ninguém com esse nome nos seus contatos, e não é um endereço de e-mail.',
+  'event-editor.person.as': 'Você convida como {$address}.',
+  'event-editor.person.not-yours': '{$name} organiza este evento, e só de lá partem os convites. Se for você, informe o seu endereço de e-mail nas preferências.',
+  'event-editor.own-address.missing': 'Os convites precisam de um endereço de e-mail seu, para as respostas.',
+  'event-editor.role.required': 'necessária',
+  'event-editor.role.optional': 'opcional',
+  'event-editor.role.chair': 'preside',
+  'event-editor.role.informed': 'para informação',
   'event-editor.busy': 'Mostrar o horário como',
   'event-editor.busy.busy': 'Ocupado',
   'event-editor.busy.free': 'Livre',

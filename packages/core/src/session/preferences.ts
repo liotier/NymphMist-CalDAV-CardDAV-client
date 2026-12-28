@@ -12,6 +12,7 @@
  * programs may read them, and later versions must.
  */
 
+import { readPerson, writePerson } from '../calendar/people.js';
 import { type CalendarPreferences, DEFAULT_CALENDAR_PREFERENCES, readCalendarPreferences } from '../calendar/preferences.js';
 import { type ContactPreferences, DEFAULT_CONTACT_PREFERENCES, readContactPreferences } from '../contacts/names.js';
 import { hrefKey } from '../dav/href.js';
@@ -25,12 +26,18 @@ export interface ApplicationPreferences {
   readonly refreshMinutes: number;
   /** Where the reminders of events are shown: in the page, by the system's notifications too, or nowhere. */
   readonly reminders: 'page' | 'system' | 'none';
+  /**
+   * The user's own e-mail address, or their name and address as mail programs
+   * write them (`readPerson`): whom invitations name as their organiser where
+   * the server does not know it (R-DATA-29).
+   */
+  readonly address: string | undefined;
 }
 
 /** The local preference that holds the application preferences. */
 export const APPLICATION_PREFERENCES = 'application-preferences';
 
-export const DEFAULT_APPLICATION_PREFERENCES: ApplicationPreferences = Object.freeze({ language: undefined, refreshMinutes: 2, reminders: 'page' });
+export const DEFAULT_APPLICATION_PREFERENCES: ApplicationPreferences = Object.freeze({ language: undefined, refreshMinutes: 2, reminders: 'page', address: undefined });
 
 const MOST_MINUTES = 24 * 60;
 
@@ -46,7 +53,8 @@ function languageTag(value: unknown): string | undefined {
 /** Reads stored preferences, falling back to the default for anything missing or impossible. */
 export function readApplicationPreferences(value: unknown): ApplicationPreferences {
   if (typeof value !== 'object' || value === null) return DEFAULT_APPLICATION_PREFERENCES;
-  const { language, refreshMinutes, reminders } = value as Record<string, unknown>;
+  const { language, refreshMinutes, reminders, address } = value as Record<string, unknown>;
+  const person = typeof address === 'string' ? readPerson(address) : undefined;
   return {
     language: languageTag(language),
     refreshMinutes:
@@ -54,6 +62,7 @@ export function readApplicationPreferences(value: unknown): ApplicationPreferenc
         ? refreshMinutes
         : DEFAULT_APPLICATION_PREFERENCES.refreshMinutes,
     reminders: reminders === 'system' || reminders === 'none' ? reminders : DEFAULT_APPLICATION_PREFERENCES.reminders,
+    address: person && writePerson(person),
   };
 }
 
@@ -141,6 +150,7 @@ const SETTINGS = {
     values: (text) => ({ application: { refreshMinutes: whole(text) } }),
   },
   reminders: { text: ({ application }) => application.reminders, values: (text) => ({ application: { reminders: text } }) },
+  'own-address': { text: ({ application }) => application.address, values: (text) => ({ application: { address: text } }) },
   'shown-collections': {
     text: ({ shown }, principal) => (shown === undefined ? undefined : shown.size === 0 ? NONE : references([...shown], principal)),
     values: (text, principal) => ({ shown: new Set(text === NONE ? [] : resolvedAll(text, principal)) }),

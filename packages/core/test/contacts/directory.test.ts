@@ -307,3 +307,45 @@ describe('the address books of the manual M4 acceptance (test/manual/m4, R-DATA-
     expect(list(d).total).toBe(3);
   });
 });
+
+describe('whom to write to (R-DATA-29)', () => {
+  const contacts = directory(
+    ...PEOPLE,
+    card(BOOK, 'meitner', ['FN:Lise Meitner', 'N:Meitner;Lise;;;', 'ORG:Kaiser-Wilhelm-Institut', 'EMAIL;TYPE=HOME:lise@home.example', 'EMAIL;TYPE=WORK,PREF:lise@work.example', 'CATEGORIES:Physicists', 'NOTE:Knows Sophie']),
+    card(BOOK, 'hahn', ['FN:Otto Hahn', 'N:Hahn;Otto;;;', 'EMAIL:otto@example.org', 'CATEGORIES:Physicists']),
+    card(BOOK, 'selim', ['FN:Selim Aslan', 'N:Aslan;Selim;;;', 'EMAIL:selim@example.org', 'EMAIL:not an address']),
+    card(BOOK, 'bohr', ['FN:Niels Bohr', 'N:Bohr;Niels;;;', 'CATEGORIES:Physicists']),
+  );
+  const ask = (search: string, options: { readonly limit?: number; readonly except?: readonly string[] } = {}) => {
+    const { found, total } = contacts.correspondents({ preferences: DEFAULT_CONTACT_PREFERENCES, locale: 'en', search, limit: 10, ...options });
+    return { total, found: found.map(({ kind, name, people }) => `${kind} ${name}: ${people.map(({ address }) => address.replace('mailto:', '')).join(' ')}`) };
+  };
+
+  it('are the contacts who have an address, once for each that answers the search', () => {
+    expect(ask('meitner').found).toEqual(['contact Lise Meitner: lise@work.example', 'contact Lise Meitner: lise@home.example']);
+    expect(ask('lise home').found).toEqual(['contact Lise Meitner: lise@home.example']);
+    expect(ask('niels').found).toEqual([]);
+    expect(ask('anonymous').found).toEqual(['contact : anonymous@example.org']);
+    expect(ask('  ').found).toEqual([]);
+  });
+
+  it('are found by what they are called, not by what is noted about them', () => {
+    expect(ask('sophie').found).toEqual(['contact Sophie Germain: sophie@example.org']);
+    expect(ask('wilhelm').found).toHaveLength(2);
+  });
+
+  it('come first when a word begins as typed', () => {
+    expect(ask('lis').found.map((text) => text.split(':')[0])).toEqual(['contact Lise Meitner', 'contact Lise Meitner']);
+    expect(ask('li').found.map((text) => text.split(':')[0])).toEqual(['contact Lise Meitner', 'contact Lise Meitner', 'contact Selim Aslan']);
+  });
+
+  it('are groups too, with those of their members who have an address', () => {
+    expect(ask('physi').found).toEqual(['group Physicists: otto@example.org lise@work.example']);
+    expect(ask('physi', { except: ['MAILTO:Otto@example.org'] }).found).toEqual(['group Physicists: lise@work.example']);
+  });
+
+  it('are counted beyond those given', () => {
+    expect(ask('example', { limit: 2 })).toMatchObject({ total: 6, found: { length: 2 } });
+    expect(ask('example', { except: ['mailto:otto@example.org'] }).total).toBe(5);
+  });
+});

@@ -374,6 +374,9 @@ one {{Exportado a {$file}, sin {$count} elemento que no se puede leer.}}
   'preferences.reminders.denied':
     'Este navegador no permite que este sitio muestre notificaciones: los recordatorios solo se muestran en esta página. Quizá pueda cambiarlo en su configuración.',
   'preferences.reminders.unsupported': 'Este navegador no puede mostrar notificaciones de este sitio: los recordatorios solo se muestran en esta página.',
+  'preferences.address': 'Su dirección de correo electrónico',
+  'preferences.address.hint': 'Es la que figura como suya en las invitaciones a sus eventos. Su servidor no la indica; se guarda con sus preferencias.',
+  'preferences.address.invalid': 'Esto no es una dirección de correo electrónico: no se guarda.',
   'preferences.kept.server':
     'Su servidor guarda estas preferencias, las opciones de presentación del calendario y de los contactos, y la elección de las colecciones mostradas: las encontrará en cualquier navegador en el que inicie sesión.',
   'preferences.kept.pending': 'Los últimos cambios no se han podido escribir todavía en su servidor. Este navegador los guarda, y los escribirá allí más tarde.',
@@ -463,6 +466,9 @@ one {{{$count} evento de {$name} no se puede leer, y no se muestra.}}
   'calendar.note.repeats': 'se repite',
   'calendar.note.tentative': 'provisional',
   'calendar.note.cancelled': 'cancelado',
+  'calendar.note.declined': 'usted ha dicho que no',
+  'calendar.note.perhaps': 'quizá asista usted',
+  'calendar.note.unanswered': 'espera su respuesta',
   'calendar.note.free': 'deja el intervalo libre',
   'calendar.issue.unknown-zone': 'Su zona horaria es desconocida: la hora mostrada puede ser errónea.',
   'calendar.issue.rule': 'No se ha podido leer su repetición: solo se muestra su primera fecha.',
@@ -483,6 +489,10 @@ one {{{$count} evento de {$name} no se puede leer, y no se muestra.}}
   'event-view.attendees': 'Participantes',
   'event-view.attendee': '{$name}: {$answer}',
   'event-view.attendee.optional': '{$name} (opcional): {$answer}',
+  'event-view.attendee.unreached': 'El servidor no pudo entregar la invitación.',
+  'event-view.unsent': 'Su servidor no escribe a nadie: las personas invitadas se enteran de este evento, y de sus cambios, por usted. La mayoría de los calendarios entienden una invitación adjunta a un mensaje.',
+  'event-view.unsent.save': 'Guardar la invitación',
+  'event-view.unsent.write': 'Escribir a todos',
   'event-view.answer.accepted': 'ha aceptado',
   'event-view.answer.declined': 'ha rechazado',
   'event-view.answer.tentative': 'quizá',
@@ -662,6 +672,30 @@ one {{A la misma hora: {$events} y otro evento}}
   'event-editor.category': 'Nueva categoría',
   'event-editor.category.add': 'Añadir',
   'event-editor.category.remove': 'Quitar la categoría {$name}',
+  'event-editor.person': 'Invitar',
+  'event-editor.person.hint': 'Un nombre o un grupo de sus contactos, o una dirección de correo electrónico.',
+  'event-editor.person.add': 'Añadir',
+  'event-editor.person.remove': 'Quitar a {$name}',
+  'event-editor.person.role': 'Asistencia',
+  'event-editor.person.answer': 'Respuesta',
+  'event-editor.person.group': `.input {$count :number}
+.match $count
+one {{grupo, {$count} persona}}
+* {{grupo, {$count} personas}}`,
+  'event-editor.person.found': `.input {$count :number}
+.match $count
+0 {{No hay nadie con ese nombre. A quien no está en sus contactos se le puede invitar con su dirección de correo electrónico completa.}}
+one {{{$count} resultado.}}
+* {{{$count} resultados.}}`,
+  'event-editor.person.found.first': '{$count} resultados; aquí están los primeros {$shown}. Con más letras aparecen los demás.',
+  'event-editor.person.unknown': 'No hay nadie con ese nombre en sus contactos, y no es una dirección de correo electrónico.',
+  'event-editor.person.as': 'Usted invita como {$address}.',
+  'event-editor.person.not-yours': '{$name} organiza este evento y es quien invita. Si es usted, indique su dirección de correo electrónico en las preferencias.',
+  'event-editor.own-address.missing': 'Las invitaciones necesitan una dirección de correo electrónico suya, a la que se responde.',
+  'event-editor.role.required': 'necesaria',
+  'event-editor.role.optional': 'opcional',
+  'event-editor.role.chair': 'preside',
+  'event-editor.role.informed': 'a título informativo',
   'event-editor.busy': 'Mostrar el intervalo como',
   'event-editor.busy.busy': 'Ocupado',
   'event-editor.busy.free': 'Libre',

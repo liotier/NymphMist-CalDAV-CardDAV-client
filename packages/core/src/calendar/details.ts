@@ -9,6 +9,7 @@ import type { Component, Property } from '../model/content-line.js';
 import { findComponents, findProperties, firstProperty, parameterValues } from '../model/edit.js';
 import { decodeText } from '../model/text.js';
 import { readAlarm, type EventAlarm } from './alarms.js';
+import { readableAddress } from './people.js';
 import { parseRule, type RecurrenceRule } from './rule.js';
 import { readCategories, readSummary, type EventSummary } from './series.js';
 import { readTime, type TimeValue } from './values.js';
@@ -24,6 +25,8 @@ export interface Participant {
   readonly role: string;
   /** CUTYPE, in upper case; INDIVIDUAL when absent (section 3.2.3). */
   readonly type: string;
+  /** Whether a server that schedules says that it could not deliver its last message to them (SCHEDULE-STATUS, RFC 6638 section 3.2.9). */
+  readonly unreached: boolean;
 }
 
 export interface EventLink {
@@ -65,14 +68,14 @@ function parameterOf(property: Property, name: string): string | undefined {
 }
 
 function readParticipant(property: Property): Participant {
-  const written = property.value.trim();
-  const mail = written.toLowerCase().startsWith('mailto:');
   return {
     name: parameterOf(property, 'CN'),
-    address: mail ? written.slice('mailto:'.length) : written,
+    address: readableAddress(property.value),
     participation: parameterOf(property, 'PARTSTAT')?.toUpperCase() ?? 'NEEDS-ACTION',
     role: parameterOf(property, 'ROLE')?.toUpperCase() ?? 'REQ-PARTICIPANT',
     type: parameterOf(property, 'CUTYPE')?.toUpperCase() ?? 'INDIVIDUAL',
+    // 1.x: on its way, or there; 3.x and 5.x: refused, or lost.
+    unreached: /^[35]\./u.test(parameterOf(property, 'SCHEDULE-STATUS') ?? ''),
   };
 }
 

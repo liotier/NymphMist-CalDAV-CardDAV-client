@@ -11,6 +11,9 @@ export interface OpenUrlDetail {
 /** The detail of `nm-compose-mail`. */
 export interface ComposeMailDetail {
   readonly addresses: readonly string[];
+  /** What the message is about, and what it begins with, when the element has something to propose. */
+  readonly subject?: string;
+  readonly body?: string;
 }
 
 /**
@@ -26,7 +29,7 @@ export function linkTo(
   host: EventTarget,
   url: string | undefined,
   text: string,
-  options: { readonly mail?: string | undefined; readonly label?: string } = {},
+  options: { readonly mail?: string | ComposeMailDetail | undefined; readonly label?: string } = {},
 ): TemplateResult | string {
   if (url === undefined) return text;
   const { mail, label } = options;
@@ -36,7 +39,7 @@ export function linkTo(
     const proceed =
       mail === undefined
         ? host.dispatchEvent(new CustomEvent<OpenUrlDetail>('nm-open-url', { ...init, detail: { url } }))
-        : host.dispatchEvent(new CustomEvent<ComposeMailDetail>('nm-compose-mail', { ...init, detail: { addresses: [mail] } }));
+        : host.dispatchEvent(new CustomEvent<ComposeMailDetail>('nm-compose-mail', { ...init, detail: typeof mail === 'string' ? { addresses: [mail] } : mail }));
     if (!proceed) event.preventDefault();
   };
   return html`<a href=${url} target=${web ? '_blank' : nothing} rel=${web ? 'noopener noreferrer' : nothing} aria-label=${label ?? nothing} @click=${follow}

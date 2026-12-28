@@ -9,6 +9,10 @@ import { alertStyles } from './live-region.js';
 export const formStyles = css`
   ${alertStyles}
   ${controlStyles}
+  /* An address, or a word of the user's, may be longer than a line. */
+  p {
+    overflow-wrap: break-word;
+  }
   h2 {
     margin-block: 0 1rem;
   }
@@ -62,6 +66,15 @@ export const formStyles = css`
   }
   .hint {
     margin: 0.25rem 0 0;
+  }
+  /* What keeps a field from being taken, under it. */
+  .problem {
+    margin: 0.125rem 0 0;
+    font-weight: 600;
+    color: var(--_error);
+  }
+  [aria-invalid='true'] {
+    outline: 2px solid var(--_error);
   }
   /* What adds a line stands under the lines, as light as they are. */
   button[data-add] {

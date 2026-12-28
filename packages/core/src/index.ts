@@ -245,6 +245,7 @@ export {
   searchText,
   type ContactEntry,
   type ContactGroup,
+  type Correspondent,
   type ContactListing,
   type ContactQuery,
   type ContactRow,
@@ -319,7 +320,8 @@ export {
 } from './calendar/save.js';
 export { type Placed, type PlacedEdit, type Placement, placeOccurrence } from './calendar/place.js';
 export { freeSpans, takesTime, type WallSpan } from './calendar/free-busy.js';
-export { AUTO_SCHEDULE, notifiedOf, serverFeatures, SUBSCRIBED, type CalendarUser, type Notified } from './calendar/scheduling.js';
+export { OPTIONAL, readableAddress, readPerson, REQUIRED, sameAddress, UNANSWERED, writePerson, type CalendarUser, type DraftPerson } from './calendar/people.js';
+export { AUTO_SCHEDULE, notifiedOf, notifiedWith, serverFeatures, SUBSCRIBED, type Notified } from './calendar/scheduling.js';
 export { FEED_FAILURES, FEED_FLOOR_MS, FeedError, readFeedAddress, type FeedFailure } from './feeds/feed.js';
 export { publishedCalendar, readSubscriptions, subscriptionHome, type Subscription } from './feeds/subscription.js';
 export { zoneDefinition } from './calendar/definition.js';
@@ -341,7 +343,7 @@ export { kindOfFile, readImportFile, type ReadFile } from './io/read.js';
 export { chosenItems, countPlan, importSteps, planImport, type Duplicate, type DuplicatePolicy, type ImportChoices, type ImportPlan, type ImportStep, type PlanCounts } from './io/plan.js';
 export { writeImport, type ImportFailure, type ImportProgress, type ImportReport } from './io/write.js';
 export { contentKey } from './io/compare.js';
-export { exportCalendar, exportContacts, fileNameOf, type ExportedFile, type ExportOptions } from './io/export.js';
+export { exportCalendar, exportContacts, exportInvitation, fileNameOf, type ExportedFile, type ExportOptions } from './io/export.js';
 
 // Session and coordination between tabs (R-ARCH-3, R-ARCH-5, R-ARCH-8).
 export {

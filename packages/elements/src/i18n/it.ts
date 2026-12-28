@@ -377,6 +377,9 @@ one {{Esportato in {$file}, senza {$count} elemento che non è leggibile.}}
   'preferences.reminders.denied':
     'Questo browser non consente a questo sito di mostrare notifiche: i promemoria vengono mostrati solo in questa pagina. Le sue impostazioni potrebbero permettere di cambiarlo.',
   'preferences.reminders.unsupported': 'Questo browser non può mostrare notifiche per questo sito: i promemoria vengono mostrati solo in questa pagina.',
+  'preferences.address': 'Indirizzo e-mail personale',
+  'preferences.address.hint': 'È quella con cui figura chi organizza negli inviti ai propri eventi. Il server non la indica; viene conservata con le preferenze.',
+  'preferences.address.invalid': 'Non è un indirizzo e-mail: non viene conservato.',
   'preferences.kept.server':
     'Il server conserva queste preferenze, le opzioni di visualizzazione del calendario e dei contatti, e la scelta delle raccolte mostrate: si ritrovano in ogni browser da cui si accede.',
   'preferences.kept.pending': 'Non è stato ancora possibile scrivere le ultime modifiche sul server. Questo browser le conserva, e ve le scriverà più tardi.',
@@ -466,6 +469,9 @@ one {{{$count} evento di {$name} non è leggibile, e non viene mostrato.}}
   'calendar.note.repeats': 'si ripete',
   'calendar.note.tentative': 'provvisorio',
   'calendar.note.cancelled': 'annullato',
+  'calendar.note.declined': 'invito rifiutato',
+  'calendar.note.perhaps': 'partecipazione incerta',
+  'calendar.note.unanswered': 'attende una risposta',
   'calendar.note.free': 'lascia il periodo libero',
   'calendar.issue.unknown-zone': "Il suo fuso orario è sconosciuto: l'ora mostrata potrebbe essere errata.",
   'calendar.issue.rule': 'Non è stato possibile leggere la sua ripetizione: viene mostrata solo la prima data.',
@@ -486,6 +492,10 @@ one {{{$count} evento di {$name} non è leggibile, e non viene mostrato.}}
   'event-view.attendees': 'Partecipanti',
   'event-view.attendee': '{$name}: {$answer}',
   'event-view.attendee.optional': '{$name} (facoltativo): {$answer}',
+  'event-view.attendee.unreached': "Il server non è riuscito a recapitare l'invito.",
+  'event-view.unsent': 'Il server non scrive a nessuno: chi è invitato viene a sapere di questo evento, e delle sue modifiche, solo da chi lo organizza. La maggior parte dei calendari capisce un invito allegato a un messaggio.',
+  'event-view.unsent.save': "Salva l'invito",
+  'event-view.unsent.write': 'Scrivi a tutti',
   'event-view.answer.accepted': 'ha accettato',
   'event-view.answer.declined': 'ha rifiutato',
   'event-view.answer.tentative': 'forse',
@@ -673,6 +683,30 @@ domenica {{L'ultima {$weekday} del mese}}
   'event-editor.category': 'Nuova categoria',
   'event-editor.category.add': 'Aggiungi',
   'event-editor.category.remove': 'Rimuovi la categoria {$name}',
+  'event-editor.person': 'Invita',
+  'event-editor.person.hint': 'Un nome o un gruppo dai contatti, oppure un indirizzo e-mail.',
+  'event-editor.person.add': 'Aggiungi',
+  'event-editor.person.remove': 'Rimuovi {$name}',
+  'event-editor.person.role': 'Presenza',
+  'event-editor.person.answer': 'Risposta',
+  'event-editor.person.group': `.input {$count :number}
+.match $count
+one {{gruppo, {$count} persona}}
+* {{gruppo, {$count} persone}}`,
+  'event-editor.person.found': `.input {$count :number}
+.match $count
+0 {{Nessuno trovato. Chi non è nei contatti si può invitare con l'indirizzo e-mail completo.}}
+one {{{$count} risultato.}}
+* {{{$count} risultati.}}`,
+  'event-editor.person.found.first': '{$count} risultati; ecco i primi {$shown}. Con altre lettere si trovano gli altri.',
+  'event-editor.person.unknown': 'Nessuno con questo nome nei contatti, e non è un indirizzo e-mail.',
+  'event-editor.person.as': "L'invito parte da {$address}.",
+  'event-editor.person.not-yours': '{$name} organizza questo evento, e solo da lì partono gli inviti. Se si tratta di lei, indichi il suo indirizzo e-mail nelle preferenze.',
+  'event-editor.own-address.missing': 'Per gli inviti serve un suo indirizzo e-mail, a cui rispondere.',
+  'event-editor.role.required': 'necessaria',
+  'event-editor.role.optional': 'facoltativa',
+  'event-editor.role.chair': 'presiede',
+  'event-editor.role.informed': 'per conoscenza',
   'event-editor.busy': 'Mostra il periodo come',
   'event-editor.busy.busy': 'Occupato',
   'event-editor.busy.free': 'Libero',

@@ -148,7 +148,7 @@ describe('Reminders and answers in words', () => {
   });
 
   it('shows an answer it does not know as written', () => {
-    const attendee = { name: 'Lise', address: 'lise@example.org', role: 'OPT-PARTICIPANT', type: 'INDIVIDUAL' };
+    const attendee = { name: 'Lise', address: 'lise@example.org', role: 'OPT-PARTICIPANT', type: 'INDIVIDUAL', unreached: false };
     expect(clean(attendeeText({ ...attendee, participation: 'ACCEPTED' }, t))).toBe('Lise (optional): accepted');
     expect(clean(attendeeText({ ...attendee, name: ' ', participation: 'X-LATER' }, t))).toBe('lise@example.org (optional): X-LATER');
   });
@@ -170,6 +170,7 @@ describe('Occurrences as the entries of the views (R-ARCH-10)', () => {
     startsAt: 0,
     endsAt: 0,
     recurring: true,
+    answer: undefined,
     issues: new Set(['unknown-zone']),
     summary: 'Review',
     location: 'Room 4',
@@ -188,6 +189,20 @@ describe('Occurrences as the entries of the views (R-ARCH-10)', () => {
   it('prefers the colour of the event, and marks no whole day as free', () => {
     const entry = entryOf({ ...occurrence, color: 'dodgerblue', allDay: true, status: 'confirmed', recurring: false, issues: new Set() }, calendar, t);
     expect(entry).toMatchObject({ color: 'dodgerblue', status: undefined, free: false, notes: [] });
+  });
+
+  it.each([
+    ['DECLINED', undefined, 'cancelled', ['you declined']],
+    ['DECLINED', 'tentative', 'cancelled', ['tentative', 'you declined']],
+    ['TENTATIVE', 'confirmed', 'tentative', ['you may attend']],
+    ['NEEDS-ACTION', undefined, 'tentative', ['waits for your answer']],
+    ['NEEDS-ACTION', 'cancelled', 'cancelled', ['cancelled']],
+    ['ACCEPTED', 'confirmed', undefined, []],
+    [undefined, 'confirmed', undefined, []],
+  ] as const)('draws an invitation as it was answered (R-DATA-29): %s, of an event that is %s', (answer, status, drawn, notes) => {
+    const entry = entryOf({ ...occurrence, answer, status, transparent: false, recurring: false, issues: new Set() }, calendar, t);
+    expect(entry.status).toBe(drawn);
+    expect(entry.notes).toEqual(notes);
   });
 });
 
@@ -247,7 +262,7 @@ describe('What the event editor says (M6)', () => {
       { name: 'Otto Hahn', address: 'mailto:otto@example.org' },
     ];
     const text = (as: 'organizer' | 'attendee', schedules: boolean | undefined) => clean(schedulingText({ as, people }, schedules, t, formats));
-    expect(text('organizer', true)).toBe('The server tells the people invited by itself: Lise Meitner, Otto Hahn.');
+    expect(text('organizer', true)).toBe('The server tells the people invited by itself: Lise Meitner and Otto Hahn.');
     expect(text('organizer', undefined)).toContain('may tell');
     expect(text('organizer', false)).toContain('tells nobody');
     expect(text('attendee', true)).toContain('sends your answer');

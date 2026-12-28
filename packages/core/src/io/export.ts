@@ -13,7 +13,7 @@ import { zoneDefinition } from '../calendar/definition.js';
 import { readTime } from '../calendar/values.js';
 import { ZoneNames, zoneName } from '../calendar/zones.js';
 import { parseComponent, sameName, serialise, type Component, type Property } from '../model/content-line.js';
-import { component, findComponents, parameterValues, property, withParameter, withValue } from '../model/edit.js';
+import { component, findComponents, firstProperty, parameterValues, property, withParameter, withValue } from '../model/edit.js';
 import { encodeText } from '../model/text.js';
 import type { WriteStamp } from '../product.js';
 import { pacer } from './pause.js';
@@ -31,7 +31,32 @@ export interface ExportOptions extends WriteStamp {
   readonly name?: string;
   /** Everything the objects hold, tasks included, as an export of a whole calendar does (R-DATA-52); else events only. */
   readonly whole: boolean;
+  /** The METHOD of an iTIP message (RFC 5546), which a file of events otherwise lacks. */
+  readonly method?: 'REQUEST';
   readonly signal?: AbortSignal;
+}
+
+/**
+ * The invitation to an event (RFC 5546 section 3.2.2), for the organiser to
+ * send where no server does (R-DATA-29): the events of the object to which
+ * people are invited, without what is not theirs to receive: the reminders
+ * of the organiser, and what a server that schedules notes for itself (RFC
+ * 6638 section 7).
+ */
+export function exportInvitation(text: string, options: WriteStamp): Promise<ExportedFile> {
+  const calendar = parseComponent(text);
+  const invited = calendar.children.flatMap((child) => {
+    if (child.kind !== 'component' || !sameName(child.name, 'VEVENT')) return [child];
+    return firstProperty(child, 'ATTENDEE') === undefined ? [] : [invitation(child)];
+  });
+  return exportCalendar([serialise({ ...calendar, children: invited })], { ...options, whole: false, method: 'REQUEST' });
+}
+
+function invitation(event: Component): Component {
+  const children = event.children
+    .filter((child) => child.kind === 'property' || !sameName(child.name, 'VALARM'))
+    .map((child) => (child.kind === 'property' ? ['SCHEDULE-AGENT', 'SCHEDULE-STATUS', 'SCHEDULE-FORCE-SEND'].reduce((property, name) => withParameter(property, name, undefined), child) : child));
+  return { ...event, children };
 }
 
 /** An object to export: its components, without the zones, and the zones it defines. */
@@ -145,6 +170,7 @@ export async function exportCalendar(texts: Iterable<string>, options: ExportOpt
   const calendar = component('VCALENDAR', [
     property('VERSION', '2.0'),
     property('PRODID', encodeText(options.product)),
+    ...(options.method === undefined ? [] : [property('METHOD', options.method)]),
     ...(options.name === undefined ? [] : [property('NAME', encodeText(options.name)), property('X-WR-CALNAME', encodeText(options.name))]),
     ...zones,
     ...objects.flatMap(({ parts }) => parts),

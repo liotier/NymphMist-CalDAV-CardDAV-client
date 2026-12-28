@@ -9,7 +9,7 @@
 import type { DavTransport } from '../dav/transport.js';
 import type { Component, Property } from '../model/content-line.js';
 import { findProperties, firstProperty, parameterValues } from '../model/edit.js';
-import { ownAttendee, roleOf } from './draft.js';
+import { ownAttendee, readableAddress, readUser, roleOf, sameAddress, type CalendarUser, type DraftPerson } from './people.js';
 
 /** Set in the `DAV` header by a server that sends invitations by itself (RFC 6638 section 2). */
 export const AUTO_SCHEDULE = 'calendar-auto-schedule';
@@ -28,22 +28,11 @@ export async function serverFeatures(transport: DavTransport, url: string | URL,
   return header === null ? undefined : new Set(header.split(',').map((token) => token.trim().toLowerCase()));
 }
 
-export interface CalendarUser {
-  /** CN, or the address without its scheme. */
-  readonly name: string;
-  readonly address: string;
-}
-
 /** Whom a scheduling server tells about a change of an event. */
 export interface Notified {
   /** The user organises, and those invited are told; or the user is invited, and the organiser gets their answer. */
   readonly as: 'organizer' | 'attendee';
   readonly people: readonly CalendarUser[];
-}
-
-function user(property: Property): CalendarUser {
-  const address = property.value.trim();
-  return { name: parameterValues(property, 'CN')[0]?.trim() || address.replace(/^mailto:/iu, ''), address };
 }
 
 /** Whether the server handles this person: unless SCHEDULE-AGENT leaves it to the client, or to nobody (RFC 6638 section 7.1). */
@@ -59,6 +48,17 @@ export function notifiedOf(event: Component, me: readonly string[]): Notified | 
   const role = roleOf(event, me);
   const own = ownAttendee(event, me);
   const concerned = role === 'organizer' ? findProperties(event, 'ATTENDEE').filter((_, index) => index !== own) : role === 'attendee' ? [organizer] : [];
-  const people = concerned.filter(byServer).map(user);
+  const people = concerned.filter(byServer).map(readUser);
   return people.length === 0 || role === 'other' ? undefined : { as: role, people };
+}
+
+/**
+ * Those told when a draft is saved: those of the event, to whom a removal is
+ * told as well, and those whom the draft invites.
+ */
+export function notifiedWith(notified: Notified | undefined, before: readonly DraftPerson[], after: readonly DraftPerson[]): Notified | undefined {
+  if (notified?.as === 'attendee') return notified;
+  const invited = after.filter(({ address }) => !before.some((person) => sameAddress(person.address, address)));
+  const people = [...(notified?.people ?? []), ...invited.map(({ name, address }) => ({ name: name || readableAddress(address), address }))];
+  return people.length === 0 ? undefined : { as: 'organizer', people };
 }

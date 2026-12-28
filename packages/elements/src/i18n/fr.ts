@@ -378,6 +378,9 @@ one {{Exporté dans {$file}, sans {$count} élément illisible.}}
     "Ce navigateur ne laisse pas ce site afficher de notifications\u00A0: les rappels ne s'affichent que dans cette page. Ses réglages permettent peut-être d'en décider autrement.",
   'preferences.reminders.unsupported':
     "Ce navigateur ne peut pas afficher de notifications pour ce site\u00A0: les rappels ne s'affichent que dans cette page.",
+  'preferences.address': 'Votre adresse électronique',
+  'preferences.address.hint': "Les invitations à vos événements vous désignent par elle. Votre serveur ne l'indique pas\u202F; elle est conservée avec vos préférences.",
+  'preferences.address.invalid': "Ce n'est pas une adresse électronique\u00A0: elle n'est pas conservée.",
   'preferences.kept.server':
     "Votre serveur conserve ces préférences, les options d'affichage du calendrier et des contacts, et le choix des collections affichées\u00A0: vous les retrouvez dans tout navigateur où vous vous connectez.",
   'preferences.kept.pending':
@@ -468,6 +471,9 @@ one {{{$count} événement de {$name} est illisible, et n'est pas affiché.}}
   'calendar.note.repeats': 'se répète',
   'calendar.note.tentative': 'à confirmer',
   'calendar.note.cancelled': 'annulé',
+  'calendar.note.declined': 'vous avez décliné',
+  'calendar.note.perhaps': 'vous viendrez peut-être',
+  'calendar.note.unanswered': 'attend votre réponse',
   'calendar.note.free': 'ne vous occupe pas',
   'calendar.issue.unknown-zone': "Son fuseau horaire est inconnu\u00A0: l'heure affichée est peut-être fausse.",
   'calendar.issue.rule': "Sa répétition n'a pas pu être lue\u00A0: seule sa première date est affichée.",
@@ -488,6 +494,10 @@ one {{{$count} événement de {$name} est illisible, et n'est pas affiché.}}
   'event-view.attendees': 'Participants',
   'event-view.attendee': '{$name}\u00A0: {$answer}',
   'event-view.attendee.optional': '{$name} (facultatif)\u00A0: {$answer}',
+  'event-view.attendee.unreached': "Le serveur n'a pas pu remettre l'invitation.",
+  'event-view.unsent': "Votre serveur n'écrit à personne\u00A0: les personnes invitées apprennent cet événement, et ses changements, par vous. La plupart des agendas comprennent une invitation jointe à un message.",
+  'event-view.unsent.save': "Enregistrer l'invitation",
+  'event-view.unsent.write': 'Écrire à tous',
   'event-view.answer.accepted': 'accepté',
   'event-view.answer.declined': 'décliné',
   'event-view.answer.tentative': 'peut-être',
@@ -675,6 +685,30 @@ one {{En même temps\u00A0: {$events} et un autre événement}}
   'event-editor.category': 'Nouvelle catégorie',
   'event-editor.category.add': 'Ajouter',
   'event-editor.category.remove': 'Supprimer la catégorie {$name}',
+  'event-editor.person': 'Inviter',
+  'event-editor.person.hint': 'Un nom ou un groupe de vos contacts, ou une adresse électronique.',
+  'event-editor.person.add': 'Ajouter',
+  'event-editor.person.remove': 'Retirer {$name}',
+  'event-editor.person.role': 'Présence',
+  'event-editor.person.answer': 'Réponse',
+  'event-editor.person.group': `.input {$count :number}
+.match $count
+one {{groupe, {$count} personne}}
+* {{groupe, {$count} personnes}}`,
+  'event-editor.person.found': `.input {$count :number}
+.match $count
+0 {{Personne à ce nom. Quelqu'un qui n'est pas dans vos contacts peut être invité par son adresse électronique complète.}}
+one {{{$count} résultat.}}
+* {{{$count} résultats.}}`,
+  'event-editor.person.found.first': '{$count} résultats\u202F; voici les {$shown} premiers. Davantage de lettres fait trouver les autres.',
+  'event-editor.person.unknown': "Personne à ce nom dans vos contacts, et ce n'est pas une adresse électronique.",
+  'event-editor.person.as': 'Vous invitez en tant que {$address}.',
+  'event-editor.person.not-yours': "{$name} organise cet événement, et personne d'autre n'y invite. Si c'est vous, indiquez votre adresse électronique dans les préférences.",
+  'event-editor.own-address.missing': 'Les invitations demandent une adresse électronique à vous, à laquelle on vous répond.',
+  'event-editor.role.required': 'nécessaire',
+  'event-editor.role.optional': 'facultative',
+  'event-editor.role.chair': 'préside',
+  'event-editor.role.informed': 'pour information',
   'event-editor.busy': 'Me montrer comme',
   'event-editor.busy.busy': 'Occupé',
   'event-editor.busy.free': 'Disponible',

@@ -21,12 +21,13 @@
  * kept until the next change.
  */
 
+import { mailAddress, sameAddress, type CalendarUser } from '../calendar/people.js';
 import { hrefKey } from '../dav/href.js';
 import { parseComponent } from '../model/content-line.js';
 import type { StoreChange, StoredObject } from '../sync/store.js';
 import { displayName, sortKeys, type ContactPreferences, type Naming } from './names.js';
 import { groupKey } from './groups.js';
-import { foldText, matchesTerms, nationalDigits, phoneDigits, searchTerms } from './search.js';
+import { beginsWords, foldText, matchesTerms, nationalDigits, phoneDigits, searchTerms } from './search.js';
 import { memberKey, readContact, type Contact } from './vcard.js';
 
 /** A contact as listed. */
@@ -38,6 +39,8 @@ export interface ContactEntry extends Naming {
   readonly etag: string;
   /** The UID as a member key (`memberKey`), to match group members. */
   readonly uid: string | undefined;
+  /** Its e-mail addresses, the preferred one first. */
+  readonly emails: readonly string[];
   readonly categories: readonly string[];
   /** For a group, its members as member keys. */
   readonly members: readonly string[];
@@ -66,6 +69,15 @@ export interface ContactListing {
   readonly total: number;
   /** Contacts listed. */
   readonly count: number;
+}
+
+/** Someone whom a search found to write to, or a group of people (R-DATA-29). */
+export interface Correspondent {
+  readonly kind: 'contact' | 'group';
+  /** What the group or the contact is called; empty for a contact who only has an address. */
+  readonly name: string;
+  /** The contact, at one of their addresses; the members of the group, each at the first of theirs. */
+  readonly people: readonly CalendarUser[];
 }
 
 export interface ContactGroup {
@@ -127,6 +139,7 @@ export function entryOf(collection: string, object: StoredObject): ContactEntry 
       email: undefined,
       phone: undefined,
       uid: undefined,
+      emails: [],
       categories: [],
       members: [],
       search: '',
@@ -135,6 +148,7 @@ export function entryOf(collection: string, object: StoredObject): ContactEntry 
   }
   const emails = contact.fields.filter((field) => field.kind === 'email' && field.text !== '');
   const phones = contact.fields.filter((field) => field.kind === 'phone' && field.text !== '');
+  const email = first(emails, (field) => field.preferred)?.text;
   return {
     id,
     collection,
@@ -144,9 +158,10 @@ export function entryOf(collection: string, object: StoredObject): ContactEntry 
     name: contact.name,
     nickname: contact.nicknames[0],
     organization: contact.organization?.name === '' ? undefined : contact.organization?.name,
-    email: first(emails, (field) => field.preferred)?.text,
+    email,
     phone: first(phones, (field) => field.preferred)?.text,
     uid: contact.uid === undefined ? undefined : memberKey(contact.uid),
+    emails: email === undefined ? [] : [...new Set([email, ...emails.map((field) => field.text)])],
     categories: contact.categories,
     members: contact.kind === 'group' ? contact.members.map((member) => memberKey(member)) : [],
     search: searchText(contact),
@@ -296,6 +311,47 @@ export class ContactDirectory {
     const listing = { rows, total: sorted.rows.length, count: selected.length };
     this.#listing = { key, listing };
     return listing;
+  }
+
+  /**
+   * Whom to write to, for what is typed (R-DATA-29): contacts by their names,
+   * their organisation and their addresses, once for each address that
+   * answers the search, then groups by their names. Those of whom a word
+   * begins as typed come first.
+   *
+   * @returns the first of them, up to `limit`, and how many there are
+   */
+  correspondents(
+    query: Pick<ContactQuery, 'preferences' | 'locale'> & { readonly search: string; readonly limit: number; /** Addresses not to give. */ readonly except?: readonly string[] },
+  ): { readonly found: readonly Correspondent[]; readonly total: number } {
+    const terms = searchTerms(query.search);
+    if (terms.length === 0) return { found: [], total: 0 };
+    const user = (entry: ContactEntry, mail: string | undefined): CalendarUser | undefined => {
+      const address = mail === undefined ? undefined : mailAddress(mail);
+      if (address === undefined || query.except?.some((other) => sameAddress(other, address)) === true) return undefined;
+      const name = displayName(entry, 'formatted') ?? '';
+      return { name: name === mail ? '' : name, address };
+    };
+    const { rows } = this.#sort(query.preferences, query.locale);
+    const ranked: { readonly one: Correspondent; readonly begins: boolean }[] = [];
+    for (const { entry } of rows) {
+      if (entry.emails.length === 0 || !matchesTerms(entry.search, terms)) continue;
+      const names = [displayName(entry, 'formatted'), displayName(entry, 'given-first'), entry.nickname, entry.organization].join('\n');
+      for (const mail of entry.emails) {
+        const text = foldText(`${names}\n${mail}`);
+        const person = matchesTerms(text, terms) ? user(entry, mail) : undefined;
+        if (person !== undefined) ranked.push({ one: { kind: 'contact', name: person.name, people: [person] }, begins: beginsWords(text, terms) });
+      }
+    }
+    for (const { id, name } of this.groups(query.locale)) {
+      const text = foldText(name);
+      if (!matchesTerms(text, terms)) continue;
+      const members = this.members(id, query.locale);
+      const people = rows.flatMap(({ entry }) => (members?.has(entry.id) === true ? (user(entry, entry.email) ?? []) : []));
+      if (people.length > 0) ranked.push({ one: { kind: 'group', name, people }, begins: beginsWords(text, terms) });
+    }
+    const found = [...ranked.filter(({ begins }) => begins), ...ranked.filter(({ begins }) => !begins)];
+    return { found: found.slice(0, query.limit).map(({ one }) => one), total: found.length };
   }
 
   /** The groups of the directory, sorted by name. */

@@ -6,6 +6,7 @@
 import type { ShownAlarm } from './alarms.js';
 import { DAY_SECONDS } from './civil.js';
 import { nearestOccurrences } from './search.js';
+import { ownAnswer } from './people.js';
 import { occurrencesOf, type EventSeries, type EventVersion, type SeriesOccurrence, type SeriesRange } from './series.js';
 import type { DurationValue, TimeValue } from './values.js';
 import type { Zone } from './zones.js';
@@ -27,13 +28,13 @@ function ringsAt({ version, allDay, start, end }: SeriesOccurrence, to: 'start' 
 
 /**
  * The alarms of a series that ring in a range of instants and that the user
- * has not seen. Those of a cancelled event do not ring. A repetition
- * (REPEAT) is not a second alarm: what is shown stays until the user
- * answers.
+ * has not seen. Those of a cancelled event do not ring, nor those of one
+ * that the user, whose addresses are `me`, declined. A repetition (REPEAT)
+ * is not a second alarm: what is shown stays until the user answers.
  */
-export function alarmsOf(series: EventSeries, { from, to, display }: SeriesRange): OccurrenceAlarm[] {
+export function alarmsOf(series: EventSeries, { from, to, display }: SeriesRange, me: readonly string[] = []): OccurrenceAlarm[] {
   const versions = [...(series.master === undefined ? [] : [series.master]), ...series.overrides].filter(
-    ({ alarms, summary }) => alarms.length > 0 && summary.status !== 'cancelled',
+    ({ alarms, summary, answers }) => alarms.length > 0 && summary.status !== 'cancelled' && ownAnswer(answers, me) !== 'DECLINED',
   );
   if (versions.length === 0) return [];
   const found: OccurrenceAlarm[] = [];

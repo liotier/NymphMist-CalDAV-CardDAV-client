@@ -13,6 +13,7 @@ import { decodeText, splitValue } from '../model/text.js';
 import { readShownAlarms, type ShownAlarm } from './alarms.js';
 import { DAY_SECONDS, dayOfWall } from './civil.js';
 import { expandRule } from './expand.js';
+import { readAnswers } from './people.js';
 import { parseRule, type RecurrenceRule } from './rule.js';
 import { readDuration, readPeriod, readTime, type TimeValue } from './values.js';
 import { ObjectZones, UTC, type Zone, type ZoneNames } from './zones.js';
@@ -62,6 +63,8 @@ export interface EventVersion {
   readonly andFuture: boolean;
   /** Those to show the user when their time comes (5.1). */
   readonly alarms: readonly ShownAlarm[];
+  /** What those invited answered, as `readAnswers` gives it. */
+  readonly answers: ReadonlyMap<string, string>;
 }
 
 interface ExtraDate {
@@ -176,6 +179,7 @@ function readVersion(event: Component, index: number, zones: ObjectZones, issues
     recurrenceId: timeOf(identifier),
     andFuture: identifier !== undefined && parameterValues(identifier, 'RANGE').some((range) => range.toUpperCase() === 'THISANDFUTURE'),
     alarms: readShownAlarms(event),
+    answers: readAnswers(event),
   };
 }
 

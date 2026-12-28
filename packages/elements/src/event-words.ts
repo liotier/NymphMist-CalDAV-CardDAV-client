@@ -5,7 +5,7 @@
 // may take, and what a conflict compares (R-UX-4).
 
 import type { Formats } from '@nymphmist/calendar-views';
-import type { DraftTime, DraftZone, EventConflict } from '@nymphmist/core';
+import { readableAddress, type DraftTime, type DraftZone, type EventConflict } from '@nymphmist/core';
 import { alarmText, answerText, repeatTexts } from './calendar-format.js';
 import { zoneKey } from './event-editing.js';
 import { en, type MessageKey } from './i18n/en.js';
@@ -26,6 +26,7 @@ export const FIELD_NAMES: Readonly<Record<EventConflict['field'], MessageKey>> =
   time: 'event-view.when',
   repeat: 'event-editor.repeat',
   alarms: 'event-view.alarms',
+  people: 'event-view.attendees',
 };
 
 /** The word for a value among those the catalogue names, or the value as it is written. */
@@ -63,6 +64,18 @@ export function timeInWords(time: DraftTime, t: Messages, formats: Formats): str
   return `${when} (${zones.map((zone) => zoneText(zone, t)).join(', ')})`;
 }
 
+const ROLES: Readonly<Record<string, MessageKey>> = {
+  'REQ-PARTICIPANT': 'event-editor.role.required',
+  'OPT-PARTICIPANT': 'event-editor.role.optional',
+  CHAIR: 'event-editor.role.chair',
+  'NON-PARTICIPANT': 'event-editor.role.informed',
+};
+
+/** ROLE in words (RFC 5545 section 3.2.16); one that is not known counts as the usual one. */
+export function roleText(role: string, t: Messages): string {
+  return t.format(ROLES[role] ?? 'event-editor.role.required');
+}
+
 /** One side of a conflict in one line. `time` is when the event takes place, on which a repetition rests. */
 export function conflictText(conflict: EventConflict, side: 'mine' | 'theirs', time: DraftTime, t: Messages, formats: Formats, timeZone: string): string {
   const say = (): string | undefined => {
@@ -70,6 +83,10 @@ export function conflictText(conflict: EventConflict, side: 'mine' | 'theirs', t
       case 'alarms': {
         const alarm = conflict[side];
         return alarm && alarmText(alarm, t, formats, timeZone);
+      }
+      case 'people': {
+        const person = conflict[side];
+        return person && `${person.name || readableAddress(person.address)}: ${roleText(person.role, t)}, ${answerText(person.answer, t)}`;
       }
       case 'time': {
         const own = conflict[side];

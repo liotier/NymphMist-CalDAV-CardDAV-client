@@ -15,6 +15,7 @@ import { DAY_SECONDS, dateTimeToWall, wallToDateTime } from './civil.js';
 import type { EventAlarm } from './alarms.js';
 import { readDetails } from './details.js';
 import { readPattern, type RepeatPattern } from './pattern.js';
+import { ownAttendee, readPeople, sameAddress, type DraftPerson } from './people.js';
 import { parseRule } from './rule.js';
 import { readCategories } from './series.js';
 import { readDuration, readTime, type TimeValue } from './values.js';
@@ -70,6 +71,8 @@ export interface EventDraft {
   /** Always `none` for one occurrence. */
   readonly repeat: Repeat;
   readonly categories: readonly string[];
+  /** Those invited besides the user (R-DATA-29). */
+  readonly people: readonly DraftPerson[];
   readonly alarms: readonly DraftAlarm[];
 }
 
@@ -98,6 +101,14 @@ type SetOperation = {
 export type EventOperation =
   | SetOperation
   | { readonly kind: 'category'; readonly field: 'categories'; readonly value: string; readonly present: boolean }
+  | {
+      readonly kind: 'person';
+      readonly field: 'people';
+      /** `undefined` for someone whom the edit invites. */
+      readonly before: DraftPerson | undefined;
+      /** `undefined` for someone no longer invited. */
+      readonly after: DraftPerson | undefined;
+    }
   | {
       readonly kind: 'alarm';
       readonly field: 'alarms';
@@ -143,6 +154,7 @@ export function emptyDraft(time: DraftTime): EventDraft {
     time,
     repeat: { type: 'none' },
     categories: [],
+    people: [],
     alarms: [],
   };
 }
@@ -231,29 +243,6 @@ export function readRepeat(event: Component, zones: ObjectZones): Repeat {
   return { type: 'custom', text: written.map(({ name, value }) => `${name}:${value}`).join('\n') };
 }
 
-/** An address without the differences that do not count. */
-function addressKey(address: string): string {
-  return address.trim().toLowerCase().replace(/\/$/u, '');
-}
-
-/** The ATTENDEE that stands for the user, given their own calendar addresses; its index among the attendees. */
-export function ownAttendee(event: Component, me: readonly string[]): number {
-  const mine = new Set(me.map(addressKey));
-  return findProperties(event, 'ATTENDEE').findIndex((property) => mine.has(addressKey(property.value)));
-}
-
-/**
- * What the user is to an event (R-DATA-29): its organiser, also when nobody
- * is named; an attendee; or neither, on a server that does not say what the
- * user's calendar addresses are, for instance.
- */
-export function roleOf(event: Component, me: readonly string[]): 'organizer' | 'attendee' | 'other' {
-  const organizer = firstProperty(event, 'ORGANIZER');
-  if (organizer === undefined) return 'organizer';
-  if (me.some((address) => addressKey(address) === addressKey(organizer.value))) return 'organizer';
-  return ownAttendee(event, me) === -1 ? 'other' : 'attendee';
-}
-
 /** The editable fields of an event, `undefined` when it has no start. */
 export function readDraft(event: Component, zones: ObjectZones, me: readonly string[]): EventDraft | undefined {
   const time = readDraftTime(event, zones);
@@ -275,6 +264,7 @@ export function readDraft(event: Component, zones: ObjectZones, me: readonly str
     time,
     repeat: readRepeat(event, zones),
     categories: readCategories(event),
+    people: readPeople(event, me),
     alarms: readAlarms(event),
   };
 }
@@ -303,6 +293,11 @@ export function eventOperations(base: EventDraft, edited: EventDraft): EventOper
   const wanted = [...new Set(edited.categories.map((category) => category.trim()))].filter((category) => category !== '');
   for (const value of base.categories) if (!wanted.includes(value)) operations.push({ kind: 'category', field: 'categories', value, present: false });
   for (const value of wanted) if (!base.categories.includes(value)) operations.push({ kind: 'category', field: 'categories', value, present: true });
+  for (const before of base.people) if (!edited.people.some(({ address }) => sameAddress(address, before.address))) operations.push({ kind: 'person', field: 'people', before, after: undefined });
+  for (const after of edited.people) {
+    const before = base.people.find(({ address }) => sameAddress(address, after.address));
+    if (before === undefined || before.role !== after.role || before.answer !== after.answer) operations.push({ kind: 'person', field: 'people', before, after });
+  }
   const named = new Set<number>();
   for (const alarm of edited.alarms) {
     if (alarm.origin === undefined) {

@@ -381,6 +381,9 @@ one {{Nach {$file} exportiert, ohne {$count} nicht lesbaren Eintrag.}}
   'preferences.reminders.denied':
     'Dieser Browser erlaubt dieser Website keine Benachrichtigungen: Erinnerungen erscheinen nur auf dieser Seite. In seinen Einstellungen lässt sich das vielleicht ändern.',
   'preferences.reminders.unsupported': 'Dieser Browser kann für diese Website keine Benachrichtigungen anzeigen: Erinnerungen erscheinen nur auf dieser Seite.',
+  'preferences.address': 'Ihre E-Mail-Adresse',
+  'preferences.address.hint': 'Einladungen zu Ihren Terminen nennen sie als Ihre. Ihr Server gibt sie nicht an; sie wird mit Ihren Einstellungen gespeichert.',
+  'preferences.address.invalid': 'Das ist keine E-Mail-Adresse: Sie wird nicht gespeichert.',
   'preferences.kept.server':
     'Ihr Server speichert diese Einstellungen, die Anzeigeoptionen des Kalenders und der Kontakte und die Auswahl der angezeigten Sammlungen: Sie finden sie in jedem Browser wieder, in dem Sie sich anmelden.',
   'preferences.kept.pending':
@@ -471,6 +474,9 @@ one {{{$count} Termin in {$name} ist nicht lesbar und wird nicht angezeigt.}}
   'calendar.note.repeats': 'wiederholt sich',
   'calendar.note.tentative': 'unter Vorbehalt',
   'calendar.note.cancelled': 'abgesagt',
+  'calendar.note.declined': 'von Ihnen abgesagt',
+  'calendar.note.perhaps': 'Teilnahme offen',
+  'calendar.note.unanswered': 'wartet auf Ihre Antwort',
   'calendar.note.free': 'belegt Ihre Zeit nicht',
   'calendar.issue.unknown-zone': 'Seine Zeitzone ist unbekannt: Die angezeigte Uhrzeit kann falsch sein.',
   'calendar.issue.rule': 'Seine Wiederholung war nicht lesbar: Nur sein erstes Datum wird angezeigt.',
@@ -491,6 +497,10 @@ one {{{$count} Termin in {$name} ist nicht lesbar und wird nicht angezeigt.}}
   'event-view.attendees': 'Teilnehmende',
   'event-view.attendee': '{$name}: {$answer}',
   'event-view.attendee.optional': '{$name} (optional): {$answer}',
+  'event-view.attendee.unreached': 'Der Server konnte die Einladung nicht zustellen.',
+  'event-view.unsent': 'Ihr Server schreibt niemandem: Die eingeladenen Personen erfahren von diesem Termin und seinen Änderungen durch Sie. Die meisten Kalender verstehen eine Einladung, die an eine Nachricht angehängt ist.',
+  'event-view.unsent.save': 'Einladung speichern',
+  'event-view.unsent.write': 'An alle schreiben',
   'event-view.answer.accepted': 'zugesagt',
   'event-view.answer.declined': 'abgelehnt',
   'event-view.answer.tentative': 'vielleicht',
@@ -676,6 +686,30 @@ one {{Gleichzeitig: {$events} und ein weiterer Termin}}
   'event-editor.category': 'Neue Kategorie',
   'event-editor.category.add': 'Hinzufügen',
   'event-editor.category.remove': 'Kategorie {$name} entfernen',
+  'event-editor.person': 'Einladen',
+  'event-editor.person.hint': 'Ein Name oder eine Gruppe aus Ihren Kontakten oder eine E-Mail-Adresse.',
+  'event-editor.person.add': 'Hinzufügen',
+  'event-editor.person.remove': '{$name} entfernen',
+  'event-editor.person.role': 'Teilnahme',
+  'event-editor.person.answer': 'Antwort',
+  'event-editor.person.group': `.input {$count :number}
+.match $count
+one {{Gruppe, {$count} Person}}
+* {{Gruppe, {$count} Personen}}`,
+  'event-editor.person.found': `.input {$count :number}
+.match $count
+0 {{Niemand gefunden. Wer nicht in Ihren Kontakten steht, kann über die vollständige E-Mail-Adresse eingeladen werden.}}
+one {{{$count} gefunden.}}
+* {{{$count} gefunden.}}`,
+  'event-editor.person.found.first': '{$count} gefunden; hier sind die ersten {$shown}. Mehr Buchstaben finden die anderen.',
+  'event-editor.person.unknown': 'Diesen Namen gibt es in Ihren Kontakten nicht, und eine E-Mail-Adresse ist es nicht.',
+  'event-editor.person.as': 'Sie laden als {$address} ein.',
+  'event-editor.person.not-yours': '{$name} organisiert diesen Termin und lädt allein dazu ein. Falls Sie das sind, geben Sie in den Einstellungen Ihre E-Mail-Adresse an.',
+  'event-editor.own-address.missing': 'Einladungen brauchen eine E-Mail-Adresse von Ihnen, an die geantwortet wird.',
+  'event-editor.role.required': 'nötig',
+  'event-editor.role.optional': 'freigestellt',
+  'event-editor.role.chair': 'leitet',
+  'event-editor.role.informed': 'zur Kenntnis',
   'event-editor.busy': 'Mich anzeigen als',
   'event-editor.busy.busy': 'Beschäftigt',
   'event-editor.busy.free': 'Verfügbar',

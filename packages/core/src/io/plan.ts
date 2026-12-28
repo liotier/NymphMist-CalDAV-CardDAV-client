@@ -7,7 +7,7 @@
  * to write.
  */
 
-import { ownAttendee, roleOf } from '../calendar/draft.js';
+import { ownAttendee, roleOf } from '../calendar/people.js';
 import { isForeign } from '../calendar/edit.js';
 import { zoneName } from '../calendar/zones.js';
 import { memberUri } from '../contacts/groups.js';

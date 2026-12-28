@@ -107,6 +107,15 @@ describe('reminders of the events shown', () => {
     expect(rings(events, ...DAY)).toEqual([]);
   });
 
+  it('leave out what the user declined (R-DATA-29)', () => {
+    const invited = (uid: string, answer: string): StoredObject => object(uid, vevent(uid, ...NINE, 'ORGANIZER:mailto:otto@example.org', `ATTENDEE;PARTSTAT=${answer}:mailto:lise@example.org`, ...valarm('TRIGGER:-PT15M')));
+    const events = new EventDirectory();
+    events.knowUser(['mailto:lise@example.org']);
+    events.apply(WORK, { upserts: [invited('declined', 'DECLINED'), invited('unanswered', 'NEEDS-ACTION')] });
+    const query = { from: Date.parse(DAY[0]), to: Date.parse(DAY[1]), timeZone: 'Europe/Paris' };
+    expect(events.reminders(query).map(({ occurrence }) => occurrence.uid)).toEqual(['unanswered']);
+  });
+
   it('leave out the calendars that do not ring', () => {
     const events = new EventDirectory();
     events.apply(WORK, { upserts: [object('meeting', vevent('meeting', ...NINE, ...valarm('TRIGGER:-PT15M')))] });

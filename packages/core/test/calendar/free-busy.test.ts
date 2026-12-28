@@ -55,6 +55,8 @@ describe('the user\'s own time (R-DATA-70)', () => {
     expect(takesTime({ transparent: false, status: 'tentative' })).toBe(true);
     expect(takesTime({ transparent: true, status: 'confirmed' })).toBe(false);
     expect(takesTime({ transparent: false, status: 'cancelled' })).toBe(false);
+    expect(takesTime({ transparent: false, status: 'confirmed', answer: 'NEEDS-ACTION' })).toBe(true);
+    expect(takesTime({ transparent: false, status: 'confirmed', answer: 'DECLINED' })).toBe(false);
   });
 
   it('is what events leave of a day, whatever their order and their overlaps', () => {

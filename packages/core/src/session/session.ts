@@ -3,7 +3,7 @@
 
 import { readDetails, readRecurrence, type EventDetails, type EventRecurrence } from '../calendar/details.js';
 import { EventDirectory, type Occurrence, type Reminder } from '../calendar/directory.js';
-import { roleOf, type EventDraft } from '../calendar/draft.js';
+import type { EventDraft } from '../calendar/draft.js';
 import { editScopes, isForeign, openDraft, type EditScope, type EventTarget, type EventWrite } from '../calendar/edit.js';
 import {
   createEvent as createEventOnServer,
@@ -17,6 +17,7 @@ import {
 } from '../calendar/save.js';
 import { busyEvents, queryFreeBusy } from '../calendar/free-busy.js';
 import { placeOccurrence, type Placed, type PlacedEdit, type Placement } from '../calendar/place.js';
+import { isMail, readPerson, readUser, roleOf, type CalendarUser } from '../calendar/people.js';
 import { AUTO_SCHEDULE, notifiedOf, serverFeatures, SUBSCRIBED, type Notified } from '../calendar/scheduling.js';
 import { ZoneNames } from '../calendar/zones.js';
 import { ContactDirectory, type ContactEntry } from '../contacts/directory.js';
@@ -58,7 +59,7 @@ import { createVersion, type DeleteOutcome, type MoveOutcome } from '../dav/writ
 import { ContentLineError } from '../model/content-line.js';
 import { FeedError, type FeedFailure, type FeedRecord, type FeedValidators, feedChange, feedIsDue, fetchFeed, readFeedAddress, readFeedRecord } from '../feeds/feed.js';
 import { publishedCalendar, readSubscriptions, subscribedCalendar, type Subscription, subscriptionHome } from '../feeds/subscription.js';
-import { exportCalendar, exportContacts, type ExportedFile } from '../io/export.js';
+import { exportCalendar, exportContacts, exportInvitation, type ExportedFile } from '../io/export.js';
 import { DEFAULT_IMPORT_LIMITS, ImportError, type ImportFile, type ImportLimits, type ImportOptions } from '../io/item.js';
 import { chosenItems, importSteps, planImport, type ImportChoices, type ImportPlan } from '../io/plan.js';
 import { readImportFile } from '../io/read.js';
@@ -266,6 +267,8 @@ export interface EventChange {
   readonly scopes: readonly EditScope[];
   /** What the user is to the event (R-DATA-29). */
   readonly role: 'organizer' | 'attendee' | 'other';
+  /** Whom the event names as its organiser. */
+  readonly organizer: CalendarUser | undefined;
   /** Whom a scheduling server would tell (R-PROTO-38); see `Session.schedules`. */
   readonly notified: Notified | undefined;
 }
@@ -1243,6 +1246,7 @@ export class Session {
     if (scopes.length === 0) return refused('missing');
     const own = findComponents(calendar, 'VEVENT').filter((event) => firstProperty(event, 'UID')?.value.trim() === uid);
     const event = own.find((item) => firstProperty(item, 'RECURRENCE-ID') === undefined) ?? own[0];
+    const organizer = event && firstProperty(event, 'ORGANIZER');
     return {
       status: 'ready',
       change: {
@@ -1252,6 +1256,7 @@ export class Session {
         original,
         scopes,
         role: event === undefined ? 'other' : roleOf(event, context.me),
+        organizer: organizer && readUser(organizer),
         notified: event === undefined ? undefined : notifiedOf(event, context.me),
       },
     };
@@ -1541,6 +1546,12 @@ export class Session {
     return { ...file, left: file.left + items.length - texts.length };
   }
 
+  /** The invitation to an event of the user's, as a file to send where the server sends none (R-DATA-29); `undefined` once the event is gone. */
+  async exportInvitation(collection: string, id: string): Promise<ExportedFile | undefined> {
+    const object = await this.#signedInAccount().cache.object(collection, id);
+    return object && exportInvitation(object.text, this.#stamp());
+  }
+
   #signedInAccount(): Account {
     const account = this.#account;
     if (account === undefined || this.#state.status !== 'signed-in') {
@@ -1555,8 +1566,32 @@ export class Session {
 
   /** What writing an event takes: whose it is, and the zones it names. */
   #eventWrite(): EventWrite {
+    return { ...this.#stamp(), names: this.#zones, me: this.ownAddresses(), organizer: this.organizer() };
+  }
+
+  /** The user's own calendar addresses (R-DATA-29): those that the server knows, and the one that they gave. */
+  ownAddresses(): readonly string[] {
     const state = this.#state;
-    return { ...this.#stamp(), names: this.#zones, me: state.status === 'signed-in' ? state.principal.calendarUserAddresses : [] };
+    if (state.status !== 'signed-in') return [];
+    const known = state.principal.calendarUserAddresses;
+    const given = readPerson(state.applicationPreferences.address ?? '');
+    return given === undefined ? known : [...known, given.address];
+  }
+
+  /**
+   * Whom the invitations of the user name as their organiser: the address
+   * that the server has for them, the only one from which a server that
+   * schedules lets them invite (RFC 6638 section 3.1), else the one that they
+   * gave; `undefined` when there is neither.
+   */
+  organizer(): (CalendarUser & { readonly source: 'server' | 'user' }) | undefined {
+    const state = this.#state;
+    if (state.status !== 'signed-in') return undefined;
+    const { calendarUserAddresses, displayName } = state.principal;
+    const address = calendarUserAddresses.find(isMail);
+    if (address !== undefined) return { name: displayName ?? '', address, source: 'server' };
+    const given = readPerson(state.applicationPreferences.address ?? '');
+    return given && { ...given, source: 'user' };
   }
 
   #writeOptions(account: Account, collection: string) {
@@ -2121,6 +2156,7 @@ export class Session {
 
   #set(state: SessionState): void {
     this.#state = state;
+    this.#account?.events.knowUser(this.ownAddresses());
     for (const listener of [...this.#listeners]) {
       listener(state);
     }

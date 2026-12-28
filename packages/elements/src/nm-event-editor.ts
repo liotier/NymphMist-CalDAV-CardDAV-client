@@ -5,6 +5,7 @@ import { Formats, type HourCycle, type Weekday } from '@nymphmist/calendar-views
 import {
   type DavError,
   type DraftAlarm,
+  type DraftPerson,
   type DraftTime,
   type DraftZone,
   type EditScope,
@@ -18,6 +19,7 @@ import {
   type EventSaveOutcome,
   fitPattern,
   hrefKey,
+  notifiedWith,
   type Repeat,
   type RepeatPattern,
   type Session,
@@ -77,6 +79,7 @@ import { LeaveGuard } from './leave-guard.js';
 import { telling } from './live-region.js';
 import { ModalDialogs } from './modal-dialogs.js';
 import { type Notice, noticePanel, operate, type Operating, withoutChoicesOn } from './operation.js';
+import { ANSWERS, PeopleField } from './people-field.js';
 import { SessionController } from './session-controller.js';
 import { zonesByArea } from './time-zones.js';
 
@@ -135,7 +138,6 @@ const ERRORS: Partial<Record<DavError['kind'], MessageKey>> = {
 /** How many events at the same time are named; the others are counted. */
 const CLASHES_NAMED = 3;
 
-const ANSWERS = ['ACCEPTED', 'TENTATIVE', 'DECLINED', 'NEEDS-ACTION'];
 const STATUSES = ['CONFIRMED', 'TENTATIVE', 'CANCELLED'];
 const PRIVACIES = ['PUBLIC', 'PRIVATE', 'CONFIDENTIAL'];
 
@@ -234,18 +236,52 @@ export class NmEventEditor extends LitElement implements Operating {
         font-weight: inherit;
         padding: 0;
       }
-      .problem {
-        margin: 0.125rem 0 0;
-        font-weight: 600;
-        color: var(--_error);
-      }
-      [aria-invalid='true'] {
-        outline: 2px solid var(--_error);
-      }
       .item {
         border: 0;
         margin: 0;
         padding: 0 0 0.5rem;
+      }
+      .people .item {
+        align-items: center;
+        gap: 0.25rem 0.5rem;
+      }
+      .people .who {
+        display: grid;
+        flex: 1 1 9rem;
+        min-inline-size: 0;
+        overflow-wrap: anywhere;
+      }
+      .people .who .hint {
+        margin: 0;
+      }
+      .people .choices {
+        display: flex;
+        gap: 0.5rem;
+        align-items: center;
+        max-inline-size: 100%;
+        margin-inline-start: auto;
+      }
+      .people select {
+        min-inline-size: 0;
+      }
+      .people .scheduling {
+        margin-block-start: 0.5rem;
+        overflow-wrap: break-word;
+      }
+      .people label {
+        flex: 1 1 12rem;
+      }
+      .found {
+        list-style: none;
+        margin: 0.25rem 0 0;
+        padding: 0;
+      }
+      .found button {
+        max-inline-size: 100%;
+        margin-inline-start: -0.5rem;
+        padding-inline: 0.5rem;
+        text-align: start;
+        overflow-wrap: anywhere;
       }
       .categories {
         display: flex;
@@ -318,6 +354,13 @@ export class NmEventEditor extends LitElement implements Operating {
   /** What a whole-day event gets when it takes hours again. */
   #hours: Hours | undefined;
   /** The UID of what the edit creates: an event, or the second half of a series split in two. Drawn once, so that saving again never makes two (R-PROTO-30, R-PROTO-39). */
+  /** The people of the event, whose field remembers what is typed in it. */
+  readonly #people = new PeopleField({
+    host: this,
+    session: () => this.session,
+    changed: (people, focus) => { this.#peopleChanged(people, focus); },
+  });
+  #schedulesAsked = false;
   #newUid = '';
   #nextKey = 0;
   /** The control to give the focus to once rendered. */
@@ -343,6 +386,8 @@ export class NmEventEditor extends LitElement implements Operating {
     this.unfinished = new Map();
     this.problems = undefined;
     this.schedules = undefined;
+    this.#schedulesAsked = false;
+    this.#people.clear();
     this.question = undefined;
     this.notice = undefined;
     this.working = 'no';
@@ -353,7 +398,7 @@ export class NmEventEditor extends LitElement implements Operating {
     const initial = this.#initial;
     const result = this.#result();
     if (initial === undefined || result === undefined) return false;
-    return this.unfinished.size > 0 || eventOperations(initial, result).length > 0;
+    return this.unfinished.size > 0 || this.#people.pending || eventOperations(initial, result).length > 0;
   }
 
   /**
@@ -394,7 +439,7 @@ export class NmEventEditor extends LitElement implements Operating {
       return;
     }
     // A copy invites nobody, the user included.
-    const initial = task.kind === 'copy' ? { ...read, participation: undefined } : read;
+    const initial = task.kind === 'copy' ? { ...read, participation: undefined, people: [] } : read;
     this.#initial = initial;
     this.#repeatSetAt = initial.time;
     this.#hours = initial.time.allDay ? undefined : hoursOf(initial.time);
@@ -403,13 +448,21 @@ export class NmEventEditor extends LitElement implements Operating {
     this.alarms = initial.alarms.map((alarm) => ({ key: this.#nextKey++, alarm, parts: alarm.action === 'EMAIL' ? undefined : alarmParts(alarm.trigger) }));
     this.apart = zoneKey(initial.time.startZone) !== zoneKey(initial.time.endZone);
     this.#focusOn = '.body input, .body select';
-    if (task.kind === 'edit' && task.change.notified !== undefined) void this.#askSchedules(task);
+    if (task.kind === 'edit' && (task.change.notified !== undefined || initial.people.length > 0)) void this.#askSchedules();
   }
 
-  async #askSchedules(task: EventTask): Promise<void> {
+  async #askSchedules(): Promise<void> {
+    const { task } = this;
+    this.#schedulesAsked = true;
     this.schedules = 'asking';
     const answer = await this.session?.schedules();
     if (this.task === task) this.schedules = answer;
+  }
+
+  #peopleChanged(people: readonly DraftPerson[], focus: string | undefined): void {
+    this.#set({ people });
+    if (people.length > 0 && !this.#schedulesAsked) void this.#askSchedules();
+    if (focus !== undefined) this.#focusOn = focus;
   }
 
   // ----- What the form holds -----
@@ -532,17 +585,33 @@ export class NmEventEditor extends LitElement implements Operating {
 
   /** What the edit is about: which occurrences, and who else will know of it (R-DATA-25, R-PROTO-38). */
   #about(t: Messages, task: EventTask, formats: Formats) {
-    if (task.kind === 'new') return nothing;
-    const { change, scope } = task;
+    return html`${task.kind === 'new' ? nothing : this.#scoped(t, task, this.draft?.people ?? [], formats)} ${this.#toldFirst(task) ? this.#told(t, task, formats) : nothing}`;
+  }
+
+  /** Whether others learn of any change of the event: said before all else then, and beside those whom the user invites otherwise. */
+  #toldFirst(task: EventTask): boolean {
+    return task.kind === 'edit' && task.change.notified !== undefined;
+  }
+
+  #told(t: Messages, task: EventTask, formats: Formats) {
+    const notified = notifiedWith(task.kind === 'edit' ? task.change.notified : undefined, this.#initial?.people ?? [], this.draft?.people ?? []);
+    return telling(notified === undefined ? nothing : this.schedules === 'asking' ? t.format('scheduling.asking') : schedulingText(notified, this.schedules, t, formats), { name: 'scheduling' });
+  }
+
+  #scoped(t: Messages, { kind, change, scope }: Exclude<EventTask, { kind: 'new' }>, people: readonly DraftPerson[], formats: Formats) {
     const date = this.#initial === undefined ? '' : formats.day(this.#initial.time.start.toPlainDate());
-    const scoped = change.scopes.length > 1 ? html`<p class="scope">${t.format(`event-editor.scope.${scope}`, scope === 'all' ? {} : { date })}</p>` : nothing;
-    if (task.kind === 'copy') {
-      return html`${scoped} ${change.role === 'attendee' || change.notified !== undefined ? html`<p>${t.format('event-editor.copy.invites-nobody')}</p>` : nothing}`;
+    const invited = change.role === 'attendee' || change.notified !== undefined;
+    return html`${change.scopes.length > 1 ? html`<p class="scope">${t.format(`event-editor.scope.${scope}`, scope === 'all' ? {} : { date })}</p>` : nothing}
+      ${kind === 'copy' && invited && people.length === 0 ? html`<p>${t.format('event-editor.copy.invites-nobody')}</p>` : nothing}`;
+  }
+
+  /** Those invited, whom the organiser alone chooses (R-DATA-29). */
+  #invite(t: Messages, task: EventTask, draft: EventDraft, formats: Formats) {
+    if (task.kind === 'edit' && task.change.role === 'other') {
+      const { organizer } = task.change;
+      return organizer === undefined ? nothing : html`<p class="hint">${t.format('event-editor.person.not-yours', { name: organizer.name })}</p>`;
     }
-    if (change.notified === undefined) return scoped;
-    const told = this.schedules === 'asking' ? t.format('scheduling.asking') : schedulingText(change.notified, this.schedules, t, formats);
-    return html`${scoped}
-      ${telling(told, { name: 'scheduling' })}`;
+    return this.#people.render(t, draft.people, { answers: this.schedules === false || this.schedules === undefined, about: this.#toldFirst(task) ? nothing : this.#told(t, task, formats) });
   }
 
   /** What belongs to someone invited, in their own copy of the event (R-DATA-29). */
@@ -568,7 +637,8 @@ export class NmEventEditor extends LitElement implements Operating {
     return html`${text('summary', 'event-editor.title')} ${task.kind === 'edit' ? nothing : this.#calendars(t)}
       ${draft.participation === undefined ? nothing : html`<div class="fields">${this.#answer(t, draft)}</div>`}
       ${this.#when(t, draft, formats)} ${single ? nothing : this.#repetition(t, draft, formats)}
-      ${text('location', 'event-view.location')} ${text('conference', 'event-editor.conference', 'url')} ${this.#alarms(t, formats)}
+      ${text('location', 'event-view.location')} ${text('conference', 'event-editor.conference', 'url')} ${this.#invite(t, task, draft, formats)}
+      ${this.#alarms(t, formats)}
       <label class="wide"
         >${t.format('event-view.description')}
         <textarea
@@ -1084,8 +1154,15 @@ export class NmEventEditor extends LitElement implements Operating {
   async #save(): Promise<void> {
     const { task } = this;
     const initial = this.#initial;
+    if (task === undefined || initial === undefined || this.draft === undefined || this.working !== 'no') return;
+    const people = this.#people.settled(this.draft.people);
+    if (people === undefined) {
+      this.#focusOn = this.#people.focus;
+      return;
+    }
+    if (people !== this.draft.people) this.#set({ people });
     const result = this.#result();
-    if (task === undefined || initial === undefined || result === undefined || this.working !== 'no') return;
+    if (result === undefined) return;
     this.problems = this.#check();
     const [first] = this.problems.keys();
     if (first !== undefined) {

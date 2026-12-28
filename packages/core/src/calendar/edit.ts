@@ -31,7 +31,6 @@ import {
   eventOperations,
   readDraft,
   readStart,
-  roleOf,
   sameAlarm,
   sameValue,
   timeValue,
@@ -42,6 +41,7 @@ import {
   type SingleField,
 } from './draft.js';
 import { withRuleEnd } from './pattern.js';
+import { nameOrganizer, roleOf, sameAddress, setPerson, type CalendarUser, type DraftPerson } from './people.js';
 import { isRecurring, readEvents, RecurrenceSet, type EventSeries, type EventVersion, type Span } from './series.js';
 import { formatTime, readPeriod, readTime, type TimeValue } from './values.js';
 import { UTC, zoneName, type ObjectZones, type ZoneNames } from './zones.js';
@@ -61,12 +61,14 @@ export interface EventContext {
   readonly names: ZoneNames;
   /** The user's own calendar addresses (R-DATA-29). */
   readonly me: readonly string[];
+  /** Whom the events to which the user invites someone name as their organiser; `undefined` when nothing says it. */
+  readonly organizer?: CalendarUser | undefined;
 }
 
 /** What writing an event takes. */
 export interface EventWrite extends EventContext, WriteStamp {}
 
-type FieldValues = { readonly [Field in SingleField]: EventDraft[Field] } & { readonly alarms: DraftAlarm };
+type FieldValues = { readonly [Field in SingleField]: EventDraft[Field] } & { readonly alarms: DraftAlarm; readonly people: DraftPerson };
 
 /** An operation that the other version contradicts (R-UX-2). */
 export type EventConflict = {
@@ -74,11 +76,11 @@ export type EventConflict = {
     /** The operation's index in the list replayed. */
     readonly operation: number;
     readonly field: Field;
-    /** `undefined` for an alarm that the edit added. */
+    /** `undefined` for an alarm or a person that the edit added. */
     readonly base: FieldValues[Field] | undefined;
-    /** The edit's value; `undefined` for an alarm that it removed. */
+    /** The edit's value; `undefined` for an alarm or a person that it removed. */
     readonly mine: FieldValues[Field] | undefined;
-    /** The other version's value; `undefined` for an alarm that it removed. */
+    /** The other version's value; `undefined` for an alarm or a person that it removed. */
     readonly theirs: FieldValues[Field] | undefined;
     /** Whether "keep both" applies. */
     readonly several: boolean;
@@ -373,6 +375,26 @@ function resolve(
       resolved.push(operation);
       return;
     }
+    if (operation.kind === 'person') {
+      const { before, after } = operation;
+      const current = theirs.people.find(({ address }) => sameAddress(address, (before ?? after)?.address ?? ''));
+      if (before === undefined || after === undefined) {
+        // Invited on both sides, or on neither: nothing is left to do.
+        if ((current === undefined) === (before === undefined)) resolved.push({ ...operation, before: current });
+        return;
+      }
+      if (current === undefined) {
+        if (choice === 'mine') resolved.push({ ...operation, before: undefined });
+        else conflicts.push({ operation: n, field: 'people', base: before, mine: after, theirs: undefined, several: false });
+        return;
+      }
+      // What each side says of a person is compared apart: one may change the role while the other records an answer.
+      const merged = { ...current, role: before.role === after.role ? current.role : after.role, answer: before.answer === after.answer ? current.answer : after.answer };
+      const clash = [[before.role, after.role, current.role] as const, [before.answer, after.answer, current.answer] as const].some(([base, mine, other]) => mine !== base && other !== base && other !== mine);
+      if (!clash || choice === 'mine') resolved.push({ ...operation, before: current, after: merged });
+      else conflicts.push({ operation: n, field: 'people', base: before, mine: after, theirs: current, several: false });
+      return;
+    }
     if (operation.kind === 'set') {
       const current = theirs[operation.field];
       if (sameValue(current, operation.after)) return;
@@ -407,7 +429,7 @@ function resolve(
 }
 
 /** Applies operations to one VEVENT, whose draft says what it holds. */
-function applyTo(event: Component, draft: EventDraft, operations: readonly EventOperation[], zones: ObjectZones, me: readonly string[]): Component {
+function applyTo(event: Component, draft: EventDraft, operations: readonly EventOperation[], zones: ObjectZones, { me, organizer }: EventContext): Component {
   // Alarms are found by their component, which other changes leave alone.
   const placed = placedAlarms(event, draft.alarms);
   let result = event;
@@ -416,6 +438,8 @@ function applyTo(event: Component, draft: EventDraft, operations: readonly Event
       result = setField(result, operation.field, operation.after, { before: draft[operation.field], zones, me });
     } else if (operation.kind === 'category') {
       result = setCategory(result, operation.value, operation.present);
+    } else if (operation.kind === 'person') {
+      result = setPerson(result, operation.before, operation.after, organizer);
     } else {
       const alarm = placed.find((item) => item.draft.origin === operation.ordinal);
       if (operation.ordinal === undefined && operation.after !== undefined) result = addAlarm(result, operation.after);
@@ -431,6 +455,13 @@ function inherited(operations: readonly EventOperation[], master: EventDraft, ov
   const sameCategories = sameValue([...master.categories].sort(), [...override.categories].sort());
   return operations.flatMap((operation): EventOperation[] => {
     if (operation.kind === 'category') return operation.present ? (sameCategories ? [operation] : []) : [operation];
+    if (operation.kind === 'person') {
+      // Whoever is invited to all occurrences, or to none any more, is so to those changed on their own too.
+      const { before, after } = operation;
+      if (before === undefined || after === undefined) return [operation];
+      const said = override.people.find(({ address }) => sameAddress(address, before.address));
+      return said !== undefined && sameValue(said, before) ? [operation] : [];
+    }
     if (operation.kind === 'alarm') {
       if (!sameAlarms) return [];
       const position = master.alarms.findIndex(({ origin }) => origin === operation.ordinal);
@@ -459,7 +490,7 @@ function applyToSeries(
 ): { readonly calendar: Component; readonly origins: Origins; readonly dropped: number } {
   const { calendar, series, set, events } = found;
   const { zones } = series;
-  let master = applyTo(event, draft, operations, zones, context.me);
+  let master = applyTo(event, draft, operations, zones, context);
   const oldStart = readStart(event);
   const newStart = readStart(master);
   const newDraft = readDraft(master, zones, context.me);
@@ -475,7 +506,7 @@ function applyToSeries(
     const override = events[version.index];
     const own = override === undefined ? undefined : readDraft(override, zones, context.me);
     if (override === undefined || own === undefined || version.recurrenceId === undefined) continue;
-    let result = applyTo(override, own, inherited(operations, draft, own), zones, context.me);
+    let result = applyTo(override, own, inherited(operations, draft, own), zones, context);
     const original = set.wallOf(version.recurrenceId);
     const follows = own.time.allDay === draft.time.allDay && set.wallOf(timeValue(own.time, 'start')) === original;
     if (follows && !sameValue(draft.time, newDraft.time)) {
@@ -618,6 +649,18 @@ function finish(calendar: Component, before: Component | undefined, origins: Ori
   return product === undefined ? insertBefore(result, 'VERSION', newProperty('PRODID', encodeText(write.product))) : putProperty(result, withValue(product, encodeText(write.product)));
 }
 
+/** An edited object in which the organiser is named where they must be; `origins` as for `finish`. */
+function organized(calendar: Component, uid: string, origins: Origins): { readonly calendar: Component; readonly origins: Origins } {
+  const named = nameOrganizer(findComponents(calendar, 'VEVENT').filter((event) => firstProperty(event, 'UID')?.value.trim() === uid));
+  if (named.size === 0) return { calendar, origins };
+  const all = new Map(origins);
+  for (const [event, result] of named) {
+    all.set(result, all.get(event) ?? event);
+    all.delete(event);
+  }
+  return { calendar: withEvents(calendar, named), origins: all };
+}
+
 /**
  * Replays an edit on `target` (R-UX-2): the base itself for a plain edit, or
  * the server's newer version after a failed precondition. An operation
@@ -641,17 +684,21 @@ export function replayEvent(
   const { resolved, conflicts } = resolve(edit.operations, from.draft, theirs.draft, choices);
   const unchanged = { status: 'replayed', calendar: target, created: undefined, conflicts, changed: false, dropped: 0 } as const;
   if (resolved.length === 0) return unchanged;
+  const people = resolved.some(({ kind }) => kind === 'person');
+  const invites = (calendar: Component, origins: Origins) => (people ? organized(calendar, theirs.found.series.uid, origins) : { calendar, origins });
 
   if (edit.target.scope === 'this' && edit.target.original !== undefined) {
     const { found, event, draft, derived } = theirs;
-    const edited = applyTo(event, draft, resolved, found.series.zones, write.me);
+    const edited = applyTo(event, draft, resolved, found.series.zones, write);
     if (edited === event) return unchanged;
-    const calendar = derived ? withEvents(target, new Map(), [edited]) : withEvents(target, new Map([[event, edited]]));
-    return { ...unchanged, calendar: finish(calendar, target, new Map([[edited, event]]), write), changed: true };
+    const { calendar, origins } = invites(derived ? withEvents(target, new Map(), [edited]) : withEvents(target, new Map([[event, edited]])), new Map([[edited, event]]));
+    return { ...unchanged, calendar: finish(calendar, target, origins, write), changed: true };
   }
 
-  const { calendar, origins, dropped } = applyToSeries(theirs, resolved, write);
-  if (origins.size === 0 && dropped === 0) return unchanged;
+  const applied = applyToSeries(theirs, resolved, write);
+  const { dropped } = applied;
+  if (applied.origins.size === 0 && dropped === 0) return unchanged;
+  const { calendar, origins } = invites(applied.calendar, applied.origins);
   if (theirs.halves === undefined) return { ...unchanged, calendar: finish(calendar, target, origins, write), changed: true, dropped };
   const events = new Map(findComponents(calendar, 'VEVENT').map((event) => [event, undefined]));
   return {
@@ -742,8 +789,8 @@ export function newEvent(draft: EventDraft, options: NewEventOptions): Component
   const zones = find({ ...shell, children: [...shell.children, ...definitions, event] }, uid, options.names)?.series.zones;
   if (zones === undefined) throw new RangeError('The event has no start');
   const time = { ...draft.time, end: draft.time.allDay ? draft.time.start.add({ days: 1 }) : draft.time.start, endZone: draft.time.startZone };
-  const base = source === undefined ? emptyDraft(time) : { ...source.draft, participation: undefined, repeat: repeats ? draft.repeat : ({ type: 'none' } as const) };
-  event = applyTo(event, base, eventOperations(base, { ...draft, participation: undefined }), zones, options.me);
+  const base = source === undefined ? emptyDraft(time) : { ...source.draft, participation: undefined, people: [], repeat: repeats ? draft.repeat : ({ type: 'none' } as const) };
+  event = applyTo(event, base, eventOperations(base, { ...draft, participation: undefined }), zones, options);
   if (repeats) {
     const before = timeValue(source.draft.time, 'start');
     if (!sameValue(before, start)) event = datesAlong(followStart(event, before, start, zones), source.found.set, before, start);

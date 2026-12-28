@@ -717,7 +717,7 @@ describe('a new event', () => {
   it('copied from another keeps what the editor does not show, but invites nobody', () => {
     const source = WEEKLY.replace('SUMMARY:Meeting', 'X-KEEP:1\r\nORGANIZER:mailto:me@example.org\r\nATTENDEE:mailto:x@example.org\r\nSEQUENCE:4\r\nSUMMARY:Meeting');
     const target = occurrence('20270202T100000');
-    const text = serialise(newEvent({ ...draftOf(source, target), summary: 'Copy' }, { ...write, uid: 'fresh', copyOf: { calendar: parseComponent(source), target } }));
+    const text = serialise(newEvent({ ...draftOf(source, target), summary: 'Copy', people: [] }, { ...write, uid: 'fresh', copyOf: { calendar: parseComponent(source), target } }));
     expect(text).toContain('X-KEEP:1');
     expect(text).toContain('DTSTART;TZID=Europe/Paris:20270202T100000');
     expect(text).toContain('SUMMARY:Copy');

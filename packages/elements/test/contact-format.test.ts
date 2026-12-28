@@ -10,6 +10,7 @@ import {
   labelText,
   languageName,
   mailLink,
+  messageLink,
   mapLink,
   OPENSTREETMAP,
   propertyCaption,
@@ -136,5 +137,19 @@ describe('labels (R-DATA-13)', () => {
   it('names a language, or shows its tag when unknown or invalid', () => {
     expect(languageName('fr', 'en')).toBe('French');
     expect(languageName('not a tag', 'en')).toBe('not a tag');
+  });
+});
+
+describe('A message to several people (RFC 6068)', () => {
+  it('names each of them, and proposes its subject and its first lines', () => {
+    expect(messageLink({ addresses: ['lise@example.org', 'a&b@example.org'], subject: 'Tea & cake?', body: 'Tea\n4 January' })).toBe(
+      'mailto:lise@example.org,a%26b@example.org?subject=Tea%20%26%20cake%3F&body=Tea%0D%0A4%20January',
+    );
+    expect(messageLink({ addresses: ['lise@example.org'], subject: '' })).toBe('mailto:lise@example.org');
+  });
+
+  it('leaves out what is no address, and is none without any (R-SEC-3)', () => {
+    expect(messageLink({ addresses: ['urn:uuid:1', 'lise@example.org?bcc=eve@example.org', 'otto@example.org'] })).toBe('mailto:otto@example.org');
+    expect(messageLink({ addresses: ['urn:uuid:1'] })).toBeUndefined();
   });
 });

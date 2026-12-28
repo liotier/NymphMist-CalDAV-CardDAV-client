@@ -409,3 +409,46 @@ it('a view of a month of 10,000 events is computed in time for a click (9.4)', (
   expect(found.length).toBeGreaterThan(9_000);
   expect(ended - began).toBeLessThan(5_000);
 });
+
+describe('the answers of the user to invitations (R-DATA-29)', () => {
+  const invited = (uid: string, ...people: string[]): string[] => vevent(uid, 'DTSTART:20270303T080000Z', 'DURATION:PT30M', 'ORGANIZER:mailto:otto@example.org', ...people);
+  const answers = (events: EventDirectory) => Object.fromEntries(week(events).map(({ uid, original, answer }) => [`${uid} ${new Date(original * 1000).toISOString().slice(8, 10)}`, answer]));
+
+  it('are known by their addresses, whatever the case, and unknown without any', () => {
+    const events = directory(
+      object(`${WORK}a.ics`, calendar(invited('declined', 'ATTENDEE;PARTSTAT=declined:MAILTO:Lise@Example.org', 'ATTENDEE;PARTSTAT=ACCEPTED:mailto:max@example.org'))),
+      object(`${WORK}b.ics`, calendar(invited('unanswered', 'ATTENDEE:mailto:lise@example.org'))),
+      object(`${WORK}c.ics`, calendar(invited('of others', 'ATTENDEE;PARTSTAT=DECLINED:mailto:max@example.org'))),
+      object(`${WORK}d.ics`, calendar(vevent('without organiser', 'DTSTART:20270303T080000Z', 'ATTENDEE;PARTSTAT=DECLINED:mailto:lise@example.org'))),
+    );
+    expect(Object.values(answers(events))).toEqual([undefined, undefined, undefined, undefined]);
+    const { version } = events;
+    events.knowUser(['/dav/principals/lise/', 'mailto:lise@example.org']);
+    expect(events.version).toBeGreaterThan(version);
+    expect(answers(events)).toEqual({ 'declined 03': 'DECLINED', 'unanswered 03': 'NEEDS-ACTION', 'of others 03': undefined, 'without organiser 03': undefined });
+  });
+
+  it('are no answers to an event of their own', () => {
+    const events = directory(object(`${WORK}a.ics`, calendar(invited('own', 'ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:otto@example.org', 'ATTENDEE:mailto:lise@example.org'))));
+    events.knowUser(['mailto:otto@example.org']);
+    expect(answers(events)).toEqual({ 'own 03': undefined });
+  });
+
+  it('may differ between the occurrences of a series', () => {
+    const series = calendar(
+      vevent('s', 'DTSTART:20270302T080000Z', 'DURATION:PT30M', 'RRULE:FREQ=DAILY;COUNT=3', 'ORGANIZER:mailto:otto@example.org', 'ATTENDEE;PARTSTAT=ACCEPTED:mailto:lise@example.org'),
+      vevent('s', 'RECURRENCE-ID:20270303T080000Z', 'DTSTART:20270303T080000Z', 'DURATION:PT30M', 'ORGANIZER:mailto:otto@example.org', 'ATTENDEE;PARTSTAT=DECLINED:mailto:lise@example.org'),
+    );
+    const events = directory(object(`${WORK}s.ics`, series));
+    events.knowUser(['mailto:lise@example.org']);
+    expect(answers(events)).toEqual({ 's 02': 'ACCEPTED', 's 03': 'DECLINED', 's 04': 'ACCEPTED' });
+  });
+
+  it('are read anew only when the addresses change', () => {
+    const events = directory(object(`${WORK}a.ics`, calendar(invited('a', 'ATTENDEE:mailto:lise@example.org'))));
+    events.knowUser(['mailto:lise@example.org']);
+    const { version } = events;
+    events.knowUser(['mailto:lise@example.org']);
+    expect(events.version).toBe(version);
+  });
+});
