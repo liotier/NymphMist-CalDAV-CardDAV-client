@@ -88,6 +88,7 @@ Edit `/srv/nymphmist/config.json`:
 - `limits`, optional, bounds the files that can be imported: `"limits": { "importMegabytes": 50, "importItems": 20000 }` are the defaults. The files are read by the browser, never sent anywhere but as events and contacts to the DAV server.
 - `feedFetcher` is where the web server exposes the [feed fetcher](#optional---subscriptions-to-published-calendars), if you run it: `"/feeds/"`.
 - The file holds no secret, and must not: it is public.
+- A browser that installs the site as an application takes its name from another file, `manifest.json`. If you gave the site a title of its own, change `name` and `short_name` there too, and keep that file, like `config.json`, when you update.
 
 The application checks the file at each start and, if it is invalid, says which setting is wrong instead of starting. Every setting is described in the specification, [7.6](../docs/spec/07-sign-in-and-discovery.md).
 

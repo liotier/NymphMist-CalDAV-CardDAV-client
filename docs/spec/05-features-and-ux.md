@@ -169,6 +169,7 @@ Address books (M4c, 3.6):
 | Interface languages seeded from InfCloud's 15 translations | Should | M8 |
 | Offline reading from the cache in an open tab, clearly signalled (a reload while offline would need a service worker, which persona P1's policies may block: not planned) | Should | M8 |
 | Manual "refresh now" | Must | M2 |
+| Installed as an application, in a window of its own ([8.1](08-deployment.md)) | Could | M12 |
 | Link to the source code of the deployed version (AGPL section 13) | Must | M2 |
 | Sharing management (server-specific APIs) | Won't (now) | |
 

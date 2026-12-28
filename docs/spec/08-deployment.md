@@ -2,7 +2,7 @@
 
 ## 8.1 What is deployed
 
-- The application: a folder of static files produced by the build (`index.html`, JavaScript modules, style sheets, images, message catalogues, time-zone data, `config.json`).
+- The application: a folder of static files produced by the build (`index.html`, JavaScript modules, style sheets, images, message catalogues, time-zone data, `config.json`, `manifest.json`). The last one, a [web application manifest](https://www.w3.org/TR/appmanifest/), lets the browsers that offer it install the site as an application, with an icon and a window of its own (M12). Nothing else changes: there is no service worker, so it needs the network to start, like any tab (5.3).
 - A reverse-proxy configuration that serves those files, exposes the DAV server on the same origin, and sends the security headers (R-SEC-4, R-SEC-5).
 - Optionally, the feed fetcher (8.4).
 

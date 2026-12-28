@@ -73,6 +73,23 @@ describe.each(targets)('$label', (target) => {
     await page.close();
   });
 
+  it('can be installed as an application with a window of its own (8.1)', async () => {
+    const { page, errors } = await openApplication(browser, applicationUrl);
+    const manifest = await page.evaluate(async () => {
+      const response = await fetch(document.querySelector<HTMLLinkElement>('link[rel="manifest"]')?.href ?? '');
+      return { type: response.headers.get('Content-Type'), content: (await response.json()) as Record<string, unknown> };
+    });
+    expect(manifest).toMatchObject({ type: 'application/json', content: { name: 'NymphMist', start_url: './', scope: './', display: 'standalone' } });
+    if (target.browser === 'chrome') {
+      const client = await page.createCDPSession();
+      expect((await client.send('Page.getAppManifest')).errors).toEqual([]);
+      expect((await client.send('Page.getInstallabilityErrors')).installabilityErrors).toEqual([]);
+    }
+    expect(await violations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
   it.each([
     [
       'lists every problem of an invalid configuration',
