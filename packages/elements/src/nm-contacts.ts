@@ -660,6 +660,8 @@ export class NmContacts extends LitElement {
     this.notice = undefined;
     await operate(this, async () => {
       const outcome = await session.setMembership(id, group, false);
+      // The button that had the focus is there only for a member.
+      this.#focusOn = '.contact-actions button';
       this.notice = outcome.status === 'gone' ? { message: 'contacts.gone', alert: true } : { message: 'contacts.groups.removed', args: { name, group }, alert: false };
     });
   }

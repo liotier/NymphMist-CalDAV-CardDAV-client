@@ -629,6 +629,8 @@ describe.each(targets)('$label', (target) => {
     await waitForCount(page, '1 of 2 contacts');
     await (await button(page, 'Remove from Collègues', 'contacts')).click();
     await notice(page, 'Henri Poincaré was removed from Collègues.');
+    // The button is gone; the focus stays with the contact (R-UX-15).
+    await page.waitForFunction(`${CONTACTS}?.activeElement?.className === 'edit'`, { timeout: 5000 });
     const after = (await bookContents()).filter((card) => card.includes('X-ADDRESSBOOKSERVER-KIND:group'));
     expect(after).toHaveLength(1);
     expect(after[0]).not.toContain('X-ADDRESSBOOKSERVER-MEMBER');
