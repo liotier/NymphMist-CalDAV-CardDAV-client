@@ -338,6 +338,46 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
     await page.close();
   });
 
+  it('shows whole lines of an entry, and as many as there is room for', async () => {
+    const page = await open('view=week&day=2027-03-04');
+    const shown = await page.evaluate(async () => {
+      const view = document.querySelector<HTMLElement & { updateComplete: Promise<boolean> }>('.view');
+      if (view === null) throw new Error('No view.');
+      const at = (time: string) => Temporal.PlainDateTime.from(`2027-03-04T${time}`);
+      // Side by side, from fifty minutes to three hours, each with more to say than it can hold.
+      const ends = ['10:50', '11:00', '11:15', '11:40', '12:05', '13:00'];
+      const location = 'The large room of the second floor, on the left after the stairs, where the windows are';
+      Object.assign(view, { entries: ends.map((end) => ({ id: end, title: 'Tea in the inn by the sea', location, start: at('10:00'), end: at(end), allDay: false })) });
+      await view.updateComplete;
+      return ends.map((id) => {
+        const element = view.shadowRoot?.querySelector(`[data-entry="${id}"]`);
+        const words = element?.querySelector('.lines');
+        if (element == null || words == null) throw new Error(`No entry until ${id}.`);
+        const text = document.createRange();
+        text.selectNodeContents(words);
+        const entry = element.getBoundingClientRect().bottom;
+        const edge = words.getBoundingClientRect().bottom;
+        const lines = [...new Map([...text.getClientRects()].map(({ top, bottom }) => [Math.round(top), { top, bottom }])).values()];
+        return {
+          id,
+          whole: lines.filter(({ bottom }) => bottom <= edge + 1).length,
+          hidden: lines.filter(({ top }) => top >= edge - 1).length,
+          lines: lines.length,
+          // What is left under the last line is less than a line.
+          left: (entry - edge) / Number.parseFloat(getComputedStyle(words).lineHeight),
+        };
+      });
+    });
+    for (const { id, whole, hidden, lines, left } of shown) {
+      expect(whole + hidden, `lines cut, until ${id}`).toBe(lines);
+      expect(whole, id).toBeGreaterThanOrEqual(2);
+      expect(hidden, id).toBeGreaterThan(0);
+      expect(left, id).toBeGreaterThanOrEqual(0);
+      expect(left, id).toBeLessThan(1.2);
+    }
+    await page.close();
+  });
+
   it('keeps the hours where they are when a day or an entry above them gets the focus (R-UX-10)', async () => {
     const page = await open('view=week&day=2027-03-04');
     const top = () =>

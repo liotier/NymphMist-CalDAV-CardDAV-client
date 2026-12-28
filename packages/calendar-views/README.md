@@ -64,6 +64,8 @@ Give each view a height: its content scrolls within.
 | `notes` | Further lines for the preview and the accessible name; say the status in words here |
 | `movable` | The user may move it, and change its length |
 
+Among the hours, an entry shows its title, then its times, then its place, in as many whole lines as its length has room for. Its preview and its accessible name have them all.
+
 ### Elements
 
 | Element | Properties, besides the common ones | Events |

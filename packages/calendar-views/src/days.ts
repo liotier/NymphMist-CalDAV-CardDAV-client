@@ -179,6 +179,17 @@ export class CalendarDays extends CalendarGrid {
       .hours .entry:not(.line) > * {
         flex: none;
       }
+      /* As many lines as there is room for: one more would be cut at
+         mid-height. A word that is too long goes on to the edge. */
+      .hours .entry > .lines {
+        block-size: max(1lh, round(down, 100%, 1lh));
+        overflow: hidden;
+        margin-inline-end: -0.25rem;
+        padding-inline-end: 0.25rem;
+      }
+      .lines > * {
+        display: block;
+      }
       /* The title comes first here: the times give way, whole. Where they
          do not fit they wrap to a second line, which is out of sight. */
       .hours .entry.line {
@@ -431,9 +442,10 @@ export class CalendarDays extends CalendarGrid {
   #blockContent(block: Block): TemplateResult {
     const { entry } = block;
     const place = placeShown(block);
-    return html`<span class="title" dir="auto">${this.titleOf(entry)}</span> <span class="time">${this.formats.times(entry)}</span>${place === undefined
+    const text = html`<span class="title" dir="auto">${this.titleOf(entry)}</span> <span class="time">${this.formats.times(entry)}</span>${place === undefined
         ? nothing
         : html` <span dir="auto">${place}</span>`}`;
+    return isLine(block) ? text : html`<span class="lines">${text}</span>`;
   }
 
   // ----- Moving entries -----
@@ -543,8 +555,11 @@ function placeShown({ entry, top, bottom }: Block): string | undefined {
   return bottom - top < THREE_LINES || entry.location === '' ? undefined : entry.location;
 }
 
-function blockClasses({ top, bottom }: Block): string[] {
-  return [bottom - top < TWO_LINES ? 'line' : ''];
+/** Whether an entry is too short for more than one line. */
+const isLine = ({ top, bottom }: Block): boolean => bottom - top < TWO_LINES;
+
+function blockClasses(block: Block): string[] {
+  return [isLine(block) ? 'line' : ''];
 }
 
 function blockPlace({ top, bottom, column, span, of }: Block): Properties {
