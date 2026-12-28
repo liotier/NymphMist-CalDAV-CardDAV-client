@@ -22,7 +22,7 @@
     "method": "PROPFIND",
     "path": "/dav/alice/",
     "depth": "1",
-    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:propfind xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\" xmlns:card=\"urn:ietf:params:xml:ns:carddav\" xmlns:ical=\"http://apple.com/ns/ical/\" xmlns:inf=\"http://inf-it.com/ns/ab/\" xmlns:cs=\"http://calendarserver.org/ns/\"><d:prop><d:resourcetype/><d:displayname/><c:calendar-description/><card:addressbook-description/><ical:calendar-color/><ical:calendar-order/><inf:addressbook-color/><c:supported-calendar-component-set/><card:supported-address-data/><d:current-user-privilege-set/><d:sync-token/><cs:getctag/><d:supported-report-set/><c:max-resource-size/><card:max-resource-size/><c:calendar-timezone/><cs:source/></d:prop></d:propfind>",
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:propfind xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\" xmlns:card=\"urn:ietf:params:xml:ns:carddav\" xmlns:ical=\"http://apple.com/ns/ical/\" xmlns:inf=\"http://inf-it.com/ns/ab/\" xmlns:cs=\"http://calendarserver.org/ns/\"><d:prop><d:resourcetype/><d:displayname/><c:calendar-description/><card:addressbook-description/><ical:calendar-color/><ical:calendar-order/><inf:addressbook-color/><c:supported-calendar-component-set/><card:supported-address-data/><d:current-user-privilege-set/><d:sync-token/><cs:getctag/><d:supported-report-set/><c:max-resource-size/><card:max-resource-size/><c:calendar-timezone/></d:prop></d:propfind>",
     "status": 207,
     "contentType": "text/xml; charset=utf-8"
   },
@@ -31,7 +31,7 @@
     "method": "PROPFIND",
     "path": "/dav/alice/",
     "depth": "1",
-    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:propfind xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\" xmlns:card=\"urn:ietf:params:xml:ns:carddav\" xmlns:ical=\"http://apple.com/ns/ical/\" xmlns:inf=\"http://inf-it.com/ns/ab/\" xmlns:cs=\"http://calendarserver.org/ns/\"><d:prop><d:resourcetype/><d:displayname/><c:calendar-description/><card:addressbook-description/><ical:calendar-color/><ical:calendar-order/><inf:addressbook-color/><c:supported-calendar-component-set/><card:supported-address-data/><d:current-user-privilege-set/><d:sync-token/><cs:getctag/><d:supported-report-set/><c:max-resource-size/><card:max-resource-size/><c:calendar-timezone/><cs:source/></d:prop></d:propfind>",
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:propfind xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\" xmlns:card=\"urn:ietf:params:xml:ns:carddav\" xmlns:ical=\"http://apple.com/ns/ical/\" xmlns:inf=\"http://inf-it.com/ns/ab/\" xmlns:cs=\"http://calendarserver.org/ns/\"><d:prop><d:resourcetype/><d:displayname/><c:calendar-description/><card:addressbook-description/><ical:calendar-color/><ical:calendar-order/><inf:addressbook-color/><c:supported-calendar-component-set/><card:supported-address-data/><d:current-user-privilege-set/><d:sync-token/><cs:getctag/><d:supported-report-set/><c:max-resource-size/><card:max-resource-size/><c:calendar-timezone/></d:prop></d:propfind>",
     "status": 207,
     "contentType": "text/xml; charset=utf-8"
   },
