@@ -260,7 +260,11 @@ export class NmContacts extends LitElement {
     const target = this.#focusOn;
     if (target === undefined || this.renderRoot.querySelector('dialog') !== null) return;
     this.#focusOn = undefined;
-    if (focusedElement() === null) this.renderRoot.querySelector<HTMLElement>(target)?.focus();
+    // It may not be there: a contact that is read-only or no longer shown has no action, and a narrow screen has one pane.
+    for (const selector of [target, '.contact-actions button', '.back', 'nm-contact-list', 'input[type="search"]']) {
+      if (focusedElement() !== null) return;
+      this.renderRoot.querySelector<HTMLElement>(selector)?.focus();
+    }
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
@@ -582,6 +586,7 @@ export class NmContacts extends LitElement {
     if (this.selected === undefined) return;
     this.notice = undefined;
     this.mode = { kind: 'edit', id: this.selected };
+    this.pane = 'contact';
   }
 
   #askDelete(): void {
@@ -841,6 +846,8 @@ export class NmContacts extends LitElement {
   }
 
   async #back(): Promise<void> {
+    // An editor left open behind the list would ask its question there, unseen, and the page would answer to nothing.
+    if (!(await this.#mayLeave())) return;
     this.pane = 'list';
     await this.updateComplete;
     this.renderRoot.querySelector<HTMLElement>('nm-contact-list')?.focus();

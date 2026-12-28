@@ -474,6 +474,21 @@ describe.each(targets)('$label', (target) => {
     }
   });
 
+  it('leaves the focus in the calendar when the entry of the event closed is there no more (R-UX-14)', async () => {
+    const { page } = await start();
+    for (const close of ['Escape', 'button']) {
+      await goTo(page, '2026-12-30');
+      await openEvent(page, 'Hostile fields');
+      // The view is drawn anew behind the event, as after a refresh, or a change that was still being written.
+      await goTo(page, '2027-06-15');
+      await expect.poll(async () => (await entries(page)).filter((name) => name.includes('Hostile fields'))).toEqual([]);
+      if (close === 'Escape') await page.keyboard.press('Escape');
+      else await press(page, 'dialog .close');
+      await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot?.querySelector('dialog') === null);
+      await expect.poll(() => page.evaluate(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot?.activeElement?.className)).toContain('new-event');
+    }
+  });
+
   it('renders hostile events inert, and loads nothing they name (R-SEC-1, R-SEC-3, R-SEC-21)', async () => {
     const { page, errors, requested } = await calendar();
     let dialogs = 0;

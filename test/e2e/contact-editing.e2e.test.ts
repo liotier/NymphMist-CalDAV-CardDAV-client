@@ -788,4 +788,58 @@ describe.each(targets)('$label', (target) => {
     expect((await onServer(ADA)).text).not.toContain('Not to be kept');
     await finish(started);
   });
+
+  it('asks before the list of a narrow screen takes the place of unsaved changes, where the question is seen (5.4, R-UX-15, R-UX-30)', async () => {
+    const started = await start();
+    const { page, methods } = started;
+    await page.setViewport({ width: 360, height: 740 });
+    const back = async () => {
+      await (await button(page, 'Back to the list', 'contacts')).click();
+    };
+    const onTheList = async () => {
+      await page.waitForFunction(`${CONTACTS}?.querySelector('nm-contact-editor') == null && ${CONTACTS}?.querySelector('nm-contact-list')?.checkVisibility()`);
+      await page.waitForFunction(`${CONTACTS}?.activeElement?.localName === 'nm-contact-list'`);
+    };
+    // Without changes, nothing to ask.
+    await edit(page, 'Ada Lovelace');
+    await back();
+    await onTheList();
+
+    await edit(page, 'Ada Lovelace');
+    await retype(page, 'Job title', 'Not to be kept');
+    await back();
+    expect(await dialogText(page)).toContain('Discard your changes to this contact ?');
+    await (await button(page, 'Keep editing')).click();
+    expect(await (await field(page, 'Job title')).evaluate((input) => input.value)).toBe('Not to be kept');
+    await back();
+    await (await button(page, 'Discard changes')).click();
+    await onTheList();
+
+    // No question waits unseen, which would leave the page without an answer to anything.
+    const henri = await page.waitForSelector('nm-shell >>> nm-contacts >>> nm-contact-list >>> [role="option"]:last-of-type', { visible: true });
+    await henri?.click();
+    await viewShows(page, 'Henri Poincaré');
+    expect(methods).not.toContain('PUT');
+    await finish(started);
+  });
+
+  it('gives the focus to the list, or to the way back to it, when the contact saved is not among those shown (R-UX-15)', async () => {
+    const started = await start();
+    const { page } = started;
+    for (const [width, title, place] of [[1280, 'Mathematician', 'nm-contact-list'], [800, 'Countess', 'button']] as const) {
+      await page.setViewport({ width, height: 800 });
+      await edit(page, 'Ada Lovelace');
+      await retype(page, 'Job title', title);
+      // Its address book is hidden meanwhile.
+      const box = await page.waitForSelector('nm-shell >>> nm-collection-list >>> section li input[type="checkbox"]');
+      await box?.click();
+      await (await button(page, 'Save')).click();
+      await page.waitForFunction(`${CONTACTS}?.querySelector('nm-contact-editor') == null`);
+      await page.waitForFunction(`${CONTACTS}?.activeElement?.localName === '${place}'`);
+      if (place === 'button') expect(await page.evaluate(`${CONTACTS}.activeElement.className`)).toContain('back');
+      await box?.click();
+      await waitForCount(page, '2 contacts');
+    }
+    await finish(started);
+  });
 });

@@ -1207,12 +1207,15 @@ export class NmCalendar extends LitElement implements Operating {
    * `close()` comes first: it gives the focus back, which removal does not.
    */
   #close(): void {
+    const id = this.opened?.id ?? this.celebrated?.entry.id;
     // Without an answer, the entry goes back to where it was.
     if (this.question?.kind === 'place') this.placing = undefined;
     this.renderRoot.querySelector('dialog')?.close();
     this.opened = undefined;
     this.celebrated = undefined;
     this.question = undefined;
+    // The browser gives the focus back to nothing when the view was drawn anew, without that entry, behind the event.
+    if (id !== undefined) void this.#focusView(id);
   }
 
   /** Closed otherwise than by the user: that of an earlier event says nothing of the one now open. */
