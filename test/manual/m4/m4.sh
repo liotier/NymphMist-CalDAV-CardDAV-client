@@ -259,11 +259,12 @@ add_user() {
 	echo "$user added to radicale/users."
 }
 
-# A server may take some seconds to answer once its container runs.
+# A server may take some seconds to answer once its container runs. It runs on
+# this machine: whatever proxy the shell has is for others.
 answers() {
 	local code deadline=$((SECONDS + ${patience:-20}))
 	while true; do
-		code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$@" || true)
+		code=$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' --max-time 5 "$@" || true)
 		[ "$code" != 200 ] || return 0
 		[ "$SECONDS" -lt "$deadline" ] || return 1
 		sleep 1
