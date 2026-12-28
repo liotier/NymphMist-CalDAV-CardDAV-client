@@ -91,6 +91,24 @@ export abstract class CalendarListView extends CalendarView {
           grid-template-columns: minmax(0, 1fr);
         }
       }
+      /* On paper, the list goes on from page to page, without a frame, and no day is parted from its first event. */
+      @media print {
+        :host,
+        .list {
+          block-size: auto;
+          overflow: visible;
+        }
+        :host::after {
+          content: none;
+        }
+        h3 {
+          position: static;
+          break-after: avoid;
+        }
+        li {
+          break-inside: avoid;
+        }
+      }
     `,
   ];
 

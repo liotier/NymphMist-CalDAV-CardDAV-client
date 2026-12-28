@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+// What comes out of the printer (R-UX-31): the browsers make a PDF of the
+// page, as they do for "Save to PDF". NM_PDF names a folder that keeps them,
+// for whoever wants to look.
+
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { inflateSync } from 'node:zlib';
+import type { Browser, BrowserContext, Page } from 'puppeteer-core';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { dav } from '../servers/dav.js';
+import { seedAccount } from '../servers/seed.js';
+import { entryCount, goTo, openEvent, press, withLookups } from './event-helpers.js';
+import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
+import { applicationUrl, submitForm } from './sign-in-helpers.js';
+
+const targets = await browserTargets();
+const stack = referenceServer();
+const found = stack.accounts.find(({ user }) => user === 'nora');
+if (found === undefined) throw new Error('No account nora.');
+const nora = found;
+/** More in one day than any screen shows of a month. */
+const MEETINGS = Array.from({ length: 12 }, (_, index) => `Meeting ${String(index + 1).padStart(2, '0')}`);
+const CALENDAR = 'nm-shell >>> nm-calendar >>>';
+const MORE = `${CALENDAR} .view >>> .more`;
+
+beforeAll(async () => {
+  for (const path of [`${nora.calendarHome}work/`, `${nora.addressbookHome}people/`]) await dav(`${stack.origin}${path}`, { method: 'DELETE', credentials: nora });
+  await seedAccount({ origin: stack.origin, calendarHome: nora.calendarHome, addressbookHome: nora.addressbookHome, credentials: nora }, [
+    { name: 'work', kind: 'calendar', displayName: 'Work', color: '#1565C0', components: ['VEVENT'], items: [] },
+    { name: 'people', kind: 'addressbook', displayName: 'People', items: [] },
+  ]);
+  const put = async (path: string, type: string, ...lines: readonly string[]): Promise<void> => {
+    const { status } = await dav(`${stack.origin}${path}`, { method: 'PUT', credentials: nora, body: [...lines, ''].join('\r\n'), headers: { 'Content-Type': type } });
+    expect(status).toBe(201);
+  };
+  for (const [index, name] of MEETINGS.entries()) {
+    const event = [`UID:${String(index)}`, 'DTSTAMP:20270101T000000Z', `DTSTART:20270210T${String(index + 7).padStart(2, '0')}0000Z`, 'DURATION:PT45M', `SUMMARY:${name}`, 'LOCATION:Berlin'];
+    await put(`${nora.calendarHome}work/${String(index)}.ics`, 'text/calendar', 'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//A client//EN', 'BEGIN:VEVENT', ...event, 'END:VEVENT', 'END:VCALENDAR');
+  }
+  await put(`${nora.addressbookHome}people/lise.vcf`, 'text/vcard', 'BEGIN:VCARD', 'VERSION:3.0', 'UID:lise', 'FN:Lise Meitner', 'N:Meitner;Lise;;;', 'EMAIL:lise@example.org', 'END:VCARD');
+});
+
+/** The pages of a PDF, whose objects Firefox writes in compressed streams (ISO 32000-1, 7.5.7). */
+function sheetsOf(pdf: Buffer): number {
+  const text = pdf.toString('latin1');
+  const streams = [...text.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/gu)].map(([, data = '']) => {
+    try {
+      return inflateSync(Buffer.from(data, 'latin1')).toString('latin1');
+    } catch {
+      return '';
+    }
+  });
+  return [text, ...streams].reduce((sheets, part) => sheets + [...part.matchAll(/\/Type\s*\/Page\b/gu)].length, 0);
+}
+
+/** What the view showed when the browser had just printed it. */
+interface Printed {
+  readonly entries: number;
+  readonly more: number;
+}
+
+declare global {
+  interface Window {
+    nmPrinted?: Printed;
+  }
+}
+
+describe.each(targets)('Printing (R-UX-31), in $label', (target) => {
+  let browser: Browser;
+  let context: BrowserContext;
+
+  beforeAll(async () => {
+    browser = await launch(target, { timeZone: 'Europe/Paris' });
+  });
+  afterAll(async () => {
+    await browser.close();
+  });
+  beforeEach(async () => {
+    context = await browser.createBrowserContext();
+  });
+  afterEach(async () => {
+    await context.close();
+  });
+
+  async function open(): Promise<{ readonly page: Page; readonly errors: readonly string[] }> {
+    const { page, errors } = await openApplication(context, applicationUrl, {
+      prepare: async (blank) => {
+        await blank.setViewport({ width: 1280, height: 800 });
+        await withLookups(blank);
+        // Heard before the view hears it, thus while it is still as it was printed.
+        await blank.evaluateOnNewDocument(() => {
+          window.addEventListener('afterprint', () => {
+            const view = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot?.querySelector('.view')?.shadowRoot;
+            window.nmPrinted = { entries: view?.querySelectorAll('.entry').length ?? 0, more: view?.querySelectorAll('.more').length ?? 0 };
+          });
+        });
+      },
+    });
+    await submitForm(page, { username: nora.user, password: nora.password });
+    await goTo(page, '2027-02-10');
+    return { page, errors };
+  }
+
+  /** Prints the page, and counts the sheets. */
+  async function print(page: Page, name: string, landscape = false): Promise<{ readonly sheets: number; readonly shown: Printed | undefined }> {
+    const pdf = await page.pdf({ format: 'A4', landscape, margin: { top: '10mm', bottom: '10mm', left: '10mm', right: '10mm' } });
+    if (process.env['NM_PDF'] !== undefined) await writeFile(join(process.env['NM_PDF'], `${target.browser}-${name}.pdf`), pdf);
+    return { sheets: sheetsOf(Buffer.from(pdf)), shown: await page.evaluate(() => window.nmPrinted) };
+  }
+
+  it('gives a month with every event of each day, on one sheet', async () => {
+    const { page, errors } = await open();
+    await entryCount(page, 'Meeting 01', 1);
+    expect(await page.$$(MORE)).toHaveLength(1);
+    expect(await print(page, 'month', true)).toEqual({ sheets: 1, shown: { entries: MEETINGS.length, more: 0 } });
+    // The screen is as it was.
+    await page.waitForSelector(MORE);
+    expect(await violations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it('gives a week with its 24 hours on one sheet, and an agenda', async () => {
+    const { page, errors } = await open();
+    await press(page, 'Week', 'calendar');
+    await entryCount(page, 'Meeting', MEETINGS.length);
+    expect((await print(page, 'week')).sheets).toBe(1);
+    await press(page, 'Agenda', 'calendar');
+    await entryCount(page, 'Meeting', MEETINGS.length);
+    expect((await print(page, 'agenda')).sheets).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
+  it('gives the event that is open, or the contact, alone', async () => {
+    const { page, errors } = await open();
+    await openEvent(page, 'Meeting 01');
+    expect((await print(page, 'event')).sheets).toBe(1);
+    await page.keyboard.press('Escape');
+    await page.click('nm-shell >>> nav a:not([aria-current])');
+    await (await page.waitForSelector('nm-shell >>> nm-contacts >>> nm-contact-list >>> [role=option]'))?.click();
+    await page.waitForSelector('nm-shell >>> nm-contacts >>> nm-contact-view >>> a[href="mailto:lise@example.org"]');
+    expect((await print(page, 'contact')).sheets).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
+  it.runIf(target.browser === 'chrome')('leaves out what one clicks, and prints black on white from a dark screen', async () => {
+    const { page } = await open();
+    await entryCount(page, 'Meeting 01', 1);
+    const ink = (): Promise<string> => page.$eval(`${CALENDAR} h2`, (heading) => getComputedStyle(heading).color);
+    await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
+    expect(await ink()).toBe('rgb(255, 255, 255)');
+    await page.emulateMediaType('print');
+    expect(await ink()).toBe('rgb(0, 0, 0)');
+    const visible = (selector: string): Promise<boolean[]> => page.$$eval(selector, (elements) => elements.map((element) => element.checkVisibility()));
+    expect(await visible('nm-shell >>> header')).not.toContain(true);
+    expect(await visible(`${CALENDAR} .toolbar button`)).not.toContain(true);
+    expect(await visible(`${CALENDAR} .side`)).toEqual([false]);
+    expect(await visible(`${CALENDAR} h2`)).toEqual([true]);
+    await openEvent(page, 'Meeting 01');
+    expect(await visible(`${CALENDAR} .toolbar h2`)).toEqual([false]);
+    expect(await visible(`${CALENDAR} nm-event-view >>> h2`)).toEqual([true]);
+    expect(await visible(`${CALENDAR} .event-actions button`)).not.toContain(true);
+  });
+});

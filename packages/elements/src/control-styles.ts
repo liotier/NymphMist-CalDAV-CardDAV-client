@@ -61,6 +61,8 @@ export const themeStyles = css`
     border-radius: 50%;
     border: 1px solid color-mix(in srgb, CanvasText 50%, transparent);
     background: var(--_collection-color, transparent);
+    /* On paper too: a background that means something. */
+    print-color-adjust: exact;
     forced-color-adjust: none;
   }
   .icon {
@@ -232,6 +234,24 @@ export const controlStyles = css`
   }
   dialog::backdrop {
     background: rgb(0 0 0 / 40%);
+  }
+  /* On paper, what a dialog shows is a page like another, not a card over one (R-UX-31). */
+  @media print {
+    dialog[open] {
+      position: absolute;
+      inset: 0 auto auto 0;
+      inline-size: auto;
+      max-inline-size: none;
+      max-block-size: none;
+      overflow: visible;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      box-shadow: none;
+    }
+    dialog::backdrop {
+      background: none;
+    }
   }
   [popover] {
     padding: 0.75rem;

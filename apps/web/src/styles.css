@@ -15,3 +15,10 @@
 body {
   margin: 0;
 }
+
+/* Paper is white, whatever the screen was. */
+@media print {
+  :root {
+    color-scheme: light;
+  }
+}

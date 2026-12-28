@@ -9,6 +9,7 @@ import type { Weekday } from './model.js';
 import type { ScrollArea } from './mover.js';
 import type { Place, Step } from './placement.js';
 import { Preview } from './preview.js';
+import { PrintController } from './print.js';
 import { percent, type Properties, properties } from './properties.js';
 import { CalendarView, ENTRY_STYLES, FRAME_STYLES } from './view.js';
 
@@ -219,6 +220,30 @@ export class CalendarDays extends CalendarGrid {
         z-index: 2;
         pointer-events: none;
       }
+      /* On paper, the day is whole, on one page. */
+      @media print {
+        :host {
+          overflow: visible;
+          --calendar-hour: calc((100vh - 9rem) / 24);
+        }
+        .grid {
+          block-size: auto;
+          overflow: visible;
+        }
+        .top,
+        [role='row'] > :first-child {
+          position: static;
+        }
+        /* Browsers leave backgrounds out, but these are the lines of the hours, and how long an event lasts. */
+        .hours [role='gridcell'],
+        .hours .weekend {
+          background: linear-gradient(var(--calendar-edge) 0 1px, transparent 1px) 0 0 / 100% calc(100% / 24);
+          print-color-adjust: exact;
+        }
+        .now {
+          display: none;
+        }
+      }
     `,
   ];
 
@@ -230,6 +255,10 @@ export class CalendarDays extends CalendarGrid {
   declare businessHours: BusinessHours;
   /** Whether the entries of whole days are all shown. */
   declare protected expanded: boolean;
+
+  readonly #paper = new PrintController(this, () => {
+    this.performUpdate();
+  });
 
   /** Scrolls to the business hours, once, when the view first has a height. */
   readonly #resized = new ResizeObserver(() => {
@@ -327,7 +356,7 @@ export class CalendarDays extends CalendarGrid {
   /** The row of whole days: three lanes, until the user unfolds it. */
   #long(segments: readonly Segment[], going: Segment | undefined, dates: readonly Temporal.PlainDate[], active: number, weekend: readonly boolean[]): TemplateResult {
     const lanes = segments.reduce((most, segment) => Math.max(most, segment.lane + 1), 0);
-    const folds = lanes > LONG_ROOM;
+    const folds = lanes > LONG_ROOM && !this.#paper.printing;
     const room = folds && !this.expanded ? LONG_ROOM : Math.max(lanes, 1);
     const { shown, hidden } = fitRow(segments, this.days, room);
     // On its own line if it was in this row already.

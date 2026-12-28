@@ -91,6 +91,14 @@ export const ENTRY_STYLES = css`
     color: Canvas;
     font-weight: bold;
   }
+  /* The day of printing means nothing to whoever reads the paper. */
+  @media print {
+    .day[aria-current] {
+      background: none;
+      color: inherit;
+      font-weight: inherit;
+    }
+  }
   .entry {
     box-sizing: border-box;
     overflow: hidden;

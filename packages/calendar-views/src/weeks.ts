@@ -12,6 +12,7 @@ import type { Place, Step } from './placement.js';
 import { properties } from './properties.js';
 import { CalendarView, ENTRY_STYLES, FRAME_STYLES } from './view.js';
 import { Preview } from './preview.js';
+import { PrintController } from './print.js';
 
 /**
  * Whole weeks, one under the other: a month, or any number of weeks. The
@@ -138,6 +139,29 @@ export class CalendarWeeks extends CalendarGrid {
           padding-inline: 0.125rem;
         }
       }
+      /* On paper, every entry has its line, and the weeks share what is left of the page. */
+      @media print {
+        :host {
+          display: grid;
+          overflow: visible;
+        }
+        .grid {
+          block-size: auto;
+        }
+        .weeks {
+          display: flex;
+          flex-direction: column;
+          overflow: visible;
+        }
+        .weeks > [role='row'] {
+          flex: 1 0 0;
+          min-block-size: calc(2rem + var(--lanes) * var(--calendar-lane));
+          break-inside: avoid;
+        }
+        [aria-selected='true'] {
+          box-shadow: none;
+        }
+      }
     `,
   ];
 
@@ -150,6 +174,9 @@ export class CalendarWeeks extends CalendarGrid {
   /** How many lanes fit in a week. */
   declare protected room: number;
 
+  readonly #paper = new PrintController(this, () => {
+    this.performUpdate();
+  });
   readonly #resized = new ResizeObserver(() => {
     this.#measure();
   });
@@ -219,18 +246,19 @@ export class CalendarWeeks extends CalendarGrid {
 
   #week(first: number, week: number, active: number, today: Temporal.PlainDate): TemplateResult {
     const segments = layOutRow(this.entries, first + week * 7, 7);
-    const { ghost } = this;
+    const { ghost, room } = this;
+    const lanes = segments.reduce((most, segment) => Math.max(most, segment.lane + 1), 0);
     const [going] = ghost === undefined ? [] : layOutRow([ghost], first + week * 7, 7);
     // On its own line if it was in this week already.
-    const lane = Math.min(segments.find((segment) => segment.entry.id === going?.entry.id)?.lane ?? 0, this.room - 1);
-    const fitted = fitRow(segments, 7, this.room);
+    const lane = Math.min(segments.find((segment) => segment.entry.id === going?.entry.id)?.lane ?? 0, room - 1);
+    const fitted = fitRow(segments, 7, this.#paper.printing ? Math.max(lanes, 1) : room);
     const chosen = active - week * 7;
     // A bar is drawn once, from the chosen day when it covers it, so that
     // it comes after that day in the order of the tab key.
     const owner = (segment: Segment) => (chosen >= segment.from && chosen <= segment.to ? chosen : segment.from);
     const cells = Array.from({ length: 7 }, (): Segment[] => []);
     for (const segment of [...fitted.shown].sort((a, b) => a.lane - b.lane)) cells[owner(segment)]?.push(segment);
-    return html`<div role="row">
+    return html`<div role="row" ${properties({ '--lanes': String(lanes) })}>
       ${cells.map((cell, column) => {
         const count = segments.filter((segment) => column >= segment.from && column <= segment.to).length;
         const at = going?.from === column ? { ...going, lane } : undefined;

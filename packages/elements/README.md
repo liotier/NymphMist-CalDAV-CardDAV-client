@@ -233,6 +233,10 @@ Give `nm-calendar`, `nm-contacts` and `nm-contact-list` a height: their content 
 - **Allow what they need** in its [content security policy](https://www.w3.org/TR/CSP3/): `script-src` and `style-src` need no `'unsafe-inline'`; `connect-src` the DAV server; `img-src data: blob:` for the photos of contacts; under `require-trusted-types-for 'script'`, `trusted-types lit-html nymphmist-xml`.
 - **Run in a recent browser**: Firefox 153 or Chromium 144, or later ([ADR 0006](../../docs/decisions/0006-browser-support-policy.md)).
 
+## Printing
+
+`nm-calendar` prints its title and its view, or the event that is open; `nm-contacts` prints the contact shown. A page that prints more than one of them, or its own menus with them, says in its `@media print` what to leave out.
+
 ## What they never do
 
 Elements neither read nor write the address of the page, its history or its storage, set no shortcut for the whole page, and send no request but to the DAV server and to the feed fetcher (R-EMB-4, R-SEC-40).

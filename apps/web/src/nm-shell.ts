@@ -260,6 +260,30 @@ export class NmShell extends LitElement {
         --nm-calendar-size: 85dvh;
       }
     }
+    /* On paper, the calendar or the contact, without what surrounds it on the screen (R-UX-31). */
+    @media print {
+      :host {
+        display: block;
+        block-size: auto;
+        min-block-size: 0;
+        background: none;
+      }
+      header,
+      nm-reminders,
+      footer,
+      .contacts nm-collection-list {
+        display: none;
+      }
+      main,
+      main.workspace.calendar {
+        display: block;
+        padding: 0;
+        overflow: visible;
+      }
+      nm-contacts {
+        block-size: auto;
+      }
+    }
     .forget {
       padding-inline: calc(1.5rem + 1px);
     }

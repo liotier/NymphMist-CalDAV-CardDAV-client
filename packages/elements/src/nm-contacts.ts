@@ -189,6 +189,22 @@ export class NmContacts extends LitElement {
         padding-inline: 0.5rem;
       }
     }
+    /* On paper, the contact alone, if one is shown (R-UX-31). */
+    @media print {
+      .layout,
+      .panes {
+        display: block;
+        block-size: auto;
+      }
+      .toolbar,
+      .notice,
+      .contact-actions,
+      .back,
+      .panes[data-pane='contact'] nm-contact-list,
+      .panes[data-pane='list'] .contact {
+        display: none;
+      }
+    }
   `];
 
   declare session: Session | undefined;

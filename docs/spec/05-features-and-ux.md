@@ -32,7 +32,7 @@ Priorities: **Must**, **Should**, **Could**, **Won't (now)**. "IC" marks feature
 | Read-only subscriptions | Should | M9 | G9 |
 | Free/busy | Could | M9 | G10 |
 | Attendees from the address book; server scheduling | Could | M10 | G11 |
-| Print layout | Won't (now) | | A print style sheet is a Could later |
+| Printing (R-UX-31) | Could | M12 | IC |
 
 Calendar details (M5):
 
@@ -231,6 +231,8 @@ A conflict occurs when a PUT or DELETE with `If-Match` receives 412: someone els
 ## 5.8 Responsive layout
 
 - **R-UX-30** Designed for desktop browsers first; usable down to a 320 px wide viewport (single-pane navigation on narrow screens), in every language of the interface and with the spacing of text that [1.4.12](https://www.w3.org/TR/WCAG22/#text-spacing) allows for. This is the width that [1.4.10](https://www.w3.org/TR/WCAG22/#reflow) asks for, being that of a window of 1280 px magnified four times; the text said 360 px until M8, which contradicted R-UX-10. The grids of the calendar, whose meaning is in their two dimensions, may scroll.
+
+- **R-UX-31 Printing.** Paper is one more width, on which nothing can be clicked. The browser's own command prints the calendar as it is shown, by its title and its view: a month or several weeks fill a sheet, with every event of each day, however many the screen shows, and go on to a second sheet rather than leave one out; a week or a day has its 24 hours on one sheet; the agenda goes on from sheet to sheet. An event that is open is printed alone, and so is the contact shown. Buttons, menus, the list of calendars and the frame are left out, and so are the marks of the present day and of the day chosen. Paper is white, whatever the theme of the screen. The list of contacts prints only what the screen shows of it.
 
 ## 5.9 Appearance
 

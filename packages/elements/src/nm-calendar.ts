@@ -441,6 +441,36 @@ export class NmCalendar extends LitElement implements Operating {
         position-area: none;
       }
     }
+    /* On paper, the title and the view; or the event that is open, alone (R-UX-31). */
+    @media print {
+      .layout,
+      .layout.editing,
+      .main {
+        display: block;
+        block-size: auto;
+        visibility: visible;
+      }
+      .search,
+      .side,
+      .editor,
+      .toolbar > :not(h2),
+      .notice,
+      .more,
+      .event-actions,
+      .layout:has(~ dialog[open]) {
+        display: none;
+      }
+      .view {
+        min-block-size: calc(100vh - 4rem);
+        /* Chromium cuts what touches the edge. */
+        margin-inline-end: 1px;
+        border-radius: 0;
+      }
+      calendar-agenda.view,
+      calendar-results.view {
+        min-block-size: 0;
+      }
+    }
   `];
 
   declare session: Session | undefined;

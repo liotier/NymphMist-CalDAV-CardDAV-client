@@ -14,6 +14,7 @@ This package is the calendar of NymphMist, kept apart so that it can serve elsew
 - **Any language.** Dates and times come from `Intl`, words from the host; right-to-left layout and mirrored arrow keys follow `dir`.
 - **Untrusted entries.** Text is only ever text, and a colour that is not one is dropped.
 - **Light, dark and forced colours**, from the page's `color-scheme`.
+- **Print.** A view shows every entry on paper, those behind "3 more" included. The page has to give it a sheet: for example `min-block-size: calc(100vh - 4rem)` in `@media print`, and no height of its own.
 
 They use the platform as it is: Temporal, popovers, CSS anchor positioning, `color-mix()` and `Intl.Locale.getWeekInfo()`, hence Firefox 153 or Chromium 144, or later. There is no polyfill.
 
