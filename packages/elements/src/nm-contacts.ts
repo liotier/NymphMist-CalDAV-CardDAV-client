@@ -26,13 +26,14 @@ import { focusedElement, ModalDialogs } from './modal-dialogs.js';
 import type { ContactSavedDetail, NmContactEditor } from './nm-contact-editor.js';
 import type { ContactOpenDetail, ContactSelectDetail } from './nm-contact-list.js';
 import type { NmContactView } from './nm-contact-view.js';
+import type { NmDuplicates } from './nm-duplicates.js';
 import { NOT_FETCHED, noticePanel, noticeStyles, operate, UndoController, type Notice } from './operation.js';
 import { SessionController } from './session-controller.js';
 
 const NAME_ORDERS: readonly NameOrder[] = ['formatted', 'given-first', 'family-first'];
 
 /** What the contact pane shows. */
-type Mode = { readonly kind: 'view' } | { readonly kind: 'edit'; readonly id: string } | { readonly kind: 'new'; readonly collection: string };
+type Mode = { readonly kind: 'view' } | { readonly kind: 'edit'; readonly id: string } | { readonly kind: 'new'; readonly collection: string } | { readonly kind: 'duplicates' };
 
 const SORT_ORDERS: readonly SortOrder[] = ['family', 'given', 'display'];
 
@@ -48,11 +49,13 @@ const SORT_ORDERS: readonly SortOrder[] = ['family', 'given', 'display'];
  * confirmation that names what is lost (5.4, M4, R-PROTO-34).
  * The contacts that the list shows, or the one chosen, can be exported to a
  * file (R-DATA-50), read-only address books included.
+ * Those that may be the same person are shown, and merged, by
+ * `nm-duplicates` in the place of the contact (R-DATA-73, R-DATA-74).
  * Choosing another contact while editing asks first; so does
  * `requestLeave()`, for a host about to remove it (signing out).
  *
- * It needs `nm-contact-list`, `nm-contact-view` and `nm-contact-editor`
- * registered under their default names. It is given a height by its host:
+ * It needs `nm-contact-list`, `nm-contact-view`, `nm-contact-editor` and
+ * `nm-duplicates` registered under their default names. It is given a height by its host:
  * the list scrolls within it.
  *
  * @fires nm-open-url - a link of a contact is about to be followed; detail `{ url }`; cancelable
@@ -180,7 +183,8 @@ export class NmContacts extends LitElement {
         position-area: none;
       }
       .panes[data-pane='list'] .contact,
-      .panes[data-pane='contact'] nm-contact-list {
+      .panes[data-pane='contact'] nm-contact-list,
+      .layout:has(.panes[data-pane='contact']) :is(.export-list, .duplicates) {
         display: none;
       }
       .back {
@@ -278,7 +282,11 @@ export class NmContacts extends LitElement {
       this.group = undefined;
     }
     if (changed.has('mode') && this.mode.kind !== 'view') {
-      defineLater('nm-contact-editor').catch(() => {
+      defineLater(this.mode.kind === 'duplicates' ? 'nm-duplicates' : 'nm-contact-editor').catch(() => {
+        if (this.mode.kind === 'duplicates') {
+          this.pane = 'list';
+          this.#focusOn = '.duplicates';
+        }
         this.mode = { kind: 'view' };
         this.notice = NOT_FETCHED;
       });
@@ -322,6 +330,9 @@ export class NmContacts extends LitElement {
         ${(session?.contacts?.collections().length ?? 0) === 0
           ? nothing
           : html`<button type="button" class="quiet export-list" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#exportList}>${icon('export')}${t.format('contacts.export-list')}</button>`}
+        ${this.#firstWritable() === undefined
+          ? nothing
+          : html`<button type="button" class="quiet duplicates" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#findDuplicates}>${icon('duplicates')}${t.format('contacts.duplicates')}</button>`}
         <button type="button" class="quiet only-icon show-options" popovertarget="display-options" @focusout=${closeBehindFocus} aria-label=${t.format('contacts.options')} title=${t.format('contacts.options')}>
           ${icon('options')}
         </button>
@@ -378,7 +389,7 @@ export class NmContacts extends LitElement {
         <div class="contact pane">
           <div>
             <button type="button" class="quiet back" @click=${this.#back}>${icon('previous')}${t.format('contacts.back')}</button>
-            ${this.mode.kind === 'view' ? this.#viewPane(t) : this.#editorPane(t)}
+            ${this.mode.kind === 'view' ? this.#viewPane(t) : this.mode.kind === 'duplicates' ? this.#duplicatesPane(t) : this.#editorPane(t)}
           </div>
         </div>
       </div>
@@ -387,11 +398,15 @@ export class NmContacts extends LitElement {
 
   /** The address book a new contact goes to: the chosen contact's, if it may be written, else the first shown that may be. */
   #newCollection(): string | undefined {
+    const entry = this.selected === undefined ? undefined : this.session?.contacts?.get(this.selected);
+    return entry !== undefined && this.session?.canWrite(entry.collection) === true ? entry.collection : this.#firstWritable();
+  }
+
+  /** The first address book shown that the account may write. */
+  #firstWritable(): string | undefined {
     const state = this.#state.state;
     const session = this.session;
     if (state?.status !== 'signed-in' || session === undefined) return undefined;
-    const entry = this.selected === undefined ? undefined : session.contacts?.get(this.selected);
-    if (entry !== undefined && session.canWrite(entry.collection)) return entry.collection;
     const book = state.collections.find((c) => c.kind === 'addressbook' && isShown(state.shown, c) && session.canWrite(hrefKey(c.url)));
     return book === undefined ? undefined : hrefKey(book.url);
   }
@@ -439,6 +454,10 @@ export class NmContacts extends LitElement {
       @nm-contact-saved=${this.#saved}
       @nm-contact-closed=${this.#closed}
     ></nm-contact-editor>`;
+  }
+
+  #duplicatesPane(t: Messages) {
+    return html`<nm-duplicates .session=${this.session} .messages=${t} .mapLinks=${this.mapLinks} .locale=${this.locale}></nm-duplicates>`;
   }
 
   #nameOf(id: string): string {
@@ -579,6 +598,19 @@ export class NmContacts extends LitElement {
     if (collection === undefined) return;
     this.notice = undefined;
     this.mode = { kind: 'new', collection };
+    this.pane = 'contact';
+  }
+
+  /** Shows the contacts that may be the same person (R-DATA-73), in the place of the one chosen. */
+  async #findDuplicates(): Promise<void> {
+    if (this.mode.kind === 'duplicates') {
+      this.renderRoot.querySelector<NmDuplicates>('nm-duplicates:defined')?.focusHeading();
+      return;
+    }
+    if (this.working !== 'no' || !(await this.#mayLeave())) return;
+    this.notice = undefined;
+    this.selected = undefined;
+    this.mode = { kind: 'duplicates' };
     this.pane = 'contact';
   }
 
@@ -786,9 +818,9 @@ export class NmContacts extends LitElement {
     if (list !== null) list.selected = this.selected;
   }
 
-  /** The editor, when one is open. */
-  #editor(): NmContactEditor | null {
-    return this.renderRoot.querySelector<NmContactEditor>('nm-contact-editor:defined');
+  /** What is open in the place of the contact, and may hold something that is not on the server yet. */
+  #open(): NmContactEditor | NmDuplicates | null {
+    return this.renderRoot.querySelector<NmContactEditor | NmDuplicates>('nm-contact-editor:defined, nm-duplicates:defined');
   }
 
   /**
@@ -800,11 +832,10 @@ export class NmContacts extends LitElement {
     return this.#mayLeave();
   }
 
-  /** Whether the contact pane may change: always, unless the editor holds changes the user wants to keep (5.4). */
+  /** Whether the contact pane may change: always, unless the editor holds changes the user wants to keep (5.4), or a merge failed meanwhile. */
   async #mayLeave(): Promise<boolean> {
     if (this.mode.kind === 'view') return true;
-    const editor = this.#editor();
-    const leave = editor === null ? true : await editor.requestLeave();
+    const leave = (await this.#open()?.requestLeave()) ?? true;
     if (leave) this.mode = { kind: 'view' };
     return leave;
   }

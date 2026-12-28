@@ -29,6 +29,7 @@ For each milestone whose criteria need more than CI: the evidence for each crite
 - [M10 - Attendees](acceptance/m10.md): people invited, told by the server or by the user, their answers and their time.
 - [M11 - Embedding](acceptance/m11.md): the elements in the page of another application, their documentation held against the code.
 - [M12 - Beyond the plan](acceptance/m12.md): birthdays, printing, undo, events drawn on free time, files dropped on the page.
+- [M13 - Duplicate contacts](acceptance/m13.md): what a merge writes, and in what order; for every pair of the fixture corpus.
 
 ## Reviews (`reviews/`)
 
@@ -59,6 +60,7 @@ Architecture Decision Records: one decision per file, with context, the decision
 | [0017](decisions/0017-uid-of-new-vcards.md) | UID of new vCards: a bare UUID, declared as text in 4.0 | Accepted |
 | [0018](decisions/0018-own-recurrence-expansion.md) | Recurrence expanded by our own code, checked against an independent reference | Accepted |
 | [0019](decisions/0019-preferences-as-dead-properties.md) | Preferences: one dead property of the principal for each setting | Accepted |
+| [0020](decisions/0020-feed-fetcher.md) | No feed fetcher: the site stays a set of static files, and does without subscriptions | Accepted |
 
 ## Namespace (`ns/`)
 

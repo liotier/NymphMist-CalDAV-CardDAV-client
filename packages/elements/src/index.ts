@@ -58,6 +58,7 @@ export { NmEventView } from './nm-event-view.js';
 export { NmContactView } from './nm-contact-view.js';
 export { NmContacts } from './nm-contacts.js';
 export { checkSize, type ImportReader, readOnPage } from './import-reader.js';
+export { NmDuplicates } from './nm-duplicates.js';
 export { NmImportDialog } from './nm-import-dialog.js';
 export { NmPreferences } from './nm-preferences.js';
 export { NmReminders, type ReminderOpenDetail } from './nm-reminders.js';

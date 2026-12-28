@@ -20,6 +20,7 @@ import {
   addressLines,
   addressQuery,
   formatPartialDate,
+  genderText,
   labelText,
   languageName,
   mailLink,
@@ -34,6 +35,13 @@ import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
 import { linkTo } from './links.js';
 import { SessionController } from './session-controller.js';
+
+/** A contact that is not on the server, such as what a merge would make (R-DATA-74). */
+export interface ContactPreview {
+  readonly record: ContactRecord;
+  /** The names of the groups that it would be in. */
+  readonly groups: readonly string[];
+}
 
 type Loaded =
   | { readonly status: 'none' }
@@ -56,7 +64,8 @@ const SECTIONS: readonly (readonly [FieldKind, MessageKey])[] = [
 const WEB: ReadonlySet<string> = new Set(['https:', 'http:']);
 
 /**
- * One contact, read in full from the session's cache (5.2): its name,
+ * One contact, read in full from the session's cache (5.2), or given as it
+ * is by `preview`: its name,
  * photo, organisation and every field it contains (R-DATA-15), grouped by
  * kind, with Apple's custom labels (R-DATA-13). It is read-only: nothing
  * here offers to edit (5.4).
@@ -80,6 +89,7 @@ export class NmContactView extends LitElement {
     mapLinks: { attribute: false },
     locale: {},
     contact: {},
+    preview: { attribute: false },
     loaded: { state: true },
   };
 
@@ -162,6 +172,8 @@ export class NmContactView extends LitElement {
   declare locale: string | undefined;
   /** The `id` of the contact shown. */
   declare contact: string | undefined;
+  /** What to show instead of a contact of the session. */
+  declare preview: ContactPreview | undefined;
   declare loaded: Loaded;
 
   readonly #state = new SessionController(this);
@@ -175,11 +187,17 @@ export class NmContactView extends LitElement {
     super();
     this.mapLinks = undefined;
     this.contact = undefined;
+    this.preview = undefined;
     this.loaded = { status: 'none' };
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
     super.willUpdate(changed);
+    if (this.preview !== undefined) {
+      this.#readFor = undefined;
+      this.loaded = { status: 'loaded', record: this.preview.record };
+      return;
+    }
     const state = this.#state.state;
     const id = this.contact;
     const entry = id === undefined ? undefined : this.session?.contacts?.get(id);
@@ -263,9 +281,9 @@ export class NmContactView extends LitElement {
     const name = displayName(record.entry, state.contactPreferences.nameOrder) ?? t.format('contact-list.no-name');
     const directory = this.session?.contacts;
     const groups =
-      directory === undefined
-        ? []
-        : directory.groups(t.locale).filter((group) => directory.members(group.id, t.locale)?.has(record.entry.id) === true);
+      this.preview?.groups ??
+      directory?.groups(t.locale).flatMap((group) => (directory.members(group.id, t.locale)?.has(record.entry.id) === true ? [group.name] : [])) ??
+      [];
     const sections = SECTIONS.map(([kind, heading]) => {
       const fields = contact.fields.filter((field) => field.kind === kind);
       return fields.length === 0 ? nothing : this.#section(t, heading, fields);
@@ -299,7 +317,7 @@ export class NmContactView extends LitElement {
         : html`<section>
             <h3>${t.format('contact-view.section.groups')}</h3>
             <ul class="chips">
-              ${groups.map((group) => html`<li>${group.name}</li>`)}
+              ${groups.map((group) => html`<li>${group}</li>`)}
             </ul>
           </section>`}
     </article>`;
@@ -402,18 +420,8 @@ export class NmContactView extends LitElement {
   #gender(t: Messages, contact: Contact) {
     const gender = contact.gender;
     if (gender === undefined) return nothing;
-    const known: Readonly<Record<string, MessageKey>> = {
-      M: 'contact-view.gender.M',
-      F: 'contact-view.gender.F',
-      O: 'contact-view.gender.O',
-      N: 'contact-view.gender.N',
-      U: 'contact-view.gender.U',
-    };
-    const sexKey = gender.sex === undefined ? undefined : known[gender.sex];
-    const sex = gender.sex === undefined ? undefined : sexKey === undefined ? gender.sex : t.format(sexKey);
-    const words = [sex, gender.identity].filter((word) => word !== undefined);
     return html`<dt>${t.format('contact-view.gender')}</dt>
-      <dd>${words.join(', ')}</dd>`;
+      <dd>${genderText(gender, t)}</dd>`;
   }
 
   #mapLink(t: Messages, url: string, place: string) {

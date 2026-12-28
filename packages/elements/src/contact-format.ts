@@ -200,6 +200,10 @@ const PROPERTIES: Readonly<Record<string, MessageKey>> = {
   NOTE: 'property.note',
   FN: 'property.fn',
   N: 'property.n',
+  PHOTO: 'editor.section.photo',
+  GENDER: 'contact-view.gender',
+  TITLE: 'editor.job-title',
+  ROLE: 'editor.role',
   ORG: 'property.org',
   LABEL: 'property.label',
   LANG: 'property.lang',
@@ -227,6 +231,26 @@ const PROPERTIES: Readonly<Record<string, MessageKey>> = {
 export function propertyCaption(property: string, t: Messages): string {
   const key = PROPERTIES[property];
   return key === undefined ? property : t.format(key);
+}
+
+/** The caption of a property as the heading of what is said of it. */
+export function propertyHeading(property: string, t: Messages): string {
+  const [first = '', ...rest] = propertyCaption(property, t);
+  return first.toLocaleUpperCase(t.locale) + rest.join('');
+}
+
+const SEXES: Readonly<Record<string, MessageKey>> = {
+  M: 'contact-view.gender.M',
+  F: 'contact-view.gender.F',
+  O: 'contact-view.gender.O',
+  N: 'contact-view.gender.N',
+  U: 'contact-view.gender.U',
+};
+
+/** A gender in words (RFC 6350, 6.2.7): its code, translated where known, then what the person says of it. */
+export function genderText({ sex, identity }: { readonly sex?: string | undefined; readonly identity?: string | undefined }, t: Messages): string {
+  const key = sex === undefined ? undefined : SEXES[sex];
+  return [key === undefined ? sex : t.format(key), identity].filter((word) => word !== undefined && word !== '').join(', ');
 }
 
 /** A language tag as the name of the language, if the browser knows it. */

@@ -164,7 +164,7 @@ describe('mergeCards (R-DATA-74)', () => {
   });
 });
 
-const corpus = ['corpus', 'seed', 'import'].flatMap((directory) => {
+const corpus = ['corpus', 'seed', 'import', 'thunderbird'].flatMap((directory) => {
   const folder = new URL(`../../../../test/fixtures/${directory}/`, import.meta.url);
   return readdirSync(folder)
     .filter((file) => file.endsWith('.vcf') && !file.includes('21') && !file.includes('broken') && !file.includes('1252'))
@@ -191,15 +191,19 @@ describe('mergeCards, for every pair of the corpus', () => {
 
   it.each(pairs.map(({ kept, other }) => [other.name, kept.name, kept.card, other.card] as const))('%s into %s', (_, __, kept, other) => {
     const merged = mergeCards(kept, other);
-    // Whatever the card kept says stays, but for a list, a note or a label that grew.
+    // Whatever the card kept says stays, but for a list or a note that grew,
+    // an organisation of which the other says more, and what stood for a name.
     const result = said(merged.card);
     const grown = new Set(['CATEGORIES', 'NICKNAME', 'NOTE']);
+    const nameless = readContact(kept).fields.some(({ text }) => text === said(kept).find(({ name }) => name === 'FN')?.value);
     for (const { name, value } of said(kept)) {
-      if (!grown.has(name)) expect(result, `${name} of the card kept`).toContainEqual({ name, value });
+      if (grown.has(name) || (nameless && NAMES.has(name))) continue;
+      if (name === 'ORG') expect(result.some((one) => one.name === name && one.value.startsWith(value)), 'the organisation of the card kept').toBe(true);
+      else expect(result, `${name} of the card kept`).toContainEqual({ name, value });
     }
     // Whatever the other says is there, asked about, or named.
     const contact = readContact(merged.card);
-    const everything = [contact.fields.map((field) => field.text), contact.categories, contact.nicknames, contact.titles, contact.roles, contact.organization?.name ?? '', contact.organization?.units ?? []].flat().join('\n').toLowerCase();
+    const everything = [contact.fields.map((field) => field.text), contact.categories, contact.nicknames, contact.titles, contact.roles, contact.organization?.name ?? '', contact.organization?.units ?? []].flat().join('\n').replaceAll('\\', '').toLowerCase();
     const asked = new Set(merged.questions.flatMap(({ property }) => (property === 'N' ? [...NAMES] : [property])));
     const values = new Set(result.map(({ value }) => value));
     for (const { name, value } of said(other)) {

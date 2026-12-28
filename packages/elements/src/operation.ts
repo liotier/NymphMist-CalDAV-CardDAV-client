@@ -79,7 +79,7 @@ export class UndoController implements ReactiveController {
   readonly #host: UndoHost;
   readonly #ended: (change: UndoableChange, undone: boolean) => void | Promise<void>;
 
-  /** @param ended gives the focus to what the user will want to go on with (R-UX-15) */
+  /** @param ended gives the focus to what the user will want to go on with (R-UX-15); `undone` is true of a part too */
   constructor(host: UndoHost, ended: (change: UndoableChange, undone: boolean) => void | Promise<void>) {
     this.#host = host;
     this.#ended = ended;
@@ -112,8 +112,9 @@ export class UndoController implements ReactiveController {
     await operate(
       host,
       async () => {
-        undone = (await session.undo(undo)) === 'undone';
-        host.notice = undone ? { message: 'common.undone', alert: false } : { message: 'common.undo.changed', alert: true };
+        const outcome = await session.undo(undo);
+        undone = outcome !== 'changed';
+        host.notice = outcome === 'undone' ? { message: 'common.undone', alert: false } : { message: `common.undo.${outcome}`, alert: true };
       },
       // Not undone, it can still be.
       (failure) => ({ message: diagnose(failure).message, error: failure, alert: true, undo }),

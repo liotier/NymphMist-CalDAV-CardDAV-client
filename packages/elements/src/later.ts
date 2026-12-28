@@ -9,6 +9,7 @@
 const LATER = {
   'nm-availability': async () => (await import('./nm-availability.js')).NmAvailability,
   'nm-contact-editor': async () => (await import('./nm-contact-editor.js')).NmContactEditor,
+  'nm-duplicates': async () => (await import('./nm-duplicates.js')).NmDuplicates,
   'nm-event-editor': async () => (await import('./nm-event-editor.js')).NmEventEditor,
   'nm-import-dialog': async () => (await import('./nm-import-dialog.js')).NmImportDialog,
 } satisfies Readonly<Record<string, () => Promise<CustomElementConstructor>>>;

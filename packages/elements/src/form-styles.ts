@@ -103,9 +103,11 @@ export const formStyles = css`
     max-inline-size: min(40rem, 90vw);
     scroll-padding-block-end: 4rem;
   }
+  /* A choice, and so a target, of 24 pixels or more (WCAG 2.2, 2.5.8). */
   dialog fieldset label {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 0.375rem;
+    min-block-size: 1.75rem;
   }
 `;

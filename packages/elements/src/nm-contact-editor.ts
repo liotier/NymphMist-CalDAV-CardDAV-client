@@ -8,7 +8,6 @@ import {
   hrefKey,
   imageFromUri,
   nameFromParts,
-  parsePartialDate,
   relatedProperty,
   withFormattedName,
   type Choice,
@@ -48,11 +47,12 @@ import {
   type Section,
 } from './contact-editing.js';
 import { displayLocale } from './calendar-format.js';
-import { formatPartialDate, labelText, propertyCaption } from './contact-format.js';
+import { labelText, propertyCaption, propertyHeading } from './contact-format.js';
 import { diagnose, technicalDetail } from './diagnosis.js';
 import { formStyles } from './form-styles.js';
 import type { MessageKey } from './i18n/en.js';
 import { icon } from './icons.js';
+import { thumbnail, thumbnailStyles, valueText } from './item-values.js';
 import { Messages } from './i18n/messages.js';
 import { LeaveGuard } from './leave-guard.js';
 import { alerting, telling } from './live-region.js';
@@ -178,7 +178,7 @@ export class NmContactEditor extends LitElement {
     unreadable: { state: true },
   };
 
-  static override styles = [formStyles, css`
+  static override styles = [formStyles, thumbnailStyles, css`
     :host {
       display: block;
     }
@@ -187,13 +187,6 @@ export class NmContactEditor extends LitElement {
       block-size: 6rem;
       object-fit: cover;
       border-radius: 50%;
-    }
-    .thumbnail {
-      inline-size: 3rem;
-      block-size: 3rem;
-      object-fit: cover;
-      margin-inline-start: 0.5rem;
-      vertical-align: middle;
     }
     .frame {
       display: block;
@@ -1049,12 +1042,13 @@ export class NmContactEditor extends LitElement {
       choices.set(operation, choice);
       this.phase = { ...phase, choices };
     };
+    const text = (value: ItemValue | undefined, property: string) => (value === undefined ? t.format('conflict.removed') : valueText(t, value, property, this.#locale(t)));
     return html`<dialog aria-labelledby="conflict-heading" aria-describedby="conflict-explanation" @cancel=${this.#backToEditing}>
       <h3 id="conflict-heading">${t.format('conflict.heading')}</h3>
       <p id="conflict-explanation">${t.format(phase.again ? 'conflict.again' : 'conflict.explanation')}</p>
       ${phase.conflicts.map((conflict) => {
         const name = `conflict-${String(conflict.operation)}`;
-        const radio = (choice: Choice, text: string, value?: ItemValue) =>
+        const radio = (choice: Choice, words: string, value?: ItemValue) =>
           html`<label
             ><input
               type="radio"
@@ -1063,12 +1057,12 @@ export class NmContactEditor extends LitElement {
               @change=${() => {
                 choose(conflict.operation, choice);
               }}
-            />${text}${conflict.property === 'PHOTO' ? this.#thumbnail(value) : nothing}</label
+            />${words}${conflict.property === 'PHOTO' ? thumbnail(value) : nothing}</label
           >`;
         return html`<fieldset>
-          <legend>${t.format('conflict.field', { field: propertyCaption(conflict.property, t) })}</legend>
-          ${radio('mine', t.format('conflict.mine', { value: this.#valueText(t, conflict.mine, conflict.property) }), conflict.mine)}
-          ${radio('theirs', t.format('conflict.theirs', { value: this.#valueText(t, conflict.theirs, conflict.property) }), conflict.theirs)}
+          <legend>${t.format('conflict.field', { field: propertyHeading(conflict.property, t) })}</legend>
+          ${radio('mine', t.format('conflict.mine', { value: text(conflict.mine, conflict.property) }), conflict.mine)}
+          ${radio('theirs', t.format('conflict.theirs', { value: text(conflict.theirs, conflict.property) }), conflict.theirs)}
           ${conflict.several && conflict.mine !== undefined && conflict.theirs !== undefined ? radio('both', t.format('conflict.both')) : nothing}
         </fieldset>`;
       })}
@@ -1087,26 +1081,6 @@ export class NmContactEditor extends LitElement {
         <button type="button" @click=${this.#backToEditing}>${t.format('conflict.cancel')}</button>
       </div>
     </dialog>`;
-  }
-
-  /** An item's value in one line, with its label: what a conflict compares. A photo is shown beside it (see #thumbnail). */
-  #valueText(t: Messages, value: ItemValue | undefined, property: string): string {
-    if (value === undefined) return t.format('conflict.removed');
-    if (property === 'PHOTO') {
-      const image = imageFromUri(partText(value.parts, 0));
-      return image.kind === 'external' ? image.uri : t.format('conflict.photo');
-    }
-    const date = sectionOf(property) === 'date' ? parsePartialDate(partText(value.parts, 0)) : undefined;
-    const texts = value.parts.flat().map((part) => part.trim()).filter((part) => part !== '');
-    const text = date === undefined ? texts.join(', ') : formatPartialDate(date, this.#locale(t));
-    const label = labelText(value.label, t);
-    return label === '' ? text : `${text} (${label})`;
-  }
-
-  /** A photo of a conflict, small; its words say what it is. */
-  #thumbnail(value: ItemValue | undefined) {
-    const image = value === undefined ? undefined : imageFromUri(partText(value.parts, 0));
-    return image?.kind === 'inline' ? html`<img class="thumbnail" src=${image.source} alt="" />` : nothing;
   }
 
   // ----- Photo -----

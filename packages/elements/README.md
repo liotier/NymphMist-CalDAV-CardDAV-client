@@ -80,7 +80,7 @@ Everything about events: views by month, weeks, week, day and as an agenda, a sm
 
 ### `nm-contacts`
 
-Everything about contacts: the search, the groups, the list, the contact chosen, its creation, its edition and its deletion.
+Everything about contacts: the search, the groups, the list, the contact chosen, its creation, its edition and its deletion, and the merge of those that are the same person.
 
 - Properties: `session`, `messages`, `locale`; `mapLinks`, the addresses of the maps to which postal addresses and coordinates link: none otherwise.
 - Events: `nm-open-url`, `nm-compose-mail`.
@@ -108,7 +108,7 @@ The list alone, for a host that shows contacts its own way.
 
 One contact, read-only.
 
-- Properties: `session`, `messages`, `locale`, `mapLinks`; `contact`, its key.
+- Properties: `session`, `messages`, `locale`, `mapLinks`; `contact`, its key; or `preview`, a contact that is not on the server, with the names of its groups.
 - Events: `nm-open-url`, `nm-compose-mail`.
 - Parts: `photo`, `swatch`.
 - Methods: `focusName()`.
@@ -120,6 +120,14 @@ The form of a contact. It comes later (below).
 - Properties: `session`, `messages`, `locale`; `contact`, the key of the one to edit, or `collection`, that of the address book in which to create one.
 - Events: `nm-contact-saved`, `nm-contact-closed`.
 - Methods: `requestLeave()`.
+
+### `nm-duplicates`
+
+The contacts that may be the same person, a pair at a time, and their merge. It comes later (below).
+
+- Properties: `session`, `messages`, `locale`, `mapLinks`.
+- Events: `nm-open-url`, `nm-compose-mail`.
+- Methods: `requestLeave()`, `focusHeading()`.
 
 ### `nm-event-view`
 

@@ -128,7 +128,7 @@ describe('findDuplicates (R-DATA-73)', () => {
     const pairs = findDuplicates(many);
     const spent = performance.now() - start;
     expect(pairs).toHaveLength(4500 + (20 * 19) / 2);
-    // Measured at some 60 ms: far from what a user waits for (5.4), on a machine as slow as one likes.
+    // Measured at some 50 ms: far from what a user waits for (5.4), on a machine as slow as one likes.
     expect(spent).toBeLessThan(2000);
   });
 });
