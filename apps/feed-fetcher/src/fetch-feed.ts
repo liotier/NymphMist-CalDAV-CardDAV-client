@@ -43,7 +43,15 @@ export interface Validators {
   readonly lastModified?: string | undefined;
 }
 
-export type Feed = ({ readonly body: Buffer } | { readonly body: undefined }) & Validators;
+export type Feed = (
+  | {
+      readonly body: Buffer;
+      /** What the host says that the calendar is encoded in, if it does (RFC 5545 section 3.1.4). */
+      readonly charset: string | undefined;
+    }
+  | { readonly body: undefined }
+) &
+  Validators;
 
 const MAX_REDIRECTS = 5;
 const REDIRECTS: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
@@ -133,6 +141,8 @@ function checkBeginning(content: Buffer): void {
   if (!BEGINNING.test(content.subarray(0, ENOUGH_TO_TELL).toString('latin1'))) throw new FeedError('not-a-calendar', 'The content is no calendar');
 }
 
+const CHARSET = /;\s*charset\s*=\s*"?([\w.+-]{1,40})"?\s*(?:;|$)/iu;
+
 const PASSED_ON = /^[\x20-\x7e]{1,1024}$/u;
 const passedOn = (value: string | undefined): string | undefined => (value !== undefined && PASSED_ON.test(value) ? value : undefined);
 
@@ -169,7 +179,8 @@ export async function fetchFeed(address: URL, known: Validators, options: FeedOp
       const validators = { etag: passedOn(response.headers.etag), lastModified: passedOn(response.headers['last-modified']) };
       if (status === 304 && (etag !== undefined || lastModified !== undefined)) return { body: undefined, ...validators };
       if (status !== 200) throw new FeedError('status', `The host answered ${String(status)}`, { status });
-      return { body: await contentOf(response, options.maxBytes), ...validators };
+      const [, charset] = CHARSET.exec(response.headers['content-type'] ?? '') ?? [];
+      return { body: await contentOf(response, options.maxBytes), charset, ...validators };
     }
   } catch (error) {
     if (error instanceof FeedError) throw error;

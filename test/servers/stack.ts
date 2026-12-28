@@ -466,6 +466,8 @@ ${servers}
         server_name localhost;
         root ${quote(join(directory, 'feeds'))};
         types { text/calendar ics; }
+        # One that is not in UTF-8, and says so.
+        location = /latin-2.ics { charset iso-8859-2; charset_types text/calendar; }
     }
 }
 `;

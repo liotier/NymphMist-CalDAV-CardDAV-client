@@ -237,6 +237,24 @@ describe.each([
   });
 });
 
+describe('A calendar that is not in UTF-8 (R-DATA-63)', () => {
+  // As ISO-8859-2 has it: a table is not needed for one word.
+  const LATIN_2: Readonly<Record<string, number>> = { Ł: 0xa3, ó: 0xf3, ź: 0xbc };
+  const bytes = Uint8Array.from(feed(['Łódź']), (character) => LATIN_2[character] ?? character.charCodeAt(0));
+
+  it.each([
+    ['text/calendar; charset=ISO-8859-2', 'Łódź'],
+    // Nobody is asked, unlike for a file that is imported.
+    ['text/calendar', '£ód¼'],
+  ])('is read as its host says, or else as most of Western Europe writes: %s', async (type, title) => {
+    const place = world();
+    place.state.published.set(HOLIDAYS, () => new Response(bytes, { headers: { 'Content-Type': type } }));
+    const session = await open(place);
+    await session.addSubscription(HOLIDAYS, '', undefined);
+    expect(titles(session)).toEqual([title]);
+  });
+});
+
 describe('An address that gives no calendar (R-DATA-61)', () => {
   it.each([
     ['holidays', undefined, { name: 'FeedError', kind: 'status', status: 404 }],

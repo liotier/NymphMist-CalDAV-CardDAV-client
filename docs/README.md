@@ -31,7 +31,7 @@ For each milestone whose criteria need more than CI: the evidence for each crite
 
 ## Reviews (`reviews/`)
 
-- [28 December 2026](reviews/2026-12-28.md): the whole code read against the specification, between M8 and M9; what was found, corrected, and left.
+- [28 December 2026](reviews/2026-12-28.md): the whole code read against the specification, between M8 and M9, then what M9 to M12 changed in it; what was found, corrected, and left.
 
 ## Decisions (`decisions/`)
 

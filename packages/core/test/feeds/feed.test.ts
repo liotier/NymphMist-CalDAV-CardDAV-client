@@ -41,7 +41,7 @@ describe('the feed fetcher (8.4)', () => {
   it('is asked with the address in a header and with what the host said of the known version', async () => {
     const { requests, get } = asked(() => new Response('BEGIN:VCALENDAR', { headers: { 'Content-Type': 'text/calendar; charset=utf-8', ETag: '"2"', 'Last-Modified': 'Mon, 28 Dec 2026 00:00:00 GMT' } }));
     const fetched = await get({ etag: '"1"', lastModified: 'Sun, 27 Dec 2026 00:00:00 GMT' });
-    expect(fetched).toMatchObject({ status: 'read', etag: '"2"', lastModified: 'Mon, 28 Dec 2026 00:00:00 GMT' });
+    expect(fetched).toMatchObject({ status: 'read', charset: 'utf-8', etag: '"2"', lastModified: 'Mon, 28 Dec 2026 00:00:00 GMT' });
     const [request] = requests;
     expect(request?.url).toBe(FETCHER.href);
     expect(request?.method).toBe('GET');

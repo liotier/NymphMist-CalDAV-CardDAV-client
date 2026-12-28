@@ -101,7 +101,7 @@ Two files of [`deploy/nginx/`](../../deploy/nginx/) add these headers on the DAV
 
 Needed only for read-only subscriptions to third-party feeds (R-DATA-61). nginx alone cannot fetch arbitrary URLs safely (no protection against private addresses or DNS rebinding), so the fetcher is a small stateless service with the protections of R-SEC-31, mounted under a path of the application's origin (`/feeds/` in the reference configurations). It is `apps/feed-fetcher`, for Node.js 22, without dependencies ([ADR 0020](../decisions/0020-feed-fetcher.md)).
 
-**Protocol.** `GET /feeds/` with the feed's address in the header `Feed-URL`, and the user's credentials for the DAV server. The answer is the calendar (200, `text/calendar`), or 304 when `If-None-Match` or `If-Modified-Since`, passed on to the feed's host, say that the browser has it already; `ETag` and `Last-Modified` are the host's. Otherwise a JSON object names the reason:
+**Protocol.** `GET /feeds/` with the feed's address in the header `Feed-URL`, and the user's credentials for the DAV server. The answer is the calendar (200, `text/calendar`, with the `charset` that its host declares, if any), or 304 when `If-None-Match` or `If-Modified-Since`, passed on to the feed's host, say that the browser has it already; `ETag` and `Last-Modified` are the host's. Otherwise a JSON object names the reason:
 
 | `error` | Status | Meaning |
 |---|---|---|

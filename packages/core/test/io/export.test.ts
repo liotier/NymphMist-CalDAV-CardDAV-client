@@ -6,6 +6,7 @@
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { EventDirectory } from '../../src/calendar/directory.js';
 import { readEvents } from '../../src/calendar/series.js';
 import { ZoneNames } from '../../src/calendar/zones.js';
 import { contentKey, exportCalendar, exportContacts, exportInvitation, fileNameOf, findComponents, firstProperty, parseComponent, type Component } from '../../src/index.js';
@@ -128,6 +129,25 @@ describe('an invitation (R-DATA-29, RFC 5546 section 3.2.2)', () => {
     const series = calendar(event('RRULE:FREQ=WEEKLY', 'SUMMARY:Tea', 'ORGANIZER:mailto:me@example.org'), event('RECURRENCE-ID;TZID=Europe/Paris:20270112T100000', 'SUMMARY:Tea with Lise', ...invited));
     const { text } = await exportInvitation(series, { now: NOW, product: PRODUCT });
     expect(findComponents(parseComponent(text), 'VEVENT').map((found) => firstProperty(found, 'SUMMARY')?.value)).toEqual(['Tea with Lise']);
+  });
+
+  it('says of an occurrence from which everybody was removed that it does not take place', async () => {
+    const occurrence = (time: string, ...more: string[]): string[] =>
+      event(`RECURRENCE-ID;TZID=Europe/Paris:${time}`, ...more).map((line) => (line.startsWith('DTSTART') ? `DTSTART;TZID=Europe/Paris:${time}` : line));
+    const series = calendar(
+      event('RRULE:FREQ=WEEKLY', 'SUMMARY:Tea', ...invited, ...alarm),
+      occurrence('20270112T100000', 'SUMMARY:Alone', 'ORGANIZER:mailto:me@example.org'),
+      occurrence('20270119T100000', 'SUMMARY:Tea and cake', ...invited),
+    );
+    const { text } = await exportInvitation(series, { now: NOW, product: PRODUCT });
+    const events = findComponents(parseComponent(text), 'VEVENT');
+    expect(events.map((found) => firstProperty(found, 'SUMMARY')?.value)).toEqual(['Tea', 'Tea and cake']);
+    expect(text.match(/^EXDATE.*$/gmu)).toEqual(['EXDATE;TZID=Europe/Paris:20270112T100000']);
+    // As Lise has it, once imported.
+    const directory = new EventDirectory();
+    directory.apply('hers', { upserts: [{ url: 'https://dav.example.org/hers/a.ics', etag: '"1"', text: onlyItem(readText(text, { me: ['mailto:lise@example.org'] })).text }] });
+    const january = directory.occurrences({ from: Temporal.PlainDate.from('2027-01-01'), to: Temporal.PlainDate.from('2027-01-31'), timeZone: 'Europe/Paris' });
+    expect(january.map(({ start, summary }) => `${String(start.day)} ${summary}`)).toEqual(['5 Tea', '19 Tea and cake', '26 Tea']);
   });
 
   it('is read by the import as an event to add (R-DATA-43)', async () => {

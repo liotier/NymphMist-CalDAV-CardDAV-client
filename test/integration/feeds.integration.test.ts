@@ -23,6 +23,7 @@ const CALENDAR = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n';
 
 beforeAll(async () => {
   await writeFile(join(feeds.directory, 'proxy.ics'), CALENDAR);
+  await writeFile(join(feeds.directory, 'latin-2.ics'), CALENDAR);
 });
 
 describe.each(fronts)('the feed fetcher behind %s', (_, server) => {
@@ -41,6 +42,9 @@ describe.each(fronts)('the feed fetcher behind %s', (_, server) => {
     expect(etag).not.toBe('');
     const again = await ask({ 'Feed-URL': `${feeds.origin}/proxy.ics`, Authorization: authorization, 'If-None-Match': etag });
     expect(again.status).toBe(304);
+    // What its host says of the encoding goes all the way (R-DATA-63).
+    const other = await ask({ 'Feed-URL': `${feeds.origin}/latin-2.ics`, Authorization: authorization });
+    expect(other.headers.get('content-type')).toBe('text/calendar; charset=iso-8859-2');
   });
 
   it.runIf(server !== undefined)('refuses everybody else, and opens no dialog in a browser', async () => {

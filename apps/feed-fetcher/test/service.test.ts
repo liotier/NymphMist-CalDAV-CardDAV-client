@@ -73,6 +73,20 @@ describe('the feed fetcher (8.4, R-SEC-31)', () => {
     expect(JSON.stringify(events)).not.toContain('secret');
   });
 
+  it.each([
+    ['text/calendar; charset=ISO-8859-2; method=PUBLISH', 'text/calendar; charset=ISO-8859-2'],
+    ['text/plain;Charset="windows-1250"', 'text/calendar; charset=windows-1250'],
+    ['text/calendar; charset="a, b"', 'text/calendar'],
+    [`text/calendar; charset=${'x'.repeat(41)}`, 'text/calendar'],
+    ['text/calendar; component=VEVENT', 'text/calendar'],
+  ])('says what the host says of the encoding: %s', async (type, expected) => {
+    const origin = await host((_, response) => {
+      response.writeHead(200, { 'Content-Type': type }).end(CALENDAR);
+    });
+    const { get } = await fetcher(origin);
+    expect((await get(origin)).headers.get('content-type')).toBe(expected);
+  });
+
   it('passes on what the browser has, and says that nothing changed', async () => {
     const origin = await host((request, response) => {
       const same = request.headers['if-none-match'] === '"1"' && request.headers['if-modified-since'] === 'Mon, 28 Dec 2026 00:00:00 GMT';

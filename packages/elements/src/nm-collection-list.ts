@@ -526,7 +526,6 @@ export class NmCollectionList extends LitElement {
     return managing.step === 'delete' ? this.#deletion(t, managing, failure, progress) : this.#form(t, managing, failure, progress);
   }
 
-  /** What a deletion loses, in full (R-PROTO-40, R-PROTO-42). */
   /** Why the open dialog did not do what it was asked. */
   #why(t: Messages, managing: Managing, failed: DavError | FeedError): string {
     if (failed instanceof FeedError) return t.format(feedProblem(failed.kind, failed.status));
@@ -535,6 +534,7 @@ export class NmCollectionList extends LitElement {
     return t.format(diagnose(failed).message);
   }
 
+  /** What a deletion loses, in full (R-PROTO-40, R-PROTO-42). */
   #deletion(t: Messages, managing: Extract<Managing, { step: 'delete' }>, failure: unknown, progress: unknown) {
     const busy = this.working !== 'no';
     const { collection, contents, changed, schedules } = managing;

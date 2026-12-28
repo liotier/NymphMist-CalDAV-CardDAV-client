@@ -54,7 +54,6 @@ export function dataProperty(kind: 'calendar' | 'addressbook', version?: '4.0'):
   return { ns: NS.CARDDAV, name: 'address-data', ...(version === undefined ? {} : { attributes: { 'content-type': 'text/vcard', version } }) };
 }
 
-/** `calendar-query` (RFC 4791 section 7.8) for the objects that hold a component of this name. */
 /** When the owner of a calendar is busy between two instants (RFC 4791 section 7.10). */
 export function freeBusyBody(from: Date, to: Date): XmlElementSpec {
   const C = (name: string): XmlName => ({ ns: NS.CALDAV, name });
@@ -63,6 +62,7 @@ export function freeBusyBody(from: Date, to: Date): XmlElementSpec {
   return xml(C('free-busy-query'), [xml(C('time-range'), [], { start: instant(from), end: instant(to) })]);
 }
 
+/** `calendar-query` (RFC 4791 section 7.8) for the objects that hold a component of this name. */
 export function calendarQueryBody(component: string, properties: readonly XmlName[]): XmlElementSpec {
   const C = (name: string): XmlName => ({ ns: NS.CALDAV, name });
   const filter = xml(C('comp-filter'), [xml(C('comp-filter'), [], { name: component })], { name: 'VCALENDAR' });

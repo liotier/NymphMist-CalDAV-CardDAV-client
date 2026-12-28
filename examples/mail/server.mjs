@@ -44,7 +44,13 @@ const PASSED_ON = ['accept', 'content-length', 'content-type', 'depth', 'destina
 export function mailServer({ pages, dav, user }) {
   const authorization = `Basic ${Buffer.from(`${user.name}:${user.password}`).toString('base64')}`;
   return createServer((incoming, outgoing) => {
-    const { pathname, search } = new URL(incoming.url ?? '/', 'http://localhost');
+    const target = URL.parse(incoming.url ?? '/', 'http://localhost');
+    // Anything may be sent here, and must not stop the server.
+    if (target === null) {
+      outgoing.writeHead(400, HEADERS).end();
+      return;
+    }
+    const { pathname, search } = target;
     // Another site must not act as the user: neither from its own pages
     // (https://www.w3.org/TR/fetch-metadata/), nor under a name that it
     // makes point here.

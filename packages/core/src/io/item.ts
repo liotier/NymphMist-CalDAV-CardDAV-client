@@ -102,4 +102,6 @@ export interface ImportOptions extends WriteStamp {
   readonly uid?: () => string;
   /** The file is a published calendar, read again and again (4.8): an item without a UID is known by its rank. */
   readonly published?: boolean;
+  /** What whoever gives the file says that it is encoded in: believed of a file that is not UTF-8 (R-DATA-42). */
+  readonly charset?: string | undefined;
 }

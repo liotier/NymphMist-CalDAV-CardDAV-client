@@ -359,19 +359,21 @@ export class NmEventEditor extends LitElement implements Operating {
   #repeatSetAt: DraftTime | undefined;
   /** What a whole-day event gets when it takes hours again. */
   #hours: Hours | undefined;
-  /** The UID of what the edit creates: an event, or the second half of a series split in two. Drawn once, so that saving again never makes two (R-PROTO-30, R-PROTO-39). */
-  /** The people of the event, whose field remembers what is typed in it. */
+  /** When those of the form are busy, asked as they and the time change (R-DATA-71). */
   readonly #busyTimes = new PeopleBusy(
     this,
     () => this.#busyQuestion(),
     async ({ people, from, to }, signal) => this.session?.busyPeople(people, { from: new Date(from), to: new Date(to) }, signal),
   );
+  /** The people of the event, whose field remembers what is typed in it. */
   readonly #people = new PeopleField({
     host: this,
     session: () => this.session,
     changed: (people, focus) => { this.#peopleChanged(people, focus); },
   });
+  /** The server has been asked whether it tells people by itself. */
   #schedulesAsked = false;
+  /** The UID of what the edit creates: an event, or the second half of a series split in two. Drawn once, so that saving again never makes two (R-PROTO-30, R-PROTO-39). */
   #newUid = '';
   #nextKey = 0;
   /** The control to give the focus to once rendered. */

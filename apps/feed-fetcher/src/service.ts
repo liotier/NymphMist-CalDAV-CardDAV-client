@@ -99,7 +99,7 @@ export function createFeedService(options: FeedOptions, log: Log = () => undefin
         response.writeHead(304).end();
       } else {
         bytes = feed.body.length;
-        response.writeHead(200, { 'Content-Type': 'text/calendar', 'Content-Length': bytes }).end(feed.body);
+        response.writeHead(200, { 'Content-Type': `text/calendar${feed.charset === undefined ? '' : `; charset=${feed.charset}`}`, 'Content-Length': bytes }).end(feed.body);
       }
     } catch (error) {
       const failure = error instanceof FeedError ? error : new FeedError('unreachable', String(error));

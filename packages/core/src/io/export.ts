@@ -41,21 +41,31 @@ export interface ExportOptions extends WriteStamp {
  * send where no server does (R-DATA-29): the events of the object to which
  * people are invited, without what is not theirs to receive: the reminders
  * of the organiser, and what a server that schedules notes for itself (RFC
- * 6638 section 7).
+ * 6638 section 7). An occurrence from which everybody was removed does not
+ * take place for those invited to the others: it is an exception of the
+ * series that they receive.
  */
 export function exportInvitation(text: string, options: WriteStamp): Promise<ExportedFile> {
   const calendar = parseComponent(text);
+  const nobody = (event: Component): boolean => firstProperty(event, 'ATTENDEE') === undefined;
+  const excluded = findComponents(calendar, 'VEVENT').filter(nobody).flatMap((event) => {
+    const original = firstProperty(event, 'RECURRENCE-ID');
+    return original === undefined ? [] : [property('EXDATE', original.value, { parameters: original.parameters })];
+  });
   const invited = calendar.children.flatMap((child) => {
     if (child.kind !== 'component' || !sameName(child.name, 'VEVENT')) return [child];
-    return firstProperty(child, 'ATTENDEE') === undefined ? [] : [invitation(child)];
+    if (nobody(child)) return [];
+    return [invitation(child, firstProperty(child, 'RECURRENCE-ID') === undefined ? excluded : [])];
   });
   return exportCalendar([serialise({ ...calendar, children: invited })], { ...options, whole: false, method: 'REQUEST' });
 }
 
-function invitation(event: Component): Component {
-  const children = event.children
-    .filter((child) => child.kind === 'property' || !sameName(child.name, 'VALARM'))
-    .map((child) => (child.kind === 'property' ? ['SCHEDULE-AGENT', 'SCHEDULE-STATUS', 'SCHEDULE-FORCE-SEND'].reduce((property, name) => withParameter(property, name, undefined), child) : child));
+function invitation(event: Component, excluded: readonly Property[]): Component {
+  const own = (item: Property): Property => ['SCHEDULE-AGENT', 'SCHEDULE-STATUS', 'SCHEDULE-FORCE-SEND'].reduce((kept, name) => withParameter(kept, name, undefined), item);
+  const children = event.children.flatMap((child): Component['children'] => {
+    if (child.kind === 'component') return sameName(child.name, 'VALARM') ? [] : [child];
+    return sameName(child.name, 'DTSTART') ? [child, ...excluded] : [own(child)];
+  });
   return { ...event, children };
 }
 

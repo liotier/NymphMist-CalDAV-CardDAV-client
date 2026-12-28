@@ -6,9 +6,10 @@
 // which alone knows the password.
 
 import { mkdtemp, rm } from 'node:fs/promises';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 import type { Server } from 'node:http';
 import type { Browser, BrowserContext, Page } from 'puppeteer-core';
@@ -136,5 +137,12 @@ describe.each(targets)('the elements in the page of another application (M11), i
     expect(await asked({ 'Sec-Fetch-Site': 'same-origin' })).toBe(207);
     expect(await asked({ 'Sec-Fetch-Site': 'cross-site' })).toBe(403);
     expect(await asked({})).toBe(403);
+  });
+
+  it('answers a request for what is no address, and goes on', async () => {
+    const socket = connect(Number(new URL(origin).port), '127.0.0.1');
+    socket.end('GET http://[ HTTP/1.1\r\nHost: localhost:1\r\nConnection: close\r\n\r\n');
+    expect(await text(socket)).toMatch(/^HTTP\/1\.1 400 /u);
+    expect((await fetch(origin)).status).toBe(200);
   });
 });

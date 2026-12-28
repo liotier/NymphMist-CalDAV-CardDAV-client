@@ -265,7 +265,6 @@ export type ChangeStart =
   | { readonly status: 'ready'; readonly collection: string; readonly object: StoredObject }
   | { readonly status: 'refused'; readonly reason: Extract<EditRefusal, 'missing' | 'read-only' | 'stale'> };
 
-/** An event as an edit, a deletion or a move starts from (M6). */
 /** A card that can be edited here (R-DATA-10), or why it cannot. */
 function editableCard(text: string): { readonly card: Component; readonly version: '3.0' | '4.0' } | 'unreadable' | 'version' {
   let card;
@@ -289,6 +288,7 @@ export interface UndoableChange {
   readonly after: StoredObject | undefined;
 }
 
+/** An event as an edit, a deletion or a move starts from (M6). */
 export interface EventChange {
   /** The `hrefKey` of its calendar. */
   readonly collection: string;
@@ -1181,8 +1181,8 @@ export class Session {
       throw new FeedError('fetcher', 'The feed fetcher asks for credentials that it cannot be given', { status: error.status, cause: error });
     });
     if (fetched.status === 'unchanged') return undefined;
-    const { content, etag, lastModified } = fetched;
-    const options: ImportOptions = { ...this.importOptions(), published: true };
+    const { content, charset, etag, lastModified } = fetched;
+    const options: ImportOptions = { ...this.importOptions(), published: true, charset };
     try {
       const file = readFile === undefined ? readImportFile(new Uint8Array(await content.arrayBuffer()), options) : await readFile(content, options, signal);
       if (file.kind !== 'calendar') throw new ImportError('nothing', 'The file holds contacts');

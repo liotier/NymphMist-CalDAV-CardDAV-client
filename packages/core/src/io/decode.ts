@@ -2,16 +2,16 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 // The text of an imported file (R-DATA-42): UTF-8, or UTF-16 announced by
-// its byte-order mark; failing both, Windows-1252, which gives a character
-// to nearly every byte and so can be wrong without anyone noticing: the user
-// is asked.
+// its byte-order mark; failing both, what whoever gave the file says that it
+// is, or else Windows-1252, which gives a character to nearly every byte and
+// so can be wrong without anyone noticing: the user is asked.
 
 import { sanitiseInput } from '../model/text.js';
 
 export interface DecodedFile {
   readonly text: string;
-  /** `windows-1252` is a guess, for the user to confirm. */
-  readonly encoding: 'utf-8' | 'utf-16' | 'windows-1252';
+  /** `declared`: the one that whoever gave the file named. `windows-1252` is a guess, for the user to confirm. */
+  readonly encoding: 'utf-8' | 'utf-16' | 'declared' | 'windows-1252';
 }
 
 const CR = 13;
@@ -53,7 +53,21 @@ function clean(text: string): string {
   return text.isWellFormed() && !/[\0-\x08\v\f\x0e-\x1f\x7f\ufffe\uffff]/u.test(text) ? text : sanitiseInput(text);
 }
 
-export function decodeFile(bytes: Uint8Array): DecodedFile {
+/** What reads a charset; `undefined` for a name that means nothing here (https://encoding.spec.whatwg.org/#names-and-labels). */
+function decoderOf(charset: string): TextDecoder | undefined {
+  try {
+    return new TextDecoder(charset);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The text of a file. `charset` is what whoever gives it says of it: often
+ * the setting of a whole web server, and less to be believed than bytes that
+ * read as UTF-8, which others hardly ever do.
+ */
+export function decodeFile(bytes: Uint8Array, charset?: string): DecodedFile {
   const [first, second] = bytes;
   if ((first === 0xff && second === 0xfe) || (first === 0xfe && second === 0xff)) {
     return { text: clean(new TextDecoder(first === 0xff ? 'utf-16le' : 'utf-16be').decode(bytes)), encoding: 'utf-16' };
@@ -65,5 +79,8 @@ export function decodeFile(bytes: Uint8Array): DecodedFile {
       // Not UTF-8, or not yet.
     }
   }
+  const declared = charset === undefined ? undefined : decoderOf(charset);
+  // It is not UTF-8, whoever says so.
+  if (declared !== undefined && declared.encoding !== 'utf-8') return { text: clean(declared.decode(bytes)), encoding: 'declared' };
   return { text: clean(new TextDecoder('windows-1252').decode(bytes)), encoding: 'windows-1252' };
 }

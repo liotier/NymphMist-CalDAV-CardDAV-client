@@ -76,7 +76,14 @@ export interface FeedValidators {
   readonly lastModified?: string | undefined;
 }
 
-export type FetchedFeed = { readonly status: 'unchanged' } | ({ readonly status: 'read'; readonly content: Blob } & FeedValidators);
+export type FetchedFeed =
+  | { readonly status: 'unchanged' }
+  | ({
+      readonly status: 'read';
+      readonly content: Blob;
+      /** What the host says that the content is encoded in. */
+      readonly charset: string | undefined;
+    } & FeedValidators);
 
 /** Longer than the fetcher takes to give up, and to say why. */
 const FETCH_TIMEOUT_MS = 40_000;
@@ -104,7 +111,8 @@ export async function fetchFeed(transport: DavTransport, fetcher: URL, source: U
   if (status === 401) throw new DavError('unauthorized', 'The feed fetcher refuses the user', { url: fetcher.href, method: 'GET', status });
   // Any page answers where there is no fetcher.
   if (status === 200 && contentType !== null && /^text\/calendar\b/iu.test(contentType)) {
-    return { status: 'read', content: new Blob([bytes ?? new Uint8Array()]), etag: headers.get('ETag') ?? undefined, lastModified: headers.get('Last-Modified') ?? undefined };
+    const [, charset] = /;\s*charset\s*=\s*"?([\w.+-]+)/iu.exec(contentType) ?? [];
+    return { status: 'read', content: new Blob([bytes ?? new Uint8Array()]), charset, etag: headers.get('ETag') ?? undefined, lastModified: headers.get('Last-Modified') ?? undefined };
   }
   const { error, status: answered } = readReason(text);
   if (!isFailure(error)) throw new FeedError('fetcher', `The feed fetcher answered ${String(status)}`, { status });
