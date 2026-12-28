@@ -353,18 +353,23 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
         const element = view.shadowRoot?.querySelector(`[data-entry="${id}"]`);
         const words = element?.querySelector('.lines');
         if (element == null || words == null) throw new Error(`No entry until ${id}.`);
-        const text = document.createRange();
-        text.selectNodeContents(words);
-        const entry = element.getBoundingClientRect().bottom;
+        const height = Number.parseFloat(getComputedStyle(words).lineHeight);
         const edge = words.getBoundingClientRect().bottom;
-        const lines = [...new Map([...text.getClientRects()].map(({ top, bottom }) => [Math.round(top), { top, bottom }])).values()];
+        // The lines of the title, of the times and of the place. (Around all three, a range would count their boxes too.)
+        const boxes = [...words.children].flatMap((part) => {
+          const text = document.createRange();
+          text.selectNodeContents(part);
+          return [...text.getClientRects()];
+        });
+        // How many lines the middle of each is above the edge: that of its letters is that of the line, however tall the font.
+        const above = [...new Set(boxes.map(({ top, bottom }) => Math.round((10 * (edge - (top + bottom) / 2)) / height) / 10))];
         return {
           id,
-          whole: lines.filter(({ bottom }) => bottom <= edge + 1).length,
-          hidden: lines.filter(({ top }) => top >= edge - 1).length,
-          lines: lines.length,
+          whole: above.filter((lines) => lines >= 0.4).length,
+          hidden: above.filter((lines) => lines <= -0.4).length,
+          lines: above.length,
           // What is left under the last line is less than a line.
-          left: (entry - edge) / Number.parseFloat(getComputedStyle(words).lineHeight),
+          left: (element.getBoundingClientRect().bottom - edge) / height,
         };
       });
     });
