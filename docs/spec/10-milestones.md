@@ -86,6 +86,7 @@ Each milestone is a vertical slice sized for one implementation session, two at 
 ## M11 - Embedding
 
 - Documented element API and theming tokens (2.4); an example host page; optionally a proof of concept inside a mail client such as Roundcube.
+- The proof of concept waits for someone who runs such a client. The example stands for one in what matters here: a page of another look, which writes messages, and a server that knows the user's password and passes the requests on, as a web mail does.
 
 ## Packaging, before the announcement
 

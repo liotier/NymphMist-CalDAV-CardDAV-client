@@ -10,7 +10,7 @@ import { Directive, directive, type ElementPart, type PartInfo, PartType } from 
  * without `'unsafe-inline'` blocks style attributes). Lit's `styleMap`
  * writes the attribute on first render, so it is not used.
  *
- * Usage: `<span ${cssProperty('--nm-collection-color', color)}></span>`;
+ * Usage: `<span ${cssProperty('--_collection-color', color)}></span>`;
  * an undefined value removes the property.
  */
 class CssPropertyDirective extends Directive {

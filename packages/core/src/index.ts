@@ -372,6 +372,7 @@ export {
   type Reauthentication,
   type SessionListener,
   type SessionOptions,
+  type SignInCredentials,
   type SessionState,
   type SignedIn,
   type SignInOptions,

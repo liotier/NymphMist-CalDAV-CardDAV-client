@@ -248,7 +248,7 @@ export class NmContactView extends LitElement {
       book === undefined
         ? nothing
         : html`<p>
-            <span class="swatch" part="swatch" ${cssProperty('--nm-collection-color', safeColor(book.color))}></span>${t.format(
+            <span class="swatch" part="swatch" ${cssProperty('--_collection-color', safeColor(book.color))}></span>${t.format(
               'contact-view.address-book',
               { name: collectionName(book) },
             )}

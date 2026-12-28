@@ -26,6 +26,7 @@ For each milestone whose criteria need more than CI: the evidence for each crite
 - [M8 - Daily-use polish](acceptance/m8.md): preferences that survive a wiped browser, the accessibility audit, what only users of a screen reader can tell.
 - [M9 - Subscriptions and free/busy](acceptance/m9.md): calendars published elsewhere, the fetcher that reads them, the time of people.
 - [M10 - Attendees](acceptance/m10.md): people invited, told by the server or by the user, their answers and their time.
+- [M11 - Embedding](acceptance/m11.md): the elements in the page of another application, their documentation held against the code.
 
 ## Reviews (`reviews/`)
 

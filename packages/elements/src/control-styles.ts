@@ -21,8 +21,8 @@ export const themeStyles = css`
     --_field: color-mix(in srgb, CanvasText 50%, Canvas);
     /* Of a contrast of 4.5 to 1 at least, on both surfaces. */
     --_muted: color-mix(in srgb, CanvasText 72%, Canvas);
-    --_radius: 0.375rem;
-    --_card-radius: 0.5rem;
+    --_radius: var(--nm-radius, 0.375rem);
+    --_card-radius: calc(var(--_radius) * 4 / 3);
     --_control: 2rem;
     /* Three sizes of text: the title of what is shown, all the rest, and what is secondary. */
     --_title: 1.25rem;
@@ -60,7 +60,7 @@ export const themeStyles = css`
     block-size: 0.75rem;
     border-radius: 50%;
     border: 1px solid color-mix(in srgb, CanvasText 50%, transparent);
-    background: var(--nm-collection-color, transparent);
+    background: var(--_collection-color, transparent);
     forced-color-adjust: none;
   }
   .icon {

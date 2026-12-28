@@ -54,6 +54,8 @@ const SORT_ORDERS: readonly SortOrder[] = ['family', 'given', 'display'];
  * registered under their default names. It is given a height by its host:
  * the list scrolls within it.
  *
+ * @fires nm-open-url - a link of a contact is about to be followed; detail `{ url }`; cancelable
+ * @fires nm-compose-mail - an e-mail address is about to be opened; detail `{ addresses }`; cancelable
  * @csspart toolbar - the search, the group and the display options
  */
 export class NmContacts extends LitElement {

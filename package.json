@@ -17,12 +17,13 @@
   },
   "scripts": {
     "build": "npm run build --workspace apps/web --workspace apps/feed-fetcher",
-    "typecheck": "tsc -p packages/core && tsc -p packages/core/test && tsc -p packages/calendar-views && tsc -p packages/calendar-views/test && tsc -p packages/calendar-views/demo && tsc -p packages/elements && tsc -p packages/elements/test && tsc -p apps/web && tsc -p apps/web/test && tsc -p apps/feed-fetcher && tsc -p apps/feed-fetcher/test && tsc -p test && tsc -p .",
+    "typecheck": "tsc -p packages/core && tsc -p packages/core/test && tsc -p packages/calendar-views && tsc -p packages/calendar-views/test && tsc -p packages/calendar-views/demo && tsc -p packages/elements && tsc -p packages/elements/test && tsc -p examples/mail && tsc -p apps/web && tsc -p apps/web/test && tsc -p apps/feed-fetcher && tsc -p apps/feed-fetcher/test && tsc -p test && tsc -p .",
     "lint": "eslint . && node scripts/check-spdx.mjs",
     "test": "vitest run --project unit",
     "test:integration": "npm run build && vitest run --project integration",
     "test:e2e": "npm run build && vitest run --project e2e --silent=false",
     "demo": "vite packages/calendar-views/demo",
+    "example": "vite build examples/mail && node examples/mail/server.mjs",
     "browsers": "node scripts/install-browsers.mjs",
     "servers:install": "node scripts/install-servers.mjs",
     "licences": "node scripts/check-licences.mjs"

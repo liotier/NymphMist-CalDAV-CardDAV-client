@@ -109,11 +109,11 @@ export interface OpenOptions {
   readonly title?: string;
 }
 
-/** Opens the application, recording violations and errors from the start, in a browser or one of its contexts. */
-export async function openApplication(
+/** Opens a page, recording violations and errors from the start, in a browser or one of its contexts. */
+export async function openPage(
   browser: Pick<Browser, 'newPage'> | Pick<BrowserContext, 'newPage'>,
   url: string,
-  options: OpenOptions = {},
+  prepare?: OpenOptions['prepare'],
 ): Promise<OpenedApplication> {
   const page = await browser.newPage();
   const errors: string[] = [];
@@ -127,14 +127,20 @@ export async function openApplication(
       window.nmViolations?.push({ directive: event.effectiveDirective, blocked: event.blockedURI, sample: event.sample });
     });
   });
-  await options.prepare?.(page);
+  await prepare?.(page);
   await page.goto(url, { waitUntil: 'load' });
-  await page.waitForFunction(
+  return { page, errors };
+}
+
+/** Opens the application, as `openPage` does, and waits for its title. */
+export async function openApplication(...[browser, url, options = {}]: [Parameters<typeof openPage>[0], string, OpenOptions?]): Promise<OpenedApplication> {
+  const opened = await openPage(browser, url, options.prepare);
+  await opened.page.waitForFunction(
     (title) => document.querySelector('nm-shell')?.shadowRoot?.querySelector('h1')?.textContent === title,
     {},
     options.title ?? 'NymphMist',
   );
-  return { page, errors };
+  return opened;
 }
 
 export async function violations(page: Page): Promise<Violation[]> {

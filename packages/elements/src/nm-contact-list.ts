@@ -49,6 +49,7 @@ export interface ContactOpenDetail extends ContactSelectDetail {
  *
  * @fires nm-contact-select - a contact was chosen; detail `{ id }`
  * @fires nm-contact-open - the chosen contact was opened, by Enter or a click; detail `{ id, keyboard }`
+ * @cssprop --nm-contact-row-height - the height of a row, 3.25rem by default
  * @csspart list - the scrolling listbox
  * @csspart swatch - the colour of the address book of a contact
  */
@@ -75,7 +76,7 @@ export class NmContactList extends LitElement {
       border: 1px solid var(--_edge);
       border-radius: var(--_card-radius);
       background: Canvas;
-      --nm-contact-row-height: 3.25rem;
+      --_row-height: var(--nm-contact-row-height, 3.25rem);
     }
     .count {
       margin: 0;
@@ -96,17 +97,17 @@ export class NmContactList extends LitElement {
     }
     .content {
       position: relative;
-      block-size: calc(var(--nm-rows, 0) * var(--nm-contact-row-height));
+      block-size: calc(var(--_rows, 0) * var(--_row-height));
     }
     .row,
     .probe {
-      block-size: var(--nm-contact-row-height);
+      block-size: var(--_row-height);
       box-sizing: border-box;
     }
     .row {
       position: absolute;
       inset-inline: 0;
-      inset-block-start: calc(var(--nm-index, 0) * var(--nm-contact-row-height));
+      inset-block-start: calc(var(--_index, 0) * var(--_row-height));
       display: grid;
       grid-template-columns: auto 1fr;
       grid-template-rows: auto auto;
@@ -292,12 +293,12 @@ export class NmContactList extends LitElement {
         ${listing.rows.length === 0
           ? html`<p class="empty">${t.format(listing.total === 0 ? 'contact-list.none' : 'contact-list.no-match')}</p>`
           : nothing}
-        <div class="content" role="presentation" ${cssProperty('--nm-rows', String(listing.rows.length))}>
+        <div class="content" role="presentation" ${cssProperty('--_rows', String(listing.rows.length))}>
           ${indices.map((index) => {
             const row = listing.rows[index];
             if (row === undefined) return nothing;
             if (row.kind === 'heading') {
-              return html`<div class="row heading" role="presentation" aria-hidden="true" ${cssProperty('--nm-index', String(index))}>
+              return html`<div class="row heading" role="presentation" aria-hidden="true" ${cssProperty('--_index', String(index))}>
                 <span class="name">${row.organization ?? t.format('contact-list.no-company')}</span>
               </div>`;
             }
@@ -313,7 +314,7 @@ export class NmContactList extends LitElement {
               aria-selected=${entry.id === this.selected ? 'true' : 'false'}
               aria-setsize=${String(listing.count)}
               aria-posinset=${String((positions[index] ?? 0) + 1)}
-              ${cssProperty('--nm-index', String(index))}
+              ${cssProperty('--_index', String(index))}
             >
               ${several && book !== undefined
                 ? html`<span
@@ -321,7 +322,7 @@ export class NmContactList extends LitElement {
                     part="swatch"
                     aria-hidden="true"
                     title=${t.format('contact-list.address-book', { name: collectionName(book) })}
-                    ${cssProperty('--nm-collection-color', safeColor(book.color))}
+                    ${cssProperty('--_collection-color', safeColor(book.color))}
                   ></span>`
                 : nothing}
               <span class="name ${row.name === undefined ? 'placeholder' : ''}">${name}</span>

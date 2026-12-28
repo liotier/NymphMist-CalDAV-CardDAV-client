@@ -312,7 +312,7 @@ export class NmEventEditor extends LitElement implements Operating {
         overflow-wrap: anywhere;
       }
       .swatch {
-        background: var(--nm-event-color, transparent);
+        background: var(--_event-color, transparent);
         margin-inline-end: 0.25rem;
       }
     `,
@@ -1054,7 +1054,7 @@ export class NmEventEditor extends LitElement implements Operating {
           (value) => colorText(value, t),
           (color) => { this.#set({ color }); },
         )}
-        ${(COLORS as readonly string[]).includes(draft.color) ? html`<span class="swatch" ${cssProperty('--nm-event-color', draft.color)}></span>` : nothing}
+        ${(COLORS as readonly string[]).includes(draft.color) ? html`<span class="swatch" ${cssProperty('--_event-color', draft.color)}></span>` : nothing}
       </div>
     </details>`;
   }

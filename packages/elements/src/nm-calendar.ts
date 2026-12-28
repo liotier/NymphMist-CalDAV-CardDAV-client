@@ -142,6 +142,7 @@ interface Display {
  * @cssprop --nm-calendar-size - the height of the toolbar and view when narrow; the element's by default
  * @csspart toolbar - the toolbar
  * @csspart view - the calendar view
+ * @csspart editor - the form, beside the view or in its place
  */
 export class NmCalendar extends LitElement implements Operating {
   static override properties = {

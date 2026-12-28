@@ -6,7 +6,7 @@ NymphMist is a client and nothing else. It brings no server, no mail, no notes, 
 
 ## Status
 
-Early implementation. The specification, the architecture decisions and the research behind them are in [`docs/`](docs/README.md); work proceeds milestone by milestone ([`docs/spec/10-milestones.md`](docs/spec/10-milestones.md)). Milestones M0a (tooling, continuous integration, the strict Content Security Policy), M0b (the reference nginx configuration, tested in front of Radicale and Baïkal), M1 (the headless core: lossless iCalendar and vCard model, WebDAV transport, discovery and synchronisation), M2 (sign-in with diagnostics, the IndexedDB cache shared by tabs, refresh, the choice of collections), M3 (contacts, read-only), M4 (contact editing: photos, groups, address books, conflicts) and M5 (calendars, read-only: month, several weeks, week, day and agenda) are done. M6 (event editing), M7 (import and export), M8 (search, reminders, preferences on the server, languages, accessibility), M9 (subscriptions to published calendars, free and busy times) and M10 (people invited to events) are written, and await the owner's tests ([acceptance records](docs/README.md)); the translations await a reading by people who speak the languages ([`docs/translations/`](docs/translations/README.md)).
+Early implementation. The specification, the architecture decisions and the research behind them are in [`docs/`](docs/README.md); work proceeds milestone by milestone ([`docs/spec/10-milestones.md`](docs/spec/10-milestones.md)). Milestones M0a (tooling, continuous integration, the strict Content Security Policy), M0b (the reference nginx configuration, tested in front of Radicale and Baïkal), M1 (the headless core: lossless iCalendar and vCard model, WebDAV transport, discovery and synchronisation), M2 (sign-in with diagnostics, the IndexedDB cache shared by tabs, refresh, the choice of collections), M3 (contacts, read-only), M4 (contact editing: photos, groups, address books, conflicts) and M5 (calendars, read-only: month, several weeks, week, day and agenda) are done. M6 (event editing), M7 (import and export), M8 (search, reminders, preferences on the server, languages, accessibility), M9 (subscriptions to published calendars, free and busy times), M10 (people invited to events) and M11 (the elements documented for other applications, with an example) are written, and await the owner's tests ([acceptance records](docs/README.md)); the translations await a reading by people who speak the languages ([`docs/translations/`](docs/translations/README.md)).
 
 ## Development
 
@@ -24,6 +24,7 @@ Node.js 22.13 or later. The integration and end-to-end tests also need nginx and
 | `npm run test:e2e` | Build the application, serve it through the same stack and test it in every installed browser; `NM_BROWSERS=firefox` narrows the set |
 | `npm run build` | Build the static application into `apps/web/dist`, and the optional feed fetcher into `apps/feed-fetcher/dist` |
 | `npm run demo` | Serve the demonstration page of the calendar views, a library of its own ([`packages/calendar-views`](packages/calendar-views/README.md)) |
+| `npm run example` | Build and serve a mail client in one page that uses the elements ([`examples/mail`](examples/mail/README.md)); `NM_DAV`, `NM_USER` and `NM_PASSWORD` say whose account |
 | `npm run licences` | Check that runtime dependencies carry licences compatible with the AGPL |
 | `npm run dev --workspace apps/web` | Development server (without the security headers, whose policy its injected scripts would break) |
 
@@ -34,7 +35,7 @@ Node.js 22.13 or later. The integration and end-to-end tests also need nginx and
 - **Never lose data.** What NymphMist does not edit, it does not touch. Properties it does not understand survive every edit. Tasks and journal entries stored next to events are never damaged.
 - **No state on the server.** Credentials stay in the browser; authentication and permissions belong to the DAV server. Several users of the same DAV server need nothing more than that server.
 - **Safe with hostile input.** Every byte coming from a server, a shared calendar, an invitation or an imported file is treated as untrusted.
-- **Embeddable.** A headless core (protocol, synchronisation, data model) and standard Web Components, so that other applications - a mail client, for instance - can embed calendar and contact views.
+- **Embeddable.** A headless core (protocol, synchronisation, data model) and standard Web Components, so that other applications - a mail client, for instance - can embed calendar and contact views ([how](packages/elements/README.md)).
 
 ## Planned features
 

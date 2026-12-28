@@ -80,6 +80,17 @@ export default defineConfig(
     },
   },
   {
+    // R-EMB-4: the page belongs to the host.
+    files: ['packages/elements/src/**/*.ts', 'packages/calendar-views/src/**/*.ts'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        ...['location', 'history', 'navigation'].map((name) => ({ name, message: 'R-EMB-4: the address of the page belongs to its host.' })),
+        ...['localStorage', 'sessionStorage', 'indexedDB'].map((name) => ({ name, message: 'R-EMB-5: the session keeps what is to be kept.' })),
+      ],
+    },
+  },
+  {
     // R-ARCH-10: the calendar views are a library of their own. They know Lit
     // and nothing of NymphMist; the package's rootDir forbids the relative
     // imports that would leave it.

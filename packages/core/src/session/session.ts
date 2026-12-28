@@ -98,6 +98,16 @@ export interface CredentialStore {
   clear(): void;
 }
 
+/**
+ * Who signs in. Without a password, the session sends none: the `fetch` of
+ * its host says who the user is (R-EMB-5), and the user name only names the
+ * cache of the account.
+ */
+export interface SignInCredentials {
+  readonly username: string;
+  readonly password?: string;
+}
+
 /** Credentials, and in open mode where they belong. */
 export interface KeptCredentials extends Credentials {
   /** The address of the principal, from which a reload starts again (7.2). */
@@ -110,6 +120,7 @@ export interface SessionOptions {
   readonly base?: string | URL;
   /** Open mode: the servers that the user may name at sign-in; credentials go to that one only. */
   readonly servers?: AllowedServers;
+  /** Sends every request; a host may add its own authentication here (R-EMB-5). */
   readonly fetch: typeof fetch;
   readonly xml: XmlParser;
   readonly credentialStore?: CredentialStore;
@@ -1694,7 +1705,7 @@ export class Session {
    * on failure the state carries the classified error (7.4) and the store
    * is cleared of credentials that the server refused.
    */
-  async signIn(credentials: Credentials, options: SignInOptions = {}): Promise<SessionState> {
+  async signIn(credentials: SignInCredentials, options: SignInOptions = {}): Promise<SessionState> {
     this.#attempt?.abort();
     this.#endAccount();
     const attempt = new AbortController();
@@ -1813,7 +1824,8 @@ export class Session {
     return { base: server.origin, candidates: server.candidates };
   }
 
-  #keepCredentials({ username, password }: Credentials, principal: URL): void {
+  #keepCredentials({ username, password }: SignInCredentials, principal: URL): void {
+    if (password === undefined) return;
     this.#options.credentialStore?.save(this.servers === undefined ? { username, password } : { username, password, server: principal.href });
   }
 
@@ -1882,15 +1894,16 @@ export class Session {
   /**
    * Checks a password typed again after a 401 (R-SIGN-10), without leaving
    * the signed-in state, so that nothing on screen is lost. On success the
-   * credentials are saved and a refresh starts.
+   * credentials are saved and a refresh starts. A host that authenticates by
+   * itself calls it without a password, once it has done so again.
    */
-  async reauthenticate(password: string): Promise<SessionState> {
+  async reauthenticate(password?: string): Promise<SessionState> {
     const account = this.#account;
     const state = this.#state;
     if (account === undefined || state.status !== 'signed-in') {
       return this.#state;
     }
-    const credentials = { username: state.username, password };
+    const credentials: SignInCredentials = { username: state.username, ...(password === undefined ? {} : { password }) };
     const transport = this.#transport(account.transport.base, credentials);
     this.#update(account, (current) => ({ ...current, reauthentication: { status: 'checking' } }));
     try {
@@ -2138,10 +2151,10 @@ export class Session {
     }
   }
 
-  #transport(base: string | URL, credentials: Credentials): DavTransport {
+  #transport(base: string | URL, { username, password }: SignInCredentials): DavTransport {
     return new DavTransport({
       base,
-      credentials,
+      ...(password === undefined ? {} : { credentials: { username, password } }),
       fetch: this.#options.fetch,
       xml: this.#options.xml,
       ...(this.#options.timeoutMs === undefined ? {} : { timeoutMs: this.#options.timeoutMs }),

@@ -7,7 +7,7 @@
 // is seen in what a server that schedules sends (R-PROTO-38), and such a
 // server is asked when people are busy (R-DATA-71).
 
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { afterEach, describe, expect, inject, it } from 'vitest';
 import { askedAgain, emptyDraft, type EventDraft, eventOperations, hrefKey, OPTIONAL, readableAddress, REQUIRED, Session, UNANSWERED } from '../../packages/core/src/index.js';
 import { nodeXmlParser } from '../../packages/core/test/support/node-xml.js';
@@ -31,8 +31,9 @@ describe.each(servers.map((server) => [server.name, server] as const))('attendee
     outbox === undefined
       ? []
       : readdirSync(outbox)
-          .sort()
-          .map((file) => readFileSync(`${outbox}/${file}`, 'utf8').replaceAll(/\r?\n[ \t]/gu, ''))
+          .map((file) => ({ path: `${outbox}/${file}`, sent: statSync(`${outbox}/${file}`, { bigint: true }).mtimeNs }))
+          .sort((a, b) => Number(a.sent - b.sent))
+          .map(({ path }) => readFileSync(path, 'utf8').replaceAll(/\r?\n[ \t]/gu, ''))
           .filter((message) => message.includes(uid) && message.includes(`To: `) && new RegExp(`^To:.*${address}`, 'mu').test(message))
           .flatMap((message) => /^METHOD:(\w+)/mu.exec(message)?.[1] ?? []);
 

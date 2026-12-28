@@ -380,7 +380,7 @@ export class NmCollectionList extends LitElement {
   /** A collection by its colour and its name, with the choice of showing it if it can be shown. */
   #entry(state: SignedIn, collection: CollectionInfo) {
     const name = html`
-      <span part="swatch" class="swatch" ${cssProperty('--nm-collection-color', safeColor(collection.color))}></span>
+      <span part="swatch" class="swatch" ${cssProperty('--_collection-color', safeColor(collection.color))}></span>
       <span class="name">${collectionName(collection)}</span>
     `;
     if (!isSelectable(collection)) return name;

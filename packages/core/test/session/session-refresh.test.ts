@@ -321,6 +321,34 @@ describe('Re-authentication (R-SIGN-10)', () => {
     expect(signedIn(s.state).revision).toBe(2);
   });
 
+  it('leaves the authentication to a host whose fetch does it, and asks that host again after a 401 (R-EMB-5)', async () => {
+    const server = world();
+    const credentials = credentialStore();
+    let known = server.state.password;
+    const sent = new Set<string | null>();
+    const { session: s } = session(
+      (input, init) => {
+        const headers = new Headers(init?.headers);
+        sent.add(headers.get('Authorization'));
+        headers.set('Authorization', basicAuthorization(ALICE(known)));
+        return server.fetch(input, { ...init, headers });
+      },
+      { credentials },
+    );
+    expect((await s.signIn({ username: 'alice' })).status).toBe('signed-in');
+    await s.refresh();
+    server.state.password = 'changed elsewhere';
+    await s.refresh();
+    expect(signedIn(s.state).reauthentication).toEqual({ status: 'needed' });
+    known = 'changed elsewhere';
+    expect(signedIn(await s.reauthenticate()).reauthentication).toBeUndefined();
+    await s.refresh();
+    expect(signedIn(s.state).sync.error).toBeUndefined();
+    // The session had nothing to send, nor to keep.
+    expect([...sent]).toEqual([null]);
+    expect(credentials.value).toBeUndefined();
+  });
+
   it('shows the checking state while the password is verified', async () => {
     const server = world();
     const { session: s, states } = session(server.fetch);

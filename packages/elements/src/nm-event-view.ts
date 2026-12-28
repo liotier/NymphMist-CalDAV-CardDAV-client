@@ -245,7 +245,7 @@ export class NmEventView extends LitElement {
         ${calendar === undefined
           ? nothing
           : this.#row(t, 'event-view.calendar', [
-              html`<span class="swatch" part="swatch" ${cssProperty('--nm-collection-color', safeColor(calendar.color))}></span>${collectionName(calendar)}
+              html`<span class="swatch" part="swatch" ${cssProperty('--_collection-color', safeColor(calendar.color))}></span>${collectionName(calendar)}
                 ${calendar.readOnly ? html`<span class="badge">${t.format(calendar.busyOnly ? 'collections.busy-only' : 'collections.read-only')}</span>` : nothing}`,
             ])}
       </dl>

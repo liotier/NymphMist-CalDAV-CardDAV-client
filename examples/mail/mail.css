@@ -1,0 +1,94 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* SPDX-FileCopyrightText: 2026 NymphMist contributors */
+
+/* The look of the host. Its colours and its corners reach the elements through the documented properties, its font by inheritance, and its rules for buttons not at all. */
+:root {
+  color-scheme: light dark;
+  font-family: Georgia, 'Times New Roman', serif;
+  --nm-accent-color: light-dark(#7a2e8e, #dcb3ea);
+  --nm-on-accent-color: light-dark(#fff, #3a0a47);
+  --nm-radius: 0;
+}
+
+body {
+  margin: 0;
+  background: Canvas;
+  color: CanvasText;
+  block-size: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+header {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 0.5rem 1rem;
+  border-block-end: 3px double currentColor;
+}
+
+h1,
+h2 {
+  margin: 0;
+  font-weight: normal;
+}
+
+main {
+  display: grid;
+  grid-template: minmax(0, 1fr) / 20rem 20rem minmax(0, 1fr);
+  gap: 1.5rem;
+  padding: 1rem;
+}
+
+form,
+section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-block-size: 0;
+}
+
+label {
+  display: grid;
+  gap: 0.25rem;
+}
+
+input,
+textarea {
+  font: inherit;
+  padding: 0.25rem;
+}
+
+button {
+  align-self: start;
+  font: inherit;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  padding: 0.5rem 1.5rem;
+}
+
+nm-contact-list {
+  block-size: 16rem;
+  flex: none;
+}
+
+nm-contact-view {
+  overflow: auto;
+}
+
+nm-calendar {
+  flex: 1;
+  min-block-size: 0;
+}
+
+@media (width < 70rem) {
+  body {
+    block-size: auto;
+  }
+  main {
+    grid-template: none / minmax(0, 1fr);
+  }
+  nm-calendar {
+    block-size: 45rem;
+  }
+}
