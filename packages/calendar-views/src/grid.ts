@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { css, html, nothing, type TemplateResult } from 'lit';
+import { css, html, nothing, type PropertyDeclarations, type TemplateResult } from 'lit';
 import type { Segment } from './layout.js';
 import type { CalendarEntry, CalendarPlacement } from './model.js';
 import { Mover, type MoverHost, type ScrollArea } from './mover.js';
@@ -15,6 +15,7 @@ export interface CalendarMoveDetail extends CalendarPlacement {
 }
 
 export const ENTRY_MOVE = 'calendar-entry-move';
+export const ENTRY_CREATE = 'calendar-entry-create';
 
 export const GRID_STYLES = css`
   /* The ends that can be dragged. Of a short entry, they leave the middle half. */
@@ -35,8 +36,9 @@ export const GRID_STYLES = css`
       inline-size: min(1rem, 25%);
     }
   }
-  .movable {
-    /* A finger that rests on an entry takes it, and selects nothing. */
+  /* A finger that rests on an entry, or on free time, takes it and selects nothing. */
+  .movable,
+  .grid.creatable {
     user-select: none;
   }
   .grid.dragging,
@@ -76,15 +78,24 @@ export interface Grips {
 }
 
 /**
- * A view with a grid, in which the user moves entries and their ends. It
- * shows where an entry would go, over the others, and leaves the entry in
- * its place until the host gives it another.
+ * A view with a grid, in which the user moves entries and their ends, and
+ * draws new ones. It shows where an entry would go, over the others, and
+ * leaves the entry in its place until the host gives it another.
  */
 export abstract class CalendarGrid extends CalendarView implements MoverHost {
+  static override properties: PropertyDeclarations = {
+    ...CalendarView.properties,
+    creatable: { type: Boolean },
+  };
+
+  /** The user may draw new entries on free time. */
+  declare creatable: boolean;
+
   protected readonly mover: Mover;
 
   protected constructor(every: 'minute' | 'day') {
     super(every);
+    this.creatable = false;
     this.mover = new Mover(this);
   }
 
@@ -105,6 +116,11 @@ export abstract class CalendarGrid extends CalendarView implements MoverHost {
     this.send(ENTRY_MOVE, { id, start, end, allDay });
   }
 
+  /** @internal For the mover. */
+  drawEnded({ start, end, allDay }: CalendarPlacement): void {
+    this.send(ENTRY_CREATE, { start, end, allDay });
+  }
+
   /** @internal For the preview. */
   override describe(entry: CalendarEntry, keyboard = false): readonly string[] {
     return [...super.describe(entry), ...(keyboard && entry.movable === true ? [this.text.moveKeys] : [])];
@@ -113,16 +129,18 @@ export abstract class CalendarGrid extends CalendarView implements MoverHost {
   /** The entry on its way as it would be, for the view to draw over the others. */
   protected get ghost(): CalendarEntry | undefined {
     const moving = this.mover.moving;
-    return moving === undefined ? undefined : { ...moving.entry, ...moving.to };
+    return moving === undefined ? undefined : { ...(moving.entry ?? { id: '', title: this.text.newEntry }), ...moving.to };
   }
 
   protected get gridClass(): string {
-    return this.mover.moving?.by === 'pointer' ? 'grid dragging' : 'grid';
+    const { moving } = this.mover;
+    const dragging = moving?.by === 'pointer' && moving.entry !== undefined;
+    return `grid${this.creatable ? ' creatable' : ''}${dragging ? ' dragging' : ''}`;
   }
 
   /** The classes of the button of an entry, for what moving it takes. */
   protected moveClasses(entry: CalendarEntry): readonly string[] {
-    return [entry.movable === true ? 'movable' : '', this.mover.moving?.entry.id === entry.id ? 'moving' : ''];
+    return [entry.movable === true ? 'movable' : '', this.mover.moving?.entry?.id === entry.id ? 'moving' : ''];
   }
 
   /** The ends that can be dragged. They are for the pointer alone: the keyboard has Alt, Shift and the arrow keys. */

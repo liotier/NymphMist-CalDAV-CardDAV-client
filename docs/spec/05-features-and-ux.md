@@ -34,6 +34,7 @@ Priorities: **Must**, **Should**, **Could**, **Won't (now)**. "IC" marks feature
 | Attendees from the address book; server scheduling | Could | M10 | G11 |
 | Printing (R-UX-31) | Could | M12 | IC |
 | Undo of the last change (R-UX-8) | Could | M12 | |
+| Drawing a new event on free time | Could | M12 | |
 
 Calendar details (M5):
 
@@ -66,6 +67,8 @@ Event editor details (M6b):
 - **Inviting** (M10, R-DATA-29). One field takes a name or a group of the contacts, whose addresses it proposes as one types, or an e-mail address; the arrows go through what it proposes, and Enter takes the only one, or the address typed. Each person is a line with their name and address, whether they are needed, their answer, and a button to remove them. What is typed and not added yet is added when the event is saved, or refused at the field when it names nobody. Where the server does not say the user's address, it is asked for in the same place, once, when the first person is chosen; the preferences show it. Below, the form says who invites, and whether the server tells those people or the user has to (R-PROTO-38).
 - **What cannot be** - an end before the start, a repetition that ends before it, an incomplete date - is said at the field, which gets the focus; nothing is written.
 - **Conflicts** (5.5) are compared field by field, the time and its zones being one field, the repetition another. An occurrence deleted meanwhile, or that a new repetition no longer gives, can be kept as an event of its own. When the end of the former series could not be confirmed after a change of "this and the following", the form stays, says so, and saves the rest again without creating the new series twice (R-PROTO-39).
+
+Drawing a new event (M12). In the views that have a grid, a drag over free time opens the editor with that time, to the nearest 15 minutes, in the zone of the display; a drag over the whole days, or over those of a month, opens it with these days. Two clicks give an hour, from the half hour that holds them; in a month, where a day says nothing of the hours, they give the day and the usual ones, as "New event" does. With a finger, the hour appears once it has rested for half a second, and follows it from there, so that a swipe still scrolls. Escape gives up; nothing is written before the editor saves. One click still only chooses a day. The gestures are shorter ways to what "New event" and the fields of the editor do without dragging and from the keyboard ([WCAG 2.5.7](https://www.w3.org/TR/WCAG22/#dragging-movements), R-UX-10).
 
 Moving and resizing in the views (M6c):
 

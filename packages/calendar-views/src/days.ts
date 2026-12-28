@@ -11,7 +11,7 @@ import type { Place, Step } from './placement.js';
 import { Preview } from './preview.js';
 import { PrintController } from './print.js';
 import { percent, type Properties, properties } from './properties.js';
-import { CalendarView, ENTRY_STYLES, FRAME_STYLES } from './view.js';
+import { ENTRY_STYLES, FRAME_STYLES } from './view.js';
 
 const MINUTES = 1440;
 /** The least length of a block, so that its title can be read. */
@@ -47,9 +47,10 @@ export interface BusinessHours {
  * @fires calendar-day-open - the user asks for a day alone; detail `{ day }`
  * @fires calendar-entry-open - the user opened an entry; detail `{ id }`
  * @fires calendar-entry-move - the user moved an entry, or one of its ends; detail `{ id, start, end, allDay }`
+ * @fires calendar-entry-create - the user drew a new entry on free time; detail `{ start, end, allDay }`
  * @csspart entry - an entry
  * @csspart preview - the preview of an entry
- * @csspart ghost - an entry where it would go
+ * @csspart ghost - an entry where it would go, or a new one as it is drawn
  * @csspart moving - what the keyboard does to an entry
  * @cssprop --calendar-hour - the height of an hour
  * @cssprop --calendar-lane - the height of an entry of whole days
@@ -57,7 +58,7 @@ export interface BusinessHours {
  */
 export class CalendarDays extends CalendarGrid {
   static override properties: PropertyDeclarations = {
-    ...CalendarView.properties,
+    ...CalendarGrid.properties,
     from: { attribute: false, hasChanged: dateChanged },
     days: { type: Number },
     weekend: { attribute: false },

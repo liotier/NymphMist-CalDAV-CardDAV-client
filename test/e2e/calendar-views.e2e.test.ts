@@ -398,64 +398,64 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
     await page.close();
   });
 
-  describe('moving entries', () => {
-    interface Spot {
-      readonly x: number;
-      readonly y: number;
-    }
-    /** A point of an element of the view, given as fractions of its size, once it holds from one frame to the next: the days scroll to the working hours after they are first laid out. */
-    const spot = async (page: Page, selector: string, x = 0.5, y = 0.5): Promise<Spot> => {
-      const found = await page.evaluate(
-        async (s, fx, fy) => {
-          const read = () => {
-            const box = document.querySelector('.view')?.shadowRoot?.querySelector(s)?.getBoundingClientRect();
-            return box === undefined ? null : { x: box.left + box.width * fx, y: box.top + box.height * fy };
-          };
-          let before: ReturnType<typeof read> = null;
-          for (let frame = 0; frame < 30; frame += 1) {
-            await new Promise(requestAnimationFrame);
-            const now = read();
-            if (now !== null && now.x === before?.x && now.y === before.y) return now;
-            before = now;
-          }
-          return before;
-        },
-        selector,
-        x,
-        y,
-      );
-      if (found === null) throw new Error(`Nothing matches ${selector}.`);
-      return found;
-    };
-    /** A time of a day of the time grid. */
-    const at = (page: Page, day: string, hour: number) => spot(page, `.hours [data-cell="${day}"]`, 0.5, hour / 24);
-    const drag = async (page: Page, from: Spot, to: Spot, during?: () => Promise<void>) => {
-      await page.mouse.move(from.x, from.y);
-      await page.mouse.down();
-      await page.mouse.move(to.x, to.y, { steps: 5 });
-      await page.evaluate(() => new Promise(requestAnimationFrame));
-      await during?.();
-      await page.mouse.up();
-    };
-    const said = (page: Page) =>
-      page.evaluate(() => ({
-        moved: document.querySelector('output.moved')?.textContent,
-        opened: document.querySelector('output.opened')?.textContent,
-      }));
-    const state = (page: Page) =>
-      page.evaluate(() => {
-        const root = document.querySelector('.view')?.shadowRoot;
-        return {
-          ghosts: [...(root?.querySelectorAll('.ghost') ?? [])].map((ghost) => ghost.textContent.trim().replaceAll(/\s+/gu, ' ')),
-          leaving: [...(root?.querySelectorAll<HTMLElement>('.entry.moving') ?? [])].map((entry) => entry.dataset['entry']),
-          live: root?.querySelector('.news')?.textContent,
+  interface Spot {
+    readonly x: number;
+    readonly y: number;
+  }
+  /** A point of an element of the view, given as fractions of its size, once it holds from one frame to the next: the days scroll to the working hours after they are first laid out. */
+  const spot = async (page: Page, selector: string, x = 0.5, y = 0.5): Promise<Spot> => {
+    const found = await page.evaluate(
+      async (s, fx, fy) => {
+        const read = () => {
+          const box = document.querySelector('.view')?.shadowRoot?.querySelector(s)?.getBoundingClientRect();
+          return box === undefined ? null : { x: box.left + box.width * fx, y: box.top + box.height * fy };
         };
-      });
-    const focusOn = (page: Page, id: string) =>
-      page.evaluate((entry) => {
-        document.querySelector('.view')?.shadowRoot?.querySelector<HTMLElement>(`[data-entry="${entry}"]`)?.focus();
-      }, id);
+        let before: ReturnType<typeof read> = null;
+        for (let frame = 0; frame < 30; frame += 1) {
+          await new Promise(requestAnimationFrame);
+          const now = read();
+          if (now !== null && now.x === before?.x && now.y === before.y) return now;
+          before = now;
+        }
+        return before;
+      },
+      selector,
+      x,
+      y,
+    );
+    if (found === null) throw new Error(`Nothing matches ${selector}.`);
+    return found;
+  };
+  /** A time of a day of the time grid. */
+  const at = (page: Page, day: string, hour: number) => spot(page, `.hours [data-cell="${day}"]`, 0.5, hour / 24);
+  const drag = async (page: Page, from: Spot, to: Spot, during?: () => Promise<void>) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 5 });
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    await during?.();
+    await page.mouse.up();
+  };
+  const said = (page: Page) =>
+    page.evaluate(() => ({
+      moved: document.querySelector('output.moved')?.textContent,
+      opened: document.querySelector('output.opened')?.textContent,
+    }));
+  const state = (page: Page) =>
+    page.evaluate(() => {
+      const root = document.querySelector('.view')?.shadowRoot;
+      return {
+        ghosts: [...(root?.querySelectorAll('.ghost') ?? [])].map((ghost) => ghost.textContent.trim().replaceAll(/\s+/gu, ' ')),
+        leaving: [...(root?.querySelectorAll<HTMLElement>('.entry.moving') ?? [])].map((entry) => entry.dataset['entry']),
+        live: root?.querySelector('.news')?.textContent,
+      };
+    });
+  const focusOn = (page: Page, id: string) =>
+    page.evaluate((entry) => {
+      document.querySelector('.view')?.shadowRoot?.querySelector<HTMLElement>(`[data-entry="${entry}"]`)?.focus();
+    }, id);
 
+  describe('moving entries', () => {
     it('drags an entry to another day and time, and shows where it goes', async () => {
       const page = await open('view=week&day=2027-03-04');
       const from = await at(page, '2027-03-04', 12.5);
@@ -647,6 +647,98 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
       await page.touchscreen.touchMove(left.x, again.y + (to.y - from.y));
       await page.touchscreen.touchEnd();
       await expect.poll(() => said(page)).toEqual({ moved: 'lunch 2027-03-04T14:00/2027-03-04T15:30', opened: '' });
+      await page.close();
+    });
+  });
+
+  describe('drawing new entries', () => {
+    it('draws among the hours, in either direction, and shows the time', async () => {
+      const page = await open('view=week&day=2027-03-04');
+      await drag(page, await at(page, '2027-03-03', 10.02), await at(page, '2027-03-03', 11.55), async () => {
+        expect(await state(page)).toMatchObject({ ghosts: ['New event 10:00–11:30'], leaving: [] });
+      });
+      expect(await said(page)).toEqual({ moved: 'new-1 2027-03-03T10:00/2027-03-03T11:30', opened: '' });
+      // The click that ends the gesture chooses no day.
+      expect(await page.evaluate(() => document.querySelector('.view')?.shadowRoot?.querySelector<HTMLElement>('.hours [aria-selected="true"]')?.dataset['cell'])).toBe('2027-03-04');
+      await drag(page, await at(page, '2027-03-03', 16), await at(page, '2027-03-03', 14.98));
+      expect((await said(page)).moved).toBe('new-1 2027-03-03T10:00/2027-03-03T11:30, new-2 2027-03-03T15:00/2027-03-03T16:00');
+      await page.close();
+    });
+
+    it('draws whole days above the hours, and in a month', async () => {
+      const page = await open('view=week&day=2027-03-10');
+      await drag(page, await spot(page, '.long [data-cell="2027-03-13"]', 0.5, 0.9), await spot(page, '.long [data-cell="2027-03-14"]', 0.5, 0.9), async () => {
+        expect((await state(page)).ghosts).toEqual(['New event']);
+      });
+      expect((await said(page)).moved).toBe('new-1 2027-03-13T00:00/2027-03-15T00:00 whole days');
+      await page.close();
+      const month = await open('view=month&day=2027-03-04');
+      // Over the end of a week.
+      await drag(month, await spot(month, '[data-cell="2027-03-27"]', 0.5, 0.9), await spot(month, '[data-cell="2027-03-30"]', 0.5, 0.9), async () => {
+        expect((await state(month)).ghosts).toEqual(['New event', 'New event']);
+      });
+      expect((await said(month)).moved).toBe('new-1 2027-03-27T00:00/2027-03-31T00:00 whole days');
+      await month.close();
+    });
+
+    it('makes an hour of two clicks, and nothing of one', async () => {
+      const page = await open('view=week&day=2027-03-04');
+      const free = await at(page, '2027-03-03', 10.7);
+      await page.mouse.click(free.x, free.y);
+      expect((await focus(page)).day).toBe('2027-03-03');
+      expect((await said(page)).moved).toBe('');
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      await page.mouse.click(free.x, free.y, { count: 2 });
+      expect((await said(page)).moved).toBe('new-1 2027-03-03T10:30/2027-03-03T11:30');
+      await page.close();
+    });
+
+    it('takes the day that was aimed at, though the first of two clicks changes the month', async () => {
+      const page = await open('view=month&day=2027-03-04');
+      const april = await spot(page, '[data-cell="2027-04-01"]', 0.5, 0.9);
+      await page.mouse.click(april.x, april.y, { count: 2 });
+      expect(await said(page)).toEqual({ moved: 'new-1 2027-04-01T00:00/2027-04-02T00:00 whole days', opened: '' });
+      await page.close();
+    });
+
+    it('gives up with Escape, and draws nothing where the host takes no new entry', async () => {
+      const page = await open('view=week&day=2027-03-04');
+      await drag(page, await at(page, '2027-03-03', 10), await at(page, '2027-03-03', 12), async () => {
+        await page.keyboard.press('Escape');
+        expect((await state(page)).ghosts).toEqual([]);
+      });
+      expect(await said(page)).toEqual({ moved: '', opened: '' });
+      await page.close();
+      const fixed = await open('view=week&day=2027-03-04&create=no');
+      const free = await at(fixed, '2027-03-03', 10);
+      await drag(fixed, free, await at(fixed, '2027-03-03', 12), async () => {
+        expect((await state(fixed)).ghosts).toEqual([]);
+      });
+      await fixed.mouse.click(free.x, free.y, { count: 2 });
+      expect(await said(fixed)).toEqual({ moved: '', opened: '' });
+      expect((await focus(fixed)).day).toBe('2027-03-03');
+      await fixed.close();
+    });
+
+    it('gives an hour to a finger that rests, more of it to one that goes on, and scrolls under one that moves', async () => {
+      const page = await open('view=day&day=2027-03-03');
+      const from = await at(page, '2027-03-03', 11.6);
+      await page.touchscreen.touchStart(from.x, from.y);
+      await page.touchscreen.touchMove(from.x, from.y + 30);
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect((await state(page)).ghosts).toEqual([]);
+      await page.touchscreen.touchEnd();
+      const again = await at(page, '2027-03-03', 11.6);
+      const to = await at(page, '2027-03-03', 13);
+      await page.touchscreen.touchStart(again.x, again.y);
+      await expect.poll(async () => (await state(page)).ghosts).toEqual(['New event 11:30–12:30']);
+      // A finger that hardly slips still rests.
+      await page.touchscreen.touchMove(again.x, again.y + 3);
+      expect((await state(page)).ghosts).toEqual(['New event 11:30–12:30']);
+      await page.touchscreen.touchMove(again.x, to.y);
+      await expect.poll(async () => (await state(page)).ghosts).toEqual(['New event 11:30–13:00']);
+      await page.touchscreen.touchEnd();
+      await expect.poll(() => said(page)).toEqual({ moved: 'new-1 2027-03-03T11:30/2027-03-03T13:00', opened: '' });
       await page.close();
     });
   });

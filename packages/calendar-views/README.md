@@ -42,6 +42,8 @@ document.body.append(view);
 
 **The host decides where entries go.** A view never changes its entries either: when the user has moved one, it dispatches `calendar-entry-move` with the new time, and shows the entry where the host then says it is. A host that takes a moment to save gives the entry at its new time at once, and at the former one if it fails.
 
+**The host makes new entries.** With `creatable`, the user draws one on free time: by dragging over it, or with two clicks for an hour, or for a day where the view has no hours; a finger rests for half a second first, so that a swipe still scrolls. The view then dispatches `calendar-entry-create` with the time, and forgets it: the host opens a form, or adds an entry at once. These are gestures of the pointer alone, so a host also offers a button that makes a new entry on the chosen day.
+
 **The host decides which days are shown.** A view never changes its range: when the user moves to another day, it dispatches `calendar-day-change`, and the host gives it the day and the range that holds it. `monthRange`, `weeksRange`, `weekRange` and `daysRange` compute the usual ones. A complete host is in [`demo/main.ts`](demo/main.ts), served by `npm run demo` at the root of the repository.
 
 Give each view a height: its content scrolls within.
@@ -66,8 +68,8 @@ Give each view a height: its content scrolls within.
 
 | Element | Properties, besides the common ones | Events |
 |---|---|---|
-| `calendar-weeks` | `from`, `weeks`, `month` (sets back the days of other months), `weekend` | day change, day open, entry open, entry move |
-| `calendar-days` | `from`, `days`, `weekend`, `businessHours` (`{ from, to }`, in hours) | day change, day open, entry open, entry move |
+| `calendar-weeks` | `from`, `weeks`, `month` (sets back the days of other months), `weekend`, `creatable` | day change, day open, entry open, entry move, entry create |
+| `calendar-days` | `from`, `days`, `weekend`, `businessHours` (`{ from, to }`, in hours), `creatable` | day change, day open, entry open, entry move, entry create |
 | `calendar-agenda` | `from`, `days` | entry open |
 | `calendar-results` | `sections` (`{ heading, entries }`, in the order to show), in place of `entries` | entry open |
 | `calendar-picker` | `range` (days to mark), `firstDay` | day change |
@@ -80,6 +82,7 @@ Common properties: `entries`, `day` (the chosen day), `locale`, `hourCycle` (`'h
 | `calendar-day-open` | `{ day }`: the user asks for a day alone |
 | `calendar-entry-open` | `{ id }` |
 | `calendar-entry-move` | `{ id, start, end, allDay }`: the user left a movable entry there, by steps of 15 minutes; an entry dropped among the whole days becomes one |
+| `calendar-entry-create` | `{ start, end, allDay }`: the user drew a new entry there, to the nearest 15 minutes; whole days where the view has no hours |
 
 Events bubble and cross shadow roots.
 
@@ -96,7 +99,7 @@ The views have one method, `focusEntry(id)`: it gives the focus to the button of
 
 The frame of a view follows the `border-radius` of its element, so that it can be a card of its host.
 
-Parts: `entry`, `preview`, `ghost` (an entry on its way), `moving` (its new time, when moved by the keyboard).
+Parts: `entry`, `preview`, `ghost` (an entry on its way, or a new one as it is drawn), `moving` (its new time, when moved by the keyboard).
 
 ## Rules for contributors
 

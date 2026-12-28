@@ -10,7 +10,7 @@ import type { Weekday } from './model.js';
 import type { ScrollArea } from './mover.js';
 import type { Place, Step } from './placement.js';
 import { properties } from './properties.js';
-import { CalendarView, ENTRY_STYLES, FRAME_STYLES } from './view.js';
+import { ENTRY_STYLES, FRAME_STYLES } from './view.js';
 import { Preview } from './preview.js';
 import { PrintController } from './print.js';
 
@@ -31,16 +31,17 @@ import { PrintController } from './print.js';
  * @fires calendar-day-open - the user asks for a day alone; detail `{ day }`
  * @fires calendar-entry-open - the user opened an entry; detail `{ id }`
  * @fires calendar-entry-move - the user moved an entry, or one of its ends; detail `{ id, start, end, allDay }`
+ * @fires calendar-entry-create - the user drew a new entry on free time; detail `{ start, end, allDay }`
  * @csspart entry - an entry
  * @csspart preview - the preview of an entry
- * @csspart ghost - an entry where it would go
+ * @csspart ghost - an entry where it would go, or a new one as it is drawn
  * @csspart moving - what the keyboard does to an entry
  * @cssprop --calendar-lane - the height of an entry
  * @cssprop --calendar-accent - the colour of the present day, and of entries without one
  */
 export class CalendarWeeks extends CalendarGrid {
   static override properties: PropertyDeclarations = {
-    ...CalendarView.properties,
+    ...CalendarGrid.properties,
     from: { attribute: false, hasChanged: dateChanged },
     weeks: { type: Number },
     month: { attribute: false, hasChanged: dateChanged },

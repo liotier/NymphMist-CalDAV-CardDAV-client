@@ -14,6 +14,7 @@ import {
   type CalendarEntry,
   type CalendarEntryDetail,
   type CalendarMoveDetail,
+  type CalendarPlacement,
   type CalendarRange,
   type CalendarSection,
   daysRange,
@@ -55,6 +56,7 @@ let entries: readonly CalendarEntry[] = [
 let view: View = VIEWS.find((name) => name === parameters.get('view')) ?? 'month';
 let day = Temporal.PlainDate.from(parameters.get('day') ?? '2027-03-04');
 let range = rangeOf(undefined);
+const creatable = parameters.get('create') !== 'no';
 const opened: string[] = [];
 const moved: string[] = [];
 
@@ -101,6 +103,15 @@ const entryMoved = (event: CustomEvent<CalendarMoveDetail>) => {
   draw();
 };
 
+/** Here too, the host decides: this one takes the new entry as the user drew it. */
+const entryDrawn = (event: CustomEvent<CalendarPlacement>) => {
+  const { start, end, allDay } = event.detail;
+  const id = `new-${String(entries.filter((entry) => entry.id.startsWith('new-')).length + 1)}`;
+  entries = [...entries, { id, title: 'New event', start, end, allDay, movable: true }];
+  moved.push(`${id} ${start.toString({ smallestUnit: 'minute' })}/${end.toString({ smallestUnit: 'minute' })}${allDay ? ' whole days' : ''}`);
+  draw();
+};
+
 function current() {
   const days = epochDay(range.to) - epochDay(range.from);
   switch (view) {
@@ -115,10 +126,12 @@ function current() {
         .month=${view === 'month' ? day : undefined}
         .weekend=${weekend}
         locale=${locale}
+        ?creatable=${creatable}
         @calendar-day-change=${dayChanged}
         @calendar-day-open=${dayOpened}
         @calendar-entry-open=${entryOpened}
         @calendar-entry-move=${entryMoved}
+        @calendar-entry-create=${entryDrawn}
       ></calendar-weeks>`;
     case 'week':
     case 'day':
@@ -130,10 +143,12 @@ function current() {
         .days=${days}
         .weekend=${weekend}
         locale=${locale}
+        ?creatable=${creatable}
         @calendar-day-change=${dayChanged}
         @calendar-day-open=${dayOpened}
         @calendar-entry-open=${entryOpened}
         @calendar-entry-move=${entryMoved}
+        @calendar-entry-create=${entryDrawn}
       ></calendar-days>`;
     case 'agenda':
       return html`<calendar-agenda class="view" .entries=${entries} .from=${range.from} .days=${days} locale=${locale} @calendar-entry-open=${entryOpened}></calendar-agenda>`;

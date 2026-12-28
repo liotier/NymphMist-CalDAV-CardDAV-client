@@ -12,6 +12,8 @@ export interface CalendarText {
   /** The name of the date picker. */
   readonly picker: string;
   readonly untitled: string;
+  /** Names an entry that the user draws, until the host has made it. */
+  readonly newEntry: string;
   /** Names the row of entries that take whole days. */
   readonly allDay: string;
   /** Names the row of the time grid. */
@@ -40,6 +42,7 @@ export const ENGLISH: CalendarText = Object.freeze({
   calendar: 'Calendar',
   picker: 'Choose a date',
   untitled: 'No title',
+  newEntry: 'New event',
   allDay: 'All day',
   timed: 'By time',
   time: 'Time',

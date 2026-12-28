@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { epochDay } from '../src/dates.js';
 import type { CalendarPlacement } from '../src/model.js';
-import { dragged, type Grip, type Place, samePlacement, type Step, stepped } from '../src/placement.js';
+import { dragged, drawn, type Grip, type Place, pointed, samePlacement, type Step, stepped } from '../src/placement.js';
 
 /** "2027-03-01/2027-03-03" for whole days, "2027-03-01T09:00/2027-03-01T10:00" for times. */
 function at(when: string): CalendarPlacement {
@@ -65,6 +65,34 @@ describe('an entry dragged (R-UX-10)', () => {
     ['2027-03-01/2027-03-02', 'end', '2027-03-01'],
   ])('stays as it is where it was: %s by %s', (entry, grip, from) => {
     expect(samePlacement(dragged(at(entry), grip, place(from), place(from)), at(entry))).toBe(true);
+  });
+});
+
+describe('a new entry drawn on free time', () => {
+  it.each<[string, string, string, string]>([
+    ['by quarters of an hour, the nearest to the pointer', '2027-03-01T09:56', '2027-03-01T11:34', '2027-03-01T10:00/2027-03-01T11:30'],
+    ['upwards', '2027-03-01T11:34', '2027-03-01T09:56', '2027-03-01T10:00/2027-03-01T11:30'],
+    ['for a quarter of an hour at least', '2027-03-01T10:02', '2027-03-01T10:04', '2027-03-01T10:00/2027-03-01T10:15'],
+    ['to the end of a day', '2027-03-01T22:00', '2027-03-01T24:00', '2027-03-01T22:00/2027-03-02T00:00'],
+    ['at the end of a day, not on the next one', '2027-03-01T23:55', '2027-03-01T23:59', '2027-03-01T23:45/2027-03-02T00:00'],
+    ['at the start of a day, not on the one before', '2027-03-01T00:04', '2027-03-01T00:00', '2027-03-01T00:00/2027-03-01T00:15'],
+    ['over a night', '2027-03-01T22:00', '2027-03-02T07:00', '2027-03-01T22:00/2027-03-02T07:00'],
+    ['over a night, from its end', '2027-03-02T07:00', '2027-03-01T22:00', '2027-03-01T22:00/2027-03-02T07:00'],
+    ['over days', '2027-03-01', '2027-03-03', '2027-03-01/2027-03-04'],
+    ['over days, backwards', '2027-03-03', '2027-03-01', '2027-03-01/2027-03-04'],
+    ['on one day', '2027-03-01', '2027-03-01', '2027-03-01/2027-03-02'],
+    ['from the hours to the whole days', '2027-03-01T10:00', '2027-03-02', '2027-03-01/2027-03-03'],
+    ['from the whole days, a little too low', '2027-03-01', '2027-03-02T00:20', '2027-03-01/2027-03-03'],
+  ])('%s', (_what, from, to, expected) => {
+    expect(text(drawn(place(from), place(to)))).toBe(expected);
+  });
+
+  it.each<[string, string, string]>([
+    ['an hour, from the half hour that holds the place', '2027-03-01T10:44', '2027-03-01T10:30/2027-03-01T11:30'],
+    ['the last hour of a day', '2027-03-01T23:50', '2027-03-01T23:00/2027-03-02T00:00'],
+    ['the day, where it has no hours', '2027-03-01', '2027-03-01/2027-03-02'],
+  ])('takes %s', (_what, where, expected) => {
+    expect(text(pointed(place(where)))).toBe(expected);
   });
 });
 

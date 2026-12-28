@@ -787,6 +787,41 @@ describe.each(targets)('$label', (target) => {
     await finish(started);
   });
 
+  it('opens the editor with the time that is drawn on free time (5.1)', async () => {
+    const started = await start();
+    const { page } = started;
+    await press(page, 'Week', 'calendar');
+    await drag(page, await daySpot(page, '2026-12-18', 13.97), await daySpot(page, '2026-12-18', 15.54));
+    await editorOpen(page, true);
+    expect(await editorText(page, 'h2')).toBe('New event');
+    expect(await values(page, 'All day', 'Start date', 'Start time', 'End date', 'End time', 'Time zone')).toEqual({
+      'All day': 'false', 'Start date': '2026-12-18', 'Start time': '14:00', 'End date': '2026-12-18', 'End time': '15:30', 'Time zone': 'Europe/Paris',
+    });
+    expect(await focused(page)).toBe('input summary');
+    expect(writes(started)).toEqual([]);
+    await page.keyboard.type('Dentist');
+    await press(page, 'Save');
+    await notice(page, 'The event was created in Home.');
+    const [stored = ''] = await contents(HOME);
+    expect(events(stored)[0]).toEqual(expect.arrayContaining(['SUMMARY:Dentist', 'DTSTART;TZID=Europe/Paris:20261218T140000', 'DTEND;TZID=Europe/Paris:20261218T153000']));
+
+    // Over the days of a month: whole days. Left without saving, it writes nothing.
+    await press(page, 'Month', 'calendar');
+    await drag(page, await daySpot(page, '2026-12-21'), await daySpot(page, '2026-12-23'));
+    await editorOpen(page, true);
+    expect(await values(page, 'All day', 'First day', 'Last day')).toEqual({ 'All day': 'true', 'First day': '2026-12-21', 'Last day': '2026-12-23' });
+    await press(page, 'Cancel');
+    await editorOpen(page, false);
+    // Two clicks on a day: the day, at the hours of a new event.
+    const day = await daySpot(page, '2026-12-22');
+    await page.mouse.click(day.x, day.y, { count: 2 });
+    await editorOpen(page, true);
+    expect(await values(page, 'All day', 'Start date', 'Start time', 'End time')).toEqual({ 'All day': 'false', 'Start date': '2026-12-22', 'Start time': '08:00', 'End time': '09:00' });
+    await press(page, 'Cancel');
+    expect(writes(started)).toEqual(['PUT']);
+    await finish(started);
+  });
+
   it('asks which occurrences move, and moves nothing without an answer (R-DATA-25)', async () => {
     const started = await start();
     const { page } = started;

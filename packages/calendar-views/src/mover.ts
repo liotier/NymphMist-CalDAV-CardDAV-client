@@ -3,11 +3,11 @@
 
 import type { ReactiveController } from 'lit';
 import type { CalendarEntry, CalendarPlacement } from './model.js';
-import { dragged, type Grip, type Place, samePlacement, type Step, stepped } from './placement.js';
+import { dragged, drawn, type Grip, halfHour, type Place, pointed, samePlacement, type Step, stepped } from './placement.js';
 
 /** How far the pointer goes, in pixels, before a press is a drag and not a click. */
 const THRESHOLD = 4;
-/** How long a finger rests on an entry before it takes it; until then, it scrolls. */
+/** How long a finger rests on an entry before it takes it, or on free time before it draws; until then, it scrolls. */
 const HOLD_DELAY = 500;
 /** How far a resting finger may slip. */
 const HOLD_SLIP = 10;
@@ -20,12 +20,11 @@ const SCROLL_SPEED = 0.85;
 /** A frame that comes later than this, in milliseconds, scrolls no further. */
 const SLOW_FRAME = 50;
 
-/** An entry on its way: where it is, and where it would go. */
-export interface Moving {
-  readonly entry: CalendarEntry;
-  readonly to: CalendarPlacement;
-  readonly by: 'pointer' | 'keyboard';
-}
+/** An entry on its way: where it is, and where it would go. A new one, which only the pointer draws, is nowhere yet. */
+export type Moving = { readonly to: CalendarPlacement } & (
+  | { readonly by: 'keyboard'; readonly entry: CalendarEntry }
+  | { readonly by: 'pointer'; readonly entry: CalendarEntry | undefined }
+);
 
 /** What scrolls under an entry dragged, and the part of it that entries are seen in. */
 export interface ScrollArea {
@@ -38,6 +37,8 @@ export interface ScrollArea {
 
 export interface MoverHost extends EventTarget {
   readonly renderRoot: HTMLElement | DocumentFragment;
+  /** Whether the user may draw new entries on free time. */
+  readonly creatable: boolean;
   addController(controller: ReactiveController): void;
   requestUpdate(): void;
   /** The entry that an element of the view stands for. */
@@ -49,10 +50,12 @@ export interface MoverHost extends EventTarget {
   scrollArea(y: number): ScrollArea | undefined;
   /** What an arrow key stands for in the view. */
   stepOf(key: string): Step | undefined;
-  /** An entry is taken: anything shown about it is in the way. */
+  /** An entry is taken, or drawn: anything shown about one is in the way. */
   moveStarted(): void;
   /** The user put the entry down somewhere else. */
   moveEnded(id: string, to: CalendarPlacement): void;
+  /** The user drew a new entry, or pointed at the place of one. */
+  drawEnded(to: CalendarPlacement): void;
 }
 
 /** What the keyboard last came to: the live region of the view says it. */
@@ -60,7 +63,8 @@ export type MoverNews = 'started' | 'moved' | 'cancelled' | 'fixed';
 
 interface Press {
   readonly pointer: number;
-  readonly entry: CalendarEntry;
+  /** None on free time. */
+  readonly entry: CalendarEntry | undefined;
   readonly grip: Grip;
   readonly from: Place;
   readonly startX: number;
@@ -68,6 +72,8 @@ interface Press {
   readonly touch: boolean;
   x: number;
   y: number;
+  /** It is a drag, not a click or a finger that rests. */
+  moved: boolean;
 }
 
 /**
@@ -76,6 +82,9 @@ interface Press {
  * finger that moves still scrolls; or with Alt and the arrow keys (with
  * Shift, the end), then Enter, or Escape to give up. The view shows where
  * the entry would go; nothing changes until its host hears of it.
+ *
+ * Where the view takes new entries, the same gestures draw one on free time;
+ * so do two clicks, or a finger that rests and goes no further, for an hour.
  */
 export class Mover implements ReactiveController {
   readonly #host: MoverHost;
@@ -88,6 +97,8 @@ export class Mover implements ReactiveController {
   #news: MoverNews | undefined;
   /** The click that ends a drag opens nothing. */
   #swallow = false;
+  /** Where the last click fell, if on free time: another one there makes a new entry. */
+  #clickedAt: Place | undefined;
 
   constructor(host: MoverHost) {
     this.#host = host;
@@ -115,6 +126,7 @@ export class Mover implements ReactiveController {
     this.#host.addEventListener('touchmove', this.#touched, { passive: false });
     root.addEventListener('contextmenu', this.#touched);
     root.addEventListener('click', this.#clicked, { capture: true });
+    root.addEventListener('dblclick', this.#clickedTwice);
     root.addEventListener('keydown', this.#key, { capture: true });
     root.addEventListener('focusout', this.#left);
   }
@@ -129,15 +141,18 @@ export class Mover implements ReactiveController {
     this.#host.removeEventListener('touchmove', this.#touched);
     root.removeEventListener('contextmenu', this.#touched);
     root.removeEventListener('click', this.#clicked, { capture: true });
+    root.removeEventListener('dblclick', this.#clickedTwice);
     root.removeEventListener('keydown', this.#key, { capture: true });
     root.removeEventListener('focusout', this.#left);
     this.#end();
   }
 
   hostUpdate(): void {
+    if (this.#moving === undefined && this.#press === undefined) return;
     // The entry may have left the view meanwhile, or may not be moved any more.
-    const id = (this.#moving?.entry ?? this.#press?.entry)?.id;
-    if (id !== undefined && this.#host.entryById(id)?.movable !== true) this.#end();
+    const id = (this.#moving ?? this.#press)?.entry?.id;
+    const allowed = id === undefined ? this.#host.creatable : this.#host.entryById(id)?.movable === true;
+    if (!allowed) this.#end();
   }
 
   // ----- The pointer -----
@@ -154,11 +169,14 @@ export class Mover implements ReactiveController {
     if (button !== 0) return;
     const element = (target as Element).closest<HTMLElement>('[data-entry]');
     const entry = element === null ? undefined : this.#host.entryOf(element);
-    const from = this.#host.placeAt(x, y);
-    if (element === null || entry?.movable !== true || from === undefined) return;
+    const place = this.#host.placeAt(x, y);
+    const allowed = element === null ? this.#host.creatable && isFree(target as Element) : entry?.movable === true;
+    if (!allowed || place === undefined) return;
     this.#end();
     const touch = pointerType === 'touch';
-    this.#press = { pointer: pointerId, entry, grip: gripAt(element, x, y), from, startX: x, startY: y, touch, x, y };
+    // A finger that rests on free time gets an hour, and draws from its start.
+    const from = touch && entry === undefined ? halfHour(place) : place;
+    this.#press = { pointer: pointerId, entry, grip: element === null ? 'whole' : gripAt(element, x, y), from, startX: x, startY: y, touch, x, y, moved: false };
     if (touch) this.#hold = setTimeout(this.#take, HOLD_DELAY);
   };
 
@@ -168,10 +186,10 @@ export class Mover implements ReactiveController {
     if (press?.pointer !== pointerId) return;
     press.x = clientX;
     press.y = clientY;
+    press.moved ||= Math.hypot(clientX - press.startX, clientY - press.startY) >= (press.touch ? HOLD_SLIP : THRESHOLD);
     if (this.#moving === undefined) {
-      const distance = Math.hypot(clientX - press.startX, clientY - press.startY);
-      if (press.touch && distance > HOLD_SLIP) this.#forget();
-      if (press.touch || distance < THRESHOLD) return;
+      if (press.touch && press.moved) this.#forget();
+      if (press.touch || !press.moved) return;
       this.#take();
     }
     this.#follow();
@@ -204,17 +222,29 @@ export class Mover implements ReactiveController {
   };
 
   readonly #clicked = (event: Event): void => {
-    if (!this.#swallow) return;
+    const { detail, target, clientX, clientY } = event as MouseEvent;
+    const swallowed = this.#swallow;
     this.#swallow = false;
-    event.stopPropagation();
-    event.preventDefault();
+    // The first of two clicks has chosen a day, for which the host may show others: what is under the second was not aimed at.
+    if (!swallowed && detail > 1 && this.#clickedAt !== undefined) {
+      handled(event);
+      return;
+    }
+    this.#clickedAt = !swallowed && this.#host.creatable && isFree(target as Element) ? this.#host.placeAt(clientX, clientY) : undefined;
+    if (swallowed) handled(event);
+  };
+
+  readonly #clickedTwice = (): void => {
+    const place = this.#clickedAt;
+    this.#clickedAt = undefined;
+    if (place !== undefined && this.#host.creatable) this.#host.drawEnded(pointed(place));
   };
 
   readonly #take = (): void => {
     const press = this.#press;
     if (press === undefined) return;
     clearTimeout(this.#hold);
-    this.#moving = { entry: press.entry, to: press.entry, by: 'pointer' };
+    this.#moving = { entry: press.entry, to: press.entry ?? pointed(press.from), by: 'pointer' };
     this.#news = undefined;
     try {
       this.#host.renderRoot.querySelector('[role="grid"]')?.setPointerCapture(press.pointer);
@@ -237,19 +267,22 @@ export class Mover implements ReactiveController {
     this.#end();
   };
 
-  /** The entry goes where the pointer is. */
+  /** The entry goes where the pointer is; a new one goes as far. */
   #follow(): void {
     const press = this.#press;
     const place = press === undefined ? undefined : this.#host.placeAt(press.x, press.y);
     if (press === undefined || place === undefined) return;
-    this.#place(dragged(press.entry, press.grip, press.from, place));
+    const { entry, grip, from, moved } = press;
+    if (entry !== undefined) this.#place(dragged(entry, grip, from, place));
+    else if (moved) this.#place(drawn(from, place));
   }
 
   readonly #scroll = (now: number): void => {
     const press = this.#press;
     if (press === undefined) return;
     this.#frame = requestAnimationFrame(this.#scroll);
-    const area = this.#host.scrollArea(press.y);
+    // A finger may rest at an edge: nothing scrolls before it draws.
+    const area = press.entry === undefined && !press.moved ? undefined : this.#host.scrollArea(press.y);
     const across = area === undefined ? 0 : speed(press.x, area.left, area.right);
     const down = area === undefined ? 0 : speed(press.y, area.top, area.bottom);
     if (area === undefined || (across === 0 && down === 0)) {
@@ -327,7 +360,8 @@ export class Mover implements ReactiveController {
   }
 
   #settle({ entry, to }: Moving): void {
-    if (!samePlacement(entry, to)) this.#host.moveEnded(entry.id, to);
+    if (entry === undefined) this.#host.drawEnded(to);
+    else if (!samePlacement(entry, to)) this.#host.moveEnded(entry.id, to);
   }
 
   #cancel(): void {
@@ -359,6 +393,11 @@ export class Mover implements ReactiveController {
 function handled(event: Event): void {
   event.preventDefault();
   event.stopPropagation();
+}
+
+/** Whether an element of a view is free time: a click there chooses the day. */
+function isFree(element: Element): boolean {
+  return element.closest('[data-cell]') !== null && element.closest('button') === null;
 }
 
 /** Which part of an entry is under a point: the marks of its ends say how far they go. */

@@ -26,6 +26,7 @@ import {
   type CalendarViewName,
   type CollectionInfo,
   type DavError,
+  type DraftTime,
   type EditScope,
   type EventChange,
   type EventsFound,
@@ -741,7 +742,7 @@ export class NmCalendar extends LitElement implements Operating {
         </search>
         <div class="main">
           <div class="toolbar" part="toolbar">
-            ${writable.length === 0 ? nothing : html`<button type="button" class="primary new-event" @click=${() => { void this.#new(day, display, preferences); }}>${icon('plus')}${t.format('event.new')}</button>`}
+            ${writable.length === 0 ? nothing : html`<button type="button" class="primary new-event" @click=${() => { void this.#new(usualTime(day, display, preferences)); }}>${icon('plus')}${t.format('event.new')}</button>`}
             ${found === undefined ? html`<div class="buttons move" role="group" aria-label=${t.format('calendar.move')}>
               <button type="button" class="today" @click=${() => { this.#go(Temporal.Now.plainDateISO(timeZone)); }}>${t.format('calendar.today')}</button>
               <button type="button" class="quiet only-icon earlier" aria-label=${t.format('calendar.earlier')} title=${t.format('calendar.earlier')} @click=${() => { this.#page(view, day, -1); }}>
@@ -781,7 +782,7 @@ export class NmCalendar extends LitElement implements Operating {
             ? nothing
             : found !== undefined
               ? this.#renderResults(state, found, display, t)
-              : this.#renderView(view, day, range, entries, display, { from: preferences.businessFrom, to: preferences.businessTo }, text)}
+              : this.#renderView(view, day, range, entries, display, { from: preferences.businessFrom, to: preferences.businessTo }, text, writable.length > 0)}
         </div>
         ${this.editing === undefined
           ? nothing
@@ -830,6 +831,7 @@ export class NmCalendar extends LitElement implements Operating {
     { formats, hourCycle, timeZone, weekend }: Display,
     businessHours: BusinessHours,
     text: CalendarText,
+    creatable: boolean,
   ) {
     const days = range.from.until(range.to).days;
     switch (view) {
@@ -848,10 +850,12 @@ export class NmCalendar extends LitElement implements Operating {
           .hourCycle=${hourCycle}
           .timeZone=${timeZone}
           .text=${text}
+          ?creatable=${creatable}
           @calendar-day-change=${this.#moved}
           @calendar-day-open=${this.#dayOpened}
           @calendar-entry-open=${this.#entryOpened}
           @calendar-entry-move=${this.#entryMoved}
+          @calendar-entry-create=${this.#entryDrawn}
         ></calendar-weeks>`;
       case 'week':
       case 'day':
@@ -868,10 +872,12 @@ export class NmCalendar extends LitElement implements Operating {
           .hourCycle=${hourCycle}
           .timeZone=${timeZone}
           .text=${text}
+          ?creatable=${creatable}
           @calendar-day-change=${this.#moved}
           @calendar-day-open=${this.#dayOpened}
           @calendar-entry-open=${this.#entryOpened}
           @calendar-entry-move=${this.#entryMoved}
+          @calendar-entry-create=${this.#entryDrawn}
         ></calendar-days>`;
       case 'agenda':
         return html`<calendar-agenda
@@ -1283,13 +1289,26 @@ export class NmCalendar extends LitElement implements Operating {
     return calendar && hrefKey(calendar.url);
   }
 
-  async #new(day: Temporal.PlainDate, { timeZone }: Display, { businessFrom }: CalendarPreferences): Promise<void> {
+  async #new(time: DraftTime): Promise<void> {
     const collection = this.#usualCalendar();
     if (collection === undefined || !(await this.requestLeave())) return;
     this.#returnTo = undefined;
     this.#changed = undefined;
     this.notice = undefined;
-    this.editing = { kind: 'new', collection, time: newEventTime(day, Temporal.Now.plainDateTimeISO(timeZone), businessFrom, draftZone(timeZone)) };
+    this.editing = { kind: 'new', collection, time };
+  }
+
+  /** The user drew a new event in the view (5.1): the editor opens with its time. */
+  #entryDrawn(event: CustomEvent<CalendarPlacement>): void {
+    const { start, end, allDay } = event.detail;
+    const display = this.#display?.value;
+    const state = this.#state.state;
+    if (display === undefined || state?.status !== 'signed-in') return;
+    const view = this.#view();
+    // One day of a view without hours says nothing of the hours: the event gets the usual ones.
+    const dayAlone = (view === 'month' || view === 'weeks') && end.equals(start.add({ days: 1 }));
+    const zone = draftZone(display.timeZone);
+    void this.#new(dayAlone ? usualTime(start.toPlainDate(), display, state.calendarPreferences) : { allDay, start, end, startZone: zone, endZone: zone });
   }
 
   /** Opens the editor, once the user agrees to lose the changes of the one already open. */
@@ -1642,4 +1661,9 @@ export class NmCalendar extends LitElement implements Operating {
     const usual = days.length === regionWeek.weekend.length && regionWeek.weekend.every((other) => days.includes(other));
     this.#prefer({ weekend: usual ? undefined : days });
   }
+}
+
+/** When a new event of a day takes place until the user says otherwise. */
+function usualTime(day: Temporal.PlainDate, { timeZone }: Display, { businessFrom }: CalendarPreferences): DraftTime {
+  return newEventTime(day, Temporal.Now.plainDateTimeISO(timeZone), businessFrom, draftZone(timeZone));
 }

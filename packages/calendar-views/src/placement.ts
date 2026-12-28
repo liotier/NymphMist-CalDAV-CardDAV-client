@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-// Where an entry goes when the user moves it or one of its ends, without a
-// DOM. All of it is on the wall clock of the view: an entry keeps the length
-// that it shows.
+// Where an entry goes when the user moves it or one of its ends, and what a
+// new one drawn on free time takes, without a DOM. All of it is on the wall
+// clock of the view: an entry keeps the length that it shows.
 
 import { epochDay } from './dates.js';
 import { daysTouched, minuteOf } from './layout.js';
@@ -12,8 +12,9 @@ import type { CalendarPlacement } from './model.js';
 const MINUTES = 1440;
 /** Times go to the quarters of an hour. */
 export const STEP = 15;
-/** What an entry of whole days lasts once it is put among the hours. */
+/** What an entry lasts among the hours when nothing says how long. */
 const HOUR = 60;
+const HALF_HOUR = 30;
 
 /** What the user holds of an entry: all of it, or one of its ends. */
 export type Grip = 'whole' | 'start' | 'end';
@@ -102,6 +103,36 @@ export function dragged(entry: CalendarPlacement, grip: Grip, from: Place, to: P
   // It starts on the day under the pointer, not on the one before.
   const start = Math.min(Math.max(snap(minute, to.minute - from.minute), 0), MINUTES - STEP);
   return shift(entry, days, start - minute);
+}
+
+/** Where a new entry starts when the user only points at a place: at the half hour that holds it. */
+export function halfHour({ day, minute }: Place): Place {
+  return { day, minute: minute === undefined ? undefined : Math.min(Math.floor(minute / HALF_HOUR) * HALF_HOUR, MINUTES - HOUR) };
+}
+
+/** What a new entry takes when the user only points at a place: an hour, or the day where the place has no hours. */
+export function pointed(place: Place): CalendarPlacement {
+  const { day, minute } = halfHour(place);
+  if (minute === undefined) return { start: midnight(day), end: midnight(day + 1), allDay: true };
+  const start = midnight(day).add({ minutes: minute });
+  return { start, end: start.add({ minutes: HOUR }), allDay: false };
+}
+
+/**
+ * What a new entry takes when the user draws it from one place to another,
+ * later or earlier: a quarter of an hour at least; whole days where one of
+ * the places has no hours.
+ */
+export function drawn(from: Place, to: Place): CalendarPlacement {
+  const first = Math.min(from.day, to.day);
+  if (from.minute === undefined || to.minute === undefined) {
+    return { start: midnight(first), end: midnight(Math.max(from.day, to.day) + 1), allDay: true };
+  }
+  const [one, other] = [from, to].map(({ day, minute = 0 }) => day * MINUTES + Math.round(minute / STEP) * STEP) as [number, number];
+  // The end of a day is the start of the next one, on which nothing was drawn.
+  const start = Math.min(one, other, (first + 1) * MINUTES - STEP);
+  const end = Math.max(one, other, start + STEP);
+  return { start: later(midnight(0), 0, start), end: later(midnight(0), 0, end), allDay: false };
 }
 
 /** Where a step of the keyboard takes an entry, or its end. Entries of whole days have no quarters of an hour. */

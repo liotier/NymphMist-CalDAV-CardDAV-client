@@ -145,6 +145,7 @@ export function calendarText(t: Messages): CalendarText {
     calendar: t.format('calendar.label'),
     picker: t.format('calendar.picker'),
     untitled: t.format('calendar.untitled'),
+    newEntry: t.format('event.new'),
     allDay: t.format('calendar.all-day'),
     timed: t.format('calendar.timed'),
     time: t.format('calendar.time'),
