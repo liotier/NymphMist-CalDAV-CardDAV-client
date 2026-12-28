@@ -211,17 +211,17 @@ export class NmContactEditor extends LitElement {
       text-transform: uppercase;
     }
     .date {
-      display: grid;
-      grid-auto-flow: column;
-      justify-content: start;
+      display: flex;
+      flex-wrap: wrap;
       align-items: end;
-      gap: 0 0.5rem;
+      gap: 0.25rem 0.5rem;
     }
-    /* As wide as the fields, and no wider. */
+    /* On a line of its own, as wide as the fields and no wider: neither it nor the gap before it counts. */
     .date p {
-      grid-area: 2 / 1 / auto / span 3;
-      inline-size: 0;
-      min-inline-size: 100%;
+      flex: none;
+      inline-size: 100%;
+      margin-inline-end: -0.5rem;
+      contain: inline-size;
     }
     .date input,
     .date select {

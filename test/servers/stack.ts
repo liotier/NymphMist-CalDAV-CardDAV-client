@@ -12,7 +12,7 @@
 // each run and never written outside the run's temporary directory.
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { once } from 'node:events';
 import { constants } from 'node:fs';
 import { access, mkdir, mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
@@ -196,15 +196,22 @@ async function waitForHttp(url: string, service: Service, timeoutMs = 20_000): P
   throw new Error(`${service.name} did not answer at ${url} within ${String(timeoutMs)} ms:\n${await logTail(service.log)}`);
 }
 
+/**
+ * A port that nothing uses, below those that systems give to outgoing
+ * connections (from 32768 on Linux, from 49152 elsewhere): one of those could
+ * be taken before the server it was meant for has started.
+ */
 export async function freePort(): Promise<number> {
-  const server = createServer();
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  server.close();
-  await once(server, 'close');
-  if (address === null || typeof address === 'string') throw new Error('No port allocated.');
-  return address.port;
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const port = randomInt(20_000, 32_768);
+    const server = createServer();
+    const free = await new Promise<boolean>((resolve) => {
+      server.once('error', () => { resolve(false); });
+      server.listen(port, '127.0.0.1', () => { server.close(() => { resolve(true); }); });
+    });
+    if (free) return port;
+  }
+  throw new Error('No free port found.');
 }
 
 async function exists(path: string, mode = constants.F_OK): Promise<boolean> {
