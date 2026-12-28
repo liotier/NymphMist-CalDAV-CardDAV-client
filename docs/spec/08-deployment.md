@@ -4,9 +4,8 @@
 
 - The application: a folder of static files produced by the build (`index.html`, JavaScript modules, style sheets, images, message catalogues, time-zone data, `config.json`, `manifest.json`). The last one, a [web application manifest](https://www.w3.org/TR/appmanifest/), lets the browsers that offer it install the site as an application, with an icon and a window of its own (M12). Nothing else changes: there is no service worker, so it needs the network to start, like any tab (5.3).
 - A reverse-proxy configuration that serves those files, exposes the DAV server on the same origin, and sends the security headers (R-SEC-4, R-SEC-5).
-- Optionally, the feed fetcher (8.4).
 
-Nothing else: no database, no application server, no state ([ADR 0005](../decisions/0005-no-server-state-same-origin-proxy.md)).
+Nothing else: no database, no application server, no state ([ADR 0005](../decisions/0005-no-server-state-same-origin-proxy.md)), and no program of ours, not even an optional one ([ADR 0020](../decisions/0020-feed-fetcher.md)).
 
 ## 8.2 Reference deployment
 
@@ -97,35 +96,9 @@ The application's own policy (R-SEC-4) must name the DAV origin: `connect-src 's
 
 Two files of [`deploy/nginx/`](../../deploy/nginx/) add these headers on the DAV host for the sites that they name, tested with both browsers since M8d: `nymphmist-cors-http.conf` (`http` context, where the sites are named) and `nymphmist-cors.conf` (`server` context). Radicale can also send static headers through its `[headers]` configuration section. Costs compared with same origin: `connect-src` must name the DAV origin; most requests need a preflight. A DAV server on a private address (an intranet server reached from an application served on a public address) is also subject to Chromium's Local Network Access permission ([Chrome for Developers](https://developer.chrome.com/blog/local-network-access)): until the user grants it, requests fail as if the server were unreachable, and the diagnostics of 7.4 cannot tell the difference. Same origin avoids the question.
 
-## 8.4 Feed fetcher (optional, M9)
+## 8.4 Feed fetcher (withdrawn)
 
-Needed only for read-only subscriptions to third-party feeds (R-DATA-61). nginx alone cannot fetch arbitrary URLs safely (no protection against private addresses or DNS rebinding), so the fetcher is a small stateless service with the protections of R-SEC-31, mounted under a path of the application's origin (`/feeds/` in the reference configurations). It is `apps/feed-fetcher`, for Node.js 22, without dependencies ([ADR 0020](../decisions/0020-feed-fetcher.md)).
-
-**Protocol.** `GET /feeds/` with the feed's address in the header `Feed-URL`, and the user's credentials for the DAV server. The answer is the calendar (200, `text/calendar`, with the `charset` that its host declares, if any), or 304 when `If-None-Match` or `If-Modified-Since`, passed on to the feed's host, say that the browser has it already; `ETag` and `Last-Modified` are the host's. Otherwise a JSON object names the reason:
-
-| `error` | Status | Meaning |
-|---|---|---|
-| `address` | 400 | Not an http or https address, or one with credentials in it |
-| `scheme`, `port` | 403 | Plain HTTP, or a port that is not the usual one, for an origin that the administrator does not vouch for |
-| `private` | 403 | The host is not on the public Internet |
-| `unreachable`, `redirects`, `timeout` | 502, 504 | No name, no connection, no valid certificate; more than 5 redirects; not all received within 30 seconds |
-| `status` | 502 | The host answered otherwise than with the calendar; `status` holds its status |
-| `too-large`, `not-a-calendar` | 502 | More than 10 MB once decompressed; a content that does not begin with `BEGIN:VCALENDAR` |
-| `busy` | 503 | Ten calendars are being fetched, or the host was asked 60 times in the current minute |
-
-**Access.** The web server lets through only the users of the DAV server: it sends their credentials to it with a `PROPFIND` of its root, and refuses with 401 whom it refuses. The fetcher receives no credentials. In open mode (7.2) the web server has no DAV server to ask: restrict `/feeds/` by other means, or leave it out.
-
-**Settings**, by environment variables:
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `FEEDS_HOST`, `FEEDS_PORT` | `127.0.0.1`, `8090` | Where it listens: never on a public address |
-| `FEEDS_ALLOW_HTTP` | `false` | `true` to fetch over plain HTTP too |
-| `FEEDS_TRUSTED_ORIGINS` | none | Origins fetched whatever their scheme, port and address, such as `http://cloud.home.arpa` |
-| `FEEDS_MAX_MEGABYTES` | `10` | The largest calendar |
-| `FEEDS_PER_MINUTE` | `60` | How many times a minute one host is asked, for all users |
-
-It connects directly, not through an HTTP proxy.
+A program that would have fetched published calendars for the browser. It was written in M9, and withdrawn: the deployment stays static files behind a web server ([ADR 0020](../decisions/0020-feed-fetcher.md)).
 
 ## 8.5 Corporate environments (persona P1)
 

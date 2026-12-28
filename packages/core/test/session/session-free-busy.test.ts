@@ -115,13 +115,13 @@ describe('A calendar shared for its busy times alone (R-DATA-71)', () => {
     place.state.answer = () => new Response('', { status: 403 });
     await session.refresh();
     await vi.waitFor(() => {
-      expect(signedIn(session).feeds.get(KEY)).toEqual({ fetchedAt: new Date(place.state.now), failure: { kind: 'status', status: 403 } });
+      expect(signedIn(session).busyTimes.get(KEY)).toEqual({ fetchedAt: new Date(place.state.now), failure: 'refused' });
     });
     expect(busy(session)).toHaveLength(2);
     place.state.answer = () => new Response('Busy !', { status: 200 });
     await session.refresh();
     await vi.waitFor(() => {
-      expect(signedIn(session).feeds.get(KEY)?.failure).toEqual({ kind: 'not-a-calendar', status: undefined });
+      expect(signedIn(session).busyTimes.get(KEY)?.failure).toBe('failed');
     });
     expect(busy(session)).toHaveLength(2);
   });

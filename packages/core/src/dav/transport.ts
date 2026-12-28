@@ -52,9 +52,6 @@ export interface RequestHeaders {
   readonly Overwrite?: 'T' | 'F';
   readonly Prefer?: string;
   readonly 'Schedule-Reply'?: 'T' | 'F';
-  /** The published calendar that the feed fetcher is asked for (8.4). */
-  readonly 'Feed-URL'?: string;
-  readonly 'If-Modified-Since'?: string;
 }
 
 export interface DavRequest {
@@ -65,8 +62,6 @@ export interface DavRequest {
   readonly body?: string;
   readonly contentType?: string;
   readonly headers?: RequestHeaders;
-  /** Keep the body as `bytes` too, for a content whose encoding is to be found out. */
-  readonly binary?: boolean;
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
 }
@@ -82,8 +77,6 @@ export interface DavResponse {
   readonly headers: Headers;
   readonly contentType: string | null;
   readonly text: string;
-  /** The body as it came, when the request asked for it (`binary`). */
-  readonly bytes?: Uint8Array<ArrayBuffer>;
 }
 
 /** 30 seconds: a multiget of 100 objects on a slow server stays well within it. */
@@ -189,9 +182,8 @@ export class DavTransport {
 
     const contentType = response.headers.get('Content-Type');
     let text: string;
-    const raw: Uint8Array<ArrayBuffer>[] = [];
     try {
-      text = await readBody(response, this.#options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES, contentType, signal, request.binary === true ? raw : undefined);
+      text = await readBody(response, this.#options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES, contentType, signal);
     } catch (error) {
       if (error instanceof DavError) {
         throw new DavError(error.kind, error.message, { ...detail, status: response.status, contentType });
@@ -208,7 +200,6 @@ export class DavTransport {
       headers: response.headers,
       contentType,
       text,
-      ...(request.binary === true ? { bytes: joined(raw) } : {}),
     };
   }
 
@@ -356,10 +347,9 @@ export function basicAuthorization(credentials: Credentials): string {
 /**
  * Reads a body as text, refusing it once it exceeds `limit` bytes (R-SEC-20).
  * The signal is watched here as well as by `fetch`, so that a timeout also
- * ends a body that stalls, whatever the injected `fetch` does with it. The
- * pieces are left in `raw` too when it is given.
+ * ends a body that stalls, whatever the injected `fetch` does with it.
  */
-async function readBody(response: Response, limit: number, contentType: string | null, signal: AbortSignal, raw?: Uint8Array<ArrayBuffer>[]): Promise<string> {
+async function readBody(response: Response, limit: number, contentType: string | null, signal: AbortSignal): Promise<string> {
   const declared = Number(response.headers.get('Content-Length') ?? Number.NaN);
   if (declared > limit) {
     await response.body?.cancel();
@@ -390,7 +380,6 @@ async function readBody(response: Response, limit: number, contentType: string |
       if (total > limit) {
         throw new DavError('too-large', `The response exceeds ${String(limit)} bytes`);
       }
-      raw?.push(value);
       parts.push(decoder.decode(value, { stream: true }));
     }
   } catch (error) {
@@ -403,16 +392,6 @@ async function readBody(response: Response, limit: number, contentType: string |
   }
   parts.push(decoder.decode());
   return parts.join('');
-}
-
-function joined(parts: readonly Uint8Array<ArrayBuffer>[]): Uint8Array<ArrayBuffer> {
-  const whole = new Uint8Array(parts.reduce((size, part) => size + part.length, 0));
-  let at = 0;
-  for (const part of parts) {
-    whole.set(part, at);
-    at += part.length;
-  }
-  return whole;
 }
 
 /** A decoder for the charset of a `Content-Type`, UTF-8 when absent or unknown. */

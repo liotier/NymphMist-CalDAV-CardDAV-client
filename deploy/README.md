@@ -75,7 +75,6 @@ Edit `/srv/nymphmist/config.json`:
 ```json
 {
   "dav": { "mode": "pinned", "base": "/dav/" },
-  "feedFetcher": null,
   "sourceUrl": "https://github.com/liotier/NymphMist-CalDAV-CardDAV-client",
   "branding": { "title": "NymphMist" },
   "defaults": { "locale": null, "timeZone": null }
@@ -86,7 +85,6 @@ Edit `/srv/nymphmist/config.json`:
 - `sourceUrl` is where users find the source of the version you run, which the AGPL requires you to offer if you changed it (R-SIGN-21).
 - `maps`, optional, says where the map links of contact addresses and positions lead: OpenStreetMap when absent, none with `"maps": null`, or the URL templates of another map service, for instance one hosted inside your organisation. The browser follows these links only when the user clicks one.
 - `limits`, optional, bounds the files that can be imported: `"limits": { "importMegabytes": 50, "importItems": 20000 }` are the defaults. The files are read by the browser, never sent anywhere but as events and contacts to the DAV server.
-- `feedFetcher` is where the web server exposes the [feed fetcher](#optional---subscriptions-to-published-calendars), if you run it: `"/feeds/"`.
 - The file holds no secret, and must not: it is public.
 - A browser that installs the site as an application takes its name from another file, `manifest.json`. If you gave the site a title of its own, change `name` and `short_name` there too, and keep that file, like `config.json`, when you update.
 
@@ -132,53 +130,6 @@ curl -si -X PROPFIND -H 'Depth: 0' https://nymphmist.example.org/dav/
 Expect `401` and no `www-authenticate` header.
 
 Then open `https://nymphmist.example.org/` in Firefox or Chromium and sign in with an account of the DAV server. If signing in fails, the message and its "Details" disclosure say whether the server could not be reached, refused the credentials, or answered something unexpected (7.4).
-
-## Optional - Subscriptions to published calendars
-
-A browser cannot fetch the calendars that others publish (public holidays, a club, a timetable), because their hosts do not allow it. The feed fetcher does it in its place: a small Node.js service that stands behind the same web server, answers only the users of the DAV server, and connects only to the public Internet ([specification 8.4](../docs/spec/08-deployment.md)). Without it, NymphMist offers no subscription; everything else works. The [Compose stack](compose/README.md) has it already.
-
-It needs Node.js 22 on the server, and nothing else. `npm run build` (step 1) builds it too: copy `apps/feed-fetcher/package.json` and `apps/feed-fetcher/dist/` to the server, for example into `/srv/nymphmist-feeds/`, then have the system run it, as `/etc/systemd/system/nymphmist-feeds.service`:
-
-```ini
-[Unit]
-Description=NymphMist feed fetcher
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-ExecStart=/usr/bin/node /srv/nymphmist-feeds/dist/main.js
-DynamicUser=yes
-NoNewPrivileges=yes
-ProtectSystem=strict
-ProtectHome=yes
-PrivateTmp=yes
-PrivateDevices=yes
-CapabilityBoundingSet=
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-Restart=on-failure
-
-[Install]
-WantedBy=multi-user.target
-```
-
-```bash
-sudo systemctl enable --now nymphmist-feeds
-```
-
-Then:
-
-- with nginx, copy `nymphmist-http.conf` again and `nymphmist-feeds.conf` to `/etc/nginx/snippets/nymphmist/`, and uncomment the lines on the feed fetcher in your copy of `nymphmist.conf`; with Caddy, the reference Caddyfile has its block already;
-- set `"feedFetcher": "/feeds/"` in `config.json`.
-
-It listens on the loopback interface, port 8090. Its settings are environment variables (`Environment=` lines of the unit), listed in the [specification](../docs/spec/08-deployment.md): the one that you may need is `FEEDS_TRUSTED_ORIGINS`, for a calendar host of your own network, which it otherwise refuses to reach.
-
-To check it, ask it for a calendar without credentials:
-
-```bash
-curl -si -H 'Feed-URL: https://example.org/calendar.ics' https://nymphmist.example.org/feeds/
-```
-
-Expect `401`: it answers users only.
 
 ## Updating
 

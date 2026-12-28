@@ -827,7 +827,7 @@ export class NmEventEditor extends LitElement implements Operating {
     if (span === undefined) return undefined;
     // The event itself, wherever it is edited: its copy is another one.
     const own = task?.kind === 'edit' ? { resource: hrefKey(task.change.object.url), uid: task.change.uid } : undefined;
-    const others = clashesWith(session.events, state.collections, span, timeZone).filter(({ resource, uid }) => resource !== own?.resource || uid !== own.uid);
+    const others = clashesWith(session.events, span, timeZone).filter(({ resource, uid }) => resource !== own?.resource || uid !== own.uid);
     if (others.length === 0) return undefined;
     const named = others.slice(0, CLASHES_NAMED).map((other) =>
       clashText(other, state.collections.find(({ url }) => hrefKey(url) === other.collection), t, formats),

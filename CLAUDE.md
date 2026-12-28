@@ -14,7 +14,7 @@ NymphMist is a standards-first CalDAV/CardDAV web client. Read `README.md`, then
 - Cite requirement identifiers (for example `R-DATA-22`) in tests and in commit messages when a change implements or affects them.
 - Standards only: no vendor-prefixed or single-engine web API, no user-agent sniffing (R-QA-1). Firefox is the reference browser; Firefox and Chromium are both blocking in CI; Safari is not supported (ADR 0006).
 - Never write or delete a resource the user did not edit; never damage VTODO, VJOURNAL or unknown components (R-PROTO-37, R-DATA-20 to R-DATA-23).
-- No server-side state, no request to any third-party origin at runtime (ADR 0005, R-SEC-40).
+- What is deployed is static files: no program of ours on the server, not even an optional one (ADR 0020). No server-side state, no request to any third-party origin at runtime (ADR 0005, R-SEC-40).
 - Never render untrusted data as HTML; no `innerHTML`, `unsafeHTML` or inline event handlers on data (R-SEC-1); scheme allowlist for links (R-SEC-3).
 - No secrets in configuration, code, fixtures or logs.
 - The core (`packages/core`) has no rendering dependency and no global state (R-ARCH-1, R-ARCH-3).

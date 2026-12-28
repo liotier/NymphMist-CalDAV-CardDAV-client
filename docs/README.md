@@ -7,7 +7,7 @@ Read in order. Requirements are numbered so that tests, commits and decisions ca
 1. [Vision and scope](spec/01-vision-and-scope.md) - problem, personas, goals, non-goals, principles, glossary.
 2. [Architecture](spec/02-architecture.md) - headless core, Web Components, application shell, storage, embedding contract.
 3. [Protocol](spec/03-protocol.md) - conformance profile, discovery, synchronisation, writes, server quirks.
-4. [Data model](spec/04-data-model.md) - iCalendar and vCard handling, round-trip rules, time zones, recurrences, import and export, subscriptions, free/busy.
+4. [Data model](spec/04-data-model.md) - iCalendar and vCard handling, round-trip rules, time zones, recurrences, import and export, free/busy.
 5. [Features and user experience](spec/05-features-and-ux.md) - feature inventory with priorities, conflict handling, accessibility, localisation.
 6. [Security and privacy](spec/06-security.md) - threat model and requirements.
 7. [Sign-in and discovery](spec/07-sign-in-and-discovery.md) - onboarding flow, diagnostics, configuration.
@@ -25,7 +25,7 @@ For each milestone whose criteria need more than CI: the evidence for each crite
 - [M6 - Event editing](acceptance/m6.md): untouched lines, tasks, time zones, conflict scenarios traced to tests; events exchanged with Thunderbird and Android.
 - [M7 - Import and export](acceptance/m7.md): invitations at the right times, exports that come back whole, files exchanged with Thunderbird, whom the server writes to.
 - [M8 - Daily-use polish](acceptance/m8.md): preferences that survive a wiped browser, the accessibility audit, what only users of a screen reader can tell.
-- [M9 - Subscriptions and free/busy](acceptance/m9.md): calendars published elsewhere, the fetcher that reads them, the time of people.
+- [M9 - Free/busy](acceptance/m9.md): the time of people; and the subscriptions, withdrawn.
 - [M10 - Attendees](acceptance/m10.md): people invited, told by the server or by the user, their answers and their time.
 - [M11 - Embedding](acceptance/m11.md): the elements in the page of another application, their documentation held against the code.
 - [M12 - Beyond the plan](acceptance/m12.md): birthdays, printing, undo, events drawn on free time, files dropped on the page.
@@ -59,7 +59,6 @@ Architecture Decision Records: one decision per file, with context, the decision
 | [0017](decisions/0017-uid-of-new-vcards.md) | UID of new vCards: a bare UUID, declared as text in 4.0 | Accepted |
 | [0018](decisions/0018-own-recurrence-expansion.md) | Recurrence expanded by our own code, checked against an independent reference | Accepted |
 | [0019](decisions/0019-preferences-as-dead-properties.md) | Preferences: one dead property of the principal for each setting | Accepted |
-| [0020](decisions/0020-feed-fetcher.md) | The feed fetcher: a Node.js service behind the DAV server's own access control | Accepted, subject to the owner's review |
 
 ## Namespace (`ns/`)
 

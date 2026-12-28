@@ -39,17 +39,6 @@ describe('decodeFile (R-DATA-42)', () => {
     expect(text).toContain('NOTE:“Uranium” – 0,05 €\r\n');
   });
 
-  it('believes what is said of the encoding when the file is not UTF-8, and only then', () => {
-    // The same bytes, in three encodings that a web server may name (RFC 5545 section 3.1.4).
-    const bytes = new Uint8Array([...utf8('SUMMARY:'), 0xa3, 0xf3, 0x64, 0xbc]);
-    expect(decodeFile(bytes, 'ISO-8859-2')).toEqual({ text: 'SUMMARY:Łódź', encoding: 'declared' });
-    expect(decodeFile(bytes, 'windows-1251').encoding).toBe('declared');
-    expect(decodeFile(bytes)).toEqual({ text: 'SUMMARY:£ód¼', encoding: 'windows-1252' });
-    // A name that means nothing, and one that is wrong.
-    for (const charset of ['x-unknown', 'utf-8']) expect(decodeFile(bytes, charset).encoding).toBe('windows-1252');
-    expect(decodeFile(utf8(SAMPLE), 'iso-8859-1')).toEqual({ text: SAMPLE, encoding: 'utf-8' });
-  });
-
   it('removes the characters that no object may hold (R-DATA-8)', () => {
     expect(decodeFile(utf8(`FN:A${String.fromCharCode(0)}B${String.fromCharCode(0x0b)}C${String.fromCharCode(0xfffe)}\tD\r\n`)).text).toBe('FN:ABC\tD\r\n');
   });

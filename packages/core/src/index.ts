@@ -322,11 +322,10 @@ export {
   type EventSaveOutcome,
 } from './calendar/save.js';
 export { type Placed, type PlacedEdit, type Placement, placeOccurrence } from './calendar/place.js';
+export { type BusyTimesFailure, type BusyTimesStatus } from './calendar/busy-calendar.js';
 export { type BusyPeriod, freeSpans, type PersonBusy, takesTime, type WallSpan } from './calendar/free-busy.js';
 export { OPTIONAL, readableAddress, readPerson, REQUIRED, sameAddress, UNANSWERED, writePerson, type CalendarUser, type DraftPerson } from './calendar/people.js';
-export { AUTO_SCHEDULE, notifiedOf, notifiedWith, serverFeatures, SUBSCRIBED, type Notified } from './calendar/scheduling.js';
-export { FEED_FAILURES, FEED_FLOOR_MS, FeedError, readFeedAddress, type FeedFailure } from './feeds/feed.js';
-export { publishedCalendar, readSubscriptions, subscriptionHome, type Subscription } from './feeds/subscription.js';
+export { autoSchedules, notifiedOf, notifiedWith, type Notified } from './calendar/scheduling.js';
 export { zoneDefinition } from './calendar/definition.js';
 
 // Import and export (R-DATA-40 to R-DATA-52).
@@ -356,7 +355,6 @@ export {
   REMINDER_REACH_MS,
   Session,
   SHOWN_COLLECTIONS,
-  SUBSCRIPTIONS,
   type ChangeStart,
   type ContactEditing,
   type ContactRecord,
@@ -367,7 +365,6 @@ export {
   type EventRecord,
   type UndoableChange,
   type CredentialStore,
-  type FeedStatus,
   type KeptCredentials,
   type MembershipOutcome,
   type CollectionDeletion,

@@ -5,14 +5,14 @@
 // and the times that remain free, as text for a message.
 
 import type { Formats } from '@nymphmist/calendar-views';
-import { type CollectionInfo, type EventDirectory, freeSpans, hrefKey, type Occurrence, type WallSpan } from '@nymphmist/core';
+import { type CollectionInfo, type EventDirectory, freeSpans, type Occurrence, type WallSpan } from '@nymphmist/core';
 import { collectionName } from './collection-format.js';
 import { titleOf } from './calendar-format.js';
 import type { Messages } from './i18n/messages.js';
 
-/** Whether the events of a calendar take the user's time: not those published for everybody (4.8), nor those of someone else who tells no more than that they are busy (R-DATA-71). */
-export function takesOwnTime({ eventCalendar, source, busyOnly }: Pick<CollectionInfo, 'eventCalendar' | 'source' | 'busyOnly'>): boolean {
-  return eventCalendar && source === undefined && !busyOnly;
+/** Whether the events of a calendar take the user's time: not those of someone else who tells no more than that they are busy (R-DATA-71). */
+export function takesOwnTime({ eventCalendar, busyOnly }: Pick<CollectionInfo, 'eventCalendar' | 'busyOnly'>): boolean {
+  return eventCalendar && !busyOnly;
 }
 
 /** Longer than this, an event is not a time that one could be busy at. */
@@ -21,12 +21,10 @@ const LONGEST_DAYS = 31;
 /**
  * What takes time during a span in the calendars shown, those of other
  * people who share their busy times included: whoever plans a meeting looks
- * for them too. Published calendars are left out.
+ * for them too.
  */
-export function clashesWith(events: EventDirectory, collections: readonly CollectionInfo[], span: WallSpan, timeZone: string): readonly Occurrence[] {
-  if (Temporal.PlainDateTime.compare(span.end, span.start.add({ days: LONGEST_DAYS })) > 0) return [];
-  const published = new Set(collections.filter(({ source }) => source !== undefined).map(({ url }) => hrefKey(url)));
-  return events.taking(span, timeZone).filter(({ collection }) => !published.has(collection));
+export function clashesWith(events: EventDirectory, span: WallSpan, timeZone: string): readonly Occurrence[] {
+  return Temporal.PlainDateTime.compare(span.end, span.start.add({ days: LONGEST_DAYS })) > 0 ? [] : events.taking(span, timeZone);
 }
 
 /** An event beside another, in short: "Dentist (09:00 - 10:00)"; with its calendar when it has no title of its own. */

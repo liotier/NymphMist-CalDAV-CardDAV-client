@@ -8,8 +8,8 @@
 
 ## 6.2 Adversaries
 
-- **A1 Data senders.** Anyone who can place data in the user's collections or files: owners of shared calendars, senders of invitations delivered by a scheduling server, publishers of subscribed feeds, authors of imported files and of vCards exchanged with others. This is the main threat: it needs no compromise at all.
-- **A2 A malicious or compromised DAV server or feed host.**
+- **A1 Data senders.** Anyone who can place data in the user's collections or files: owners of shared calendars, senders of invitations delivered by a scheduling server, authors of imported files and of vCards exchanged with others. This is the main threat: it needs no compromise at all.
+- **A2 A malicious or compromised DAV server.**
 - **A3 Network attackers**, mitigated by HTTPS. A corporate TLS-inspecting proxy (P1) is a sanctioned man-in-the-middle; we cannot defend against it and do not try.
 - **A4 Other web origins**: cross-site request forgery, clickjacking, framing.
 - **A5 The supply chain**: npm dependencies and build tools.
@@ -45,15 +45,15 @@ The [InfCloud study](../research/infcloud-study.md) found, among others: event t
 ### Input handling
 
 - **R-SEC-20** Size limits per object, per response and per import (that of imports is configurable, 7.6); timeouts on every request. Transport defaults: 30 seconds per request, body included, and 50 MB per response; a body is read as a stream and abandoned as soon as it exceeds the limit.
-- **R-SEC-21** No automatic fetching of URLs found in data (photos by URI, attachments, images): they are shown as links, or fetched only on explicit request and only from the same origin or through the feed fetcher.
+- **R-SEC-21** No automatic fetching of URLs found in data (photos by URI, attachments, images): they are shown as links, or fetched only on explicit request and only from the same origin.
 - **R-SEC-22** No regular expression with super-linear backtracking on untrusted input, enforced by a lint rule (for instance `eslint-plugin-regexp`'s `no-super-linear-backtracking`).
 - **R-SEC-23** XML is parsed with the platform parser, which resolves no external entities; requests are built per R-PROTO-2. A response whose prolog carries a document type declaration is refused before it reaches the parser: WebDAV responses never carry one, and refusing it rules out entity expansion whatever the parser's own defences.
 - **R-SEC-24** The expansion of a recurrence rule is bounded in work and in occurrences (`MAX_WORK`, `MAX_OCCURRENCES` in `packages/core/src/calendar/expand.ts`): a rule that matches nothing, or recurs every second, never blocks a view. A view that reaches a bound shows what was found and says that the event has more occurrences.
 
-### Reverse proxy and feed fetcher
+### Reverse proxy
 
 - **R-SEC-30** The DAV proxy forwards only to configured upstreams: it is never an open proxy. It removes `WWW-Authenticate` from 401 responses to the application, so that the browser shows no native dialog. It never logs `Authorization` headers.
-- **R-SEC-31** The optional feed fetcher accepts only GET of `https` (optionally `http`) URLs; resolves the host itself and refuses loopback, private, link-local and other special-purpose addresses, in the lookup that makes the connection and again at each redirect (DNS rebinding); limits redirects, size, time and rate; forwards no cookie or credential; returns only what begins as a calendar, as `text/calendar` whatever its host calls it. Only the users of the DAV server can use it, and neither it nor the web server writes the address of a feed in its log: it is often a secret (8.4, ADR 0020).
+- **R-SEC-31**, on a feed fetcher, was withdrawn with it ([ADR 0020](../decisions/0020-feed-fetcher.md)). Its number is not used again.
 
 ### Privacy
 

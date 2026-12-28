@@ -435,7 +435,6 @@ export class NmShell extends LitElement {
       cache: indexedDbCacheProvider(indexedDB),
       tabs: webTabs(navigator.locks, new BroadcastChannel(TABS_CHANNEL)),
       importLimits: load.config.importLimits,
-      ...(load.config.feedFetcher === null ? {} : { feedFetcher: load.config.feedFetcher, readFile: readImport }),
     });
     this.state = { kind: 'ready', config: load.config };
     await this.session.resume();

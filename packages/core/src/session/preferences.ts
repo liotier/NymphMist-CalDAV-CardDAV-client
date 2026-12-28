@@ -16,7 +16,6 @@ import { readPerson, writePerson } from '../calendar/people.js';
 import { type CalendarPreferences, DEFAULT_CALENDAR_PREFERENCES, readCalendarPreferences } from '../calendar/preferences.js';
 import { type ContactPreferences, DEFAULT_CONTACT_PREFERENCES, readContactPreferences } from '../contacts/names.js';
 import { hrefKey } from '../dav/href.js';
-import { readSubscriptions, type Subscription } from '../feeds/subscription.js';
 
 /** The user's choices for the application as a whole. */
 export interface ApplicationPreferences {
@@ -73,8 +72,6 @@ export interface Preferences {
   readonly application: ApplicationPreferences;
   /** The `hrefKey` of the collections shown (7.3); `undefined` until the first choice. */
   readonly shown: ReadonlySet<string> | undefined;
-  /** The published calendars that the server has no collections for (R-DATA-60). */
-  readonly subscriptions: readonly Subscription[];
 }
 
 export const DEFAULT_PREFERENCES: Preferences = Object.freeze({
@@ -82,7 +79,6 @@ export const DEFAULT_PREFERENCES: Preferences = Object.freeze({
   contacts: DEFAULT_CONTACT_PREFERENCES,
   application: DEFAULT_APPLICATION_PREFERENCES,
   shown: undefined,
-  subscriptions: [],
 });
 
 /** An empty list, which is a choice, as opposed to no choice. No reference to a collection reads so: they end with a slash. */
@@ -100,15 +96,6 @@ interface Values {
   readonly contacts?: Readonly<Partial<Record<keyof ContactPreferences, unknown>>>;
   readonly application?: Readonly<Partial<Record<keyof ApplicationPreferences, unknown>>>;
   readonly shown?: ReadonlySet<string>;
-  readonly subscriptions?: readonly Subscription[];
-}
-
-function parsed(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
 }
 
 interface Setting {
@@ -155,10 +142,6 @@ const SETTINGS = {
   'shown-collections': {
     text: ({ shown }, principal) => (shown === undefined ? undefined : shown.size === 0 ? NONE : references([...shown], principal)),
     values: (text, principal) => ({ shown: new Set(text === NONE ? [] : resolvedAll(text, principal)) }),
-  },
-  subscriptions: {
-    text: ({ subscriptions }) => (subscriptions.length === 0 ? undefined : JSON.stringify(subscriptions)),
-    values: (text) => ({ subscriptions: readSubscriptions(parsed(text)) }),
   },
 } as const satisfies Readonly<Record<string, Setting>>;
 
@@ -223,16 +206,15 @@ export function preferenceTexts(preferences: Preferences, principal: URL): Prefe
 
 /** Reads the preferences back; a setting whose text is not understood has its default. */
 export function readPreferenceTexts(texts: PreferenceTexts, principal: URL): Preferences {
-  let values: Required<Omit<Values, 'shown'>> & Pick<Values, 'shown'> = { calendar: {}, contacts: {}, application: {}, subscriptions: [] };
+  let values: Required<Omit<Values, 'shown'>> & Pick<Values, 'shown'> = { calendar: {}, contacts: {}, application: {} };
   for (const name of SETTING_NAMES) {
     const text = texts[name];
     if (text === undefined) continue;
-    const { calendar, contacts, application, shown, subscriptions } = setting(name).values(text, principal);
+    const { calendar, contacts, application, shown } = setting(name).values(text, principal);
     values = {
       calendar: { ...values.calendar, ...calendar },
       contacts: { ...values.contacts, ...contacts },
       application: { ...values.application, ...application },
-      subscriptions: subscriptions ?? values.subscriptions,
       ...(shown === undefined ? (values.shown === undefined ? {} : { shown: values.shown }) : { shown }),
     };
   }
@@ -241,7 +223,6 @@ export function readPreferenceTexts(texts: PreferenceTexts, principal: URL): Pre
     contacts: readContactPreferences(values.contacts),
     application: readApplicationPreferences(values.application),
     shown: values.shown,
-    subscriptions: values.subscriptions,
   };
 }
 

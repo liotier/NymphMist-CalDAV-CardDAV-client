@@ -75,9 +75,10 @@ Each milestone is a vertical slice sized for one implementation session, two at 
 - The first criterion asked for "a manual screen-reader pass" until the milestone was reviewed. Nobody on the project uses a screen reader, and one who does not cannot judge what it says; the criterion is now what the project can establish: the standards, followed to the letter and checked by machine (9.3). The judgement of people who depend on it is wanted, and will come when it can. (Decided by the owner in M8.)
 - After it, at the owner's request, the frame of the application was drawn again to the standard of the calendar in it: one grid, one height of control, three sizes of text, a rank for every button (R-UX-40 to R-UX-43).
 
-## M9 - Subscriptions and free/busy
+## M9 - Free/busy
 
-- Feed fetcher (8.4, R-SEC-31) and subscriptions (4.8); own availability and server free/busy (4.9).
+- Own availability and server free/busy (4.9).
+- Subscriptions to published calendars, with the feed fetcher that they need, were written here too, and withdrawn at the owner's decision ([ADR 0020](../decisions/0020-feed-fetcher.md)).
 
 ## M10 - Attendees
 
@@ -120,7 +121,6 @@ Worth doing next, in this order:
 
 When somebody asks for it:
 
-- **Webcal links.** A browser can hand the `webcal` links of any site to this one ([HTML standard](https://html.spec.whatwg.org/multipage/system-state.html#custom-handlers)), which would open "Subscribe to a calendar" with the address filled in. Small; of use only where the feed fetcher runs.
 - **A printed address list.** Printing the contacts gives what the screen shows of them (R-UX-31). Names, telephone numbers and addresses of a whole address book on paper still have their public: associations, emergency folders, whoever has no telephone. Small.
 - **A contact as a QR code**, to pass it from an office screen to a telephone that shares no network with it. A card without its photo fits: a code holds up to [2,953 bytes](https://en.wikipedia.org/wiki/QR_code). Small, but the drawing of codes is either a dependency or some 300 lines of ours.
 - **The first time that suits everybody.** M10 shows when those invited are busy; to propose a time from the same answers is arithmetic. Only for servers that schedule.
@@ -136,6 +136,6 @@ Not worth it, as things stand:
 
 ## Open questions
 
-1. ~~**Feed fetcher implementation** (8.4): language and packaging.~~ Decided in M9: a Node.js service without dependencies, a container of the Compose stack ([ADR 0020](../decisions/0020-feed-fetcher.md)).
+None at present.
 
-Closed: credential persistence across reloads ([ADR 0014](../decisions/0014-credentials-for-the-tab-lifetime.md)).
+Closed: the feed fetcher, which will not be ([ADR 0020](../decisions/0020-feed-fetcher.md)); credential persistence across reloads ([ADR 0014](../decisions/0014-credentials-for-the-tab-lifetime.md)).

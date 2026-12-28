@@ -42,7 +42,6 @@ One `Session` serves every element of the page; it holds the only state there is
 | `cache` | Where what was read is kept: `indexedDbCacheProvider(indexedDB)`; in memory otherwise |
 | `tabs` | `webTabs(navigator.locks, new BroadcastChannel(name))` lets the tabs of a user share one refresh |
 | `credentialStore` | Keeps the password between two loads of the page. Without it, nothing is kept |
-| `feedFetcher` | The [feed fetcher](../../docs/spec/08-deployment.md) of the site, without which nobody subscribes to published calendars |
 
 **Signing in.** Three ways:
 
@@ -90,7 +89,7 @@ Everything about contacts: the search, the groups, the list, the contact chosen,
 
 ### `nm-collection-list`
 
-The calendars and the address books: which are shown, their names and colours, those published elsewhere.
+The calendars and the address books: which are shown, their names and colours.
 
 - Properties: `session`, `messages`, `locale`, `timeZone`; `first`, `calendar` or `addressbook`, what is listed first.
 - Events: `nm-import-request`, `nm-availability-request`: the host shows the dialog.
@@ -243,4 +242,4 @@ Give `nm-calendar`, `nm-contacts` and `nm-contact-list` a height: their content 
 
 ## What they never do
 
-Elements neither read nor write the address of the page, its history or its storage, set no shortcut for the whole page, and send no request but to the DAV server and to the feed fetcher (R-EMB-4, R-SEC-40).
+Elements neither read nor write the address of the page, its history or its storage, set no shortcut for the whole page, and send no request but to the DAV server (R-EMB-4, R-SEC-40).

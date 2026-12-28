@@ -9,7 +9,6 @@ These files are included unchanged by the integration and end-to-end tests (`tes
 | `nymphmist-http.conf` | `http` | `Cache-Control` per path: hashed assets immutable, other application files revalidated, DAV responses left to Radicale |
 | `nymphmist-headers.conf` | `server` | Content Security Policy with Trusted Types, Permissions-Policy, HSTS, `nosniff`, `no-referrer`, COOP, on every response |
 | `nymphmist-dav.conf` | `server` | `/.well-known/caldav` and `/.well-known/carddav` redirected to `/dav/`; `/dav/` proxied to the upstream `nymphmist_dav`, with `X-Script-Name` and without `WWW-Authenticate` |
-| `nymphmist-feeds.conf` | `server` | Optional: `/feeds/` proxied to the upstream `nymphmist_feeds`, the [feed fetcher](../README.md#optional---subscriptions-to-published-calendars), for the users of Radicale only |
 | `nymphmist-cors-http.conf` | `http` | Only when the application and the DAV server have different origins: the sites that may use the DAV server |
 | `nymphmist-cors.conf` | `server` of the DAV host | Likewise: the CORS headers for these sites ([8.3](../../docs/spec/08-deployment.md#83-alternative-cross-origin-with-cors)) |
 | `nymphmist.conf` | `http` (`conf.d/`) | Example site: the application's host, Radicale's own host for native clients, TLS, redirection from HTTP |

@@ -52,7 +52,6 @@ A browser reports a CORS refusal, a TLS failure, a DNS failure and a refused con
 ```json
 {
   "dav": { "mode": "pinned", "base": "/dav/" },
-  "feedFetcher": null,
   "sourceUrl": "https://github.com/liotier/NymphMist-CalDAV-CardDAV-client",
   "branding": { "title": "NymphMist" },
   "defaults": { "locale": null, "timeZone": null },
@@ -69,7 +68,6 @@ A browser reports a CORS refusal, a TLS failure, a DNS failure and a refused con
 | `dav.mode` | yes | `pinned` or `open` (7.2) |
 | `dav.servers` | in open mode | The servers that users may name: `"any"`, or a list of origins, such as `["https://dav.example.org"]`, without a path. HTTPS, or plain HTTP to a loopback host only. The page's policy must allow them too (8.3) |
 | `dav.base` | in pinned mode | The DAV base: a path of the application's origin, or an absolute URL (8.3). Resolved against the location of `config.json`; a missing final slash is added. HTTPS, or plain HTTP to a loopback host only (R-SEC-23) |
-| `feedFetcher` | no | The address of the feed fetcher (8.4) on the application's own origin, such as `"/feeds/"`; `null`, or absent, when there is none: the application then offers no subscription (4.8) |
 | `sourceUrl` | yes | An http or https URL, resolved like `dav.base` (R-SIGN-21) |
 | `branding.title` | no | The heading of the application; "NymphMist" by default |
 | `defaults.locale` | no | A BCP 47 language tag, or `null`: its region says how dates are written, when weeks start and which clock is used (5.1), in place of the browser's; its language is that of the interface for users who chose none, if it is offered (R-UX-23). `en-FR` gives English words with the habits of France |

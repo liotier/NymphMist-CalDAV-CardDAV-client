@@ -11,19 +11,14 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import {
-  AUTO_SCHEDULE,
+  autoSchedules,
   createEvent,
   createObject,
   DavTransport,
   deleteFromServer,
   emptyDraft,
   EventDirectory,
-  type EventDraft,
-  type EventEdit,
   eventOperations,
-  type EventSaveOutcome,
-  type EventTarget,
-  type EventWrite,
   fetchObject,
   hrefKey,
   moveEvent,
@@ -31,10 +26,14 @@ import {
   parseComponent,
   productId,
   saveEvent,
-  serverFeatures,
+  ZoneNames,
+  type EventDraft,
+  type EventEdit,
+  type EventSaveOutcome,
+  type EventTarget,
+  type EventWrite,
   type StoredObject,
   type Written,
-  ZoneNames,
 } from '../../packages/core/src/index.js';
 import { nodeXmlParser } from '../../packages/core/test/support/node-xml.js';
 import { dav } from '../servers/dav.js';
@@ -166,7 +165,7 @@ describe.each(servers.map((server) => [server.name, server] as const))('writing 
   });
 
   it('says whether it schedules (R-PROTO-38)', async () => {
-    expect((await serverFeatures(transport, calendar))?.has(AUTO_SCHEDULE)).toBe(SCHEDULES[name]);
+    expect(await autoSchedules(transport, calendar)).toBe(SCHEDULES[name]);
   });
 
   describe('the corpus, stored and edited (R-DATA-3)', () => {

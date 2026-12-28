@@ -27,7 +27,6 @@ import { SEED, seedAccount } from './seed.js';
 const REPOSITORY = fileURLToPath(new URL('../../', import.meta.url));
 const SERVERS = join(REPOSITORY, '.cache', 'servers');
 const WEB_ROOT = join(REPOSITORY, 'apps', 'web', 'dist');
-const FEED_FETCHER = join(REPOSITORY, 'apps', 'feed-fetcher', 'dist', 'main.js');
 const RADICALE_PYTHON = join(SERVERS, 'radicale', 'bin', 'python');
 const BAIKAL_ROOT = join(SERVERS, 'baikal');
 const DEPLOY = join(REPOSITORY, 'deploy', 'nginx');
@@ -37,10 +36,9 @@ const BAIKAL_FILES = join(REPOSITORY, 'test', 'servers', 'baikal');
 // configurations must survive (specification 8.2); the tests of editing
 // write to its account. The tests of the calendar give "erin" hers, those
 // of the event editor "fiona", those of imports and exports "gina", those
-// of accessibility "hedy", those of subscriptions "ines", those of busy
-// times "jane" and "karl", those of attendees "lena": what one file leaves in
-// an account must not reach another.
-const USERS = ['alice', 'bob', 'carol', 'many', 'dave', 'erin', 'fiona', 'gina', 'hedy', 'ines', 'jane', 'karl', 'lena', 'mona', 'nora', 'olga', 'busy'] as const;
+// of accessibility "hedy", those of busy times "jane" and "karl", those of
+// attendees "lena": what one file leaves in an account must not reach another.
+const USERS = ['alice', 'bob', 'carol', 'many', 'dave', 'erin', 'fiona', 'gina', 'hedy', 'jane', 'karl', 'lena', 'mona', 'nora', 'olga', 'busy'] as const;
 /**
  * The calendar that one account shares with another for its busy times, once
  * a test has made it: its name in the home of its owner, and in that of the
@@ -84,17 +82,9 @@ export interface CorsServer {
   readonly origin: string;
 }
 
-/** A host that publishes calendars, which the feed fetcher of the run may reach though it is on this machine (8.4). */
-export interface FeedHost {
-  readonly origin: string;
-  /** What it serves: the tests write their calendars there. */
-  readonly directory: string;
-}
-
 export interface StackInfo {
   readonly servers: readonly DavServer[];
   readonly cors: CorsServer;
-  readonly feeds: FeedHost;
   /** Present when Caddy is installed. */
   readonly caddy: CaddyFront | undefined;
 }
@@ -330,15 +320,6 @@ async function startBaikal(directory: string, credentials: readonly Credentials[
   return { service, port, outbox };
 }
 
-// The feed fetcher
-
-async function startFeedFetcher(directory: string, port: number, trusted: string): Promise<Service> {
-  if (!(await exists(FEED_FETCHER))) throw new Error('The feed fetcher is not built: run "npm run build".');
-  const service = await startService('feeds', process.execPath, [FEED_FETCHER], { directory, env: { FEEDS_PORT: String(port), FEEDS_TRUSTED_ORIGINS: trusted } });
-  await waitForHttp(`http://127.0.0.1:${String(port)}/health`, service);
-  return service;
-}
-
 // nginx
 
 const NGINX_CANDIDATES = ['/usr/sbin/nginx', '/usr/local/sbin/nginx', '/usr/local/nginx/sbin/nginx', '/usr/bin/nginx'];
@@ -361,13 +342,6 @@ interface NginxSite {
   readonly davSnippet: string;
 }
 
-/** The ports of what is not a site: the DAV host with CORS, the host of calendars, and the feed fetcher behind the sites. */
-interface NginxPorts {
-  readonly cors: number;
-  readonly feeds: number;
-  readonly fetcher: number;
-}
-
 const quote = (path: string): string => JSON.stringify(path);
 
 /**
@@ -375,7 +349,7 @@ const quote = (path: string): string => JSON.stringify(path);
  * production site is only what a test run needs (ports, temporary paths,
  * plain HTTP on the loopback interface).
  */
-function nginxConfig(directory: string, sites: readonly NginxSite[], { cors, feeds, fetcher }: NginxPorts, corsMaps: string): string {
+function nginxConfig(directory: string, sites: readonly NginxSite[], corsPort: number, corsMaps: string): string {
   const temporary = (name: string): string => quote(join(directory, 'nginx', name));
   const servers = sites
     .map(
@@ -390,7 +364,7 @@ function nginxConfig(directory: string, sites: readonly NginxSite[], { cors, fee
         root ${quote(WEB_ROOT)};
         index index.html;
         include ${quote(join(DEPLOY, 'nymphmist-headers.conf'))};
-        include ${quote(site.davSnippet)};${site.upstreamName === 'nymphmist_dav' ? `\n        include ${quote(join(DEPLOY, 'nymphmist-feeds.conf'))};` : ''}
+        include ${quote(site.davSnippet)};
     }
 
     # An outer proxy that compresses all that it serves. Radicale would
@@ -446,7 +420,7 @@ ${servers}
 
     # The host of the DAV server in the example site, with CORS (8.3).
     server {
-        listen 127.0.0.1:${String(cors)};
+        listen 127.0.0.1:${String(corsPort)};
         server_name localhost;
         include ${quote(join(DEPLOY, 'nymphmist-cors.conf'))};
         location / {
@@ -455,25 +429,11 @@ ${servers}
             proxy_set_header   Host $host;
         }
     }
-
-    upstream nymphmist_feeds {
-        server 127.0.0.1:${String(fetcher)};
-    }
-
-    # A host that publishes calendars, elsewhere on the web.
-    server {
-        listen 127.0.0.1:${String(feeds)};
-        server_name localhost;
-        root ${quote(join(directory, 'feeds'))};
-        types { text/calendar ics; }
-        # One that is not in UTF-8, and says so.
-        location = /latin-2.ics { charset iso-8859-2; charset_types text/calendar; }
-    }
 }
 `;
 }
 
-async function startNginx(directory: string, sites: readonly NginxSite[], ports: NginxPorts): Promise<Service> {
+async function startNginx(directory: string, sites: readonly NginxSite[], corsPort: number): Promise<Service> {
   const nginx = await findNginx();
   await mkdir(join(directory, 'nginx'));
   // The reference file, with the origin of this run's application.
@@ -482,7 +442,7 @@ async function startNginx(directory: string, sites: readonly NginxSite[], ports:
   const corsMaps = join(directory, 'nginx', 'cors-http.conf');
   await writeFile(corsMaps, reference.replace('"https://nymphmist.example.org"', `"http://127.0.0.1:${String(sites[0]?.port)}"`));
   const config = join(directory, 'nginx.conf');
-  await writeFile(config, nginxConfig(directory, sites, ports, corsMaps));
+  await writeFile(config, nginxConfig(directory, sites, corsPort, corsMaps));
   const errorLog = join(directory, 'nginx-error.log');
   const service = await startService('nginx', nginx, ['-p', directory, '-c', config, '-e', errorLog], { directory });
   for (const site of sites) {
@@ -510,14 +470,13 @@ export async function findCaddy(): Promise<string | undefined> {
  * plain HTTP on loopback ports instead of the two host names, the built
  * application, the run's Radicale, and no admin endpoint.
  */
-export async function caddyConfig(ports: { readonly application: number; readonly native: number; readonly radicale: number; readonly fetcher: number }): Promise<string> {
+export async function caddyConfig(ports: { readonly application: number; readonly native: number; readonly radicale: number }): Promise<string> {
   const reference = await readFile(CADDYFILE, 'utf8');
   const replacements: readonly (readonly [string, string])[] = [
     ['nymphmist.example.org {', `http://127.0.0.1:${String(ports.application)} {`],
     ['dav.example.org {', `http://127.0.0.1:${String(ports.native)} {`],
     ['root * /srv/nymphmist', `root * ${quote(WEB_ROOT)}`],
     ['reverse_proxy 127.0.0.1:5232 {', `reverse_proxy 127.0.0.1:${String(ports.radicale)} {`],
-    ['reverse_proxy 127.0.0.1:8090 {', `reverse_proxy 127.0.0.1:${String(ports.fetcher)} {`],
   ];
   let config = reference;
   for (const [from, to] of replacements) {
@@ -527,10 +486,10 @@ export async function caddyConfig(ports: { readonly application: number; readonl
   return `# Generated for one test run by test/servers/stack.ts.\n{\n\tadmin off\n}\n\n${config}`;
 }
 
-async function startCaddy(directory: string, caddy: string, behind: { readonly radicale: number; readonly fetcher: number }): Promise<{ service: Service; application: number; native: number }> {
+async function startCaddy(directory: string, caddy: string, radicalePort: number): Promise<{ service: Service; application: number; native: number }> {
   const home = join(directory, 'caddy');
   await mkdir(home);
-  const ports = { application: await freePort(), native: await freePort(), ...behind };
+  const ports = { application: await freePort(), native: await freePort(), radicale: radicalePort };
   const config = join(home, 'Caddyfile');
   await writeFile(config, await caddyConfig(ports));
   // Caddy keeps its state under the user's home: keep it in the run's directory.
@@ -601,11 +560,8 @@ export async function startStack(): Promise<Stack> {
       console.warn(`Baïkal skipped: ${missing}.`);
     }
 
-    const ports = { cors: await freePort(), feeds: await freePort(), fetcher: await freePort() };
-    const feeds = { origin: `http://127.0.0.1:${String(ports.feeds)}`, directory: join(directory, 'feeds') };
-    await mkdir(feeds.directory);
-    services.push(await startFeedFetcher(directory, ports.fetcher, feeds.origin));
-    services.push(await startNginx(directory, sites, ports));
+    const corsPort = await freePort();
+    services.push(await startNginx(directory, sites, corsPort));
     const servers: DavServer[] = pending.map((server, index) => ({
       ...server,
       origin: `http://127.0.0.1:${String(sites[index]?.port)}`,
@@ -615,7 +571,7 @@ export async function startStack(): Promise<Stack> {
     let caddy: CaddyFront | undefined;
     const caddyExecutable = await findCaddy();
     if (caddyExecutable !== undefined) {
-      const front = await startCaddy(directory, caddyExecutable, { radicale: radicale.port, fetcher: ports.fetcher });
+      const front = await startCaddy(directory, caddyExecutable, radicale.port);
       services.push(front.service);
       const behindNginx = servers[0];
       if (behindNginx === undefined) throw new Error('No Radicale in the stack.');
@@ -637,7 +593,7 @@ export async function startStack(): Promise<Stack> {
         });
       }
     }
-    return { info: { servers, caddy, feeds, cors: { origin: `http://127.0.0.1:${String(ports.cors)}` } }, stop };
+    return { info: { servers, caddy, cors: { origin: `http://127.0.0.1:${String(corsPort)}` } }, stop };
   } catch (error) {
     await stop();
     throw error;

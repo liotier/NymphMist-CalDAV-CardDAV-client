@@ -24,13 +24,13 @@ Why so few pure web DAV clients exist is itself instructive. A browser makes a D
 - **G6 Multi-user without server state.** Several users of the same DAV server, with authentication and permissions delegated entirely to that server.
 - **G7 Embeddability.** Designed from the start so that a host application can embed the components (nice to have as a feature, binding as an architectural constraint).
 - **G8 Security, accessibility, localisation.** Safe with hostile data; WCAG 2.2 level AA; localised, right-to-left scripts included.
-- **G9 (later) Read-only subscriptions** to published iCalendar feeds.
+- ~~**G9 Read-only subscriptions** to published iCalendar feeds.~~ Given up in December 2026: a browser cannot fetch them without a program on the server ([ADR 0020](../decisions/0020-feed-fetcher.md), 4.8).
 - **G10 (later) Free/busy**, own and, where the server permits, other people's.
 - **G11 (later) Attendees** picked from the address book, with invitations delivered by servers that implement scheduling.
 
 ## 1.4 Non-goals
 
-- **N1 No server.** NymphMist bundles no DAV server and no server-specific integration package. It administers nothing on the server beyond what a CalDAV/CardDAV client normally does (creating, renaming and deleting the user's own collections).
+- **N1 No server.** What is deployed is a folder of static files: no program of ours runs on a server, not even an optional one ([ADR 0020](../decisions/0020-feed-fetcher.md)). NymphMist bundles no DAV server and no server-specific integration package. It administers nothing on the server beyond what a CalDAV/CardDAV client normally does (creating, renaming and deleting the user's own collections).
 - **N2 No suite.** No mail, notes, files, chat or office documents. Integration with such tools is welcome; becoming one of them is not.
 - **N3 No tasks or journals.** VTODO and VJOURNAL get no user interface. Preserving them is, however, a hard requirement (R-DATA-20 to R-DATA-23 in [the data model](04-data-model.md)).
 - **N4 No MCP in the client.** An agent has no reason to go through a human interface. A future MCP server belongs above the headless core (see 1.5).

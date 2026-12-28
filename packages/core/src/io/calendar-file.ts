@@ -14,7 +14,7 @@ import { tzidsOf } from '../calendar/edit.js';
 import { ownAttendee } from '../calendar/people.js';
 import { notifiedOf } from '../calendar/scheduling.js';
 import { readEvents, type EventVersion } from '../calendar/series.js';
-import { formatTime, readDuration } from '../calendar/values.js';
+import { formatTime } from '../calendar/values.js';
 import { ZoneNames, zoneName } from '../calendar/zones.js';
 import { parseComponent, sameName, serialise, type Component, type Property } from '../model/content-line.js';
 import { component, findProperties, firstProperty, insertChild, parameterValues, property } from '../model/edit.js';
@@ -55,13 +55,6 @@ const text = (target: Component | undefined, name: string): string | undefined =
   const value = target === undefined ? undefined : firstProperty(target, name)?.value;
   return value === undefined ? undefined : decodeText(value).trim();
 };
-
-/** A duration that is one and goes forward, in seconds. */
-function secondsOf(value: string | undefined): number | undefined {
-  const duration = value === undefined ? undefined : readDuration(value);
-  const seconds = duration === undefined ? 0 : duration.days * DAY_SECONDS + duration.seconds;
-  return seconds > 0 ? seconds : undefined;
-}
 
 /** The title of a block that may not even be readable. */
 function titleOf(block: Block): string | undefined {
@@ -157,9 +150,7 @@ export function readCalendarFile(content: string, options: ImportOptions): Impor
   const calendars = cutCalendars(content);
   if (calendars.length === 0) throw new ImportError('nothing', 'The file holds no calendar');
   const { items: limit } = options.limits ?? DEFAULT_IMPORT_LIMITS;
-  let ranked = 0;
-  const byRank = (): string => `nymphmist-${String((ranked += 1))}`;
-  const newUid = options.uid ?? (options.published === true ? byRank : () => crypto.randomUUID());
+  const newUid = options.uid ?? (() => crypto.randomUUID());
   const names = new ZoneNames();
   const made = new MadeDefinitions(names, options.now);
   const skipped: SkippedItem[] = [];
@@ -167,16 +158,12 @@ export function readCalendarFile(content: string, options: ImportOptions): Impor
     skipped.push({ reason, title: titleOf(block), line: block.line });
   };
   let name: string | undefined;
-  let color: string | undefined;
-  let refreshSeconds: number | undefined;
 
   /** The events by UID, in the order of the file. */
   const groups = new Map<string, { readonly named: boolean; readonly found: Found[] }>();
   for (const { head: lines, blocks } of calendars) {
     const head = headOf(lines);
     name ??= text(head, 'NAME') ?? text(head, 'X-WR-CALNAME');
-    color ??= /^#[\da-f]{6}/iu.exec(text(head, 'X-APPLE-CALENDAR-COLOR') ?? '')?.[0];
-    refreshSeconds ??= secondsOf(text(head, 'REFRESH-INTERVAL') ?? text(head, 'X-PUBLISHED-TTL'));
     const old = text(head, 'VERSION') === '1.0';
     const message = !WITH_EVENTS.has(text(head, 'METHOD')?.toUpperCase() ?? '');
     const zones = blocks.filter((block) => block.name === 'VTIMEZONE').flatMap((block) => (block.closed ? (read(block) ?? []) : []));
@@ -247,14 +234,7 @@ export function readCalendarFile(content: string, options: ImportOptions): Impor
       ...(notified === undefined ? {} : { notified }),
     });
   }
-  return {
-    kind: 'calendar',
-    name,
-    ...(color === undefined ? {} : { color }),
-    ...(refreshSeconds === undefined ? {} : { refreshSeconds }),
-    items,
-    skipped: skipped.sort((a, b) => a.line - b.line),
-  };
+  return { kind: 'calendar', name, items, skipped: skipped.sort((a, b) => a.line - b.line) };
 }
 
 /** Tells an occurrence of the event from the others; the same for every master. */

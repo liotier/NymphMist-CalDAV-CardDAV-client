@@ -12,7 +12,7 @@ A browser client of a DAV server faces CORS (WebDAV methods are always preflight
 
 ## Decision
 
-NymphMist is a pure browser client and stores nothing on any server. The reference deployment puts the DAV server on the application's origin through a stateless reverse proxy ([deployment](../spec/08-deployment.md) 8.2). Cross-origin access with CORS is supported as an alternative (8.3). The only server-side component ever added is the optional, stateless feed fetcher (8.4).
+NymphMist is a pure browser client and stores nothing on any server. The reference deployment puts the DAV server on the application's origin through a stateless reverse proxy ([deployment](../spec/08-deployment.md) 8.2). Cross-origin access with CORS is supported as an alternative (8.3). No component of ours runs on a server, not even an optional and stateless one: that was tried in M9, and withdrawn ([ADR 0020](0020-feed-fetcher.md)).
 
 ## Consequences
 

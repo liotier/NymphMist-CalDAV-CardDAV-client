@@ -72,21 +72,19 @@ describe('what takes place at the same time', () => {
   const collection = (name: string, more: Partial<CollectionInfo> = {}) => ({ url: new URL(`/dav/ines/${name}/`, ORIGIN), displayName: name, eventCalendar: true, busyOnly: false, ...more }) as CollectionInfo;
   const work = collection('Work');
   const ada = collection('Ada', { busyOnly: true });
-  const holidays = collection('Holidays', { source: new URL('https://calendars.example/holidays.ics') });
   const events = new EventDirectory();
   for (const [calendar, uid, ...lines] of [
     [work, 'dentist', 'DTSTART:20270104T090000Z', 'DTEND:20270104T100000Z', 'SUMMARY:Dentist'],
     [work, 'leave', 'DTSTART;VALUE=DATE:20270104', 'SUMMARY:Leave'],
     [ada, 'busy', 'DTSTART:20270104T093000Z', 'DTEND:20270104T103000Z'],
-    [holidays, 'epiphany', 'DTSTART;VALUE=DATE:20270104', 'SUMMARY:Epiphany'],
   ] as const) {
     const text = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', `UID:${uid}`, ...lines, 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
     events.apply(hrefKey(calendar.url), { upserts: [{ url: new URL(`${uid}.ics`, calendar.url).href, etag: '"1"', text }] });
   }
-  const all = [work, ada, holidays];
-  const during = (start: string, end: string): readonly Occurrence[] => clashesWith(events, all, span(start, end), 'UTC');
+  const all = [work, ada];
+  const during = (start: string, end: string): readonly Occurrence[] => clashesWith(events, span(start, end), 'UTC');
 
-  it('is told of the calendars shown, those of other people included, and not of a published one', () => {
+  it('is told of the calendars shown, those of other people included', () => {
     expect(during('2027-01-04T09:45', '2027-01-04T10:15').map(({ uid }) => uid)).toEqual(['leave', 'dentist', 'busy']);
     expect(during('2027-01-01T00:00', '2027-03-01T00:00')).toEqual([]);
   });
@@ -97,6 +95,6 @@ describe('what takes place at the same time', () => {
   });
 
   it('takes the user\'s own time in their own calendars alone', () => {
-    expect(all.map(takesOwnTime)).toEqual([true, false, false]);
+    expect(all.map(takesOwnTime)).toEqual([true, false]);
   });
 });

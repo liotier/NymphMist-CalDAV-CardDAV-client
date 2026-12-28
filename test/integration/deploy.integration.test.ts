@@ -20,7 +20,7 @@ import { findCaddy, findNginx, freePort } from '../servers/stack.js';
 
 const run = promisify(execFile);
 const DEPLOY = new URL('../../deploy/nginx/', import.meta.url);
-const SNIPPETS = ['nymphmist-http.conf', 'nymphmist-headers.conf', 'nymphmist-dav.conf', 'nymphmist-feeds.conf'];
+const SNIPPETS = ['nymphmist-http.conf', 'nymphmist-headers.conf', 'nymphmist-dav.conf'];
 
 describe('the example site of the reference deployment', () => {
   let directory: string;
@@ -51,11 +51,7 @@ describe('the example site of the reference deployment', () => {
       .replaceAll('listen 443 ', `listen 127.0.0.1:${String(await freePort())} `)
       .replaceAll('listen 80;', `listen 127.0.0.1:${String(await freePort())};`);
     expect(site).not.toMatch(/listen (?:443|80)\b/);
-    // The feed fetcher is optional: its lines are there to be uncommented.
-    const whole = site.replaceAll(/^(?<indent> *)#(?=upstream|include|\}| {4}server)/gmu, '$<indent>');
-    expect(whole).toMatch(/^upstream nymphmist_feeds \{\n {4}server 127\.0\.0\.1:8090;\n\}$/mu);
-    expect(whole).toMatch(/^ {4}include .*nymphmist-feeds\.conf;$/mu);
-    await writeFile(join(directory, 'site.conf'), whole);
+    await writeFile(join(directory, 'site.conf'), site);
     const temporary = (name: string): string => JSON.stringify(join(directory, 'temp', name));
     await writeFile(
       join(directory, 'nginx.conf'),

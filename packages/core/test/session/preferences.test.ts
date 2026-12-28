@@ -34,7 +34,6 @@ const CHOSEN: Preferences = {
   contacts: { nameOrder: 'family-first', sortBy: 'given', groupByCompany: true },
   application: { language: 'pt-BR', refreshMinutes: 15, reminders: 'system', address: 'Alice <alice@example.org>' },
   shown: new Set([hrefKey('https://dav.example.org/dav/alice/work/'), hrefKey('https://dav.example.org/dav/alice/été 2026/')]),
-  subscriptions: [{ id: 'a-1', source: 'https://calendars.example.net/holidays.ics', name: 'Holidays', color: '#1badf8' }],
 };
 
 describe('Preferences as text (R-PROTO-50)', () => {
@@ -57,7 +56,6 @@ describe('Preferences as text (R-PROTO-50)', () => {
       reminders: 'system',
       'own-address': 'Alice <alice@example.org>',
       'shown-collections': '%C3%A9t%C3%A9%202026/ work/',
-      subscriptions: '[{"id":"a-1","source":"https://calendars.example.net/holidays.ics","name":"Holidays","color":"#1badf8"}]',
     });
   });
 

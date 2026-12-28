@@ -23,7 +23,7 @@ Same origin removes the need for any CORS configuration and lets a strict Conten
 
 Early implementation. The specification, the architecture decisions and the research behind them are in [`docs/`](docs/README.md); work proceeds milestone by milestone ([`docs/spec/10-milestones.md`](docs/spec/10-milestones.md)).
 
-Milestones M0a (tooling, continuous integration, the strict Content Security Policy), M0b (the reference nginx configuration, tested in front of Radicale and Baïkal), M1 (the headless core: lossless iCalendar and vCard model, WebDAV transport, discovery and synchronisation), M2 (sign-in with diagnostics, the IndexedDB cache shared by tabs, refresh, the choice of collections), M3 (contacts, read-only), M4 (contact editing: photos, groups, address books, conflicts) and M5 (calendars, read-only: month, several weeks, week, day and agenda) are done. M6 (event editing), M7 (import and export), M8 (search, reminders, preferences on the server, languages, accessibility), M9 (subscriptions to published calendars, free and busy times), M10 (people invited to events), M11 (the elements documented for other applications, with an example) and M12 (birthdays, printing, undo, events drawn on free time, files dropped on the page) are written, and await the owner's tests ([acceptance records](docs/README.md)); the translations await a reading by people who speak the languages ([`docs/translations/`](docs/translations/README.md)).
+Milestones M0a (tooling, continuous integration, the strict Content Security Policy), M0b (the reference nginx configuration, tested in front of Radicale and Baïkal), M1 (the headless core: lossless iCalendar and vCard model, WebDAV transport, discovery and synchronisation), M2 (sign-in with diagnostics, the IndexedDB cache shared by tabs, refresh, the choice of collections), M3 (contacts, read-only), M4 (contact editing: photos, groups, address books, conflicts) and M5 (calendars, read-only: month, several weeks, week, day and agenda) are done. M6 (event editing), M7 (import and export), M8 (search, reminders, preferences on the server, languages, accessibility), M9 (free and busy times), M10 (people invited to events), M11 (the elements documented for other applications, with an example) and M12 (birthdays, printing, undo, events drawn on free time, files dropped on the page) are written, and await the owner's tests ([acceptance records](docs/README.md)); the translations await a reading by people who speak the languages ([`docs/translations/`](docs/translations/README.md)).
 
 ## Planned features
 
@@ -32,7 +32,6 @@ Milestones M0a (tooling, continuous integration, the strict Content Security Pol
 - Automatic discovery: sign in with a user name and a password.
 - Import and export of `.ics` and `.vcf` files, single items or whole collections.
 - Conflict detection, with a merge dialog when someone else changed an item first.
-- Read-only subscriptions to calendars published elsewhere, fetched by an optional component of the site.
 - The busy times of those who share them, what else takes place at the time of an event, and one's own free times as text for a message.
 - People invited from the address book, by a group or by an address: told by a server that schedules, otherwise by you, with a message and an invitation to attach to it.
 
@@ -58,7 +57,7 @@ Node.js 22.13 or later. The integration and end-to-end tests also need nginx and
 | `npm run servers:install` | Install the DAV servers of the test matrix into `.cache/servers`: Radicale from hash-pinned wheels, Baïkal from its pinned release; with them, the reference implementation for recurrences; `npm run servers:install -- radicale` for one |
 | `npm run test:integration` | Build the application, start Radicale (and Baïkal if installed) behind nginx with the reference configuration, seed them, and test the proxy and the servers; `NM_REQUIRE_BAIKAL=1` makes Baïkal mandatory, `NM_REQUIRE_CADDY=1` Caddy (`NM_CADDY` names its executable) and `NM_REQUIRE_REFERENCE=1` the reference for recurrences, `NM_KEEP_STACK=1` keeps the run's configuration and logs; `NM_RECORD=1` re-records the Radicale responses of `test/fixtures/recorded/` |
 | `npm run test:e2e` | Build the application, serve it through the same stack and test it in every installed browser; `NM_BROWSERS=firefox` narrows the set. `NM_WALK=300 npm run test:e2e -- walk` uses the application at random instead, 300 steps for each of six walks |
-| `npm run build` | Build the static application into `apps/web/dist`, and the optional feed fetcher into `apps/feed-fetcher/dist` |
+| `npm run build` | Build the static application into `apps/web/dist` |
 | `npm run demo` | Serve the demonstration page of the calendar views, a library of its own ([`packages/calendar-views`](packages/calendar-views/README.md)) |
 | `npm run example` | Build and serve a mail client in one page that uses the elements ([`examples/mail`](examples/mail/README.md)); `NM_DAV`, `NM_USER` and `NM_PASSWORD` say whose account |
 | `npm run licences` | Check that runtime dependencies carry licences compatible with the AGPL |

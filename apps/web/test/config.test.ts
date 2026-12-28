@@ -40,7 +40,6 @@ describe('parseConfig (7.6)', () => {
         branding: { title: DEFAULT_TITLE },
         defaults: { locale: null, timeZone: null },
         maps: DEFAULT_MAPS,
-        feedFetcher: null,
         importLimits: { bytes: 50_000_000, items: 20_000 },
       },
     });
@@ -122,21 +121,11 @@ describe('parseConfig (7.6)', () => {
 
   it('keeps the branding title and the defaults, canonicalising the locale', () => {
     const result = parseConfig(
-      { ...MINIMAL, feedFetcher: null, branding: { title: 'Agenda' }, defaults: { locale: 'FR-fr', timeZone: 'Europe/Paris' } },
+      { ...MINIMAL, branding: { title: 'Agenda' }, defaults: { locale: 'FR-fr', timeZone: 'Europe/Paris' } },
       LOCATION,
     );
     expect(result.ok && result.config.branding.title).toBe('Agenda');
     expect(result.ok && result.config.defaults).toEqual({ locale: 'fr-FR', timeZone: 'Europe/Paris' });
-  });
-
-  it('takes the feed fetcher of the site, or none (8.4)', () => {
-    const fetcher = (value: Record<string, unknown>): string | null | undefined => {
-      const result = parseConfig({ ...MINIMAL, ...value }, LOCATION);
-      return result.ok ? (result.config.feedFetcher?.href ?? null) : undefined;
-    };
-    expect(fetcher({ feedFetcher: '/feeds/' })).toBe(new URL('/feeds/', LOCATION).href);
-    expect(fetcher({ feedFetcher: null })).toBeNull();
-    expect(fetcher({})).toBeNull();
   });
 
   it('treats null defaults as "follow the browser" (R-SIGN-20)', () => {
@@ -183,8 +172,6 @@ describe('parseConfig (7.6)', () => {
       { ...MINIMAL, dav: { mode: 'pinned', base: 'https://alice:secret@dav.example/' } },
       [{ path: 'dav.base', code: 'credentials' }],
     ],
-    ['a feed fetcher elsewhere (R-SEC-40)', { ...MINIMAL, feedFetcher: 'https://feeds.example/' }, [{ path: 'feedFetcher', code: 'other-origin' }]],
-    ['a feed fetcher that is no address', { ...MINIMAL, feedFetcher: true }, [{ path: 'feedFetcher', code: 'not-string' }]],
     ['a javascript: source URL', { ...MINIMAL, sourceUrl: 'javascript:alert(1)' }, [{ path: 'sourceUrl', code: 'not-http-url' }]],
     ['an empty title', { ...MINIMAL, branding: { title: '' } }, [{ path: 'branding.title', code: 'empty' }]],
     ['an invalid locale', { ...MINIMAL, defaults: { locale: 'not a tag' } }, [{ path: 'defaults.locale', code: 'locale' }]],

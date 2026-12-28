@@ -27,11 +27,8 @@ Each setting is a dead property ([RFC 4918 section 4](https://www.rfc-editor.org
 | `reminders` | Where the reminders of events are shown: `page`, `system` (in the page and as notifications of the system) or `none` | `page` |
 | `own-address` | The user's own e-mail address, `alice@example.org` or `Alice <alice@example.org>`: whom invitations name as their organiser, where the server does not know it | none |
 | `shown-collections` | The calendars and address books shown, as relative references separated by a space; `none` | all of them |
-| `subscriptions` | The published calendars to which the user subscribed, where the server has no collections for them: see below | none |
 
 The references of `shown-collections` and `background-calendars` are relative ([RFC 3986 section 4.2](https://www.rfc-editor.org/rfc/rfc3986#section-4.2)) to the URL of the principal, ending with a slash: `work/` for a calendar beside it, `../../calendars/alice/work/` for one elsewhere on the server. They hold whatever the address and the path under which a proxy presents the server. A collection on another server, which NymphMist does not make today, would be a full URL.
-
-`subscriptions` is a [JSON](https://www.rfc-editor.org/rfc/rfc8259) array with an object for each published calendar: `id`, up to 64 letters, digits, `-` and `_`, drawn once and never changed; `source`, its address, which may use `https:` or `http:`; `name`; and `color`, `#rrggbb`, which may be missing. In the other settings, a subscription is known by the reference `nymphmist-subscriptions/<id>/`, relative to the principal like the others; nothing is there on the server. Where the server advertises `calendarserver-subscribed` in its `DAV` header, subscriptions are not here: they are collections of the resource type `subscribed` of Calendar Server, as other clients make them.
 
 An example, as a request:
 

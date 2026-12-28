@@ -6,8 +6,6 @@
  * sets and the collections they hold.
  */
 
-import { readFeedAddress } from '../feeds/feed.js';
-import { publishedCalendar } from '../feeds/subscription.js';
 import { DavError } from './errors.js';
 import { hrefKey, sameResource } from './href.js';
 import type { MultiStatus, MultiStatusResponse } from './multistatus.js';
@@ -41,7 +39,6 @@ export const PROPERTY = {
   addressbookMaxResourceSize: CARD('max-resource-size'),
   addressData: CARD('address-data'),
   getCtag: { ns: NS.CALENDARSERVER, name: 'getctag' },
-  source: { ns: NS.CALENDARSERVER, name: 'source' },
   calendarColor: { ns: NS.APPLE_ICAL, name: 'calendar-color' },
   calendarOrder: { ns: NS.APPLE_ICAL, name: 'calendar-order' },
   addressbookColor: { ns: NS.INF_IT_AB, name: 'addressbook-color' },
@@ -65,7 +62,6 @@ export const COLLECTION_PROPERTIES: readonly XmlName[] = [
   PROPERTY.calendarMaxResourceSize,
   PROPERTY.addressbookMaxResourceSize,
   PROPERTY.calendarTimezone,
-  PROPERTY.source,
 ];
 
 export interface Principal {
@@ -88,11 +84,6 @@ export interface AddressDataType {
 
 export interface CollectionInfo {
   readonly url: URL;
-  /**
-   * Where the events are published, for a subscription (4.8): the server
-   * holds only its address, and nobody writes to it here.
-   */
-  readonly source?: URL;
   readonly kind: 'calendar' | 'addressbook';
   readonly displayName: string | undefined;
   readonly description: string | undefined;
@@ -265,8 +256,8 @@ async function askPrincipal(
 /**
  * Lists the calendars and address books under the given home sets (3.3
  * step 4), with the sync token and ctag each refresh compares (R-PROTO-22).
- * Subscriptions are among them, with their `source` (R-DATA-60). Other
- * collections (scheduling inboxes, plain folders) are left out.
+ * Other collections (scheduling inboxes, subscriptions, plain folders) are
+ * left out.
  */
 export async function listCollections(transport: DavTransport, homes: readonly URL[], signal?: AbortSignal): Promise<CollectionInfo[]> {
   const collections = new Map<string, CollectionInfo>();
@@ -299,7 +290,7 @@ export async function listCollections(transport: DavTransport, homes: readonly U
   return [...collections.values()];
 }
 
-/** Reads one collection of a home-set listing, or `undefined` if it is neither a calendar, an address book nor a subscription. */
+/** Reads one collection of a home-set listing, or `undefined` if it is neither a calendar nor an address book. */
 export function readCollection(response: MultiStatusResponse): CollectionInfo | undefined {
   const type = response.prop(PROPERTY.resourceType);
   if (type === undefined) {
@@ -307,10 +298,7 @@ export function readCollection(response: MultiStatusResponse): CollectionInfo | 
   }
   const kind = childNamed(type, C('calendar')) !== undefined ? 'calendar' : childNamed(type, CARD('addressbook')) !== undefined ? 'addressbook' : undefined;
   if (kind === undefined) {
-    const source = childNamed(type, { ns: NS.CALENDARSERVER, name: 'subscribed' }) === undefined ? undefined : readSource(response);
-    return source === undefined
-      ? undefined
-      : publishedCalendar(response.url, source, nonEmpty(response.text(PROPERTY.displayName)), nonEmpty(response.text(PROPERTY.calendarColor)?.trim()));
+    return undefined;
   }
   const components = readComponents(response);
   const privileges = readPrivileges(response);
@@ -341,14 +329,6 @@ export function readCollection(response: MultiStatusResponse): CollectionInfo | 
     maxResourceSize: size === undefined || !/^\s*\d+\s*$/u.test(size) ? undefined : Number(size),
     timezone: nonEmpty(response.text(PROPERTY.calendarTimezone)),
   };
-}
-
-/** The address of a subscription: a `DAV:href`, or plain text as some clients wrote it. */
-function readSource(response: MultiStatusResponse): URL | undefined {
-  const source = response.prop(PROPERTY.source);
-  if (source === undefined) return undefined;
-  const href = childNamed(source, D('href'));
-  return readFeedAddress(textOf(href ?? source));
 }
 
 const WRITE_PRIVILEGES = [clark(D('all')), clark(D('write')), clark(D('write-content')), clark(D('bind'))];

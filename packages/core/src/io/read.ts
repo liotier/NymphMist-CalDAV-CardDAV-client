@@ -49,7 +49,7 @@ export function kindOfFile(text: string): ImportFile['kind'] | undefined {
 export function readImportFile(bytes: Uint8Array, options: ImportOptions): ReadFile {
   const { bytes: limit } = options.limits ?? DEFAULT_IMPORT_LIMITS;
   if (bytes.length > limit) throw new ImportError('too-large', `The file is larger than ${String(limit)} bytes`);
-  const { text, encoding } = decodeFile(bytes, options.charset);
+  const { text, encoding } = decodeFile(bytes);
   const kind = kindOfFile(text);
   if (kind === undefined) throw new ImportError('nothing', 'The file holds neither a calendar nor a contact');
   const samples = encoding === 'windows-1252' ? samplesOf(text) : [];

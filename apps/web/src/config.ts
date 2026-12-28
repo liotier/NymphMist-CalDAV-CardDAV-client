@@ -22,8 +22,6 @@ export interface AppConfig {
         /** The servers that users may sign in to (7.2). */
         readonly servers: AllowedServers;
       };
-  /** Where the feed fetcher answers (8.4), or null when there is none: no subscription is then offered. */
-  readonly feedFetcher: URL | null;
   /** The source of the deployed version (R-SIGN-21). */
   readonly sourceUrl: URL;
   readonly branding: { readonly title: string };
@@ -71,7 +69,6 @@ export type ConfigProblemCode =
   | 'mode'
   | 'servers'
   | 'not-origin'
-  | 'other-origin'
   | 'locale'
   | 'time-zone'
   | 'map-address'
@@ -100,7 +97,7 @@ export function parseConfig(value: unknown, location: URL): ConfigResult {
   if (root === undefined) {
     return { ok: false, problems: check.problems };
   }
-  check.allowOnly(root, '', ['dav', 'feedFetcher', 'sourceUrl', 'branding', 'defaults', 'maps', 'limits']);
+  check.allowOnly(root, '', ['dav', 'sourceUrl', 'branding', 'defaults', 'maps', 'limits']);
 
   // A page fetched over plain HTTP is not a secure context: the browser gives
   // it neither Web Locks nor random UUIDs, and whoever is on the way can read
@@ -134,10 +131,6 @@ export function parseConfig(value: unknown, location: URL): ConfigResult {
       }
     }
   }
-
-  // On the application's own origin (8.4): its policy lets it ask no other (R-SEC-40).
-  const feedFetcher = root['feedFetcher'] === undefined || root['feedFetcher'] === null ? undefined : check.url(root, '', 'feedFetcher');
-  if (feedFetcher !== undefined && feedFetcher.origin !== location.origin) check.report('feedFetcher', 'other-origin');
 
   const sourceUrl = check.url(root, '', 'sourceUrl');
   if (sourceUrl !== undefined && sourceUrl.protocol !== 'https:' && sourceUrl.protocol !== 'http:') {
@@ -179,7 +172,7 @@ export function parseConfig(value: unknown, location: URL): ConfigResult {
   if (check.problems.length > 0 || dav === undefined || sourceUrl === undefined) {
     return { ok: false, problems: check.problems };
   }
-  return { ok: true, config: { dav, feedFetcher: feedFetcher ?? null, sourceUrl, branding: { title }, defaults: { locale, timeZone }, maps, importLimits } };
+  return { ok: true, config: { dav, sourceUrl, branding: { title }, defaults: { locale, timeZone }, maps, importLimits } };
 }
 
 /** The servers of open mode (7.2): "any", or the origins allowed, at least one. */

@@ -291,7 +291,8 @@ up() {
 	rm -f "$state/sources"
 	echo 'Building and starting the stack; the first time takes a few minutes.'
 	compose build
-	compose up --detach --wait web radicale
+	# A service of an earlier version may still run: the feed fetcher (ADR 0020).
+	compose up --detach --wait --remove-orphans web radicale
 	sources >"$state/sources"
 
 	if command -v curl >/dev/null; then
@@ -366,7 +367,7 @@ dump() {
 
 down() {
 	[ -f "$override" ] || die 'there is no stack to stop.'
-	compose down --volumes --rmi local
+	compose down --volumes --rmi local --remove-orphans
 	case $(cat "$state/users-file" 2>/dev/null || true) in
 	created) rm -f "$users" ;;
 	extended) sed -i "/^$user:/d" "$users" ;;

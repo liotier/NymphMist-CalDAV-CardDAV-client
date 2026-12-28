@@ -15,10 +15,11 @@ import {
   type EventEdit,
   type EventSaveOutcome,
 } from '../calendar/save.js';
-import { busyEvents, type PersonBusy, queryFreeBusy, requestFreeBusy } from '../calendar/free-busy.js';
+import { busyChange, readBusyTimesStatus, type BusyTimesFailure, type BusyTimesStatus } from '../calendar/busy-calendar.js';
+import { type PersonBusy, queryFreeBusy, requestFreeBusy } from '../calendar/free-busy.js';
 import { placeOccurrence, type Placed, type PlacedEdit, type Placement } from '../calendar/place.js';
 import { isMail, readPerson, readUser, roleOf, type CalendarUser } from '../calendar/people.js';
-import { AUTO_SCHEDULE, notifiedOf, serverFeatures, SUBSCRIBED, type Notified } from '../calendar/scheduling.js';
+import { autoSchedules, notifiedOf, type Notified } from '../calendar/scheduling.js';
 import { ZoneNames } from '../calendar/zones.js';
 import { ContactDirectory, type ContactEntry } from '../contacts/directory.js';
 import { draftItems, stamp, type DraftItem } from '../contacts/edit.js';
@@ -50,19 +51,16 @@ import {
 } from '../dav/collections.js';
 import { discover, readPrincipal, vcardVersion, type CollectionInfo, type Principal } from '../dav/discovery.js';
 import { asDavError, DavError } from '../dav/errors.js';
-import { hrefKey, isWithin } from '../dav/href.js';
+import { hrefKey } from '../dav/href.js';
 import { type AllowedServers, readServer } from '../dav/server.js';
 import { DavTransport, type Credentials } from '../dav/transport.js';
 import type { XmlParser } from '../dav/xml.js';
 import { deleteObject, recreateObject, updateObject, writtenUrl, type Written } from '../dav/objects.js';
 import { createVersion, type DeleteOutcome, type MoveOutcome } from '../dav/writes.js';
 import { ContentLineError } from '../model/content-line.js';
-import { FeedError, type FeedFailure, type FeedRecord, type FeedValidators, feedChange, feedIsDue, fetchFeed, readFeedAddress, readFeedRecord } from '../feeds/feed.js';
-import { publishedCalendar, readSubscriptions, subscribedCalendar, type Subscription, subscriptionHome } from '../feeds/subscription.js';
 import { exportCalendar, exportContacts, exportInvitation, type ExportedFile } from '../io/export.js';
-import { DEFAULT_IMPORT_LIMITS, ImportError, type ImportFile, type ImportLimits, type ImportOptions } from '../io/item.js';
+import { DEFAULT_IMPORT_LIMITS, type ImportFile, type ImportLimits, type ImportOptions } from '../io/item.js';
 import { chosenItems, importSteps, planImport, type ImportChoices, type ImportPlan } from '../io/plan.js';
-import { readImportFile } from '../io/read.js';
 import { writeImport, type ImportProgress, type ImportReport } from '../io/write.js';
 import { findComponents, firstProperty } from '../model/edit.js';
 import { parseComponent, serialise, type Component } from '../model/content-line.js';
@@ -136,10 +134,6 @@ export interface SessionOptions {
   readonly version?: string;
   /** What a file to import may hold (R-DATA-46); `DEFAULT_IMPORT_LIMITS` otherwise. */
   readonly importLimits?: ImportLimits;
-  /** Where the feed fetcher of the site answers (8.4); without it there are no subscriptions (4.8). */
-  readonly feedFetcher?: URL;
-  /** Reads published calendars, in a Web Worker for instance; here otherwise. */
-  readonly readFile?: (file: Blob, options: ImportOptions, signal: AbortSignal) => Promise<ImportFile>;
 }
 
 export interface SignInOptions {
@@ -203,18 +197,8 @@ export interface SignedIn {
   readonly preferencesKept: 'server' | 'pending' | 'browser';
   /** The reminders that the user dismissed, by `Reminder.id`, with the instant when each rang. Kept on this browser. */
   readonly dismissedReminders: ReadonlyMap<string, number>;
-  /** The subscriptions that the preferences keep, for want of a place on the server (R-DATA-60); all are among `collections`. */
-  readonly subscriptions: readonly Subscription[];
-  /** How the published calendars are, by the key of their collection; none that was not looked at yet. */
-  readonly feeds: ReadonlyMap<string, FeedStatus>;
-}
-
-/** What is known of a published calendar beside its events (4.8). */
-export interface FeedStatus {
-  /** When its host last gave it, or said that it had not changed. */
-  readonly fetchedAt: Date | undefined;
-  /** Why it could not be read the last time; what was read before is still shown. */
-  readonly failure: { readonly kind: FeedFailure; readonly status: number | undefined } | undefined;
+  /** How the calendars are that say when their owner is busy, and nothing more (R-DATA-71), by their key; none that was not asked for yet. */
+  readonly busyTimes: ReadonlyMap<string, BusyTimesStatus>;
 }
 
 /** A contact read from the cache for display (5.2). */
@@ -340,14 +324,11 @@ export const SHOWN_COLLECTIONS = 'shown-collections';
 /** The local copy of the preferences as the server last had them, from which those not yet written there are told (R-PROTO-50). */
 export const SERVER_PREFERENCES = 'server-preferences';
 
-/** The local copy of the subscriptions that the preferences keep (R-DATA-60). */
-export const SUBSCRIPTIONS = 'subscriptions';
+/** The local record of the busy times of a calendar, by its key (R-DATA-71). */
+const busyPreference = (key: string): string => `busy ${key}`;
 
-/** The local record of a published calendar, by the key of its collection. */
-const feedPreference = (key: string): string => `feed ${key}`;
-
-/** How many published calendars are fetched at once. */
-const FEEDS_AT_ONCE = 4;
+/** How many calendars are asked for their busy times at once. */
+const BUSY_AT_ONCE = 4;
 
 /** The local record of the reminders dismissed. */
 const DISMISSED_REMINDERS = 'dismissed-reminders';
@@ -380,17 +361,6 @@ export function isShown(shown: ReadonlySet<string> | undefined, collection: Coll
 
 export type SessionListener = (state: SessionState) => void;
 
-/** A collection whose events are published elsewhere (4.8). */
-type Published = CollectionInfo & { readonly source: URL };
-
-const isPublished = (collection: CollectionInfo): collection is Published => collection.source !== undefined;
-
-/** A published calendar as read, with what its host said of this version. */
-interface ReadFeed {
-  readonly file: ImportFile;
-  readonly validators: FeedValidators;
-}
-
 /** What hangs off a signed-in account, for as long as it is signed in. */
 interface Account {
   transport: DavTransport;
@@ -414,8 +384,8 @@ interface Account {
   queue: Promise<void>;
   /** When synchronisation progress was last published. */
   published: number;
-  /** What the server advertises (`serverFeatures`), asked once. */
-  features: Promise<ReadonlySet<string> | undefined> | undefined;
+  /** Whether the server sends invitations by itself (R-PROTO-38), asked once. */
+  schedules: Promise<boolean | undefined> | undefined;
   /** The UIDs drawn for groups whose creation has not succeeded yet, by address book and name (R-PROTO-30). */
   readonly newGroups: Map<string, string>;
   /** Preferences changed on this browser that the server may not have (R-PROTO-50). */
@@ -423,9 +393,8 @@ interface Account {
   /** They could not be written: to try again after a refresh that succeeds. */
   waiting: boolean;
   keeping: Promise<void> | undefined;
-  /** The refresh of the published calendars in progress, and whether the user asks for another: then even of those that are not due. */
-  feeding: Promise<void> | undefined;
-  feedsAsked: boolean;
+  /** The question for the busy times in progress (R-DATA-71). */
+  asking: Promise<void> | undefined;
 }
 
 /**
@@ -546,17 +515,16 @@ export class Session {
    * The reminders to show at an instant (5.1), in milliseconds since 1970:
    * the alarms that have rung, within a day, for the events of the
    * calendars shown, until the user dismisses them or the event is over.
-   * Those of calendars in the background and of subscriptions do not ring.
+   * Those of calendars in the background do not ring.
    *
    * @throws RangeError when the platform does not know the zone
    */
   reminders(now: number, timeZone: string): readonly Reminder[] {
     const state = this.#state;
     if (this.#account === undefined || state.status !== 'signed-in' || state.applicationPreferences.reminders === 'none') return [];
-    // An alarm of a published calendar is its publisher's, not the user's (R-DATA-64).
-    const quiet = [...state.calendarPreferences.background, ...state.collections.filter(({ source }) => source !== undefined).map(({ url }) => hrefKey(url))];
+    const { background } = state.calendarPreferences;
     return this.#account.events
-      .reminders({ from: now - REMINDER_REACH_MS, to: now + 1, timeZone, except: new Set(quiet) })
+      .reminders({ from: now - REMINDER_REACH_MS, to: now + 1, timeZone, except: new Set(background) })
       .filter(({ id, at, occurrence }) => Math.max(occurrence.endsAt, at + REMINDER_LEAST_MS) > now && !state.dismissedReminders.has(id));
   }
 
@@ -619,7 +587,6 @@ export class Session {
       contacts: readContactPreferences(await cache.preference(CONTACT_PREFERENCES)),
       application: readApplicationPreferences(await cache.preference(APPLICATION_PREFERENCES)),
       shown: readShown(await cache.preference(SHOWN_COLLECTIONS)),
-      subscriptions: readSubscriptions(await cache.preference(SUBSCRIPTIONS)),
     };
   }
 
@@ -640,7 +607,6 @@ export class Session {
         await cache.setPreference(CONTACT_PREFERENCES, preferences.contacts);
         await cache.setPreference(APPLICATION_PREFERENCES, preferences.application);
         if (preferences.shown !== undefined) await cache.setPreference(SHOWN_COLLECTIONS, [...preferences.shown]);
-        await cache.setPreference(SUBSCRIPTIONS, preferences.subscriptions);
         this.#tabs.announce({ type: 'changed', cache: cache.name });
       }
       await cache.setPreference(SERVER_PREFERENCES, understood);
@@ -946,16 +912,6 @@ export class Session {
       ...(change.displayName === undefined ? {} : { displayName: oneLine(change.displayName) }),
       ...(change.color === undefined ? {} : { color: change.color }),
     };
-    if (this.#keptHere(collection)) {
-      await this.#keepSubscriptions((all, id) =>
-        all.map((one) =>
-          id(one) !== collection
-            ? one
-            : { ...one, ...(clean.displayName === undefined || clean.displayName === '' ? {} : { name: clean.displayName }), ...(clean.color === undefined ? {} : { color: clean.color ?? undefined }) },
-        ),
-      );
-      return { colorKept: true };
-    }
     const written = await this.#writing(account, () => updateCollectionOnServer(account.transport, kind, url, clean, { signal: account.ended.signal }));
     this.#update(account, (state) => ({
       ...state,
@@ -974,265 +930,76 @@ export class Session {
     return written;
   }
 
-  /** Whether published calendars can be subscribed to (4.8): the site has a feed fetcher. */
-  get offersSubscriptions(): boolean {
-    return this.#options.feedFetcher !== undefined;
-  }
-
-  /** A listing of the server as the account sees it: with a feed fetcher, the subscriptions of the preferences follow; without one there are none (R-DATA-61). */
-  #offered(listed: readonly CollectionInfo[], subscriptions: readonly Subscription[], principal: URL): readonly CollectionInfo[] {
-    if (!this.offersSubscriptions) return listed.filter(({ source }) => source === undefined);
-    const home = subscriptionHome(principal);
-    return [...listed.filter(({ url }) => !isWithin(url, home)), ...subscriptions.map((subscription) => subscribedCalendar(subscription, principal))];
-  }
-
-  /** The subscriptions of the account, wherever they are kept. */
-  #published(): readonly Published[] {
-    return this.#readWhole().filter(isPublished);
-  }
-
-  /** The calendars that are read as a whole, and not synchronised: the subscriptions, and those known by their busy times alone (R-DATA-71). */
-  #readWhole(): readonly CollectionInfo[] {
+  /** The calendars whose owners share when they are busy, and nothing more (R-DATA-71): they are asked for, not synchronised. */
+  #busyOnly(): readonly CollectionInfo[] {
     const state = this.#state;
-    return state.status === 'signed-in' ? state.collections.filter((c) => isPublished(c) || c.busyOnly) : [];
+    return state.status === 'signed-in' ? state.collections.filter(({ busyOnly }) => busyOnly) : [];
   }
 
-  /** Whether a subscription is kept in the preferences, not on the server (R-DATA-60). */
-  #keptHere(collection: string): boolean {
-    const state = this.#state;
-    return state.status === 'signed-in' && isWithin(collection, subscriptionHome(state.principal.url));
-  }
-
-  /** Changes the subscriptions that the preferences keep, on this browser and then on the server (R-PROTO-50). */
-  async #keepSubscriptions(change: (all: readonly Subscription[], key: (one: Subscription) => string) => readonly Subscription[]): Promise<void> {
-    await this.#setPreferences(SUBSCRIPTIONS, (state) => {
-      const { url } = state.principal;
-      const subscriptions = change(state.subscriptions, (one) => hrefKey(subscribedCalendar(one, url).url));
-      return [subscriptions, { ...state, subscriptions, collections: this.#offered(state.collections, subscriptions, url) }];
-    });
-  }
-
-  /**
-   * Subscribes to the calendar published at an address (4.8): it is read
-   * first, so that nothing is kept of an address that gives none. The
-   * subscription is kept on the server as a collection where it has them,
-   * in the preferences otherwise (R-DATA-60), under the name typed, else
-   * the calendar's own; in the colour given, else the calendar's own, else
-   * `otherwise`.
-   *
-   * @throws FeedError when the calendar cannot be read
-   * @throws DavError when the server cannot be reached
-   */
-  async addSubscription(address: string, name: string, color: string | undefined, otherwise?: string): Promise<{ readonly key: string; readonly name: string; readonly colorKept: boolean }> {
-    const account = this.#signedInAccount();
-    const source = readFeedAddress(address);
-    if (source === undefined) throw new FeedError('address', 'Not the address of a calendar');
-    if (this.#published().some((other) => other.source.href === source.href)) throw new FeedError('already', 'The account is subscribed to this calendar');
-    const read = await this.#writing(account, () => this.#readFeed(account, source, {}));
-    const displayName = oneLine(name) || oneLine(read?.file.name ?? '') || source.hostname;
-    const chosen = color ?? read?.file.color ?? otherwise;
-    const { url, colorKept } = await this.#writing(account, () => this.#keepSubscription(account, source, displayName, chosen));
-    const key = hrefKey(url);
-    if (read !== undefined) await this.#storeFeed(account, { url, source }, read);
-    const state = this.#state;
-    if (state.status === 'signed-in' && state.shown !== undefined) {
-      await this.setShown([...state.shown, key]);
-    } else {
-      await this.#serial(account, () => this.#loadDirectories(account, 'missing'));
-      account.generation += 1;
-      await this.refresh();
-    }
-    return { key, name: displayName, colorKept };
-  }
-
-  async #keepSubscription(account: Account, source: URL, displayName: string, color: string | undefined): Promise<{ readonly url: URL; readonly colorKept: boolean }> {
-    const id = crypto.randomUUID();
-    const home = this.#home('calendar');
-    if (home !== undefined && (await this.#advertises(SUBSCRIBED)) === true) {
-      const url = new URL(`./${id}/`, `${hrefKey(home)}/`);
+  /** Asks for the busy times of the calendars shown, after a refresh that succeeded, and beside it: they keep nothing waiting. */
+  #refreshBusyTimes(account: Account): Promise<void> {
+    account.asking ??= (async () => {
       try {
-        const change = { displayName, ...(color === undefined ? {} : { color }) };
-        const { colorKept } = await createCollectionOnServer(account.transport, 'calendar', url, change, { source, signal: account.ended.signal });
-        const collection = publishedCalendar(url, source, displayName, colorKept ? color : undefined);
-        this.#update(account, (state) => ({ ...state, collections: [...state.collections, collection] }));
-        return { url, colorKept };
-      } catch (error) {
-        // A server that has such collections may still not let this user make one.
-        if (!(error instanceof DavError) || !['forbidden', 'not-supported', 'conflict'].includes(error.kind)) throw error;
-      }
-    }
-    const subscription: Subscription = { id, source: source.href, name: displayName, ...(color === undefined ? {} : { color }) };
-    await this.#keepSubscriptions((all) => [...all, subscription]);
-    return { url: subscribedCalendar(subscription, this.#signedInPrincipal()).url, colorKept: true };
-  }
-
-  #signedInPrincipal(): URL {
-    const state = this.#state;
-    if (state.status !== 'signed-in') throw new DavError('aborted', 'Signed out');
-    return state.principal.url;
-  }
-
-  /**
-   * Ends a subscription: its events leave the calendar and the cache. What
-   * its publisher holds is not concerned.
-   *
-   * @throws DavError when the server refuses
-   */
-  async removeSubscription(collection: string): Promise<void> {
-    const account = this.#signedInAccount();
-    const found = this.#published().find(({ url }) => hrefKey(url) === collection);
-    if (found === undefined) return;
-    if (this.#keptHere(collection)) {
-      await this.#keepSubscriptions((all, key) => all.filter((one) => key(one) !== collection));
-    } else {
-      await this.#writing(account, () => deleteCollectionOnServer(account.transport, found.url, { signal: account.ended.signal }));
-      this.#update(account, (state) => ({ ...state, collections: state.collections.filter(({ url }) => hrefKey(url) !== collection) }));
-    }
-    if (this.#dropHidden(account)) this.#update(account, (state) => ({ ...state, revision: state.revision + 1 }));
-    await this.#serial(account, () => this.#tabs.exclusive(account.cache.name, () => account.cache.forget(collection)));
-    await account.cache.setPreference(feedPreference(collection), undefined);
-    account.generation += 1;
-    void this.refresh();
-  }
-
-  /**
-   * Asks the hosts of the published calendars that are shown for their new
-   * versions, when it is time (R-DATA-62) or when the user asked. After a
-   * refresh that succeeded, and beside it: a slow host keeps nothing waiting.
-   */
-  #refreshFeeds(account: Account): Promise<void> {
-    account.feeding ??= (async () => {
-      try {
-        for (let turn = 0; (turn === 0 || account.feedsAsked) && !account.ended.signal.aborted; turn += 1) {
-          const asked = account.feedsAsked;
-          account.feedsAsked = false;
-          // One tab at a time: the next finds the calendars just read.
-          await this.#tabs.exclusive(`${account.cache.name}:feeds`, async () => {
-            const state = this.#state;
-            const queue = this.#readWhole().filter((c) => state.status === 'signed-in' && isShown(state.shown, c));
-            const lane = async (): Promise<void> => {
-              for (let next = queue.shift(); next !== undefined && !account.ended.signal.aborted; next = queue.shift()) {
-                await (isPublished(next) ? this.#refreshFeed(account, next, asked) : this.#refreshBusyTimes(account, next));
-              }
-            };
-            await Promise.all(Array.from({ length: FEEDS_AT_ONCE }, lane));
-          });
-        }
+        // One tab at a time: the next finds the times just told.
+        await this.#tabs.exclusive(`${account.cache.name}:busy`, async () => {
+          const state = this.#state;
+          const queue = this.#busyOnly().filter((c) => state.status === 'signed-in' && isShown(state.shown, c));
+          const lane = async (): Promise<void> => {
+            for (let next = queue.shift(); next !== undefined && !account.ended.signal.aborted; next = queue.shift()) await this.#askBusyTimes(account, next);
+          };
+          await Promise.all(Array.from({ length: BUSY_AT_ONCE }, lane));
+        });
       } catch {
         // An unreadable cache, or a lock not granted at sign-out: the next refresh tries again.
       } finally {
-        account.feeding = undefined;
+        account.asking = undefined;
       }
     })();
-    return account.feeding;
+    return account.asking;
   }
 
-  async #refreshFeed(account: Account, calendar: Published, asked: boolean): Promise<void> {
-    const { url, source } = calendar;
-    const record = await this.#feedRecord(account, calendar);
-    const empty = (await account.cache.state(hrefKey(url))) === undefined;
-    const now = this.#options.now ?? Date.now;
-    if (!asked && !(empty && record.failure === undefined) && !feedIsDue(record, now())) {
-      this.#tellFeed(account, calendar, record);
-      return;
-    }
-    try {
-      const read = await this.#readFeed(account, source, empty ? {} : record);
-      if (read === undefined) await this.#recordFeed(account, calendar, { ...record, fetchedAt: now(), failure: undefined });
-      else await this.#storeFeed(account, calendar, read);
-    } catch (error) {
-      if (account.ended.signal.aborted) return;
-      if (error instanceof FeedError) await this.#recordFeed(account, calendar, { ...record, failure: error.kind, status: error.status, failedAt: now() });
-      // The site or its server: the next refresh meets it too, and tells it.
-      else if (error instanceof DavError && error.kind === 'unauthorized') this.#refusedPassword(account);
-    }
-  }
-
-  /** Asks when the owner of a calendar is busy (R-DATA-71), over the months that people look at: the last one, and those of a year. */
-  async #refreshBusyTimes(account: Account, calendar: CollectionInfo): Promise<void> {
+  /** Asks when the owner of a calendar is busy, over the months that people look at: the last one, and those of a year. */
+  async #askBusyTimes(account: Account, { url }: CollectionInfo): Promise<void> {
     const { signal } = account.ended;
-    const now = (this.#options.now ?? Date.now)();
-    const today = new Date(now);
-    const month = (from: number): Date => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + from, 1));
+    const now = new Date((this.#options.now ?? Date.now)());
+    const month = (from: number): Date => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + from, 1));
+    const key = hrefKey(url);
     try {
-      const periods = await queryFreeBusy(account.transport, calendar.url, { from: month(-1), to: month(13) }, { signal });
-      if (await this.#keepWhole(account, calendar.url, busyEvents(periods))) await this.#recordFeed(account, calendar, { source: calendar.url.href, fetchedAt: now });
+      const periods = await queryFreeBusy(account.transport, url, { from: month(-1), to: month(13) }, { signal });
+      // Its owner may have stopped sharing it while it was asked.
+      if (this.#collection(key) === undefined) return;
+      const change = busyChange(url, periods, await account.cache.objects(key));
+      if (change !== undefined || (await account.cache.state(key)) === undefined) {
+        await this.#applyWrites(account, [[key, { ...change, state: { syncToken: undefined, ctag: undefined } }]]);
+      }
+      // A calendar that appeared on the server since sign-in is not held yet.
+      if (!account.events.has(key)) await this.#serial(account, () => this.#loadDirectories(account, 'missing'));
+      await this.#keepBusyStatus(account, key, { fetchedAt: now, failure: undefined });
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof DavError && error.kind === 'unauthorized') this.#refusedPassword(account);
       // Without an answer, the next refresh of the account has none either, and tells it.
       else if (error instanceof ContentLineError || (error instanceof DavError && error.status !== undefined)) {
-        const refusal = error instanceof DavError ? { failure: 'status', status: error.status } as const : { failure: 'not-a-calendar' } as const;
-        await this.#recordFeed(account, calendar, { ...(await this.#feedRecord(account, calendar)), status: undefined, ...refusal, failedAt: now });
+        const failure: BusyTimesFailure = error instanceof DavError && (error.status === 403 || error.status === 404) ? 'refused' : 'failed';
+        await this.#keepBusyStatus(account, key, { fetchedAt: (await this.#busyStatus(account, key))?.fetchedAt, failure });
       }
     }
   }
 
-  /** Fetches and reads a published calendar; `undefined` when it has not changed since `known`. */
-  async #readFeed(account: Account, source: URL, known: FeedValidators): Promise<ReadFeed | undefined> {
-    const { feedFetcher, fetch, xml, readFile } = this.#options;
-    if (feedFetcher === undefined) throw new FeedError('fetcher', 'The site has no feed fetcher');
-    const { signal } = account.ended;
-    // The credentials go to their own server only (R-SEC-12): on another
-    // origin, a refusal is not about the password.
-    const own = feedFetcher.origin === account.transport.base.origin;
-    const transport = own ? account.transport : new DavTransport({ base: feedFetcher, fetch, xml });
-    const fetched = await fetchFeed(transport, feedFetcher, source, known, { signal }).catch((error: unknown) => {
-      if (own || !(error instanceof DavError) || error.kind !== 'unauthorized') throw error;
-      throw new FeedError('fetcher', 'The feed fetcher asks for credentials that it cannot be given', { status: error.status, cause: error });
-    });
-    if (fetched.status === 'unchanged') return undefined;
-    const { content, charset, etag, lastModified } = fetched;
-    const options: ImportOptions = { ...this.importOptions(), published: true, charset };
-    try {
-      const file = readFile === undefined ? readImportFile(new Uint8Array(await content.arrayBuffer()), options) : await readFile(content, options, signal);
-      if (file.kind !== 'calendar') throw new ImportError('nothing', 'The file holds contacts');
-      return { file, validators: { etag, lastModified } };
-    } catch (error) {
-      if (!(error instanceof ImportError)) throw error;
-      throw new FeedError(error.kind === 'nothing' ? 'not-a-calendar' : error.kind, error.message, { cause: error });
-    }
+  async #busyStatus(account: Account, key: string): Promise<BusyTimesStatus | undefined> {
+    return readBusyTimesStatus(await account.cache.preference(busyPreference(key)).catch(() => undefined));
   }
 
-  /** Keeps what a calendar read as a whole holds now, and shows what changed. False when the user has left it while it was read. */
-  async #keepWhole(account: Account, url: URL, items: Parameters<typeof feedChange>[1]): Promise<boolean> {
-    const key = hrefKey(url);
-    if (this.#collection(key) === undefined) return false;
-    const change = feedChange(url, items, await account.cache.objects(key));
-    if (change !== undefined || (await account.cache.state(key)) === undefined) {
-      await this.#applyWrites(account, [[key, { ...change, state: { syncToken: undefined, ctag: undefined } }]]);
-    }
-    // A calendar that appeared on the server since sign-in is not held yet.
-    if (!account.events.has(key)) await this.#serial(account, () => this.#loadDirectories(account, 'missing'));
-    return true;
+  async #keepBusyStatus(account: Account, key: string, status: BusyTimesStatus): Promise<void> {
+    await account.cache.setPreference(busyPreference(key), status);
+    this.#tellBusyStatus(account, key, status);
   }
 
-  async #storeFeed(account: Account, calendar: Pick<Published, 'url' | 'source'>, { file, validators }: ReadFeed): Promise<void> {
-    if (!(await this.#keepWhole(account, calendar.url, file.items))) return;
-    await this.#recordFeed(account, calendar, {
-      source: calendar.source.href,
-      ...validators,
-      refreshSeconds: file.refreshSeconds,
-      fetchedAt: (this.#options.now ?? Date.now)(),
-    });
-  }
-
-  async #feedRecord(account: Account, { url, source }: CollectionInfo): Promise<FeedRecord> {
-    return readFeedRecord(await account.cache.preference(feedPreference(hrefKey(url))).catch(() => undefined), source ?? url);
-  }
-
-  async #recordFeed(account: Account, calendar: Pick<CollectionInfo, 'url'>, record: FeedRecord): Promise<void> {
-    await account.cache.setPreference(feedPreference(hrefKey(calendar.url)), record);
-    this.#tellFeed(account, calendar, record);
-  }
-
-  #tellFeed(account: Account, { url }: Pick<CollectionInfo, 'url'>, { fetchedAt, failure, status }: FeedRecord): void {
-    const key = hrefKey(url);
+  #tellBusyStatus(account: Account, key: string, status: BusyTimesStatus): void {
     this.#update(account, (state) => {
-      const before = state.feeds.get(key);
-      if (before !== undefined && before.fetchedAt?.getTime() === fetchedAt && before.failure?.kind === failure && before.failure?.status === status) return state;
-      const told: FeedStatus = { fetchedAt: fetchedAt === undefined ? undefined : new Date(fetchedAt), failure: failure === undefined ? undefined : { kind: failure, status } };
-      return { ...state, feeds: new Map(state.feeds).set(key, told) };
+      const before = state.busyTimes.get(key);
+      if (before !== undefined && before.fetchedAt?.getTime() === status.fetchedAt?.getTime() && before.failure === status.failure) return state;
+      return { ...state, busyTimes: new Map(state.busyTimes).set(key, status) };
     });
   }
 
@@ -1374,7 +1141,13 @@ export class Session {
    * asked once for the account, when an event with attendees first needs it.
    */
   schedules(): Promise<boolean | undefined> {
-    return this.#advertises(AUTO_SCHEDULE);
+    const account = this.#signedInAccount();
+    account.schedules ??= autoSchedules(account.transport, this.#ownCalendar() ?? account.transport.base, { signal: account.ended.signal }).catch(() => {
+      // Asked again next time.
+      account.schedules = undefined;
+      return undefined;
+    });
+    return account.schedules;
   }
 
   /**
@@ -1394,20 +1167,9 @@ export class Session {
     return requestFreeBusy(account.transport, outbox, { ...this.#stamp(), ...range, people, organizer: organizer.address, uid: crypto.randomUUID() }, { signal: signal === undefined ? ended : AbortSignal.any([signal, ended]) });
   }
 
-  /** Whether the server advertises a feature; `undefined` when it cannot be told. */
-  async #advertises(feature: string): Promise<boolean | undefined> {
-    const account = this.#signedInAccount();
-    account.features ??= serverFeatures(account.transport, this.#ownCalendar() ?? account.transport.base, { signal: account.ended.signal }).catch(() => {
-      // Asked again next time.
-      account.features = undefined;
-      return undefined;
-    });
-    return (await account.features)?.has(feature);
-  }
-
   #ownCalendar(): URL | undefined {
     const state = this.#state;
-    return state.status === 'signed-in' ? state.collections.find((c) => c.eventCalendar && c.source === undefined)?.url : undefined;
+    return state.status === 'signed-in' ? state.collections.find((c) => c.eventCalendar)?.url : undefined;
   }
 
   /**
@@ -1717,7 +1479,6 @@ export class Session {
     try {
       return await task();
     } catch (error) {
-      if (error instanceof FeedError) throw error;
       const failure = asDavError(error);
       if (failure.kind === 'unauthorized') this.#refusedPassword(account);
       throw failure;
@@ -1833,20 +1594,19 @@ export class Session {
         events: new EventDirectory(),
         queue: Promise.resolve(),
         published: 0,
-        features: undefined,
+        schedules: undefined,
         newGroups: new Map(),
         unkept: false,
         waiting: unkept,
         keeping: undefined,
-        feeding: undefined,
-        feedsAsked: false,
+        asking: undefined,
       };
       this.#account = account;
       this.#set({
         status: 'signed-in',
         username: credentials.username,
         principal: discovery.principal,
-        collections: this.#offered(discovery.collections, preferences.subscriptions, discovery.principal.url),
+        collections: discovery.collections,
         shown: preferences.shown,
         sync: { running: false, lastSuccess: undefined, error: undefined, failed: [] },
         revision: 0,
@@ -1858,8 +1618,7 @@ export class Session {
         applicationPreferences: preferences.application,
         preferencesKept: 'server',
         dismissedReminders,
-        subscriptions: preferences.subscriptions,
-        feeds: new Map(),
+        busyTimes: new Map(),
       });
       void this.#serial(account, () => this.#loadDirectories(account, 'all'));
       void this.refresh();
@@ -1938,16 +1697,13 @@ export class Session {
    * Refreshes the shown collections (R-PROTO-22), under a lock that the
    * same account's refresh in another tab waits for (R-ARCH-8). A call while
    * a refresh runs joins it. Failures are published in the state, never
-   * thrown; a 401 asks for the password again (R-SIGN-10). The published
-   * calendars follow, beside it: those that are due, or all of them when the
-   * user `asked` (R-DATA-62).
+   * thrown; a 401 asks for the password again (R-SIGN-10).
    */
-  refresh({ asked = false }: { readonly asked?: boolean } = {}): Promise<void> {
+  refresh(): Promise<void> {
     const account = this.#account;
     if (account === undefined) {
       return Promise.resolve();
     }
-    if (asked) account.feedsAsked = true;
     account.refreshing ??= this.#refreshUntilDone(account);
     return account.refreshing;
   }
@@ -2047,10 +1803,6 @@ export class Session {
         return refresh(account.transport, account.cache, homes, {
           signal,
           filter: (collection) => isShown(shown, collection),
-          kept: {
-            home: subscriptionHome(started.principal.url),
-            keys: new Set(current.status === 'signed-in' ? current.collections.map(({ url }) => hrefKey(url)) : []),
-          },
           onChange: (collection, change) => {
             this.#synchronised(account, collection, change);
           },
@@ -2079,14 +1831,13 @@ export class Session {
     for (const forgotten of result.forgotten) {
       account.directory.drop(forgotten);
       account.events.drop(forgotten);
-      // A subscription may have been ended elsewhere.
-      void account.cache.setPreference(feedPreference(forgotten), undefined).catch(() => undefined);
+      void account.cache.setPreference(busyPreference(forgotten), undefined).catch(() => undefined);
     }
     const changed =
       result.forgotten.length > 0 || result.results.some((sync) => sync.fetched > 0 || sync.removed > 0 || sync.tokenReset);
     this.#update(account, (state) => ({
       ...state,
-      collections: this.#offered(result.collections, state.subscriptions, state.principal.url),
+      collections: result.collections,
       sync: {
         running: false,
         lastSuccess: result.failures.length > 0 ? state.sync.lastSuccess : new Date((this.#options.now ?? Date.now)()),
@@ -2107,7 +1858,7 @@ export class Session {
       account.waiting = false;
       void this.#keepPreferences(account);
     }
-    void this.#refreshFeeds(account);
+    void this.#refreshBusyTimes(account);
   }
 
   /** A change written by the refresh: the directory follows, and progress is published now and then (9.4). */
@@ -2211,10 +1962,8 @@ export class Session {
     const calendar = await account.cache.preference(CALENDAR_PREFERENCES).catch(() => undefined);
     const application = await account.cache.preference(APPLICATION_PREFERENCES).catch(() => undefined);
     const dismissed = await account.cache.preference(DISMISSED_REMINDERS).catch(() => undefined);
-    const subscriptions = await account.cache.preference(SUBSCRIPTIONS).then(readSubscriptions, () => undefined);
     this.#update(account, (state) => ({
       ...state,
-      ...(subscriptions === undefined ? {} : { subscriptions, collections: this.#offered(state.collections, subscriptions, state.principal.url) }),
       shown: shown ?? state.shown,
       contactPreferences: stored === undefined ? state.contactPreferences : readContactPreferences(stored),
       calendarPreferences: calendar === undefined ? state.calendarPreferences : readCalendarPreferences(calendar),
@@ -2223,7 +1972,11 @@ export class Session {
       revision: state.revision + 1,
     }));
     await this.#serial(account, () => this.#loadDirectories(account, 'all'));
-    for (const calendar of this.#readWhole()) this.#tellFeed(account, calendar, await this.#feedRecord(account, calendar));
+    for (const { url } of this.#busyOnly()) {
+      const key = hrefKey(url);
+      const status = await this.#busyStatus(account, key);
+      if (status !== undefined) this.#tellBusyStatus(account, key, status);
+    }
   }
 
   async #openCache(base: URL, username: string): Promise<AccountCache> {
@@ -2284,12 +2037,12 @@ function oneLine(text: string): string {
   return sanitiseInput(text).replaceAll(/[\r\n]+/gu, ' ').trim();
 }
 
-/** The stored choice of collections, if it is one (7.3). */
 function readDismissed(value: unknown): ReadonlyMap<string, number> {
   if (typeof value !== 'object' || value === null) return new Map();
   return new Map(Object.entries(value).filter((entry): entry is [string, number] => typeof entry[1] === 'number'));
 }
 
+/** The stored choice of collections, if it is one (7.3). */
 function readShown(value: unknown): ReadonlySet<string> | undefined {
   if (!Array.isArray(value) || !value.every((key) => typeof key === 'string')) {
     return undefined;

@@ -9,16 +9,12 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  AUTO_SCHEDULE,
+  autoSchedules,
   createEvent,
   DavError,
   DavTransport,
   deleteFromServer,
-  type EventDraft,
-  type EventEdit,
   eventOperations,
-  type EventTarget,
-  type EventWrite,
   moveEvent,
   notifiedOf,
   openDraft,
@@ -26,10 +22,12 @@ import {
   recreateEvent,
   SAVE_ATTEMPTS,
   saveEvent,
-  serverFeatures,
-  type StoredObject,
-  SUBSCRIBED,
   ZoneNames,
+  type EventDraft,
+  type EventEdit,
+  type EventTarget,
+  type EventWrite,
+  type StoredObject,
 } from '../../src/index.js';
 import { occurrencesOf, readEvents } from '../../src/calendar/series.js';
 import { readTime } from '../../src/calendar/values.js';
@@ -418,15 +416,15 @@ describe('creating, deleting and moving', () => {
   });
 });
 
-describe('what the server advertises (R-PROTO-38, R-DATA-60)', () => {
+describe('scheduling (R-PROTO-38)', () => {
   it.each([
-    ['1, 3, calendar-access, Calendar-Auto-Schedule', new Set(['1', '3', 'calendar-access', AUTO_SCHEDULE])],
-    ['1,calendarserver-subscribed', new Set(['1', SUBSCRIBED])],
+    ['1, 3, calendar-access, calendar-auto-schedule', true],
+    ['1, 2, 3, calendar-access, addressbook', false],
     [undefined, undefined],
   ])('is read from the DAV header "%s"', async (header, expected) => {
     const fake = fakeFetch(() => new Response(null, { status: 200, headers: header === undefined ? {} : { DAV: header } }));
     const transport = new DavTransport({ base: BASE, fetch: fake.fetch, xml: nodeXmlParser });
-    expect(await serverFeatures(transport, CALENDAR)).toEqual(expected);
+    expect(await autoSchedules(transport, CALENDAR)).toBe(expected);
     expect(fake.requests[0]?.method).toBe('OPTIONS');
   });
 
