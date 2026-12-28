@@ -43,7 +43,8 @@ Node.js 22.13 or later. The integration and end-to-end tests also need nginx and
 - Automatic discovery: sign in with a user name and a password.
 - Import and export of `.ics` and `.vcf` files, single items or whole collections.
 - Conflict detection, with a merge dialog when someone else changed an item first.
-- Later: read-only calendar subscriptions, free/busy, attendees picked from the address book.
+- Read-only subscriptions to calendars published elsewhere, fetched by an optional component of the site.
+- Later: free/busy, attendees picked from the address book.
 
 Tasks are deliberately out of scope - but never damaged.
 

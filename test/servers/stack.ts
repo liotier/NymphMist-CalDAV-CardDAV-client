@@ -37,8 +37,9 @@ const BAIKAL_FILES = join(REPOSITORY, 'test', 'servers', 'baikal');
 // configurations must survive (specification 8.2); the tests of editing
 // write to its account. The tests of the calendar give "erin" hers, those
 // of the event editor "fiona", those of imports and exports "gina", those
-// of accessibility "hedy": what one file leaves in an account must not reach another.
-const USERS = ['alice', 'bob', 'carol', 'many', 'dave', 'erin', 'fiona', 'gina', 'hedy', 'busy'] as const;
+// of accessibility "hedy", those of subscriptions "ines": what one file
+// leaves in an account must not reach another.
+const USERS = ['alice', 'bob', 'carol', 'many', 'dave', 'erin', 'fiona', 'gina', 'hedy', 'ines', 'busy'] as const;
 const REALM = 'NymphMist test';
 
 export interface Account extends Credentials {

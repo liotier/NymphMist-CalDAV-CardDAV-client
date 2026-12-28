@@ -1,13 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { DavError, hrefKey, isSelectable, isShown, type CollectionContents, type CollectionInfo, type CollectionKind, type Session, type SignedIn } from '@nymphmist/core';
+import {
+  DavError,
+  FeedError,
+  hrefKey,
+  isSelectable,
+  isShown,
+  readFeedAddress,
+  type CollectionContents,
+  type CollectionInfo,
+  type CollectionKind,
+  type FeedStatus,
+  type Session,
+  type SignedIn,
+} from '@nymphmist/core';
 import { css, html, LitElement, nothing } from 'lit';
 import { collectionName, colorInput, safeColor, sortCollections } from './collection-format.js';
 import { controlStyles } from './control-styles.js';
 import { diagnose } from './diagnosis.js';
 import { cssProperty } from './directives/css-property.js';
+import { displayFormats, displayZone, momentText } from './calendar-format.js';
 import { saveExport } from './exporting.js';
+import { feedProblem } from './feed-words.js';
 import { icon } from './icons.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
@@ -27,8 +42,14 @@ type Managing =
       /** The collection edited; undefined to create one. */
       readonly collection: CollectionInfo | undefined;
       readonly name: string;
-      /** `#rrggbb`, or undefined for no colour. */
+      /** `#rrggbb`, or undefined for no colour: that of its publisher, for a subscription. */
       readonly color: string | undefined;
+      /** The address typed, to subscribe to the calendar published there (4.8). */
+      readonly address?: string;
+    }
+  | {
+      readonly step: 'unsubscribe';
+      readonly collection: CollectionInfo;
     }
   | {
       readonly step: 'delete';
@@ -68,6 +89,10 @@ interface Notice {
  * are counted, and lost only once the user has agreed to that too
  * (R-PROTO-40).
  *
+ * Where the site can fetch published calendars, the user can subscribe to
+ * them (4.8). They are listed apart, each with why it could not be read the
+ * last time, if so.
+ *
  * What a calendar or an address book holds can be exported to a file
  * (R-DATA-50). A file is imported by another element, `nm-import-dialog`,
  * which outlives this one when the user goes elsewhere in the application:
@@ -83,6 +108,8 @@ export class NmCollectionList extends LitElement {
   static override properties = {
     session: { attribute: false },
     messages: { attribute: false },
+    locale: {},
+    timeZone: { attribute: 'time-zone' },
     first: {},
     managing: { state: true },
     working: { state: true },
@@ -120,6 +147,9 @@ export class NmCollectionList extends LitElement {
     li:hover {
       background: var(--_hover);
     }
+    li:has(.feed-failure) {
+      flex-wrap: wrap;
+    }
     li > label {
       flex: 1;
       min-block-size: var(--_control);
@@ -135,6 +165,14 @@ export class NmCollectionList extends LitElement {
       color: var(--_muted);
     }
     button.edit {
+      color: var(--_muted);
+    }
+    /* Under the name, past the box and the swatch. */
+    .feed-failure {
+      flex-basis: 100%;
+      margin-block: 0 0.5rem;
+      padding-inline-start: 1.5rem;
+      font-size: var(--_small);
       color: var(--_muted);
     }
     .hint {
@@ -192,17 +230,30 @@ export class NmCollectionList extends LitElement {
     .check {
       align-items: baseline;
     }
+    .address {
+      overflow-wrap: anywhere;
+    }
+    dialog .hint {
+      margin-block: 0 0.75rem;
+    }
+    label:has(+ .hint) {
+      margin-block-end: 0.25rem;
+    }
   `];
 
   declare session: Session | undefined;
   declare messages: Messages | undefined;
+  /** The locale of numbers and dates: the browser's by default, not the interface language (R-UX-20). */
+  declare locale: string | undefined;
+  /** The zone of whoever chose none (R-DATA-32); the browser's by default. */
+  declare timeZone: string | undefined;
   /** The kind of collections to list first; the address books by default. */
   declare first: CollectionKind | undefined;
   declare managing: Managing | undefined;
   /** An operation on a collection is running; 'shown' once it has run long enough to say so (5.4). */
   declare working: 'no' | 'quiet' | 'shown';
   /** Why the operation of the open dialog failed. */
-  declare failure: DavError | undefined;
+  declare failure: DavError | FeedError | undefined;
   declare notice: Notice | undefined;
 
   readonly #state = new SessionController(this);
@@ -229,13 +280,15 @@ export class NmCollectionList extends LitElement {
     }
     const sorted = sortCollections(state.collections, t.locale);
     const addressBooks = sorted.filter((c) => c.kind === 'addressbook');
-    const calendars = sorted.filter((c) => c.kind === 'calendar' && c.eventCalendar);
+    const calendars = sorted.filter((c) => c.kind === 'calendar' && c.eventCalendar && c.source === undefined);
+    const subscriptions = sorted.filter((c) => c.source !== undefined);
     const others = sorted.filter((c) => c.kind === 'calendar' && !c.eventCalendar);
     const creatable = (kind: CollectionKind) => this.session?.canCreateCollection(kind) === true;
     const { notice } = this;
 
     const books = this.#group(t, state, 'collections.address-books', addressBooks, 'addressbook');
-    const events = html`${this.#group(t, state, 'collections.calendars', calendars, 'calendar')} ${this.#group(t, state, 'collections.other-calendars', others)}`;
+    const events = html`${this.#group(t, state, 'collections.calendars', calendars, 'calendar')} ${this.#subscriptions(t, state, subscriptions)}
+    ${this.#group(t, state, 'collections.other-calendars', others)}`;
 
     return html`
       <h2 class="spoken-only">${t.format('collections.heading')}</h2>
@@ -283,24 +336,8 @@ export class NmCollectionList extends LitElement {
         ${kind === undefined ? html`<p class="hint">${t.format('collections.other-calendars.hint')}</p>` : nothing}
         <ul>
           ${collections.map((collection) => {
-            const color = safeColor(collection.color);
-            const name = html`
-              <span part="swatch" class="swatch" ${cssProperty('--nm-collection-color', color)}></span>
-              <span class="name">${collectionName(collection)}</span>
-            `;
             return html`<li>
-              ${isSelectable(collection)
-                ? html`<label>
-                    <input
-                      type="checkbox"
-                      .checked=${isShown(state.shown, collection)}
-                      @change=${(event: Event) => {
-                        this.#choose(collection, event);
-                      }}
-                    />
-                    ${name}
-                  </label>`
-                : name}
+              ${this.#entry(state, collection)}
               ${collection.readOnly ? html`<span class="badge">${t.format('collections.read-only')}</span>` : nothing}
               ${kind !== undefined && !collection.readOnly
                 ? html`<button
@@ -320,6 +357,80 @@ export class NmCollectionList extends LitElement {
         </ul>
       </section>
     `;
+  }
+
+  /** A collection by its colour and its name, with the choice of showing it if it can be shown. */
+  #entry(state: SignedIn, collection: CollectionInfo) {
+    const name = html`
+      <span part="swatch" class="swatch" ${cssProperty('--nm-collection-color', safeColor(collection.color))}></span>
+      <span class="name">${collectionName(collection)}</span>
+    `;
+    if (!isSelectable(collection)) return name;
+    return html`<label>
+      <input
+        type="checkbox"
+        .checked=${isShown(state.shown, collection)}
+        @change=${(event: Event) => {
+          this.#choose(collection, event);
+        }}
+      />
+      ${name}
+    </label>`;
+  }
+
+  /** The published calendars (4.8), on a site that can fetch them. */
+  #subscriptions(t: Messages, state: SignedIn, subscriptions: readonly CollectionInfo[]) {
+    if (this.session?.offersSubscriptions !== true) return nothing;
+    return html`
+      <section class="subscriptions">
+        <div class="heading">
+          <h3>${t.format('subscriptions.heading')}</h3>
+          <button
+            type="button"
+            class="quiet only-icon subscribe"
+            aria-label=${t.format('subscriptions.new')}
+            title=${t.format('subscriptions.new')}
+            @click=${() => {
+              this.failure = undefined;
+              this.notice = undefined;
+              this.managing = { step: 'form', kind: 'calendar', collection: undefined, name: '', color: undefined, address: '' };
+            }}
+          >
+            ${icon('plus')}
+          </button>
+        </div>
+        <ul>
+          ${subscriptions.map((collection) => {
+            const label = t.format('subscriptions.edit.label', { name: collectionName(collection) });
+            return html`<li>
+              ${this.#entry(state, collection)}
+              <button
+                type="button"
+                class="quiet only-icon edit"
+                aria-label=${label}
+                title=${label}
+                @click=${() => {
+                  this.#edit('calendar', collection);
+                }}
+              >
+                ${icon('edit')}
+              </button>
+              ${isShown(state.shown, collection) ? this.#feedFailure(t, state, state.feeds.get(hrefKey(collection.url))) : nothing}
+            </li>`;
+          })}
+        </ul>
+      </section>
+    `;
+  }
+
+  /** Why a published calendar is not up to date, and since when (R-DATA-63). */
+  #feedFailure(t: Messages, state: SignedIn, feed: FeedStatus | undefined) {
+    if (feed?.failure === undefined) return nothing;
+    const { calendarPreferences } = state;
+    const when = feed.fetchedAt === undefined ? undefined : momentText(feed.fetchedAt, displayFormats(calendarPreferences, t, this.locale), displayZone(calendarPreferences, this.timeZone));
+    return html`<p class="feed-failure">
+      ${t.format(feedProblem(feed.failure.kind, feed.failure.status))}${when === undefined ? nothing : html` ${t.format('sync.as-of', { time: when })}`}
+    </p>`;
   }
 
   /** From and to files (R-DATA-40 to R-DATA-52): an import needs a collection that may be written, an export one whose content is known. */
@@ -370,8 +481,11 @@ export class NmCollectionList extends LitElement {
     const managing = this.managing;
     if (managing === undefined) return nothing;
     if (managing.step === 'export') return this.#export(t, managing.target);
-    const failure = alerting(this.failure === undefined ? undefined : html`<p>${t.format('collections.error')} ${t.format(diagnose(this.failure).message)}</p>`);
+    const failed = this.failure;
+    const why = failed === undefined ? undefined : failed instanceof FeedError ? feedProblem(failed.kind, failed.status) : diagnose(failed).message;
+    const failure = alerting(why === undefined ? undefined : html`<p>${t.format('collections.error')} ${t.format(why)}</p>`);
     const progress = telling(this.working === 'shown' ? t.format('collections.working') : nothing);
+    if (managing.step === 'unsubscribe') return this.#end(t, managing.collection, failure, progress);
     return managing.step === 'delete' ? this.#deletion(t, managing, failure, progress) : this.#form(t, managing, failure, progress);
   }
 
@@ -466,28 +580,35 @@ export class NmCollectionList extends LitElement {
   #form(t: Messages, managing: Extract<Managing, { step: 'form' }>, failure: unknown, progress: unknown) {
     const busy = this.working !== 'no';
     const { kind, collection, name, color } = managing;
-    const heading = collection === undefined ? t.format(`collections.dialog.new.${kind}`) : t.format(`collections.dialog.edit.${kind}`, { name: collectionName(collection) });
-    const named = name.trim() !== '';
+    const { address } = managing;
+    const published = address !== undefined || collection?.source !== undefined;
+    const heading =
+      collection === undefined
+        ? t.format(published ? 'subscriptions.dialog.new' : `collections.dialog.new.${kind}`)
+        : t.format(published ? 'subscriptions.dialog.edit' : `collections.dialog.edit.${kind}`, { name: collectionName(collection) });
+    const complete = (address ?? name).trim() !== '';
     // The heading describes the first field too: Orca 46 names no dialog that opens on a text field.
     return html`<dialog aria-labelledby="form-heading" @cancel=${this.#close}>
       <form
         role="none"
         @submit=${(event: SubmitEvent) => {
           event.preventDefault();
-          if (named && !busy) void this.#save(managing);
+          if (complete && !busy) void this.#save(managing);
         }}
       >
         <h3 id="form-heading">${heading}</h3>
+        ${address === undefined ? nothing : this.#addressField(t, address)}
+        ${collection?.source === undefined ? nothing : html`<p class="address">${t.format('subscriptions.address')}<br />${collection.source.href}</p>`}
         <label
           >${t.format('collections.name')}
           <input
             type="text"
             class="name"
             autocomplete="off"
-            autofocus
-            required
+            ?autofocus=${address === undefined}
+            ?required=${address === undefined}
             aria-invalid="false"
-            aria-describedby="form-heading"
+            aria-describedby=${address === undefined ? 'form-heading' : 'name-hint'}
             .value=${name}
             @input=${(event: Event) => {
               const input = event.target as HTMLInputElement;
@@ -497,6 +618,7 @@ export class NmCollectionList extends LitElement {
             }}
           />
         </label>
+        ${address === undefined ? nothing : html`<p class="hint" id="name-hint">${t.format('subscriptions.name.hint')}</p>`}
         <label
           >${t.format('collections.color')}
           <input
@@ -515,11 +637,13 @@ export class NmCollectionList extends LitElement {
             @change=${(event: Event) => {
               this.#change({ color: (event.target as HTMLInputElement).checked ? undefined : NEW_COLOR });
             }}
-          />${t.format('collections.no-color')}</label
+          />${t.format(address === undefined ? 'collections.no-color' : 'subscriptions.own-color')}</label
         >
         ${failure}
         <div class="actions">
-          <button type="submit" ?disabled=${!named} aria-disabled=${busy ? 'true' : 'false'}>${t.format(collection === undefined ? 'collections.create' : 'collections.save')}</button>
+          <button type="submit" ?disabled=${!complete} aria-disabled=${busy ? 'true' : 'false'}>
+            ${t.format(address !== undefined ? 'subscriptions.create' : collection === undefined ? 'collections.create' : 'collections.save')}
+          </button>
           <button type="button" aria-disabled=${busy ? 'true' : 'false'} @click=${this.#close}>${t.format('collections.cancel')}</button>
           ${collection === undefined
             ? nothing
@@ -528,11 +652,61 @@ export class NmCollectionList extends LitElement {
                 class="quiet danger delete"
                 aria-disabled=${busy ? 'true' : 'false'}
                 @click=${() => {
-                  void this.#askDelete(collection);
+                  if (collection.source === undefined) void this.#askDelete(collection);
+                  else if (!busy) this.managing = { step: 'unsubscribe', collection };
                 }}
               >
-                ${t.format(`collections.delete.${kind}`)}
+                ${t.format(collection.source === undefined ? `collections.delete.${kind}` : 'subscriptions.end')}
               </button>`}
+          ${progress}
+        </div>
+      </form>
+    </dialog>`;
+  }
+
+  #addressField(t: Messages, address: string) {
+    return html`<label
+        >${t.format('subscriptions.address')}
+        <input
+          type="text"
+          inputmode="url"
+          class="feed-address"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          autofocus
+          required
+          aria-invalid="false"
+          aria-describedby="form-heading address-hint"
+          .value=${address}
+          @input=${(event: Event) => {
+            const input = event.target as HTMLInputElement;
+            input.setCustomValidity(input.value.trim() === '' || readFeedAddress(input.value) !== undefined ? '' : t.format('feeds.address'));
+            this.#change({ address: input.value });
+          }}
+        />
+      </label>
+      <p class="hint" id="address-hint">${t.format('subscriptions.address.hint')}</p>`;
+  }
+
+  /** What unsubscribing loses: the address, which is given once more. */
+  #end(t: Messages, collection: CollectionInfo, failure: unknown, progress: unknown) {
+    const busy = this.working !== 'no';
+    return html`<dialog aria-labelledby="end-question" aria-describedby="end-warning" @cancel=${this.#close}>
+      <form
+        role="none"
+        @submit=${(event: SubmitEvent) => {
+          event.preventDefault();
+          if (!busy) void this.#unsubscribe(collection);
+        }}
+      >
+        <p id="end-question">${t.format('subscriptions.end.question', { name: collectionName(collection) })}</p>
+        <p id="end-warning">${t.format('subscriptions.end.warning')}</p>
+        <p class="address">${collection.source?.href}</p>
+        ${failure}
+        <div class="actions">
+          <button type="submit" class="confirm-end" aria-disabled=${busy ? 'true' : 'false'}>${t.format('subscriptions.end.confirm')}</button>
+          <button type="button" autofocus aria-disabled=${busy ? 'true' : 'false'} @click=${this.#close}>${t.format('collections.cancel')}</button>
           ${progress}
         </div>
       </form>
@@ -556,7 +730,7 @@ export class NmCollectionList extends LitElement {
         : { step: 'form', kind, collection, name: collectionName(collection), color: colorInput(collection.color) };
   }
 
-  #change(change: { readonly name?: string; readonly color?: string | undefined }): void {
+  #change(change: { readonly name?: string; readonly color?: string | undefined; readonly address?: string }): void {
     const managing = this.managing;
     if (managing?.step !== 'form') return;
     this.managing = { ...managing, ...change };
@@ -580,7 +754,7 @@ export class NmCollectionList extends LitElement {
     try {
       await task();
     } catch (error) {
-      this.failure = error instanceof DavError ? error : new DavError('unexpected-response', String(error), { cause: error });
+      this.failure = error instanceof DavError || error instanceof FeedError ? error : new DavError('unexpected-response', String(error), { cause: error });
     } finally {
       clearTimeout(timer);
       this.working = 'no';
@@ -607,12 +781,15 @@ export class NmCollectionList extends LitElement {
     this.notice = notice;
   }
 
-  async #save({ kind, collection, name: typed, color }: Extract<Managing, { step: 'form' }>): Promise<void> {
+  async #save({ kind, collection, name: typed, color, address }: Extract<Managing, { step: 'form' }>): Promise<void> {
     const session = this.session;
     if (session === undefined) return;
     const name = typed.trim();
     await this.#run(async () => {
-      if (collection === undefined) {
+      if (address !== undefined) {
+        const { name: given, colorKept } = await session.addSubscription(address, name, color);
+        await this.#tell({ message: 'subscriptions.created', args: { name: given }, colorRefused: colorKept ? undefined : kind });
+      } else if (collection === undefined) {
         const { colorKept } = await session.createCollection(kind, name, color);
         await this.#tell({ message: `collections.created.${kind}`, args: { name }, colorRefused: colorKept ? undefined : kind });
       } else {
@@ -621,8 +798,15 @@ export class NmCollectionList extends LitElement {
           ...(name === collectionName(collection) ? {} : { displayName: name }),
           ...(color === before ? {} : { color: color ?? null }),
         });
-        await this.#tell({ message: `collections.updated.${kind}`, args: { name }, colorRefused: colorKept ? undefined : kind });
+        await this.#tell({ message: collection.source === undefined ? `collections.updated.${kind}` : 'subscriptions.updated', args: { name }, colorRefused: colorKept ? undefined : kind });
       }
+    });
+  }
+
+  async #unsubscribe(collection: CollectionInfo): Promise<void> {
+    await this.#run(async () => {
+      await this.session?.removeSubscription(hrefKey(collection.url));
+      await this.#tell({ message: 'subscriptions.ended', args: { name: collectionName(collection) } });
     });
   }
 

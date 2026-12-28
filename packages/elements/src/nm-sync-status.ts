@@ -3,7 +3,7 @@
 
 import { hrefKey, isShown, type Session, type SignedIn } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
-import { displayFormats, displayZone } from './calendar-format.js';
+import { displayFormats, displayZone, momentText } from './calendar-format.js';
 import { collectionName } from './collection-format.js';
 import { controlStyles } from './control-styles.js';
 import { diagnose, technicalDetail } from './diagnosis.js';
@@ -228,11 +228,7 @@ export class NmSyncStatus extends LitElement {
 
   /** The time of today, or the day too. */
   #timeText(at: Date, { calendarPreferences }: SignedIn, t: Messages): string {
-    const zone = displayZone(calendarPreferences, this.timeZone);
-    const formats = displayFormats(calendarPreferences, t, this.locale);
-    const time = Temporal.Instant.fromEpochMilliseconds(at.getTime()).toZonedDateTimeISO(zone).toPlainDateTime();
-    const day = time.toPlainDate();
-    return day.equals(Temporal.Now.plainDateISO(zone)) ? formats.time(time) : formats.list([formats.day(day), formats.time(time)]);
+    return momentText(at, displayFormats(calendarPreferences, t, this.locale), displayZone(calendarPreferences, this.timeZone));
   }
 
   #refresh(): void {

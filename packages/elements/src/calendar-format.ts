@@ -86,6 +86,13 @@ export function displayFormats({ hourCycle }: Pick<CalendarPreferences, 'hourCyc
   return new Formats(displayLocale(t.locale, region), hourCycle ?? hourCycleOf(region));
 }
 
+/** An instant of the recent past in a zone: the time of today, or the day too. */
+export function momentText(at: Date, formats: Formats, zone: string): string {
+  const time = Temporal.Instant.fromEpochMilliseconds(at.getTime()).toZonedDateTimeISO(zone).toPlainDateTime();
+  const day = time.toPlainDate();
+  return day.equals(Temporal.Now.plainDateISO(zone)) ? formats.time(time) : formats.list([formats.day(day), formats.time(time)]);
+}
+
 /** How long before an event starts, or since it did: "in 10 minutes"; nothing for one that lasts whole days. */
 export function startText({ allDay, startsAt }: Pick<Occurrence, 'allDay' | 'startsAt'>, now: number, t: Messages, locale: string): string | undefined {
   if (allDay) return undefined;

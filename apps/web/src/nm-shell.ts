@@ -383,6 +383,7 @@ export class NmShell extends LitElement {
       cache: indexedDbCacheProvider(indexedDB),
       tabs: webTabs(navigator.locks, new BroadcastChannel(TABS_CHANNEL)),
       importLimits: load.config.importLimits,
+      ...(load.config.feedFetcher === null ? {} : { feedFetcher: load.config.feedFetcher, readFile: readImport }),
     });
     this.state = { kind: 'ready', config: load.config };
     await this.session.resume();
@@ -543,14 +544,28 @@ export class NmShell extends LitElement {
         this.#day = event.detail.day;
       }}
     >
-      <nm-collection-list slot="side" first="calendar" .session=${this.session} .messages=${t} @nm-import-request=${this.#import}></nm-collection-list>
+      <nm-collection-list
+        slot="side"
+        first="calendar"
+        .session=${this.session}
+        .messages=${t}
+        .locale=${defaults.locale ?? undefined}
+        .timeZone=${defaults.timeZone ?? undefined}
+        @nm-import-request=${this.#import}
+      ></nm-collection-list>
     </nm-calendar>`;
   }
 
   #renderContacts(config: AppConfig) {
     const t = this.messages;
     return html`
-      <nm-collection-list .session=${this.session} .messages=${t} @nm-import-request=${this.#import}></nm-collection-list>
+      <nm-collection-list
+        .session=${this.session}
+        .messages=${t}
+        .locale=${config.defaults.locale ?? undefined}
+        .timeZone=${config.defaults.timeZone ?? undefined}
+        @nm-import-request=${this.#import}
+      ></nm-collection-list>
       <nm-contacts .session=${this.session} .messages=${t} .mapLinks=${this.#mapLinks(config)} .locale=${config.defaults.locale ?? undefined}></nm-contacts>
     `;
   }
