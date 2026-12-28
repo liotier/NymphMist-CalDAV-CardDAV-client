@@ -81,7 +81,7 @@ Each milestone is a vertical slice sized for one implementation session, two at 
 
 ## M10 - Attendees
 
-- Attendee picker over the address books; scheduling through servers advertising `calendar-auto-schedule`; `.ics` export for the others (R-DATA-29).
+- Attendee picker over the address books; scheduling through servers advertising `calendar-auto-schedule`; `.ics` export for the others (R-DATA-29); when those invited are busy, where the server knows (R-DATA-71).
 
 ## M11 - Embedding
 

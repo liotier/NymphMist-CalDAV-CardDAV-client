@@ -4,7 +4,7 @@
 // M10, in the browser, on a server that tells nobody (R-DATA-29): people
 // invited from the contacts or by an address, the user's own address asked
 // for once, the invitation to send, and the invitations of others as the
-// user answered them.
+// user answered them; and on one that knows when people are busy (R-DATA-71).
 
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -17,9 +17,9 @@ import { seedAccount } from '../servers/seed.js';
 import type { Account } from '../servers/stack.js';
 import { accessibilityProblems } from './accessibility.js';
 import { clean } from './contact-helpers.js';
-import { choose, dialogButtons, editorOpen, editorText, entries, entryCount, goTo, openEvent, press, retype, withLookups } from './event-helpers.js';
+import { choose, daySpot, dialogButtons, dialogText, drag, editorOpen, editorText, entries, entryCount, entrySpot, goTo, openEvent, press, retype, withLookups } from './event-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
-import { applicationUrl, fromAccount, submitForm } from './sign-in-helpers.js';
+import { applicationUrl, fromAccount, type Interception, multistatus, prepare, propstat, submitForm } from './sign-in-helpers.js';
 
 const targets = await browserTargets();
 const server = referenceServer();
@@ -72,6 +72,23 @@ function people(text: string): { readonly organizer: string | undefined; readonl
   return { organizer: words('ORGANIZER')[0], invited: words('ATTENDEE') };
 }
 
+/** Radicale schedules nothing: a server that does is imitated, which knows of Lise alone when she is busy, as `known` has it. */
+const schedulingServer = (known: { busy: string }): Interception => {
+  const outbox = `${lena.calendarHome}outbox/`;
+  const href = (name: string, value: string): string => `<${name}><d:href>${value}</d:href></${name}>`;
+  const principal = [href('d:current-user-principal', lena.calendarHome), href('c:calendar-home-set', lena.calendarHome), href('card:addressbook-home-set', lena.addressbookHome), href('c:calendar-user-address-set', 'mailto:lena@example.org'), href('c:schedule-outbox-URL', outbox)];
+  return {
+    dav: (method, path, depth) => {
+      if (method === 'OPTIONS') return { status: 200, headers: { DAV: '1, 3, calendar-access, addressbook, calendar-auto-schedule' } };
+      if (method === 'PROPFIND' && path === lena.calendarHome && depth === '0') return multistatus(propstat(lena.calendarHome, principal.join('')));
+      if (method !== 'POST' || path !== outbox) return undefined;
+      const time = `<c:request-status>2.0;Success</c:request-status><c:calendar-data>BEGIN:VCALENDAR\nBEGIN:VFREEBUSY\n${known.busy}END:VFREEBUSY\nEND:VCALENDAR\n</c:calendar-data>`;
+      const responses = [[href('c:recipient', 'mailto:lise@work.example'), time], [href('c:recipient', 'mailto:otto@example.org'), '<c:request-status>3.7;Unknown</c:request-status>']];
+      return { status: 200, body: `<?xml version="1.0"?><c:schedule-response xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">${responses.map((parts) => `<c:response>${parts.join('')}</c:response>`).join('')}</c:schedule-response>` };
+    },
+  };
+};
+
 /** Types in the field that has the focus. */
 const type = (page: Page, text: string, ...keys: readonly ('Enter' | 'ArrowDown')[]): Promise<void> =>
   keys.reduce(async (before, key) => { await before; await page.keyboard.press(key); }, page.keyboard.type(text));
@@ -120,11 +137,12 @@ describe.each(targets)('$label', (target) => {
     await context.close();
   });
 
-  async function signedIn(): Promise<{ readonly page: Page; readonly errors: readonly string[] }> {
+  async function signedIn(interception: Interception = {}): Promise<{ readonly page: Page; readonly errors: readonly string[] }> {
     const { page, errors } = await openApplication(context, applicationUrl, {
       prepare: async (blank) => {
         await blank.setViewport({ width: 1280, height: 900 });
         await withLookups(blank);
+        await prepare([], interception)(blank);
       },
     });
     await submitForm(page, { username: lena.user, password: lena.password });
@@ -186,7 +204,7 @@ describe.each(targets)('$label', (target) => {
     await editorOpen(page, false);
     expect(people(await written(summary))).toEqual({
       organizer: 'Lena Weber mailto:lena@example.org',
-      invited: ['Lise Meitner REQ-PARTICIPANT ACCEPTED mailto:lise@work.example', 'Otto Hahn OPT-PARTICIPANT NEEDS-ACTION mailto:otto@example.org', 'REQ-PARTICIPANT NEEDS-ACTION mailto:emmy@example.org'],
+      invited: ['Lise Meitner REQ-PARTICIPANT ACCEPTED mailto:lise@work.example', 'Otto Hahn OPT-PARTICIPANT NEEDS-ACTION mailto:otto@example.org', 'Emmy Noether REQ-PARTICIPANT NEEDS-ACTION mailto:emmy@example.org'],
     });
 
     // What to send, since the server sends nothing: a message to them all, and the invitation to attach.
@@ -209,7 +227,7 @@ describe.each(targets)('$label', (target) => {
     // The form, open again, has them all, and gives up one.
     await press(page, 'Edit', 'calendar');
     await editorOpen(page, true);
-    expect(await listedPeople(page)).toEqual(['Lise Meitner lise@work.example needed accepted', 'Otto Hahn otto@example.org optional no answer yet', 'emmy@example.org needed no answer yet']);
+    expect(await listedPeople(page)).toEqual(['Lise Meitner lise@work.example needed accepted', 'Otto Hahn otto@example.org optional no answer yet', 'Emmy Noether emmy@example.org needed no answer yet']);
     // An answer is to a time: it falls when the event moves, and comes back with the former time.
     const answer = async (): Promise<string | undefined> => (await listedPeople(page))[0];
     await choose(page, 'Start time', '15:00');
@@ -218,11 +236,18 @@ describe.each(targets)('$label', (target) => {
     await choose(page, 'Start time', '08:00');
     await vi.waitFor(async () => { expect(await answer()).toBe('Lise Meitner lise@work.example needed accepted'); });
     expect(await editorText(page, '.again')).toBe('');
-    await press(page, 'Remove emmy@example.org');
-    await vi.waitFor(async () => { expect(clean(await editorText(page, '.scheduling'))).toContain('emmy@example.org'); });
+    await press(page, 'Remove Emmy Noether');
+    await vi.waitFor(async () => { expect(clean(await editorText(page, '.scheduling'))).toContain('Emmy Noether'); });
     await press(page, 'Save');
     await editorOpen(page, false);
     expect(people(await written(summary)).invited.map((line) => line.split(':')[1])).toEqual(['lise@work.example', 'otto@example.org']);
+
+    // A drag moves the event all the same, and says first what becomes of the answers.
+    await drag(page, await entrySpot(page, [summary]), await daySpot(page, '2027-01-13'));
+    expect(clean(await dialogText(page, 'calendar', 'Change'))).toContain('It takes place at another time: what people answered was for the former one, and they are asked again.');
+    expect(await accessibilityProblems(page)).toEqual([]);
+    await press(page, 'Change it', 'calendar');
+    await vi.waitFor(async () => { expect(people(await written(summary)).invited).toEqual(['Lise Meitner REQ-PARTICIPANT NEEDS-ACTION mailto:lise@work.example', 'Otto Hahn OPT-PARTICIPANT NEEDS-ACTION mailto:otto@example.org']); });
     expect(await violations(page)).toEqual([]);
     expect(errors).toEqual([]);
   });
@@ -262,6 +287,40 @@ describe.each(targets)('$label', (target) => {
     await press(page, 'Edit', 'calendar');
     await editorOpen(page, true);
     expect(await page.$(`${EDITOR}[data-field=person]`)).toBeNull();
+    expect(await violations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it('says who is busy at the time of the event, where the server knows (R-DATA-71)', async () => {
+    const known = { busy: 'FREEBUSY:20270106T093000Z/20270106T103000Z\n' };
+    const { page, errors } = await signedIn(schedulingServer(known));
+    // What the form asks: the bodies of its requests, which no interception reads in both browsers.
+    await page.evaluate(() => {
+      const send = globalThis.fetch;
+      const asked: string[] = [];
+      Object.assign(globalThis, { asked });
+      globalThis.fetch = (input, init) => {
+        if (init?.method === 'POST') asked.push(init.body as string);
+        return send(input, init);
+      };
+    });
+    const lastAsked = async (): Promise<string[] | undefined> =>
+      (await page.evaluate(() => (globalThis as unknown as { readonly asked: readonly string[] }).asked.at(-1)))?.split('\r\n').filter((line) => /^(?:DTSTART|DTEND|ORGANIZER|ATTENDEE)/u.test(line));
+    await press(page, 'New event', 'calendar');
+    await choose(page, 'Start time', '10:00');
+    await page.focus(`${EDITOR}[data-field=person]`);
+    // An address typed brings the name of the contact who has it.
+    await type(page, 'lise@work.example', 'Enter');
+    await type(page, 'otto@example.org', 'Enter');
+    const busy = async (): Promise<string> => clean(await editorText(page, '.busy-people'));
+    await vi.waitFor(async () => { expect(await busy()).toMatch(/^Busy at this time: Lise Meitner \(10:30.{1,3}11:30( AM)?\)\.$/u); });
+    const people = ['ORGANIZER:mailto:lena@example.org', 'ATTENDEE:mailto:lise@work.example', 'ATTENDEE:mailto:otto@example.org'];
+    await vi.waitFor(async () => { expect(await lastAsked()).toEqual(['DTSTART:20270106T090000Z', 'DTEND:20270106T100000Z', ...people]); });
+    expect(await accessibilityProblems(page)).toEqual([]);
+    known.busy = '';
+    await choose(page, 'Start time', '14:00');
+    await vi.waitFor(async () => { expect(await busy()).toBe('Free at this time: Lise Meitner.'); });
+    expect(await lastAsked()).toEqual(['DTSTART:20270106T130000Z', 'DTEND:20270106T140000Z', ...people]);
     expect(await violations(page)).toEqual([]);
     expect(errors).toEqual([]);
   });

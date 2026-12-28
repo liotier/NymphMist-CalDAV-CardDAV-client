@@ -29,6 +29,7 @@ export const PROPERTY = {
   getEtag: D('getetag'),
   calendarHomeSet: C('calendar-home-set'),
   calendarUserAddressSet: C('calendar-user-address-set'),
+  scheduleOutboxUrl: C('schedule-outbox-URL'),
   calendarDescription: C('calendar-description'),
   supportedCalendarComponentSet: C('supported-calendar-component-set'),
   calendarTimezone: C('calendar-timezone'),
@@ -76,6 +77,8 @@ export interface Principal {
   readonly addressbookHomes: readonly URL[];
   /** The user's own calendar addresses (`mailto:` URIs), for attendees. */
   readonly calendarUserAddresses: readonly string[];
+  /** Where a server that schedules is asked when people are busy (RFC 6638 section 2.1.1). */
+  readonly scheduleOutbox: URL | undefined;
 }
 
 export interface AddressDataType {
@@ -228,7 +231,7 @@ async function askPrincipal(
   const status = await transport.propfind(
     url,
     '0',
-    [PROPERTY.calendarHomeSet, PROPERTY.addressbookHomeSet, PROPERTY.displayName, PROPERTY.calendarUserAddressSet, PROPERTY.principalUrl, ...others],
+    [PROPERTY.calendarHomeSet, PROPERTY.addressbookHomeSet, PROPERTY.displayName, PROPERTY.calendarUserAddressSet, PROPERTY.scheduleOutboxUrl, PROPERTY.principalUrl, ...others],
     withSignal(signal),
   );
   const response = status.responses.find((r) => sameResource(r.url, url)) ?? status.responses[0];
@@ -244,6 +247,7 @@ async function askPrincipal(
     return found.length > 0 ? uniqueUrls(found) : [principal];
   };
   const addresses = response.prop(PROPERTY.calendarUserAddressSet);
+  const [outbox] = response.hrefs(PROPERTY.scheduleOutboxUrl);
   return {
     principal: {
       url: principal,
@@ -252,6 +256,7 @@ async function askPrincipal(
       addressbookHomes: homes(PROPERTY.addressbookHomeSet),
       calendarUserAddresses:
         addresses === undefined ? [] : childrenNamed(addresses, D('href')).map((href) => textOf(href).trim()).filter((href) => href !== ''),
+      scheduleOutbox: outbox === undefined ? undefined : transport.resolve(outbox),
     },
     response,
   };

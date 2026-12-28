@@ -10,10 +10,12 @@
 import { DavError, kindForStatus } from '../dav/errors.js';
 import { freeBusyBody } from '../dav/requests.js';
 import type { DavTransport } from '../dav/transport.js';
+import { childNamed, childrenNamed, NS, textOf, type XmlName } from '../dav/xml.js';
 import { parseComponents, serialise } from '../model/content-line.js';
 import { component, findComponents, findProperties, parameterValues, property } from '../model/edit.js';
-import { splitValue } from '../model/text.js';
+import { encodeText, splitValue } from '../model/text.js';
 import { DAY_SECONDS } from './civil.js';
+import { sameAddress } from './people.js';
 import type { EventStatus } from './series.js';
 import { formatTime, readPeriod } from './values.js';
 
@@ -24,6 +26,8 @@ export interface BusyPeriod {
   readonly end: number;
   readonly tentative: boolean;
 }
+
+const CALDAV = (name: string): XmlName => ({ ns: NS.CALDAV, name });
 
 /** Far more than a year holds: what follows is left out (R-SEC-24). */
 const MAX_PERIODS = 10_000;
@@ -60,6 +64,51 @@ export async function queryFreeBusy(
     throw new DavError(kindForStatus(response.status), `free-busy-query answered ${String(response.status)}`, { url: response.url.href, method: response.method, status: response.status });
   }
   return readFreeBusy(response.text);
+}
+
+/** When someone is busy, as a server that schedules answers. */
+export interface PersonBusy {
+  /** Their calendar address, as they were asked for. */
+  readonly address: string;
+  readonly periods: readonly BusyPeriod[];
+}
+
+export interface BusyRequest {
+  /** One of the user's own addresses, as the server knows them (RFC 6638 section 5). */
+  readonly organizer: string;
+  readonly people: readonly string[];
+  readonly from: Date;
+  readonly to: Date;
+  readonly uid: string;
+  readonly now: Date;
+  readonly product: string;
+}
+
+/**
+ * Asks a server when people are busy, through the scheduling outbox of the
+ * user (RFC 6638 section 5): a request that nobody else sees. Whoever the
+ * server does not know, or does not speak of, is not in the answer.
+ */
+export async function requestFreeBusy(transport: DavTransport, outbox: URL, request: BusyRequest, options: { readonly signal?: AbortSignal } = {}): Promise<readonly PersonBusy[]> {
+  const time = (date: Date): string => formatTime({ type: 'utc', wall: Math.floor(date.getTime() / 1000) });
+  const question = component('VFREEBUSY', [
+    property('UID', request.uid),
+    property('DTSTAMP', time(request.now)),
+    property('DTSTART', time(request.from)),
+    property('DTEND', time(request.to)),
+    property('ORGANIZER', request.organizer),
+    ...request.people.map((address) => property('ATTENDEE', address)),
+  ]);
+  const body = serialise(component('VCALENDAR', [property('VERSION', '2.0'), property('PRODID', encodeText(request.product)), property('METHOD', 'REQUEST'), question]));
+  const response = await transport.request({ method: 'POST', url: outbox, body, contentType: 'text/calendar; charset=utf-8', ...options });
+  return transport.readXml(response, 200, (answer) =>
+    childrenNamed(answer, CALDAV('response')).flatMap((one) => {
+      const [recipient, status, data] = ['recipient', 'request-status', 'calendar-data'].map((name) => childNamed(one, CALDAV(name))).map((node) => (node === undefined ? '' : textOf(node).trim()));
+      const address = request.people.find((asked) => sameAddress(asked, recipient ?? ''));
+      // 2.x is a success; anything else says nothing of their time (RFC 5546 section 3.6).
+      return address === undefined || !data || !status?.startsWith('2') ? [] : [{ address, periods: readFreeBusy(data) }];
+    }),
+  );
 }
 
 /**

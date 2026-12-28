@@ -13,7 +13,7 @@
     "method": "PROPFIND",
     "path": "/dav/alice/",
     "depth": "0",
-    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:propfind xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\" xmlns:card=\"urn:ietf:params:xml:ns:carddav\"><d:prop><c:calendar-home-set/><card:addressbook-home-set/><d:displayname/><c:calendar-user-address-set/><d:principal-URL/></d:prop></d:propfind>",
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:propfind xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\" xmlns:card=\"urn:ietf:params:xml:ns:carddav\"><d:prop><c:calendar-home-set/><card:addressbook-home-set/><d:displayname/><c:calendar-user-address-set/><c:schedule-outbox-URL/><d:principal-URL/></d:prop></d:propfind>",
     "status": 207,
     "contentType": "text/xml; charset=utf-8"
   },

@@ -35,7 +35,7 @@ export default defineConfig({
           name: 'integration',
           include: ['test/integration/**/*.integration.test.ts'],
           environment: 'node',
-          setupFiles: [TEMPORAL],
+          setupFiles: [TEMPORAL, './test/integration/no-preferences.ts'],
           globalSetup: [SERVER_STACK],
           // Files share the seeded accounts and some write to them briefly:
           // run them one after another so that counts stay exact.

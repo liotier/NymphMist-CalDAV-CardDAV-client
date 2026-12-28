@@ -988,11 +988,11 @@ export class NmCalendar extends LitElement implements Operating {
           ${partial === undefined ? nothing : html`<p id="partial" class="alert">${t.format('event.place.partial')}</p>`} ${edits.length > 1 ? html`<p>${t.format('event.place.repeats')}</p>` : nothing}
           ${edits.some(({ operations }) => operations.some(({ kind }) => kind === 'person')) ? html`<p class="again">${t.format('event-editor.person.again')}</p>` : nothing}
           ${this.#scheduling(change, t, formats)}
-          <div class="buttons scopes">
+          <div class=${repeats ? 'buttons scopes' : 'buttons'}>
             ${edits.map(
               (edit, index) => html`<button
                   type="button"
-                  class=${edit.scope}
+                  class=${repeats ? edit.scope : `primary ${edit.scope}`}
                   ?autofocus=${index === 0}
                   aria-describedby=${edit.drops > 0 ? `drops-${edit.scope}` : nothing}
                   @click=${() => { void this.#place(opened, question, edit); }}

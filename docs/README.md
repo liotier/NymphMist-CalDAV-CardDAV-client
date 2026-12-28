@@ -25,6 +25,7 @@ For each milestone whose criteria need more than CI: the evidence for each crite
 - [M7 - Import and export](acceptance/m7.md): invitations at the right times, exports that come back whole, files exchanged with Thunderbird, whom the server writes to.
 - [M8 - Daily-use polish](acceptance/m8.md): preferences that survive a wiped browser, the accessibility audit, what only users of a screen reader can tell.
 - [M9 - Subscriptions and free/busy](acceptance/m9.md): calendars published elsewhere, the fetcher that reads them, the time of people.
+- [M10 - Attendees](acceptance/m10.md): people invited, told by the server or by the user, their answers and their time.
 
 ## Reviews (`reviews/`)
 

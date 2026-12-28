@@ -691,6 +691,8 @@ one {{{$count} resultado.}}
   'event-editor.person.unknown': 'No hay nadie con ese nombre en sus contactos, y no es una dirección de correo electrónico.',
   'event-editor.person.as': 'Usted invita como {$address}.',
   'event-editor.person.again': 'El evento cambia de hora: las respuestas eran para la anterior, y se pregunta de nuevo a las personas.',
+  'event-editor.person.busy': 'Sin disponibilidad a esa hora: {$people}.',
+  'event-editor.person.free': 'Con disponibilidad a esa hora: {$people}.',
   'event-editor.person.not-yours': '{$name} organiza este evento y es quien invita. Si es usted, indique su dirección de correo electrónico en las preferencias.',
   'event-editor.own-address.missing': 'Las invitaciones necesitan una dirección de correo electrónico suya, a la que se responde.',
   'event-editor.role.required': 'necesaria',

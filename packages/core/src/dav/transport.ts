@@ -16,7 +16,7 @@
 import { DavError, kindForStatus } from './errors.js';
 import { readMultiStatus, type MultiStatus } from './multistatus.js';
 import { propfindBody } from './requests.js';
-import { parseXml, serialiseXml, XmlError, type XmlElementSpec, type XmlName, type XmlParser } from './xml.js';
+import { parseXml, serialiseXml, XmlError, type XmlElementSpec, type XmlName, type XmlNodeLike, type XmlParser } from './xml.js';
 
 export interface Credentials {
   readonly username: string;
@@ -254,21 +254,18 @@ export class DavTransport {
    * `unexpected-response` (7.4).
    */
   multiStatus(response: DavResponse): MultiStatus {
-    const detail = {
-      url: response.url.href,
-      method: response.method,
-      status: response.status,
-      contentType: response.contentType,
-    };
-    if (response.status !== 207) {
-      throw new DavError(kindForStatus(response.status), `${response.method} answered ${String(response.status)}`, detail);
-    }
+    return this.readXml(response, 207, (root) => readMultiStatus(root, response.url));
+  }
+
+  /** Reads an XML answer from its root; any other status than `expected`, or a body that is no such document, throws a `DavError`. */
+  readXml<T>(response: DavResponse, expected: number, read: (root: XmlNodeLike) => T): T {
+    const { url, method, status, contentType, text } = response;
+    const detail = { url: url.href, method, status, contentType };
+    if (status !== expected) throw new DavError(kindForStatus(status), `${method} answered ${String(status)}`, detail);
     try {
-      return readMultiStatus(parseXml(this.#options.xml, response.text), response.url);
+      return read(parseXml(this.#options.xml, text));
     } catch (error) {
-      if (error instanceof XmlError) {
-        throw new DavError('unexpected-response', error.message, { ...detail, cause: error });
-      }
+      if (error instanceof XmlError) throw new DavError('unexpected-response', error.message, { ...detail, cause: error });
       throw error;
     }
   }

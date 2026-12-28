@@ -82,6 +82,7 @@ import { LeaveGuard } from './leave-guard.js';
 import { telling } from './live-region.js';
 import { ModalDialogs } from './modal-dialogs.js';
 import { type Notice, noticePanel, operate, type Operating, withoutChoicesOn } from './operation.js';
+import { busyPeopleTexts, type BusyQuestion, PeopleBusy } from './people-busy.js';
 import { ANSWERS, PeopleField } from './people-field.js';
 import { SessionController } from './session-controller.js';
 import { zonesByArea } from './time-zones.js';
@@ -268,7 +269,8 @@ export class NmEventEditor extends LitElement implements Operating {
         min-inline-size: 0;
       }
       .people .scheduling,
-      .people .again:not(:empty) {
+      .people .again:not(:empty),
+      .people .busy-people p {
         margin-block-start: 0.5rem;
         overflow-wrap: break-word;
       }
@@ -359,6 +361,11 @@ export class NmEventEditor extends LitElement implements Operating {
   #hours: Hours | undefined;
   /** The UID of what the edit creates: an event, or the second half of a series split in two. Drawn once, so that saving again never makes two (R-PROTO-30, R-PROTO-39). */
   /** The people of the event, whose field remembers what is typed in it. */
+  readonly #busyTimes = new PeopleBusy(
+    this,
+    () => this.#busyQuestion(),
+    async ({ people, from, to }, signal) => this.session?.busyPeople(people, { from: new Date(from), to: new Date(to) }, signal),
+  );
   readonly #people = new PeopleField({
     host: this,
     session: () => this.session,
@@ -600,6 +607,30 @@ export class NmEventEditor extends LitElement implements Operating {
     return task.kind === 'edit' && task.change.notified !== undefined;
   }
 
+  /** What to ask a server that knows when people are busy (R-DATA-71): those of the form, at its time; of an event that repeats, the first time. */
+  #busyQuestion(): BusyQuestion | undefined {
+    const { draft } = this;
+    const state = this.#state.state;
+    if (draft === undefined || draft.people.length === 0 || state?.status !== 'signed-in' || state.principal.scheduleOutbox === undefined) return undefined;
+    const span = this.unfinished.size > 0 ? undefined : this.#instants(draft.time);
+    return span && { ...span, people: draft.people.map(({ address }) => address) };
+  }
+
+  /** When a time is, in milliseconds since 1970; `undefined` for one that cannot be. */
+  #instants(time: DraftTime): { readonly from: number; readonly to: number } | undefined {
+    if (endsTooEarly(time, this.#names)) return undefined;
+    const timeZone = this.timeZone ?? browserTimeZone();
+    const span = time.allDay ? time : wallClockIn(time, timeZone, this.#names);
+    const instant = (wall: Temporal.PlainDateTime): number => wall.toZonedDateTime(timeZone).epochMilliseconds;
+    return span && { from: instant(span.start), to: instant(span.end) };
+  }
+
+  #busyPeople(t: Messages, people: readonly DraftPerson[], formats: Formats) {
+    const own = this.task?.kind === 'edit' && this.#initial !== undefined ? this.#instants(this.#initial.time) : undefined;
+    const texts = busyPeopleTexts(this.#busyTimes.answers, people, own && { start: own.from / 1000, end: own.to / 1000, tentative: false }, t, formats, this.timeZone ?? browserTimeZone());
+    return telling(texts.length === 0 ? nothing : texts.map((text) => html`<p>${text}</p>`), { name: 'busy-people' });
+  }
+
   /** Whether the edit gives the event another time than the one to which someone had answered (R-DATA-29). */
   #asksAgain(): boolean {
     const now = this.draft?.people ?? [];
@@ -626,7 +657,7 @@ export class NmEventEditor extends LitElement implements Operating {
     }
     return this.#people.render(t, draft.people, {
       answers: this.schedules === false || this.schedules === undefined,
-      about: html`${telling(this.#asksAgain() ? t.format('event-editor.person.again') : nothing, { name: 'again' })}
+      about: html`${this.#busyPeople(t, draft.people, formats)} ${telling(this.#asksAgain() ? t.format('event-editor.person.again') : nothing, { name: 'again' })}
         ${this.#toldFirst(task) ? nothing : this.#told(t, task, formats)}`,
     });
   }

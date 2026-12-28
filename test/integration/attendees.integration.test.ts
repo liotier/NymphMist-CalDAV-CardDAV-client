@@ -4,11 +4,12 @@
 // M10: people invited to an event through the session (R-DATA-29), against
 // the server matrix. Who invites is the server's to say where it knows
 // (`calendar-user-address-set`), the user's otherwise; whether anyone is told
-// is seen in the outbox of a server that schedules (R-PROTO-38).
+// is seen in what a server that schedules sends (R-PROTO-38), and such a
+// server is asked when people are busy (R-DATA-71).
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, inject, it } from 'vitest';
-import { askedAgain, emptyDraft, type EventDraft, eventOperations, hrefKey, OPTIONAL, PREFERENCES_NAMESPACE, readableAddress, REQUIRED, Session, UNANSWERED } from '../../packages/core/src/index.js';
+import { askedAgain, emptyDraft, type EventDraft, eventOperations, hrefKey, OPTIONAL, readableAddress, REQUIRED, Session, UNANSWERED } from '../../packages/core/src/index.js';
 import { nodeXmlParser } from '../../packages/core/test/support/node-xml.js';
 import { dav } from '../servers/dav.js';
 import { seedAccount } from '../servers/seed.js';
@@ -36,8 +37,6 @@ describe.each(servers.map((server) => [server.name, server] as const))('attendee
           .flatMap((message) => /^METHOD:(\w+)/mu.exec(message)?.[1] ?? []);
 
   afterEach(async () => {
-    const body = `<?xml version="1.0" encoding="utf-8"?><d:propertyupdate xmlns:d="DAV:" xmlns:n="${PREFERENCES_NAMESPACE}"><d:remove><d:prop><n:own-address/></d:prop></d:remove></d:propertyupdate>`;
-    expect((await dav(new URL(dave.principal, server.origin).href, { method: 'PROPPATCH', credentials: dave, body })).status).toBe(207);
     await dav(calendar.href, { method: 'DELETE', credentials: dave });
   });
 
@@ -91,6 +90,12 @@ describe.each(servers.map((server) => [server.name, server] as const))('attendee
     if (!schedules) expect(await answers()).toMatchObject({ 'lise@example.org': 'ACCEPTED' });
     await save((draft) => ({ ...draft, time: { ...draft.time, start: draft.time.start.add({ days: 1 }), end: draft.time.end.add({ days: 1 }) } }));
     expect(await answers()).toMatchObject({ 'lise@example.org': 'NEEDS-ACTION', 'otto@example.org': 'NEEDS-ACTION' });
+    // Of the two, the server knows the time of its own user alone; the event is what fills it.
+    const own = session.organizer()?.address ?? '';
+    const instant = (text: string): Date => new Date(text);
+    const busy = await session.busyPeople([own, GUEST.address], { from: instant('2027-05-05T00:00:00Z'), to: instant('2027-05-06T00:00:00Z') });
+    const period = { start: instant('2027-05-05T08:00:00Z').getTime() / 1000, end: instant('2027-05-05T09:00:00Z').getTime() / 1000, tentative: false };
+    expect(busy).toEqual(schedules ? [{ address: own, periods: [period] }] : undefined);
     await save((draft) => ({ ...draft, people: draft.people.filter(({ address }) => address !== OTHER.address) }));
     expect(Object.keys(await answers())).not.toContain('otto@example.org');
     if (schedules) {

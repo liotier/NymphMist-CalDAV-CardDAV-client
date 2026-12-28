@@ -8,9 +8,10 @@
 // that is not a calendar or an address book.
 
 import { afterEach, describe, expect, inject, it, vi } from 'vitest';
-import { hrefKey, PREFERENCES_NAMESPACE, Session, SETTING_NAMES, type SignedIn } from '../../packages/core/src/index.js';
+import { hrefKey, Session, type SignedIn } from '../../packages/core/src/index.js';
 import { nodeXmlParser } from '../../packages/core/test/support/node-xml.js';
 import { dav } from '../servers/dav.js';
+import { removePreferences } from '../servers/no-preferences.js';
 import type { DavServer } from '../servers/stack.js';
 
 const stack = inject('stack');
@@ -25,7 +26,6 @@ function signedIn(session: Session): SignedIn {
 describe.each(fronts.map((server) => ['label' in server ? server.label : server.name, server] as const))('preferences on %s (M8, R-PROTO-50)', (_label, server: DavServer) => {
   const bob = server.accounts.find((account) => account.user === 'bob');
   if (bob === undefined) throw new Error('No account bob.');
-  const principal = new URL(bob.principal, server.origin);
 
   /** Signs bob in from a browser that holds nothing, as after its storage was wiped. */
   async function browser(): Promise<Session> {
@@ -36,9 +36,7 @@ describe.each(fronts.map((server) => ['label' in server ? server.label : server.
   }
 
   afterEach(async () => {
-    const names = SETTING_NAMES.map((name) => `<n:${name}/>`).join('');
-    const body = `<?xml version="1.0" encoding="utf-8"?><d:propertyupdate xmlns:d="DAV:" xmlns:n="${PREFERENCES_NAMESPACE}"><d:remove><d:prop>${names}</d:prop></d:remove></d:propertyupdate>`;
-    expect((await dav(principal.href, { method: 'PROPPATCH', credentials: bob, body })).status).toBe(207);
+    await removePreferences([server], bob.user);
   });
 
   it('keeps every setting on the principal, for a browser whose storage was wiped', async () => {

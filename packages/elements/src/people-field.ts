@@ -9,7 +9,7 @@
  * making.
  */
 
-import { OPTIONAL, readableAddress, readPerson, REQUIRED, sameAddress, UNANSWERED, writePerson, type CalendarUser, type Correspondent, type DraftPerson, type Session } from '@nymphmist/core';
+import { OPTIONAL, readableAddress, readPerson, REQUIRED, sameAddress, UNANSWERED, writePerson, type CalendarUser, type ContactDirectory, type Correspondent, type DraftPerson, type Session } from '@nymphmist/core';
 import { html, nothing, type ReactiveControllerHost } from 'lit';
 import { live } from 'lit/directives/live.js';
 import { answerText, displayLocale } from './calendar-format.js';
@@ -65,7 +65,7 @@ export class PeopleField {
    */
   settled(people: readonly DraftPerson[]): readonly DraftPerson[] | undefined {
     if (!this.pending) return people;
-    const typed = readPerson(this.#typed);
+    const typed = this.#typedUser(people);
     const added = this.#waiting ?? (typed === undefined ? undefined : [typed]);
     if (added !== undefined) return this.#with(people, added);
     this.#say('person', 'event-editor.person.unknown');
@@ -112,9 +112,31 @@ export class PeopleField {
     this.#form.changed(all ?? people, this.focus);
   }
 
+  /** Whom the address typed names, as the contact who has it is called, unless a name was typed with it. */
+  #typedUser(people: readonly DraftPerson[]): CalendarUser | undefined {
+    const typed = readPerson(this.#typed);
+    if (typed === undefined || typed.name !== '') return typed;
+    const known = this.#find(readableAddress(typed.address), people, navigator.language).found.flatMap((one) => one.people);
+    return known.find(({ address }) => sameAddress(address, typed.address)) ?? typed;
+  }
+
+  /** Those of the contacts who answer a search and are not invited yet. */
+  #find(search: string, people: readonly DraftPerson[], locale: string): ReturnType<ContactDirectory['correspondents']> {
+    const session = this.#form.session();
+    const state = session?.state;
+    if (session?.contacts === undefined || state?.status !== 'signed-in' || search === '') return { found: [], total: 0 };
+    return session.contacts.correspondents({
+      search,
+      preferences: state.contactPreferences,
+      locale,
+      limit: SHOWN,
+      except: [...session.ownAddresses(), ...people.map(({ address }) => address)],
+    });
+  }
+
   /** An address typed names someone; else one name found is meant, and among several the user chooses. */
   #enter(people: readonly DraftPerson[], found: readonly Correspondent[]): void {
-    const typed = readPerson(this.#typed);
+    const typed = this.#typedUser(people);
     const [first, second] = found;
     if (typed !== undefined) this.#add(people, [typed]);
     else if (first === undefined) {
@@ -231,19 +253,8 @@ export class PeopleField {
   }
 
   #search(t: Messages, people: readonly DraftPerson[]) {
-    const session = this.#form.session();
-    const state = session?.state;
     const asked = this.#typed.trim();
-    const { found, total } =
-      session?.contacts === undefined || state?.status !== 'signed-in' || asked === ''
-        ? { found: [], total: 0 }
-        : session.contacts.correspondents({
-            search: asked,
-            preferences: state.contactPreferences,
-            locale: displayLocale(t.locale, navigator.language),
-            limit: SHOWN,
-            except: [...session.ownAddresses(), ...people.map(({ address }) => address)],
-          });
+    const { found, total } = this.#find(asked, people, displayLocale(t.locale, navigator.language));
     const said =
       asked === '' || this.#problem !== undefined || (total === 0 && readPerson(asked) !== undefined)
         ? nothing

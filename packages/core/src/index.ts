@@ -321,7 +321,7 @@ export {
   type EventSaveOutcome,
 } from './calendar/save.js';
 export { type Placed, type PlacedEdit, type Placement, placeOccurrence } from './calendar/place.js';
-export { freeSpans, takesTime, type WallSpan } from './calendar/free-busy.js';
+export { type BusyPeriod, freeSpans, type PersonBusy, takesTime, type WallSpan } from './calendar/free-busy.js';
 export { OPTIONAL, readableAddress, readPerson, REQUIRED, sameAddress, UNANSWERED, writePerson, type CalendarUser, type DraftPerson } from './calendar/people.js';
 export { AUTO_SCHEDULE, notifiedOf, notifiedWith, serverFeatures, SUBSCRIBED, type Notified } from './calendar/scheduling.js';
 export { FEED_FAILURES, FEED_FLOOR_MS, FeedError, readFeedAddress, type FeedFailure } from './feeds/feed.js';

@@ -6,7 +6,7 @@ NymphMist is a client and nothing else. It brings no server, no mail, no notes, 
 
 ## Status
 
-Early implementation. The specification, the architecture decisions and the research behind them are in [`docs/`](docs/README.md); work proceeds milestone by milestone ([`docs/spec/10-milestones.md`](docs/spec/10-milestones.md)). Milestones M0a (tooling, continuous integration, the strict Content Security Policy), M0b (the reference nginx configuration, tested in front of Radicale and Baïkal), M1 (the headless core: lossless iCalendar and vCard model, WebDAV transport, discovery and synchronisation), M2 (sign-in with diagnostics, the IndexedDB cache shared by tabs, refresh, the choice of collections), M3 (contacts, read-only), M4 (contact editing: photos, groups, address books, conflicts) and M5 (calendars, read-only: month, several weeks, week, day and agenda) are done. M6 (event editing), M7 (import and export), M8 (search, reminders, preferences on the server, languages, accessibility) and M9 (subscriptions to published calendars, free and busy times) are written, and await the owner's tests ([acceptance records](docs/README.md)); the translations await a reading by people who speak the languages ([`docs/translations/`](docs/translations/README.md)).
+Early implementation. The specification, the architecture decisions and the research behind them are in [`docs/`](docs/README.md); work proceeds milestone by milestone ([`docs/spec/10-milestones.md`](docs/spec/10-milestones.md)). Milestones M0a (tooling, continuous integration, the strict Content Security Policy), M0b (the reference nginx configuration, tested in front of Radicale and Baïkal), M1 (the headless core: lossless iCalendar and vCard model, WebDAV transport, discovery and synchronisation), M2 (sign-in with diagnostics, the IndexedDB cache shared by tabs, refresh, the choice of collections), M3 (contacts, read-only), M4 (contact editing: photos, groups, address books, conflicts) and M5 (calendars, read-only: month, several weeks, week, day and agenda) are done. M6 (event editing), M7 (import and export), M8 (search, reminders, preferences on the server, languages, accessibility), M9 (subscriptions to published calendars, free and busy times) and M10 (people invited to events) are written, and await the owner's tests ([acceptance records](docs/README.md)); the translations await a reading by people who speak the languages ([`docs/translations/`](docs/translations/README.md)).
 
 ## Development
 
@@ -45,7 +45,7 @@ Node.js 22.13 or later. The integration and end-to-end tests also need nginx and
 - Conflict detection, with a merge dialog when someone else changed an item first.
 - Read-only subscriptions to calendars published elsewhere, fetched by an optional component of the site.
 - The busy times of those who share them, what else takes place at the time of an event, and one's own free times as text for a message.
-- Later: attendees picked from the address book.
+- People invited from the address book, by a group or by an address: told by a server that schedules, otherwise by you, with a message and an invitation to attach to it.
 
 Tasks are deliberately out of scope - but never damaged.
 

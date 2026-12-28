@@ -102,12 +102,14 @@ describe('principal properties (3.3 step 3)', () => {
              <card:addressbook-home-set><d:href>/dav/addressbooks/alice/</d:href></card:addressbook-home-set>
              <d:displayname>Alice</d:displayname>
              <c:calendar-user-address-set><d:href>mailto:alice@example.org</d:href><d:href>/dav/alice/</d:href></c:calendar-user-address-set>
+             <c:schedule-outbox-URL><d:href>/dav/calendars/alice/outbox/</d:href></c:schedule-outbox-URL>
              <d:principal-URL><d:href>/dav/principals/alice/</d:href></d:principal-URL>`,
           ),
         ),
     });
     const principal = await readPrincipal(dav, new URL('https://dav.example.org/dav/alice/'));
     expect(principal.url.pathname).toBe('/dav/principals/alice/');
+    expect(principal.scheduleOutbox?.pathname).toBe('/dav/calendars/alice/outbox/');
     expect(principal.displayName).toBe('Alice');
     expect(principal.calendarHomes.map((u) => u.pathname)).toEqual(['/dav/calendars/alice/']);
     expect(principal.addressbookHomes.map((u) => u.pathname)).toEqual(['/dav/addressbooks/alice/']);
@@ -127,6 +129,8 @@ describe('principal properties (3.3 step 3)', () => {
     const principal = await readPrincipal(dav, new URL('https://dav.example.org/dav/alice/'));
     expect(principal.calendarHomes.map(String)).toEqual(['https://dav.example.org/dav/alice/']);
     expect(principal.addressbookHomes.map(String)).toEqual(['https://dav.example.org/dav/alice/']);
+    // Without an outbox, nobody is asked when people are busy.
+    expect(principal.scheduleOutbox).toBeUndefined();
   });
 });
 

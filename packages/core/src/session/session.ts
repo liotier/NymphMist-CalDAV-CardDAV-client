@@ -15,7 +15,7 @@ import {
   type EventEdit,
   type EventSaveOutcome,
 } from '../calendar/save.js';
-import { busyEvents, queryFreeBusy } from '../calendar/free-busy.js';
+import { busyEvents, type PersonBusy, queryFreeBusy, requestFreeBusy } from '../calendar/free-busy.js';
 import { placeOccurrence, type Placed, type PlacedEdit, type Placement } from '../calendar/place.js';
 import { isMail, readPerson, readUser, roleOf, type CalendarUser } from '../calendar/people.js';
 import { AUTO_SCHEDULE, notifiedOf, serverFeatures, SUBSCRIBED, type Notified } from '../calendar/scheduling.js';
@@ -1284,6 +1284,23 @@ export class Session {
    */
   schedules(): Promise<boolean | undefined> {
     return this.#advertises(AUTO_SCHEDULE);
+  }
+
+  /**
+   * When people are busy, as the server says (R-DATA-71), in a range of
+   * instants; whoever it does not speak of is not in the answer. `undefined`
+   * where it cannot be asked, for want of a scheduling outbox.
+   *
+   * @throws DavError when it refuses or cannot be reached
+   */
+  async busyPeople(people: readonly string[], range: { readonly from: Date; readonly to: Date }, signal?: AbortSignal): Promise<readonly PersonBusy[] | undefined> {
+    const account = this.#signedInAccount();
+    const state = this.#state;
+    const organizer = this.organizer();
+    const outbox = state.status === 'signed-in' ? state.principal.scheduleOutbox : undefined;
+    if (outbox === undefined || organizer?.source !== 'server') return undefined;
+    const ended = account.ended.signal;
+    return requestFreeBusy(account.transport, outbox, { ...this.#stamp(), ...range, people, organizer: organizer.address, uid: crypto.randomUUID() }, { signal: signal === undefined ? ended : AbortSignal.any([signal, ended]) });
   }
 
   /** Whether the server advertises a feature; `undefined` when it cannot be told. */
