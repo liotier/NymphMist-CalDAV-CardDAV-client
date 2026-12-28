@@ -109,7 +109,30 @@ Not numbered: it waits for the owner's decision to announce NymphMist, not for i
 
 ## Later
 
-MCP server on the headless core; JMAP transport; other proxies (Traefik); contact deduplication; delegated calendars.
+What could follow, as weighed on 28 December 2026, at the end of M12. None of it is decided: the opinions are those of the session that wrote M12, for the owner to contradict, and each part would begin with requirements of its own.
+
+Worth doing next, in this order:
+
+- **Duplicates among contacts.** Years of synchronised telephones leave several cards for one person. The directory already has what finds them: the same e-mail address, the same telephone number without its punctuation, the same name; and the form of conflicts (5.5) already compares two cards field by field. But to merge is to write one resource and to delete another, which no server does in one step. It must remain the act of the user, one pair at a time, the deletion last: a button that merges them all is how address books are ruined. Medium cost, and the greatest benefit to somebody whose contacts are old.
+- **An MCP server on the headless core.** The core was kept free of any browser for this (1.5, R-ARCH-1), and Node.js 26 has the `Temporal` that the core needs ([release notes](https://nodejs.org/en/blog/release/v26.0.0)). What is left to decide is trust, not code. Much of a calendar is written by others, and any invitation can carry instructions for the agent that reads it ([indirect prompt injection](https://genai.owasp.org/llmrisk/llm01-prompt-injection/)): an agent that may also write can thus be made to write by a stranger. Hence reading alone at first, in a process of the user's own, with the credentials of the user; writing later, each change confirmed outside the conversation. Medium cost.
+- **Answers that come as a file.** On a server that does not schedule, such as Radicale, those invited answer by e-mail, often with a `REPLY` ([RFC 5546 section 3.2.3](https://www.rfc-editor.org/rfc/rfc5546#section-3.2.3)), which the import refuses today with its reason. The organiser notes the answer by hand instead (R-DATA-29). Read, the file would say "Lise Meitner accepts" and need one click; an answer from somebody who was not invited, or to a time that has changed since (`SEQUENCE`), would have to be refused. Small cost, small benefit: the hand does it already.
+- **Sign-in left to the web server.** A household or an association with a single sign-on in front of its services still needs a password for the DAV server. Radicale can take the name of the user from the web server ([`http_x_remote_user`](https://radicale.org/v3.html)); the application would then ask for nothing. Little code and much thought: what an expired session looks like to `fetch`, what protects a write from a forged request once a cookie is enough for it, what signing out means. A decision record first, and somebody who needs it.
+
+When somebody asks for it:
+
+- **Webcal links.** A browser can hand the `webcal` links of any site to this one ([HTML standard](https://html.spec.whatwg.org/multipage/system-state.html#custom-handlers)), which would open "Subscribe to a calendar" with the address filled in. Small; of use only where the feed fetcher runs.
+- **A printed address list.** Printing the contacts gives what the screen shows of them (R-UX-31). Names, telephone numbers and addresses of a whole address book on paper still have their public: associations, emergency folders, whoever has no telephone. Small.
+- **A contact as a QR code**, to pass it from an office screen to a telephone that shares no network with it. A card without its photo fits: a code holds up to [2,953 bytes](https://en.wikipedia.org/wiki/QR_code). Small, but the drawing of codes is either a dependency or some 300 lines of ours.
+- **The first time that suits everybody.** M10 shows when those invited are busy; to propose a time from the same answers is arithmetic. Only for servers that schedule.
+- **Delegated calendars** (`calendar-proxy`, 3.3): one more step of discovery, for few servers; Radicale has none of it ([study](../research/radicale.md)), so the owner could not test it.
+- **Traefik.** It is a proxy, and its maintainers [declined](https://github.com/traefik/traefik/issues/4240) to have it serve files: the image of 8.7 behind it is the answer, with an example for Compose. It waits for the packaging.
+
+Not worth it, as things stand:
+
+- **JMAP** (N10). It is a standard for contacts ([RFC 9610](https://www.rfc-editor.org/rfc/rfc9610)), and nearly one for calendars ([draft](https://datatracker.ietf.org/doc/draft-ietf-jmap-calendars/), in the queue of the RFC Editor). But [Stalwart](https://stalw.art/blog/jmap-collaboration/), the server that has both, speaks CalDAV and CardDAV as well: JMAP would open no door that is closed today.
+- **Push.** [WebDAV-Push](https://github.com/bitfireAT/webdav-push) is a draft with several servers, Radicale not among them, and DAVx5 behind it. In a browser, a push message goes through the service of the browser's vendor ([Push API](https://www.w3.org/TR/push-api/)), a third party (ADR 0005, N8), to save one small request every few minutes.
+- **Writing while offline.** The changes would wait on a machine that persona P1 does not own and whose storage may be wiped (1.2), then meet newer versions with nobody there to settle a conflict. A telephone does this better.
+- **Events written as a sentence** ("dentist Friday at 2"). Six languages, as many grammars, and wrong guesses in a calendar that others read; a drag over free time is as quick.
 
 ## Open questions
 
