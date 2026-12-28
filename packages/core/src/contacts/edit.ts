@@ -20,7 +20,7 @@ import { component, firstProperty, parameterValues, property as newProperty, wit
 import { matchItems } from '../model/match.js';
 import { decodeText, encodeText, sanitiseInput, splitValue } from '../model/text.js';
 import type { WriteStamp } from '../product.js';
-import { cleanBase64, decodeUriValue, imageMediaType, sniffImageType } from './values.js';
+import { cleanBase64, decodeUriValue, imageMediaType, OMITTED_YEAR, parsePartialDate, sniffImageType } from './values.js';
 import { appleLabels, isPreferred, labelOf, type Label } from './vcard.js';
 
 /**
@@ -29,7 +29,8 @@ import { appleLabels, isPreferred, labelOf, type Label } from './vcard.js';
  * CATEGORIES) is one component; any other value is one component of one
  * text. Texts are unescaped; a telephone URI is shown without `tel:`. A
  * photo is one URI: a `data:` URI for an inline photo, whatever its version
- * wrote.
+ * wrote. A date is as written, but `--04-12` where a parameter says that its
+ * year is not one.
  */
 export type ItemParts = readonly (readonly string[])[];
 
@@ -85,7 +86,7 @@ export interface Replayed {
   readonly changed: boolean;
 }
 
-type Shape = 'text' | 'list' | 'structured' | 'verbatim' | 'tel-uri' | 'photo';
+type Shape = 'text' | 'list' | 'structured' | 'verbatim' | 'tel-uri' | 'photo' | 'date';
 
 const TEXT: ReadonlySet<string> = new Set([
   'FN',
@@ -155,7 +156,7 @@ function shapeOf(property: Property): Shape | undefined {
   if (LISTS.has(name)) return 'list';
   if (STRUCTURED.has(name)) return 'structured';
   if (LINKS.has(name) || MEMBERS.has(name)) return 'verbatim';
-  if (DATES.has(name)) return valueType(property) === 'text' ? 'text' : 'verbatim';
+  if (DATES.has(name)) return 'date';
   if (name === 'TEL') return valueType(property) === 'uri' || hasTelScheme(property.value) ? 'tel-uri' : 'text';
   if (name === 'RELATED') return valueType(property) === 'text' ? 'text' : 'verbatim';
   return undefined;
@@ -165,6 +166,7 @@ function shapeOf(property: Property): Shape | undefined {
 function newShape(name: string): Shape {
   if (name === 'TEL' || name === 'RELATED') return 'text';
   if (name === 'PHOTO') return 'photo';
+  if (DATES.has(name)) return 'date';
   return TEXT.has(name) ? 'text' : LISTS.has(name) ? 'list' : STRUCTURED.has(name) ? 'structured' : 'verbatim';
 }
 
@@ -208,7 +210,41 @@ function photoProperty(uri: string, version: 3 | 4, group: string | undefined): 
   return newProperty('PHOTO', value, { ...options, parameters: [{ name: 'VALUE', values: ['uri'] }] });
 }
 
-function decode(shape: Shape, value: string): ItemParts {
+/** A date for the form (R-DATA-17). */
+function dateText(property: Property): string {
+  if (valueType(property) === 'text') return decodeText(property.value);
+  const written = decodeUriValue(property.value);
+  const { year, month, day } = parsePartialDate(written) ?? {};
+  if (year === undefined || month === undefined || day === undefined) return written;
+  const omitted = parameterValues(property, OMITTED_YEAR.parameter).some((value) => Number(value) === year);
+  return omitted ? `-${dateValue('3.0', year, month, day).slice(4)}` : written;
+}
+
+/**
+ * A date in its property (R-DATA-17): without its year, which vCard 3.0
+ * cannot leave out, the way Apple writes it; and what is no date as text,
+ * which vCard 4.0 wants declared (RFC 6350 section 6.2.5).
+ */
+function withDate(target: Property, typed: string, version: 3 | 4): Property {
+  const text = oneLine(typed);
+  const date = parsePartialDate(text);
+  const { year, month, day } = date ?? {};
+  let property = target;
+  const set = (name: string, value: string | undefined): void => {
+    if (value !== undefined || parameterValues(property, name).length > 0) property = withParameter(property, name, value === undefined ? undefined : [value]);
+  };
+  const omitted = version === 3 && year === undefined && month !== undefined && day !== undefined;
+  set(OMITTED_YEAR.parameter, omitted ? String(OMITTED_YEAR.year) : undefined);
+  const declared = valueType(target);
+  if (date === undefined && (version === 4 || declared === 'text')) {
+    set('VALUE', 'text');
+    return withValue(property, encodeText(text));
+  }
+  if (declared === 'text' || (declared === 'date-time' && !/t/iu.test(text))) set('VALUE', undefined);
+  return withValue(property, omitted ? dateValue('3.0', OMITTED_YEAR.year, month, day) : text);
+}
+
+function decode(shape: Exclude<Shape, 'date'>, value: string): ItemParts {
   switch (shape) {
     case 'text':
       return [[decodeText(value)]];
@@ -236,7 +272,7 @@ function only(parts: ItemParts): string {
   return parts[0]?.[0] ?? '';
 }
 
-function encode(shape: Shape, name: string, parts: ItemParts): string {
+function encode(shape: Exclude<Shape, 'date'>, name: string, parts: ItemParts): string {
   const text = (value: string) => encodeText(sanitiseInput(value));
   switch (shape) {
     case 'text':
@@ -303,7 +339,7 @@ function locate(card: Component): Map<string, Located[]> {
     const value: ItemValue =
       shape === 'photo'
         ? { parts: [[photoUri(child)]], label: { types: [], custom: undefined }, preferred: false }
-        : { parts: decode(shape, child.value), label: labelOf(child, labels, undefined), preferred: isPreferred(child) };
+        : { parts: shape === 'date' ? [[dateText(child)]] : decode(shape, child.value), label: labelOf(child, labels, undefined), preferred: isPreferred(child) };
     let list = items.get(name);
     if (list === undefined) {
       list = [];
@@ -424,7 +460,7 @@ class Plan {
     }
     let property = item.property;
     if (!sameParts(item.value.parts, after.parts)) {
-      property = withValue(property, encode(item.shape, upper(property.name), after.parts));
+      property = item.shape === 'date' ? withDate(property, only(after.parts), this.#version) : withValue(property, encode(item.shape, upper(property.name), after.parts));
     }
     let lines: Property[] = [];
     if (!sameLabel(item.value.label, after.label)) {
@@ -443,7 +479,7 @@ class Plan {
 
   add(name: string, after: ItemValue): void {
     const shape = newShape(name);
-    let property = newProperty(name, encode(shape, name, after.parts));
+    let property = shape === 'date' ? withDate(newProperty(name, ''), only(after.parts), this.#version) : newProperty(name, encode(shape, name, after.parts));
     if (name === 'RELATED' && this.#version === 4) property = withParameter(property, 'VALUE', ['text']);
     const labelled = shape === 'photo' ? { property: photoProperty(only(after.parts), this.#version, undefined), lines: [] } : this.#label(property, after);
     let anchor = -1;

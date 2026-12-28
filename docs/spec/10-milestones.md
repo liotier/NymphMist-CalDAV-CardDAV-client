@@ -94,6 +94,7 @@ What the end of the plan left worth doing, each part in a commit of its own, so 
 
 - Birthdays of contacts in the calendar (R-DATA-72).
 - Printing: a month, a week, an agenda, an event, a contact (R-UX-31).
+- Dates of contacts without their year, and none that does not exist (R-DATA-17).
 - Words for a server that refuses to delete a shared calendar (3.8); a search of people to invite that stays quick among 10,000 contacts.
 
 ## Packaging, before the announcement

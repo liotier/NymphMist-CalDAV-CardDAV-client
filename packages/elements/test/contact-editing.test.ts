@@ -9,8 +9,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   choiceOf,
-  dateFromInput,
-  dateInput,
+  dateFields,
+  dateOrder,
   forVersion,
   LABEL_CHOICES,
   linesFromText,
@@ -18,6 +18,7 @@ import {
   newItem,
   NO_LABEL,
   partText,
+  readDate,
   relatedProperty,
   sectionOf,
   withPart,
@@ -98,47 +99,88 @@ describe('the parts of an item as fields', () => {
   });
 });
 
-describe('dates in the form (R-DATA-10)', () => {
+describe('dates in the form (R-DATA-17)', () => {
+  const fields = (day: string, month: string, year: string) => ({ day, month, year });
+
   it.each([
-    ['19960415', '1996-04-15'],
-    ['1996-04-15', '1996-04-15'],
-    ['', ''],
-  ])('shows the full date %j in a date field as %j', (value, input) => {
-    expect(dateInput(value)).toBe(input);
+    ['19960415', fields('15', '4', '1996')],
+    ['1996-04-15', fields('15', '4', '1996')],
+    ['--0415', fields('15', '4', '')],
+    ['--04-15', fields('15', '4', '')],
+    ['0070-01-02', fields('2', '1', '0070')],
+    ['1996-04', fields('', '4', '1996')],
+    ['1996', fields('', '', '1996')],
+    ['---15', fields('15', '', '')],
+    ['1996-04-15T10:00:00Z', fields('15', '4', '1996')],
+    ['', fields('', '', '')],
+  ])('shows %j in three fields', (value, shown) => {
+    expect(dateFields(value)).toEqual(shown);
   });
 
-  it.each(['--0415', '---15', '1996', '1996-04', '1996-04-15T10:00:00Z', '19960415t1000', 'circa 1815'])(
-    'leaves %j as written: no date field holds it',
-    (value) => {
-      expect(dateInput(value)).toBeUndefined();
-    },
-  );
+  it('has no fields for what is no date', () => {
+    for (const value of ['circa 1815', '15/04/1996', 'T1000']) expect(dateFields(value)).toBeUndefined();
+  });
 
-  it('writes a date typed in a date field in the format of the vCard version', () => {
-    expect(dateFromInput('1996-04-15', '4.0')).toBe('19960415');
-    expect(dateFromInput('1996-04-15', '3.0')).toBe('1996-04-15');
-    expect(dateFromInput('', '4.0')).toBe('');
+  it.each([
+    [fields('15', '4', '1996'), '19960415', '1996-04-15'],
+    [fields(' 5', '4', ' 1996 '), '19960405', '1996-04-05'],
+    [fields('15', '4', ''), '--0415', '--04-15'],
+    [fields('29', '2', ''), '--0229', '--02-29'],
+    [fields('29', '2', '2024'), '20240229', '2024-02-29'],
+    [fields('', '', ''), '', ''],
+  ])('writes %j as the version has it', (typed, v4, v3) => {
+    expect(readDate(typed, '4.0')).toEqual({ value: v4 });
+    expect(readDate(typed, '3.0')).toEqual({ value: v3 });
+  });
+
+  it('takes a year, or a year and a month, where the version has them', () => {
+    expect(readDate(fields('', '', '1996'), '4.0')).toEqual({ value: '1996' });
+    expect(readDate(fields('', '4', '1996'), '4.0')).toEqual({ value: '1996-04' });
+    expect(readDate(fields('', '4', '1996'), '3.0')).toEqual({ problem: 'incomplete', field: 'day' });
+  });
+
+  it.each([
+    [fields('15', '', ''), 'incomplete', 'month'],
+    [fields('15', '', '1996'), 'incomplete', 'month'],
+    [fields('', '4', ''), 'incomplete', 'day'],
+    [fields('15th', '4', ''), 'incomplete', 'day'],
+    [fields('15', '4', '96'), 'incomplete', 'year'],
+    [fields('0', '4', ''), 'impossible', 'day'],
+    [fields('31', '4', ''), 'impossible', 'day'],
+    [fields('30', '2', ''), 'impossible', 'day'],
+    [fields('29', '2', '2023'), 'impossible', 'day'],
+  ])('refuses %j, and says where', (typed, problem, field) => {
+    expect(readDate(typed, '4.0')).toEqual({ problem, field });
+  });
+
+  it('keeps the time of the date it replaces, and its way of writing', () => {
+    expect(readDate(fields('16', '4', '1996'), '4.0', '1996-04-15T10:00:00Z')).toEqual({ value: '1996-04-16T10:00:00Z' });
+    expect(readDate(fields('16', '4', '1996'), '3.0', '19960415T100000-0500')).toEqual({ value: '19960416T100000-0500' });
+    expect(readDate(fields('16', '4', ''), '4.0', '--0415T10')).toEqual({ value: '--0416T10' });
+    expect(readDate(fields('16', '4', '1996'), '4.0', 'the fifteenth')).toEqual({ value: '19960416' });
+  });
+
+  it('puts the fields in the order of the locale', () => {
+    expect(dateOrder('en-US')).toEqual(['month', 'day', 'year']);
+    for (const locale of ['en-GB', 'fr', 'de', 'es', 'it', 'pt']) expect(dateOrder(locale)).toEqual(['day', 'month', 'year']);
+    expect(dateOrder('hu')).toEqual(['year', 'month', 'day']);
   });
 });
 
 describe('a new contact whose address book changes (R-DATA-10, R-DATA-13)', () => {
-  it('writes related persons and full dates in the version of the address book chosen', () => {
+  it('writes related persons and anniversaries as the version of the address book chosen has them', () => {
     const related = newItem('RELATED', [['Pierre Curie']], label(['spouse']));
-    const birthday = newItem('BDAY', [['18671107']]);
-    const anniversary = newItem('ANNIVERSARY', [['18950726']]);
+    const anniversary = newItem('ANNIVERSARY', [['']]);
     expect(forVersion(related, '3.0')).toEqual({ ...related, property: 'X-ABRELATEDNAMES' });
-    expect(forVersion(birthday, '3.0').parts).toEqual([['1867-11-07']]);
-    expect(forVersion(anniversary, '3.0')).toEqual({ ...anniversary, property: 'X-ABDATE', label: label(['anniversary']), parts: [['1895-07-26']] });
+    expect(forVersion(anniversary, '3.0')).toEqual({ ...anniversary, property: 'X-ABDATE', label: label(['anniversary']) });
     expect(forVersion(forVersion(related, '3.0'), '4.0')).toEqual(related);
-    expect(forVersion(newItem('X-ABDATE', [['1895-07-26']], label(['anniversary'])), '4.0').parts).toEqual([['18950726']]);
   });
 
-  it('keeps other items, and dates it shows as written, unchanged', () => {
+  it('keeps other items', () => {
     const phone = newItem('TEL', [['+33 1 00 00 00 06']]);
-    const partial = newItem('BDAY', [['--1107']]);
+    const birthday = newItem('BDAY', [['']]);
     expect(forVersion(phone, '3.0')).toBe(phone);
-    expect(forVersion(partial, '3.0')).toBe(partial);
-    expect(forVersion(newItem('BDAY', [['']]), '3.0').parts).toEqual([['']]);
+    expect(forVersion(birthday, '3.0')).toBe(birthday);
   });
 });
 

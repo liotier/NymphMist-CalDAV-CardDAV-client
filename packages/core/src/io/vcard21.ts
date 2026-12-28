@@ -11,7 +11,7 @@
  * semicolon is escaped.
  */
 
-import { cleanBase64, imageMediaType, parseCoordinates, parsePartialDate, sniffImageType } from '../contacts/values.js';
+import { cleanBase64, imageMediaType, OMITTED_YEAR, parseCoordinates, parsePartialDate, sniffImageType } from '../contacts/values.js';
 import { dateValue, nameFromParts } from '../contacts/edit.js';
 import type { Component, Property } from '../model/content-line.js';
 import { component, property, type NewParameter } from '../model/edit.js';
@@ -208,9 +208,8 @@ export function convert21(lines: readonly string[], version: '3.0' | '4.0'): Con
       const { year, month, day } = parsePartialDate(value) ?? {};
       if (year !== undefined && month !== undefined && day !== undefined) add(line, name, dateValue(version, year, month, day), []);
       else if (month !== undefined && day !== undefined) {
-        // 3.0 has whole dates only: Apple's way, which others read (R-DATA-15).
         if (v4) add(line, name, `--${dateValue(version, 0, month, day).slice(4)}`, []);
-        else add(line, name, dateValue(version, 1604, month, day), [{ name: 'X-APPLE-OMIT-YEAR', values: ['1604'] }]);
+        else add(line, name, dateValue(version, OMITTED_YEAR.year, month, day), [{ name: OMITTED_YEAR.parameter, values: [String(OMITTED_YEAR.year)] }]);
       } else if (v4) add(line, name, encodeText(value.trim()), [{ name: 'VALUE', values: ['text'] }]);
       else add(line, 'X-BDAY', encodeText(value.trim()), []);
     } else if (name === 'GEO') {

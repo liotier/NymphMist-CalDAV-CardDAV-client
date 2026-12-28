@@ -9,8 +9,8 @@
 export { collectionName, safeColor, sortCollections } from './collection-format.js';
 export {
   choiceOf,
-  dateFromInput,
-  dateInput,
+  dateFields,
+  dateOrder,
   LABEL_CHOICES,
   linesFromText,
   listFromText,

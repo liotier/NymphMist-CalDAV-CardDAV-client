@@ -118,7 +118,7 @@ One contact, read-only.
 
 The form of a contact. It comes later (below).
 
-- Properties: `session`, `messages`; `contact`, the key of the one to edit, or `collection`, that of the address book in which to create one.
+- Properties: `session`, `messages`, `locale`; `contact`, the key of the one to edit, or `collection`, that of the address book in which to create one.
 - Events: `nm-contact-saved`, `nm-contact-closed`.
 - Methods: `requestLeave()`.
 

@@ -427,6 +427,7 @@ export class NmContacts extends LitElement {
       .messages=${t}
       .contact=${mode.kind === 'edit' ? mode.id : undefined}
       .collection=${mode.kind === 'new' ? mode.collection : undefined}
+      .locale=${this.locale}
       @nm-contact-saved=${this.#saved}
       @nm-contact-closed=${this.#closed}
     ></nm-contact-editor>`;

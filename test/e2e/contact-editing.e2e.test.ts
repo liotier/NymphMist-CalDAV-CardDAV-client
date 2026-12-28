@@ -463,6 +463,44 @@ describe.each(targets)('$label', (target) => {
     await finish(started);
   });
 
+  it.each([
+    ['Ada Lovelace', ADA, 'BDAY:--0430', 'BDAY:20000229'],
+    ['Henri Poincaré', HENRI, 'BDAY;X-APPLE-OMIT-YEAR=1604:1604-04-30', 'BDAY:2000-02-29'],
+  ])('takes a birthday without its year, and refuses a day that does not exist (R-DATA-17): %s', async (name, url, yearless, whole) => {
+    const birthday = async () => (await onServer(url)).text.split('\r\n').filter((line) => line.startsWith('BDAY'));
+    const problem = (page: Page) => page.$$eval('nm-shell >>> nm-contacts >>> nm-contact-editor >>> .problem', (lines) => lines.map((line) => line.textContent));
+    const started = await start();
+    const { page, methods } = started;
+    await edit(page, name);
+    const [day, month] = [await field(page, 'Day'), await field(page, 'Month')];
+    const writes = () => methods.filter((method) => method === 'PUT').length;
+    const before = writes();
+    await day.type('31');
+    await (await button(page, 'Save')).click();
+    expect(await problem(page)).toEqual(['Give a day and a month. The year has four digits, or stays empty.']);
+    expect(await month.evaluate((select) => select.matches(':focus') && select.getAttribute('aria-invalid') === 'true')).toBe(true);
+    await month.select('4');
+    expect(await problem(page)).toEqual(['This month has no such day.']);
+    expect(writes()).toBe(before);
+    await retype(page, 'Day', '30');
+    expect(await problem(page)).toEqual([]);
+    await (await button(page, 'Save')).click();
+    await notice(page, 'Saved.');
+    expect(await birthday()).toEqual([yearless]);
+
+    // Read again, it has its two parts, and no year; then the year is learnt.
+    await edit(page, name);
+    expect(await (await field(page, 'Day')).evaluate((input) => input.value)).toBe('30');
+    expect(await (await field(page, 'Year, if known')).evaluate((input) => input.value)).toBe('');
+    await retype(page, 'Day', '29');
+    await (await field(page, 'Month')).select('2');
+    await retype(page, 'Year, if known', '2000');
+    await (await button(page, 'Save')).click();
+    await notice(page, 'Saved.');
+    expect(await birthday()).toEqual([whole]);
+    await finish(started);
+  });
+
   it('creates a contact in the version the address book takes (R-PROTO-30, R-DATA-10, R-DATA-16)', async () => {
     const started = await start();
     const { page } = started;

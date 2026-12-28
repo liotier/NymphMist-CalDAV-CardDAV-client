@@ -49,6 +49,12 @@ function digits(text: string, start: number, count: number): number | undefined 
 }
 
 /**
+ * vCard 3.0 has whole dates only. Apple writes this year for one that is
+ * not known, and says so in the parameter, which others read too.
+ */
+export const OMITTED_YEAR = { parameter: 'X-APPLE-OMIT-YEAR', year: 1604 } as const;
+
+/**
  * Reads a date, date-time or partial date in the basic or extended ISO 8601
  * forms vCard uses: `1867-11-07`, `18671107`, `--0203`, `--02-03`, `---07`,
  * `1980-02`, `1980`, `20090808T1430-0500` (the time is ignored). Returns

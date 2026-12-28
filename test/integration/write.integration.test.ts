@@ -216,6 +216,20 @@ describe.each(servers.map((server) => [server.name, server] as const))('writing 
     expect(contact.photos).toHaveLength(1);
   });
 
+  it.each(['3.0', '4.0'] as const)('writes a birthday without its year in vCard %s, then with it (R-DATA-17)', async (cardVersion) => {
+    const dated = async (object: StoredObject, value: string) => {
+      const item: DraftItem = { property: 'BDAY', parts: [[value]], label: { types: [], custom: undefined }, preferred: false, origin: undefined };
+      const ops = operations(object.text, (items) =>
+        items.some(({ property }) => property === 'BDAY') ? items.map((one) => (one.property === 'BDAY' ? { ...one, parts: item.parts } : one)) : [...items, item],
+      );
+      const after = stored(await updateObject(transport, object, 'vcard', serialise(editContact(parseComponent(object.text), ops, WRITE)), read));
+      return { after, date: readContact(parseComponent(after.text)).fields.find(({ property }) => property === 'BDAY')?.date };
+    };
+    const yearless = await dated(await created(fresh(cardVersion)), '--0412');
+    expect(yearless.date).toEqual({ year: undefined, month: 4, day: 12 });
+    expect((await dated(yearless.after, '1960-04-12')).date).toEqual({ year: 1960, month: 4, day: 12 });
+  });
+
   it('merges an edit made meanwhile by another client, without conflict (R-UX-3)', async () => {
     const base = await created(fresh(version));
     await otherClient(base, alice, '+44 20 0000 0001', '+44 20 0000 0002');

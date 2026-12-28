@@ -23,6 +23,7 @@ import {
   imageFromUri,
   imageMediaType,
   inlineImage,
+  OMITTED_YEAR,
   parseCoordinates,
   parsePartialDate,
   type ContactImage,
@@ -314,8 +315,7 @@ function dateOf(property: Property, value: string): PartialDate | undefined {
   const isText = parameterValues(property, 'VALUE').some((v) => v.trim().toLowerCase() === 'text');
   const date = isText ? undefined : parsePartialDate(value);
   if (date?.year === undefined) return date;
-  // Apple writes a birthday without a year as 1604, and says so.
-  const omitted = parameterValues(property, 'X-APPLE-OMIT-YEAR').some((v) => Number(v) === date.year);
+  const omitted = parameterValues(property, OMITTED_YEAR.parameter).some((v) => Number(v) === date.year);
   return omitted ? { ...date, year: undefined } : date;
 }
 

@@ -7,6 +7,7 @@ import {
   hrefKey,
   imageFromUri,
   nameFromParts,
+  parsePartialDate,
   withFormattedName,
   type Choice,
   type Conflict,
@@ -23,25 +24,31 @@ import {
   type StoredObject,
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from 'lit';
+import { live } from 'lit/directives/live.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { collectionName } from './collection-format.js';
 import {
   choiceOf,
-  dateFromInput,
-  dateInput,
+  dateFields,
+  dateOrder,
   forVersion,
   LABEL_CHOICES,
   linesFromText,
   listFromText,
   newItem,
+  NO_DATE,
   NO_LABEL,
   partText,
+  readDate,
   relatedProperty,
   sectionOf,
   withPart,
+  type DateFields,
+  type DateReading,
   type Section,
 } from './contact-editing.js';
-import { labelText, propertyCaption } from './contact-format.js';
+import { displayLocale } from './calendar-format.js';
+import { formatPartialDate, labelText, propertyCaption } from './contact-format.js';
 import { diagnose, technicalDetail } from './diagnosis.js';
 import { formStyles } from './form-styles.js';
 import type { MessageKey } from './i18n/en.js';
@@ -81,6 +88,8 @@ interface Row {
   readonly item: DraftItem;
 }
 
+type DateProblem = Extract<DateReading, { problem: unknown }>;
+
 type Phase =
   | { readonly kind: 'idle' }
   | { readonly kind: 'loading' }
@@ -106,7 +115,7 @@ const LISTS: readonly (readonly [Section, MessageKey, MessageKey, MessageKey])[]
   ['url', 'contact-view.section.url', 'editor.add.url', 'editor.value.url'],
   ['messaging', 'contact-view.section.messaging', 'editor.add.messaging', 'editor.value.messaging'],
   ['related', 'contact-view.section.related', 'editor.add.related', 'editor.value.related'],
-  ['date', 'contact-view.section.date', 'editor.add.date', 'editor.value.date'],
+  ['date', 'contact-view.section.date', 'editor.add.date', 'property.date'],
 ];
 
 /** Properties edited as one value in a list, with a label and, for some, a preference. */
@@ -158,7 +167,10 @@ export class NmContactEditor extends LitElement {
     messages: { attribute: false },
     contact: {},
     collection: {},
+    locale: {},
     rows: { state: true },
+    dates: { state: true },
+    problems: { state: true },
     phase: { state: true },
     error: { state: true },
     slow: { state: true },
@@ -191,6 +203,50 @@ export class NmContactEditor extends LitElement {
       cursor: move;
       margin-block-end: 0.5rem;
     }
+    .caption {
+      min-inline-size: 10rem;
+      padding-block: calc((2rem - 1lh) / 2);
+    }
+    .caption::first-letter {
+      text-transform: uppercase;
+    }
+    .date {
+      display: grid;
+      grid-auto-flow: column;
+      justify-content: start;
+      align-items: end;
+      gap: 0 0.5rem;
+    }
+    /* As wide as the fields, and no wider. */
+    .date p {
+      grid-area: 2 / 1 / auto / span 3;
+      inline-size: 0;
+      min-inline-size: 100%;
+    }
+    .date input,
+    .date select {
+      box-sizing: border-box;
+      inline-size: 100%;
+      min-inline-size: 3.5rem;
+    }
+    .date select {
+      min-inline-size: 6.5rem;
+    }
+    .date label:has([data-date='day']) {
+      inline-size: 3.5rem;
+    }
+    .date label:has([data-date='year']) {
+      max-inline-size: 7rem;
+    }
+    /* What stands beside a date is on the line of its fields, whatever is said under them. */
+    @media (width >= 40rem) {
+      .item:has(.date) {
+        align-items: start;
+      }
+      .item:has(.date) > :is(.caption, button) {
+        margin-block-start: calc(1lh + 0.125rem);
+      }
+    }
   `];
 
   declare session: Session | undefined;
@@ -199,7 +255,13 @@ export class NmContactEditor extends LitElement {
   declare contact: string | undefined;
   /** The `hrefKey` of the address book a new contact goes to. */
   declare collection: string | undefined;
+  /** The locale for dates; the browser's by default. */
+  declare locale: string | undefined;
   declare rows: readonly Row[];
+  /** The dates typed, by the `key` of their row: they are values once they are read (R-DATA-17). */
+  declare dates: ReadonlyMap<number, DateFields>;
+  /** What keeps the dates typed from being saved, once a save was asked for. */
+  declare problems: ReadonlyMap<number, DateProblem> | undefined;
   declare phase: Phase;
   declare error: DavError | undefined;
   /** The operation in progress has run long enough to be shown (5.4). */
@@ -230,7 +292,10 @@ export class NmContactEditor extends LitElement {
     new ModalDialogs(this, '[type="submit"]');
     this.contact = undefined;
     this.collection = undefined;
+    this.locale = undefined;
     this.rows = [];
+    this.dates = new Map();
+    this.problems = undefined;
     this.phase = { kind: 'idle' };
     this.error = undefined;
     this.slow = false;
@@ -246,6 +311,7 @@ export class NmContactEditor extends LitElement {
   /** Whether the form holds changes not saved. */
   get dirty(): boolean {
     if (this.phase.kind === 'idle' || this.phase.kind === 'loading' || this.phase.kind === 'refused') return false;
+    if (this.#wrongDates().size > 0) return true;
     if (this.#editing === undefined) return this.#items(false).some((item) => item.parts.some((part) => part.some((text) => text.trim() !== '')));
     return this.#operations(false).length > 0;
   }
@@ -319,6 +385,8 @@ export class NmContactEditor extends LitElement {
     const fnText = fn === undefined ? '' : partText(fn.parts, 0, ' ').trim();
     this.#nameFollows = fnText === '' || (n !== undefined && fnText === nameFromParts(n.parts));
     this.rows = items.map((item) => ({ key: this.#nextKey++, item }));
+    this.dates = new Map();
+    this.problems = undefined;
     this.framing = undefined;
     this.unreadable = false;
     this.phase = { kind: 'editing' };
@@ -332,13 +400,16 @@ export class NmContactEditor extends LitElement {
   }
 
   /**
-   * The items to write: custom labels left empty become no label; with
-   * `fill`, an empty or missing FN is made from the other fields (R-DATA-16).
+   * The items to write: custom labels left empty become no label, and the
+   * dates typed values; with `fill`, an empty or missing FN is made from the
+   * other fields (R-DATA-16).
    */
   #items(fill = true): DraftItem[] {
-    const items = this.rows.map(({ item }) =>
-      item.label.custom !== undefined && item.label.custom.trim() === '' ? { ...item, label: NO_LABEL } : item,
-    );
+    const items = this.rows.map((row) => {
+      const read = this.#readDate(row);
+      const item = read !== undefined && 'value' in read ? { ...row.item, parts: [[read.value]] } : row.item;
+      return item.label.custom !== undefined && item.label.custom.trim() === '' ? { ...item, label: NO_LABEL } : item;
+    });
     return fill ? withFormattedName(items) : items;
   }
 
@@ -352,6 +423,27 @@ export class NmContactEditor extends LitElement {
     const editing = this.#editing;
     if (editing === undefined) return [];
     return editOperations(editing.items, this.#items(fill));
+  }
+
+  // ----- Dates -----
+
+  /** What the date typed in a row says; `undefined` when it is as it was. */
+  #readDate({ key, item }: Row): DateReading | undefined {
+    const typed = this.dates.get(key);
+    if (typed === undefined) return undefined;
+    const before = partText(item.parts, 0);
+    const { day, month, year } = dateFields(before) ?? NO_DATE;
+    if (typed.day === day && typed.month === month && typed.year === year) return undefined;
+    return readDate(typed, this.#version(), before);
+  }
+
+  #wrongDates(): Map<number, DateProblem> {
+    const wrong = new Map<number, DateProblem>();
+    for (const row of this.rows) {
+      const read = this.#readDate(row);
+      if (read !== undefined && 'problem' in read) wrong.set(row.key, read);
+    }
+    return wrong;
   }
 
   // ----- Editing the rows -----
@@ -400,8 +492,9 @@ export class NmContactEditor extends LitElement {
     void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>(`[data-row="${String(key)}"] input, [data-row="${String(key)}"] textarea`)?.focus());
   }
 
+  /** Removes a row; that of the birthday, a field of its own, is empty again. */
   #remove(key: number, section: Section): void {
-    this.rows = this.rows.filter((row) => row.key !== key);
+    this.rows = this.rows.flatMap((row) => (row.key !== key ? [row] : row.item.property === 'BDAY' ? [{ key: this.#nextKey++, item: newItem('BDAY', [['']]) }] : []));
     void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>(`[data-add="${section}"]`)?.focus());
   }
 
@@ -672,10 +765,13 @@ export class NmContactEditor extends LitElement {
   #itemRow(t: Messages, section: Section, row: Row, index: number, value: MessageKey, what: string) {
     const item = row.item;
     const property = item.property;
-    // The birthday is a field of its own, not removed by a button.
+    const caption = propertyCaption(property, t);
     const birthday = property === 'BDAY';
-    return html`<div class="item" data-row=${row.key} role="group" aria-label=${`${what} ${String(index + 1)}`}>
-      ${birthday ? nothing : this.#labelChoice(t, row)} ${this.#value(t, section, row, value)}
+    // The birthday is a field of its own, not removed by a button; emptying its fields does that, unless it is a text.
+    const kept = birthday && dateFields(partText(item.parts, 0)) !== undefined;
+    return html`<div class="item" data-row=${row.key} role="group" aria-label=${birthday ? caption : `${what} ${String(index + 1)}`}>
+      ${section === 'date' && LABEL_CHOICES[property] === undefined ? html`<span class="caption">${caption}</span>` : this.#labelChoice(t, row)}
+      ${this.#value(t, section, row, value)}
       ${PREFERABLE.has(property)
         ? html`<label class="check"
             ><input
@@ -687,12 +783,12 @@ export class NmContactEditor extends LitElement {
             />${t.format('editor.preferred')}</label
           >`
         : nothing}
-      ${birthday
+      ${kept
         ? nothing
         : html`<button
             type="button"
             class="quiet"
-            aria-label=${t.format('editor.remove.label', { what: propertyCaption(property, t), position: index + 1 })}
+            aria-label=${t.format('editor.remove.label', { what: caption, position: index + 1 })}
             @click=${() => {
               this.#remove(row.key, section);
             }}
@@ -781,24 +877,62 @@ export class NmContactEditor extends LitElement {
       ${component(5, 'editor.postal-code')} ${component(3, 'editor.locality')} ${component(4, 'editor.region')} ${component(6, 'editor.country')}`;
   }
 
+  #locale(t: Messages): string {
+    return displayLocale(t.locale, this.locale ?? navigator.language);
+  }
+
+  /** A date in three fields: they hold one without a year, and need no calendar for a day long gone (R-DATA-17). */
   #date(t: Messages, row: Row) {
-    const raw = partText(row.item.parts, 0, '');
-    const input = dateInput(raw);
-    const label = t.format(row.item.property === 'BDAY' ? 'editor.birthday' : 'editor.value.date');
-    if (input === undefined) {
-      // A date without a year, or with a time: kept as written unless typed again.
-      return this.#text(`${label} (${t.format('editor.value.date.as-written')})`, raw, (text) => {
-        this.#setParts(row.key, [[text]]);
-      });
-    }
-    return this.#text(
-      label,
-      input,
-      (text) => {
-        this.#setParts(row.key, [[dateFromInput(text, this.#version())]]);
-      },
-      { type: 'date' },
-    );
+    const written = partText(row.item.parts, 0);
+    const typed = this.dates.get(row.key);
+    const held = dateFields(written);
+    const fields = typed ?? held ?? NO_DATE;
+    const wrong = this.problems?.get(row.key);
+    const explanation = `date-${String(row.key)}`;
+    const locale = this.#locale(t);
+    const set = (event: Event, field: keyof DateFields) => {
+      this.dates = new Map(this.dates).set(row.key, { ...fields, [field]: (event.target as HTMLInputElement | HTMLSelectElement).value });
+      this.error = undefined;
+      if (this.problems !== undefined) this.problems = this.#wrongDates();
+    };
+    const invalid = (field: keyof DateFields) => (wrong?.field === field ? 'true' : nothing);
+    const described = (field: keyof DateFields) => (wrong?.field === field ? explanation : nothing);
+    const number = (field: 'day' | 'year', size: number) =>
+      html`<input
+        inputmode="numeric"
+        autocomplete="off"
+        maxlength=${size}
+        data-date=${field}
+        aria-invalid=${invalid(field)}
+        aria-describedby=${described(field)}
+        .value=${live(fields[field])}
+        @input=${(event: Event) => {
+          set(event, field);
+        }}
+      />`;
+    const months = new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' });
+    const controls = {
+      day: html`<label>${t.format('editor.date.day')}${number('day', 2)}</label>`,
+      month: html`<label
+        >${t.format('editor.date.month')}<select
+          data-date="month"
+          aria-invalid=${invalid('month')}
+          aria-describedby=${described('month')}
+          @change=${(event: Event) => {
+            set(event, 'month');
+          }}
+        >
+          <option value="" .selected=${live(fields.month === '')}></option>
+          ${Array.from({ length: 12 }, (_, index) => html`<option value=${index + 1} .selected=${live(fields.month === String(index + 1))}>${months.format(Date.UTC(2000, index, 1))}</option>`)}
+        </select></label
+      >`,
+      year: html`<label>${t.format('editor.date.year')}${number('year', 4)}</label>`,
+    };
+    return html`<div class="date">
+      ${dateOrder(locale).map((field) => controls[field])}
+      ${held === undefined ? html`<p class="hint">${t.format('editor.date.as-written', { value: written })}</p>` : nothing}
+      ${wrong === undefined ? nothing : html`<p class="problem" id=${explanation}>${t.format(`editor.date.${wrong.problem}`)}</p>`}
+    </div>`;
   }
 
   // ----- Dialogs -----
@@ -962,11 +1096,9 @@ export class NmContactEditor extends LitElement {
       const image = imageFromUri(partText(value.parts, 0));
       return image.kind === 'external' ? image.uri : t.format('conflict.photo');
     }
-    const text = value.parts
-      .flat()
-      .map((part) => part.trim())
-      .filter((part) => part !== '')
-      .join(', ');
+    const date = sectionOf(property) === 'date' ? parsePartialDate(partText(value.parts, 0)) : undefined;
+    const texts = value.parts.flat().map((part) => part.trim()).filter((part) => part !== '');
+    const text = date === undefined ? texts.join(', ') : formatPartialDate(date, this.#locale(t));
     const label = labelText(value.label, t);
     return label === '' ? text : `${text} (${label})`;
   }
@@ -1040,6 +1172,14 @@ export class NmContactEditor extends LitElement {
   async #save(): Promise<void> {
     const session = this.session;
     if (session === undefined || this.phase.kind !== 'editing') return;
+    this.problems = this.#wrongDates();
+    const [wrong] = this.problems;
+    if (wrong !== undefined) {
+      const [key, { field }] = wrong;
+      await this.updateComplete;
+      this.renderRoot.querySelector<HTMLElement>(`[data-row="${String(key)}"] [data-date="${field}"]`)?.focus();
+      return;
+    }
     const editing = this.#editing;
     if (editing === undefined) {
       const collection = this.collection;

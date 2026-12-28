@@ -587,3 +587,56 @@ describe('merging an edit into a newer version (R-UX-2 to R-UX-6)', () => {
     expect(out).toContain('NOTE:Mathematician');
   });
 });
+
+describe('dates (R-DATA-17)', () => {
+  const text = (version: string, ...dates: readonly string[]) => ['BEGIN:VCARD', `VERSION:${version}`, 'FN:Lise', 'UID:1', ...dates, 'END:VCARD', ''].join('\r\n');
+  const shown = (version: string, line: string) => draftItems(card(text(version, line))).find(({ property }) => property !== 'FN')?.parts[0]?.[0];
+  /** The line of the date, once it is `value`. */
+  const written = (version: string, line: string, value: string) => {
+    const base = card(text(version, line));
+    const operations = edit(base, ({ property }) => property !== 'FN', (item) => ({ ...item, parts: [[value]] }));
+    return lines(editContact(base, operations, WRITE)).filter((one) => /BDAY|DATE|ANNIV/u.test(one));
+  };
+
+  it('shows a date without a year as such, also the way Apple writes it', () => {
+    expect(shown('3.0', 'BDAY;X-APPLE-OMIT-YEAR=1604:1604-04-12')).toBe('--04-12');
+    expect(shown('3.0', 'BDAY;VALUE=date;X-APPLE-OMIT-YEAR=1604:16040412')).toBe('--04-12');
+    expect(shown('3.0', 'BDAY;X-APPLE-OMIT-YEAR=1604:1960-04-12')).toBe('1960-04-12');
+    expect(shown('4.0', 'BDAY:--0412')).toBe('--0412');
+    expect(shown('4.0', 'BDAY;VALUE=text:circa 1800\\, in spring')).toBe('circa 1800, in spring');
+  });
+
+  it('writes one as the version has it: Apple\'s way in 3.0, which has whole dates only', () => {
+    expect(written('4.0', 'BDAY:19600412', '--0413')).toEqual(['BDAY:--0413']);
+    expect(written('3.0', 'BDAY:1960-04-12', '--04-13')).toEqual(['BDAY;X-APPLE-OMIT-YEAR=1604:1604-04-13']);
+    expect(written('3.0', 'item1.X-ABDATE;type=pref:1960-04-12', '--04-13')).toEqual(['item1.X-ABDATE;type=pref;X-APPLE-OMIT-YEAR=1604:1604-04-13']);
+    expect(written('3.0', 'BDAY:--0412', '--04-13')).toEqual(['BDAY;X-APPLE-OMIT-YEAR=1604:1604-04-13']);
+  });
+
+  it('drops the parameter once the year is known', () => {
+    expect(written('3.0', 'BDAY;X-APPLE-OMIT-YEAR=1604:1604-04-12', '1960-04-12')).toEqual(['BDAY:1960-04-12']);
+    expect(written('4.0', 'BDAY;X-APPLE-OMIT-YEAR=1604:16040412', '--0413')).toEqual(['BDAY:--0413']);
+  });
+
+  it('declares what the value has become', () => {
+    expect(written('4.0', 'BDAY;VALUE=text:circa 1800', '18000412')).toEqual(['BDAY:18000412']);
+    expect(written('3.0', 'BDAY;VALUE=date-time:1960-04-12T00:00:00Z', '1960-04-13')).toEqual(['BDAY:1960-04-13']);
+    expect(written('3.0', 'BDAY;VALUE=date-time:1960-04-12T00:00:00Z', '1960-04-13T00:00:00Z')).toEqual(['BDAY;VALUE=date-time:1960-04-13T00:00:00Z']);
+    expect(written('4.0', 'ANNIVERSARY:19600412', 'in spring, 1960')).toEqual(['ANNIVERSARY;VALUE=text:in spring\\, 1960']);
+  });
+
+  it('writes them into a new contact too', () => {
+    const item = (property: string, value: string): DraftItem => ({ property, parts: [[value]], label: { types: [], custom: undefined }, preferred: false, origin: undefined });
+    const made = (version: '3.0' | '4.0', value: string) => lines(newContact([item('FN', 'Lise'), item('BDAY', value)], { ...WRITE, version, uid: '1' })).filter((line) => line.startsWith('BDAY'));
+    expect(made('3.0', '--04-12')).toEqual(['BDAY;X-APPLE-OMIT-YEAR=1604:1604-04-12']);
+    expect(made('4.0', '--0412')).toEqual(['BDAY:--0412']);
+    expect(made('4.0', 'circa 1800')).toEqual(['BDAY;VALUE=text:circa 1800']);
+  });
+
+  it('leaves a date that was not changed as it is, however it is written', () => {
+    for (const line of ['BDAY;X-APPLE-OMIT-YEAR=1604:1604-04-12', 'BDAY;VALUE=text:circa 1800', 'BDAY:04/12/1960']) {
+      const base = card(text('3.0', line));
+      expect(editOperations(draftItems(base), draftItems(base))).toEqual([]);
+    }
+  });
+});

@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 /**
- * What the contact editor shows and takes (M4, R-DATA-13 to R-DATA-16):
+ * What the contact editor shows and takes (M4, R-DATA-13 to R-DATA-17):
  * the sections of the form, the labels offered for each kind of item, and
  * the conversions between an item's parts and the fields of the form. The
  * core records what changed (R-UX-1); nothing here writes vCard text.
@@ -109,25 +109,57 @@ export function linesFromText(text: string): string[] {
   return lines;
 }
 
-/**
- * A date value as an `<input type="date">` holds it (`YYYY-MM-DD`), when it
- * is a full date with a year; `undefined` otherwise (a date without a year,
- * a time, text), which the editor shows as written.
- */
-export function dateInput(value: string): string | undefined {
-  if (value.trim() === '') return '';
-  const date = parsePartialDate(value);
-  if (date?.year === undefined || date.month === undefined || date.day === undefined) return undefined;
-  if (/t/iu.test(value)) return undefined;
-  const pad = (n: number, size: number) => String(n).padStart(size, '0');
-  return `${pad(date.year, 4)}-${pad(date.month, 2)}-${pad(date.day, 2)}`;
+/** A date as the three fields of the form hold it: what is typed, and the number of the month. */
+export interface DateFields {
+  readonly day: string;
+  readonly month: string;
+  readonly year: string;
 }
 
-/** The value of a date typed in an `<input type="date">`, in the vCard's version; empty for an empty input. */
-export function dateFromInput(input: string, version: '3.0' | '4.0'): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(input);
-  if (match === null) return '';
-  return dateValue(version, Number(match[1]), Number(match[2]), Number(match[3]));
+export const NO_DATE: DateFields = { day: '', month: '', year: '' };
+
+/** What the fields say: a value to write, empty for no date, or the field that keeps them from being one. */
+export type DateReading = { readonly value: string } | { readonly problem: 'incomplete' | 'impossible'; readonly field: keyof DateFields };
+
+/** A date in the fields of the form (R-DATA-17); `undefined` for a text that is no date, which they cannot hold. */
+export function dateFields(value: string): DateFields | undefined {
+  if (value.trim() === '') return NO_DATE;
+  const date = parsePartialDate(value);
+  if (date === undefined) return undefined;
+  const text = (part: number | undefined, size: number) => (part === undefined ? '' : String(part).padStart(size, '0'));
+  return { day: text(date.day, 1), month: text(date.month, 1), year: text(date.year, 4) };
+}
+
+/**
+ * Reads the fields, for a card of `version` (R-DATA-17). A date has a day and
+ * a month at least; vCard 4.0 also has years and months without a day (RFC
+ * 6350 section 4.3.1). What the date replaces, when it is one with a time,
+ * gives its time and its way of writing to the new one.
+ */
+export function readDate(fields: DateFields, version: '3.0' | '4.0', replaced = ''): DateReading {
+  const [day, month, year] = [fields.day.trim(), fields.month, fields.year.trim()];
+  if (`${day}${month}${year}` === '') return { value: '' };
+  if (!/^(?:\d{4})?$/u.test(year)) return { problem: 'incomplete', field: 'year' };
+  if (day === '' && year !== '' && version === '4.0') return { value: month === '' ? year : `${year}-${month.padStart(2, '0')}` };
+  if (!/^\d{1,2}$/u.test(day)) return { problem: 'incomplete', field: 'day' };
+  if (month === '') return { problem: 'incomplete', field: 'month' };
+  // Without a year, any day that some year has.
+  const { daysInMonth } = Temporal.PlainYearMonth.from({ year: year === '' ? 2000 : Number(year), month: Number(month) });
+  if (Number(day) < 1 || Number(day) > daysInMonth) return { problem: 'impossible', field: 'day' };
+  const at = parsePartialDate(replaced) === undefined ? -1 : replaced.search(/t/iu);
+  const time = at === -1 ? '' : replaced.slice(at).trim();
+  const hyphens = at === -1 ? version === '3.0' : /\d-\d/u.test(replaced.slice(0, at));
+  const whole = dateValue(hyphens ? '3.0' : '4.0', Number(year), Number(month), Number(day));
+  return { value: `${year === '' ? `${hyphens ? '-' : '--'}${whole.slice(4)}` : whole}${time}` };
+}
+
+/** The order in which a locale writes the day, the month and the year. */
+export function dateOrder(locale: string): readonly (keyof DateFields)[] {
+  const isField = (type: string): type is keyof DateFields => type === 'day' || type === 'month' || type === 'year';
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' })
+    .formatToParts(0)
+    .map(({ type }) => type)
+    .filter(isField);
 }
 
 /** An item the editor adds. */
@@ -140,27 +172,21 @@ export function relatedProperty(version: '3.0' | '4.0'): string {
   return version === '4.0' ? 'RELATED' : 'X-ABRELATEDNAMES';
 }
 
-const DATES: ReadonlySet<string> = new Set(['BDAY', 'ANNIVERSARY', 'X-ABDATE']);
-
 /**
  * An item of a new contact in the version of the address book it is now to
  * be created in, when the user chooses another one (R-DATA-10, R-DATA-13): a
- * related person takes that version's property, a full date its form, and
- * an anniversary becomes Apple's labelled X-ABDATE in 3.0, which has no
- * ANNIVERSARY. Other items, and dates the editor shows as written, are kept.
+ * related person takes that version's property, and an anniversary becomes
+ * Apple's labelled X-ABDATE in 3.0, which has no ANNIVERSARY. Other items are
+ * kept; dates are read from their fields when the contact is written.
  */
 export function forVersion(item: DraftItem, version: '3.0' | '4.0'): DraftItem {
-  let { property, label, parts } = item;
+  let { property, label } = item;
   if (property === 'RELATED' || property === 'X-ABRELATEDNAMES') property = relatedProperty(version);
   if (property === 'ANNIVERSARY' && version === '3.0') {
     property = 'X-ABDATE';
     label = { types: ['anniversary'], custom: undefined };
   }
-  if (DATES.has(property)) {
-    const input = dateInput(partText(parts, 0, ''));
-    if (input !== undefined && input !== '') parts = [[dateFromInput(input, version)]];
-  }
-  return property === item.property && label === item.label && parts === item.parts ? item : { ...item, property, label, parts };
+  return property === item.property && label === item.label ? item : { ...item, property, label };
 }
 
 /** Where each property is edited. */
