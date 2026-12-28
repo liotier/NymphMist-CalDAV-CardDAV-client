@@ -54,6 +54,7 @@ Architecture Decision Records: one decision per file, with context, the decision
 | [0017](decisions/0017-uid-of-new-vcards.md) | UID of new vCards: a bare UUID, declared as text in 4.0 | Accepted |
 | [0018](decisions/0018-own-recurrence-expansion.md) | Recurrence expanded by our own code, checked against an independent reference | Accepted |
 | [0019](decisions/0019-preferences-as-dead-properties.md) | Preferences: one dead property of the principal for each setting | Accepted |
+| [0020](decisions/0020-feed-fetcher.md) | The feed fetcher: a Node.js service behind the DAV server's own access control | Accepted, subject to the owner's review |
 
 ## Namespace (`ns/`)
 

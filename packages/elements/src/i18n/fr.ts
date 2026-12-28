@@ -1054,7 +1054,7 @@ one {{{$count :number} sur {$total} contact}}
   'config.problem.mode': '{$path}\u00A0: "pinned" ou "open" est attendu.',
   'config.problem.servers': '{$path}\u00A0: "any", ou une liste des serveurs autorisés, est attendu.',
   'config.problem.not-origin': "{$path}\u00A0: l'adresse d'un serveur sans chemin est attendue, telle que https://dav.example.org.",
-  'config.problem.not-yet-supported': "{$path}\u00A0: non pris en charge par cette version de l'application.",
+  'config.problem.other-origin': "{$path}\u00A0: doit être une adresse de ce site, par exemple /feeds/.",
   'config.problem.locale': '{$path}\u00A0: balise de langue non valide.',
   'config.problem.time-zone': '{$path}\u00A0: fuseau horaire inconnu de ce navigateur.',
   'config.problem.map-address': "{$path}\u00A0: une URL http ou https absolue qui contient l'emplacement query est attendue.",

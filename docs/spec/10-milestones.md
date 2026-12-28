@@ -100,6 +100,6 @@ MCP server on the headless core; JMAP transport; other proxies (Traefik); contac
 
 ## Open questions
 
-1. **Feed fetcher implementation** (8.4): language and packaging, decided in M9.
+1. ~~**Feed fetcher implementation** (8.4): language and packaging.~~ Decided in M9: a Node.js service without dependencies, a container of the Compose stack ([ADR 0020](../decisions/0020-feed-fetcher.md)).
 
 Closed: credential persistence across reloads ([ADR 0014](../decisions/0014-credentials-for-the-tab-lifetime.md)).

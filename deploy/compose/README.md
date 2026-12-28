@@ -1,6 +1,6 @@
 # NymphMist and Radicale with Docker Compose
 
-Two containers, started with one command: `web`, NymphMist built from this repository and served by [Caddy](https://caddyserver.com/) with the reference configuration, and `radicale`, the [image published by the Radicale project](https://github.com/Kozea/Radicale/pkgs/container/radicale). It is the deployment of [`../README.md`](../README.md), with the same principles: one origin for the application and the DAV server, the security headers on every response, no browser password dialog, nothing kept on the server but the address books and calendars. Without settings, it runs as a trial on your own machine; four settings make it a public host with certificates obtained by Caddy.
+Three containers, started with one command: `web`, NymphMist built from this repository and served by [Caddy](https://caddyserver.com/) with the reference configuration, `radicale`, the [image published by the Radicale project](https://github.com/Kozea/Radicale/pkgs/container/radicale), and `feeds`, the [feed fetcher](../README.md#optional---subscriptions-to-published-calendars), which fetches the published calendars that people subscribe to. It is the deployment of [`../README.md`](../README.md), with the same principles: one origin for the application and the DAV server, the security headers on every response, no browser password dialog, nothing kept on the server but the address books and calendars. Without settings, it runs as a trial on your own machine; four settings make it a public host with certificates obtained by Caddy.
 
 ```
                     +--------------- web (Caddy) ----------------+
@@ -8,14 +8,17 @@ browsers  --------> | /       -> NymphMist (static files)        |
                     | /dav/   -> radicale:5232, X-Script-Name    |      +-- radicale --+
                     |                                            | ---> | port 5232,   |
 native    --------> | /       -> radicale:5232 (DAV host)        |      | not published|
-clients             +--------------------------------------------+      +--------------+
+clients             |                                            |      +--- feeds ----+
+                    | /feeds/ -> feeds:8090, for users only      | ---> | port 8090,   | ---> published
+                    +--------------------------------------------+      | not published|      calendars
+                                                                        +--------------+
 ```
 
 | File | Purpose |
 |---|---|
-| [`compose.yaml`](compose.yaml) | The two services, their volumes, their published ports and their restrictions |
-| [`Dockerfile`](Dockerfile) | The `web` image: builds the application with Node.js 22, then puts it in Caddy 2.11.9 with the Caddyfile below |
-| [`caddyfile.sh`](caddyfile.sh) | Derives the image's Caddyfile from [`../caddy/Caddyfile`](../caddy/Caddyfile) at each build: the two host names become settings, Radicale's address becomes the `radicale` service; it fails rather than guess if the reference changes |
+| [`compose.yaml`](compose.yaml) | The three services, their volumes, their published ports and their restrictions |
+| [`Dockerfile`](Dockerfile) | The `web` and `feeds` images: builds the application and the feed fetcher with Node.js 22, then puts the first in Caddy 2.11.9 with the Caddyfile below, the second in an image of Node.js alone |
+| [`caddyfile.sh`](caddyfile.sh) | Derives the image's Caddyfile from [`../caddy/Caddyfile`](../caddy/Caddyfile) at each build: the two host names become settings, the addresses of Radicale and of the feed fetcher become the services `radicale` and `feeds`; it fails rather than guess if the reference changes |
 | [`radicale/config`](radicale/config) | Radicale's configuration: accounts in an htpasswd file, each person reaching only their own collections |
 | `radicale/users` | The accounts, which you create; never in the repository |
 
@@ -90,6 +93,8 @@ PUBLISH_HTTPS=443
 | `DAV_ADDRESS` | `http://localhost:8081` | Radicale's address for native clients. Leave it unset if they reach Radicale another way: it then answers only on the server itself |
 | `PUBLISH_HTTP`, `PUBLISH_HTTPS` | `127.0.0.1:8080`, `127.0.0.1:8443` | Where the host publishes the container's ports 80 and 443: `80` and `443` publish them on every interface |
 | `PUBLISH_DAV` | `127.0.0.1:8081` | Where the host publishes the native clients' port of the trial |
+| `FEEDS_ALLOW_HTTP` | `false` | `true` to let people subscribe to calendars published over plain HTTP too |
+| `FEEDS_TRUSTED_ORIGINS` | none | Origins of your own network whose calendars people may subscribe to, such as `http://cloud.home.arpa`: the feed fetcher otherwise reaches the public Internet only |
 
 Then start, or restart, the stack:
 
@@ -103,10 +108,10 @@ If another web server already holds ports 80 and 443 on the machine, follow [`..
 
 ## Step 5 - Configure the application (optional)
 
-The image carries the default settings, which suit this stack: Radicale under `/dav/`, and map links to OpenStreetMap. To change them, copy the default file here:
+The image carries settings that suit this stack: Radicale under `/dav/`, the feed fetcher under `/feeds/`, and map links to OpenStreetMap. To change them, copy them here from the running stack:
 
 ```bash
-cp ../../apps/web/public/config.json config.json
+docker compose cp web:/srv/nymphmist/config.json config.json
 ```
 
 Edit it (every setting is described in [step 2 of the deployment guide](../README.md#step-2---configure-the-application)), remove the `#` before the `config.json` line of `compose.yaml`, and apply:
@@ -142,7 +147,8 @@ Caddy's certificates, in the `caddy-data` volume, are obtained again if lost.
 - No default account, and no account in the repository: Radicale refuses everyone until `radicale/users` names someone.
 - Radicale publishes no port: Caddy, which sets `X-Script-Name` itself and removes any value a client sends, is the only way to it (R-SEC-30).
 - The headers, the `/dav/` rules and the caching rules are those of the reference Caddyfile, derived at each build: a change to the reference reaches the stack at the next `docker compose up --build`.
-- Both containers run as unprivileged users, with a read-only file system, no Linux capability and `no-new-privileges`; they write only to their volumes and to `/tmp`.
+- The feed fetcher, the only one to connect to addresses that people type, is on a network of its own, which Radicale is not on; it connects to the public Internet only, and answers the users of Radicale only ([specification 8.4](../../docs/spec/08-deployment.md)).
+- The three containers run as unprivileged users, with a read-only file system, no Linux capability and `no-new-privileges`; the first two write only to their volumes and to `/tmp`, the feed fetcher nowhere.
 - Without `.env`, every port listens on the loopback interface only.
 
 ## Messages in the logs

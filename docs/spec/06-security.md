@@ -53,7 +53,7 @@ The [InfCloud study](../research/infcloud-study.md) found, among others: event t
 ### Reverse proxy and feed fetcher
 
 - **R-SEC-30** The DAV proxy forwards only to configured upstreams: it is never an open proxy. It removes `WWW-Authenticate` from 401 responses to the application, so that the browser shows no native dialog. It never logs `Authorization` headers.
-- **R-SEC-31** The optional feed fetcher accepts only GET of `https` (optionally `http`) URLs; resolves the host itself and refuses loopback, private, link-local and other special-purpose addresses, re-checking after redirects (DNS rebinding); limits redirects, size, time and rate; forwards no cookie or credential; returns only `text/calendar` content.
+- **R-SEC-31** The optional feed fetcher accepts only GET of `https` (optionally `http`) URLs; resolves the host itself and refuses loopback, private, link-local and other special-purpose addresses, in the lookup that makes the connection and again at each redirect (DNS rebinding); limits redirects, size, time and rate; forwards no cookie or credential; returns only what begins as a calendar, as `text/calendar` whatever its host calls it. Only the users of the DAV server can use it, and neither it nor the web server writes the address of a feed in its log: it is often a secret (8.4, ADR 0020).
 
 ### Privacy
 

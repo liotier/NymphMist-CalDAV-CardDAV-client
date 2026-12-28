@@ -1073,7 +1073,7 @@ one {{{$count :number} di {$total} contatto}}
   'config.problem.mode': '{$path}: atteso "pinned" o "open".',
   'config.problem.servers': '{$path}: atteso "any", o un elenco dei server ammessi.',
   'config.problem.not-origin': "{$path}: atteso l'indirizzo di un server senza percorso, ad esempio https://dav.example.org.",
-  'config.problem.not-yet-supported': "{$path}: non supportato da questa versione dell'applicazione.",
+  'config.problem.other-origin': '{$path}: deve essere un indirizzo di questo sito, per esempio /feeds/.',
   'config.problem.locale': '{$path}: non è un codice di lingua valido.',
   'config.problem.time-zone': '{$path}: non è un fuso orario noto a questo browser.',
   'config.problem.map-address': '{$path}: deve essere un URL http o https assoluto che contiene il segnaposto query.',

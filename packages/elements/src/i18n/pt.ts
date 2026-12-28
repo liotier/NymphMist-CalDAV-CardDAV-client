@@ -1107,7 +1107,7 @@ one {{{$count :number} de {$total} contato}}
   'config.problem.mode': '{$path}: esperava-se "pinned" ou "open".',
   'config.problem.servers': '{$path}: esperava-se "any", ou uma lista dos servidores permitidos.',
   'config.problem.not-origin': '{$path}: esperava-se o endereço de um servidor sem caminho, por exemplo https://dav.example.org.',
-  'config.problem.not-yet-supported': '{$path}: não é suportado por esta versão da aplicação.',
+  'config.problem.other-origin': '{$path}: tem de ser um endereço deste site, como /feeds/.',
   'config.problem.locale': '{$path}: não é uma etiqueta de idioma válida.',
   'config.problem.time-zone': '{$path}: não é um fuso horário que este navegador conheça.',
   'config.problem.map-address': '{$path}: deve ser um URL http ou https absoluto que contenha o marcador query.',

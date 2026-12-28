@@ -85,6 +85,7 @@ packages/core/        headless core (TypeScript, no DOM rendering)
 packages/calendar-views/  calendar views, a library that depends on Lit alone (R-ARCH-10)
 packages/elements/    Lit custom elements
 apps/web/             standalone application shell, index.html, config.json
+apps/feed-fetcher/    fetches published calendars (8.4), optional, on the server
 deploy/               setup guide; reference configurations for nginx (nginx/) and Caddy (caddy/) (8.2)
 test/fixtures/        iCalendar and vCard corpus (seeded data in seed/), recorded server responses
 test/servers/         the server test matrix: pinned versions, test configuration, start-up, seeding

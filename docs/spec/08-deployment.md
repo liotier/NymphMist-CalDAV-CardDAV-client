@@ -99,7 +99,33 @@ Two files of [`deploy/nginx/`](../../deploy/nginx/) add these headers on the DAV
 
 ## 8.4 Feed fetcher (optional, M9)
 
-Needed only for read-only subscriptions to third-party feeds (R-DATA-61). nginx alone cannot fetch arbitrary URLs safely (no protection against private addresses or DNS rebinding), so the fetcher is a small stateless service with the protections of R-SEC-31, mounted under a path of the application's origin (for example `/feeds/`). Its implementation language and packaging are decided in M9.
+Needed only for read-only subscriptions to third-party feeds (R-DATA-61). nginx alone cannot fetch arbitrary URLs safely (no protection against private addresses or DNS rebinding), so the fetcher is a small stateless service with the protections of R-SEC-31, mounted under a path of the application's origin (`/feeds/` in the reference configurations). It is `apps/feed-fetcher`, for Node.js 22, without dependencies ([ADR 0020](../decisions/0020-feed-fetcher.md)).
+
+**Protocol.** `GET /feeds/` with the feed's address in the header `Feed-URL`, and the user's credentials for the DAV server. The answer is the calendar (200, `text/calendar`), or 304 when `If-None-Match` or `If-Modified-Since`, passed on to the feed's host, say that the browser has it already; `ETag` and `Last-Modified` are the host's. Otherwise a JSON object names the reason:
+
+| `error` | Status | Meaning |
+|---|---|---|
+| `address` | 400 | Not an http or https address, or one with credentials in it |
+| `scheme`, `port` | 403 | Plain HTTP, or a port that is not the usual one, for an origin that the administrator does not vouch for |
+| `private` | 403 | The host is not on the public Internet |
+| `unreachable`, `redirects`, `timeout` | 502, 504 | No name, no connection, no valid certificate; more than 5 redirects; not all received within 30 seconds |
+| `status` | 502 | The host answered otherwise than with the calendar; `status` holds its status |
+| `too-large`, `not-a-calendar` | 502 | More than 10 MB once decompressed; a content that does not begin with `BEGIN:VCALENDAR` |
+| `busy` | 503 | Ten calendars are being fetched, or the host was asked 60 times in the current minute |
+
+**Access.** The web server lets through only the users of the DAV server: it sends their credentials to it with a `PROPFIND` of its root, and refuses with 401 whom it refuses. The fetcher receives no credentials. In open mode (7.2) the web server has no DAV server to ask: restrict `/feeds/` by other means, or leave it out.
+
+**Settings**, by environment variables:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `FEEDS_HOST`, `FEEDS_PORT` | `127.0.0.1`, `8090` | Where it listens: never on a public address |
+| `FEEDS_ALLOW_HTTP` | `false` | `true` to fetch over plain HTTP too |
+| `FEEDS_TRUSTED_ORIGINS` | none | Origins fetched whatever their scheme, port and address, such as `http://cloud.home.arpa` |
+| `FEEDS_MAX_MEGABYTES` | `10` | The largest calendar |
+| `FEEDS_PER_MINUTE` | `60` | How many times a minute one host is asked, for all users |
+
+It connects directly, not through an HTTP proxy.
 
 ## 8.5 Corporate environments (persona P1)
 
@@ -137,4 +163,4 @@ Radicale 3.9 logs that its built-in server is meant for testing; its 3.9.3 image
 - **Keeping the image current.** Dependabot suffices, on conditions. The images we build on are official ones, rebuilt under the same tag when their own base changes ([library definition files](https://github.com/docker-library/official-images#library-definition-files)): a tag alone would hide those updates. Pinned by digest, a tag that is rebuilt [gets a pull request](https://github.com/dependabot/dependabot-core/blob/main/docker/lib/dependabot/docker/update_checker.rb); its merge publishes a new image. Dependabot must follow the `docker` and `docker-compose` ecosystems, and it reads its configuration on the [default branch](https://docs.github.com/en/code-security/dependabot/dependabot-version-updates/configuring-dependabot-version-updates).
 - **Versions.** The first release brings version numbers and a change log.
 
-Also later: a configuration for Traefik, and packaging of the feed fetcher. (Changed in M3: the Caddy configuration and the Compose stack were moved forward, at the owner's request.)
+Also later: a configuration for Traefik. (Changed in M3: the Caddy configuration and the Compose stack were moved forward, at the owner's request.)

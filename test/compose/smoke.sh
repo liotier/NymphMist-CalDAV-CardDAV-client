@@ -69,7 +69,8 @@ pass 'the application, with the reference headers (R-SEC-4, R-SEC-5)'
 
 request GET "$app/config.json"
 [ "$status" = 200 ] && grep -q '"/dav/"' "$work/body" || fail "config.json (status $status)"
-pass 'config.json points at /dav/'
+grep -q '"/feeds/"' "$work/body" || fail 'config.json points at the feed fetcher'
+pass 'config.json points at /dav/ and at /feeds/'
 
 request GET "$app/.well-known/carddav"
 [ "$status" = 301 ] && [ "$(header location)" = /dav/ ] || fail "discovery redirects to /dav/ (status $status)"
@@ -88,6 +89,14 @@ pass 'the native host asks for credentials in the usual way'
 request PROPFIND "$app/dav/$user/" -H 'Depth: 0' --netrc-file "$work/netrc"
 [ "$status" = 207 ] && grep -q "/dav/$user/" "$work/body" || fail "the principal under /dav/ (status $status)"
 pass 'Radicale under /dav/ knows its mount point'
+
+request GET "$app/feeds/" -H 'Feed-URL: https://127.0.0.1/'
+[ "$status" = 401 ] && [ -z "$(header www-authenticate)" ] || fail "the feed fetcher answers users only (status $status)"
+request GET "$app/feeds/" -H 'Feed-URL: https://radicale:5232/' --netrc-file "$work/netrc"
+[ "$status" = 403 ] && grep -q '"port"' "$work/body" || fail "the feed fetcher answers a user (status $status)"
+request GET "$app/feeds/" -H 'Feed-URL: https://localhost/' --netrc-file "$work/netrc"
+[ "$status" = 403 ] && grep -q '"private"' "$work/body" || fail "the feed fetcher reaches nothing private (status $status)"
+pass 'the feed fetcher answers users only, and reaches nothing private (R-SEC-31)'
 
 cat >"$work/mkcol.xml" <<'EOF'
 <?xml version="1.0" encoding="utf-8"?>

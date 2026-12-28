@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 NymphMist contributors
 #
-# NymphMist and Radicale with Docker Compose: see README.md in this folder.
+# NymphMist, Radicale and the feed fetcher with Docker Compose: see README.md
+# in this folder.
 # Without settings, a trial on this machine only: the application at
 # http://localhost:8080/, Radicale for native clients at
 # http://localhost:8081/. For a public host, set the variables of the README
@@ -14,6 +15,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/compose/Dockerfile
+      target: web
     environment:
       NYMPHMIST_ADDRESS: ${NYMPHMIST_ADDRESS:-http://localhost}
       DAV_ADDRESS: ${DAV_ADDRESS:-http://localhost:8081}
@@ -33,6 +35,9 @@ services:
     depends_on:
       radicale:
         condition: service_healthy
+      feeds:
+        condition: service_started
+    networks: [default, feeds]
     read_only: true
     cap_drop:
       - ALL
@@ -64,6 +69,34 @@ services:
     security_opt:
       - no-new-privileges:true
     restart: unless-stopped
+
+  feeds:
+    # Fetches the published calendars that people subscribe to: it alone
+    # reaches out, and only to the public Internet (specification 8.4).
+    build:
+      context: ../..
+      dockerfile: deploy/compose/Dockerfile
+      target: feeds
+    environment:
+      FEEDS_HOST: 0.0.0.0
+      FEEDS_ALLOW_HTTP: ${FEEDS_ALLOW_HTTP:-false}
+      FEEDS_TRUSTED_ORIGINS: ${FEEDS_TRUSTED_ORIGINS:-}
+    # Not on Radicale's network: whatever a calendar's address leads to, it is not there.
+    networks: [feeds]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8090/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      start_period: 30s
+      start_interval: 1s
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+networks:
+  feeds:
 
 volumes:
   caddy-data:

@@ -1056,7 +1056,7 @@ one {{{$count :number} von {$total} Kontakt}}
   'config.problem.mode': '{$path}: "pinned" oder "open" erwartet.',
   'config.problem.servers': '{$path}: "any" oder eine Liste der zulässigen Server erwartet.',
   'config.problem.not-origin': '{$path}: Adresse eines Servers ohne Pfad erwartet, etwa https://dav.example.org.',
-  'config.problem.not-yet-supported': '{$path}: von dieser Version der Anwendung nicht unterstützt.',
+  'config.problem.other-origin': '{$path}: muss eine Adresse dieser Website sein, etwa /feeds/.',
   'config.problem.locale': '{$path}: kein gültiges Sprachkennzeichen.',
   'config.problem.time-zone': '{$path}: keine Zeitzone, die dieser Browser kennt.',
   'config.problem.map-address': '{$path}: muss eine absolute http- oder https-URL sein, die den Platzhalter query enthält.',
