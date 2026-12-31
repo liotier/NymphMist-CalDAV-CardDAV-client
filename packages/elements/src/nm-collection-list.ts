@@ -410,6 +410,7 @@ export class NmCollectionList extends LitElement {
         ? html`<button
             type="button"
             class="quiet import"
+            title=${t.format('collections.import.hint')}
             @click=${this.#importAsked}
           >
             ${icon('import')}${t.format('collections.import')}
@@ -420,6 +421,7 @@ export class NmCollectionList extends LitElement {
         : html`<button
             type="button"
             class="quiet export"
+            title=${t.format('collections.export.hint')}
             @click=${() => {
               this.failure = undefined;
               this.notice = undefined;
@@ -428,7 +430,7 @@ export class NmCollectionList extends LitElement {
           >
             ${icon('export')}${t.format('collections.export')}
           </button>`}
-      ${collections.some(takesOwnTime) ? html`<button type="button" class="quiet availability" @click=${this.#availabilityAsked}>${icon('calendar')}${t.format('availability.open')}</button>` : nothing}
+      ${collections.some(takesOwnTime) ? html`<button type="button" class="quiet availability" title=${t.format('availability.open.hint')} @click=${this.#availabilityAsked}>${icon('calendar')}${t.format('availability.open')}</button>` : nothing}
     </div>`;
   }
 

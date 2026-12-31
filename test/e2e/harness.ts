@@ -50,7 +50,7 @@ export interface LaunchOptions {
    * serve the document themselves need this. Firefox has no such check.
    */
   readonly withoutLocalNetworkChecks?: boolean;
-  /** The zone the browser takes for the computer's: the machine's own by default. */
+  /** The zone the browser takes for the computer's: UTC by default, on every machine, since the way to write dates depends on it (5.1). */
   readonly timeZone?: string;
   /** The user prefers a dark theme. */
   readonly dark?: boolean;
@@ -73,7 +73,7 @@ export async function launch(target: BrowserTarget, options: LaunchOptions = {})
     ...(options.dark === true && target.browser === 'firefox' ? { extraPrefsFirefox: { 'layout.css.prefers-color-scheme.content-override': 0 } } : {}),
     // File names in UTF-8, as on a desktop: without a locale, as in a container
     // or a CI job, Chromium saves "Comité.vcf" under the name "download".
-    env: { ...process.env, LC_CTYPE: 'C.UTF-8', ...(options.timeZone === undefined ? {} : { TZ: options.timeZone }) },
+    env: { ...process.env, LC_CTYPE: 'C.UTF-8', TZ: options.timeZone ?? 'UTC' },
   });
 }
 

@@ -7,7 +7,7 @@
 import { Formats } from '@nymphmist/calendar-views';
 import type { CollectionInfo, DraftTime, EventAlarm, Occurrence, RecurrenceRule, Repeat, RepeatPattern } from '@nymphmist/core';
 import { describe, expect, it } from 'vitest';
-import { alarmText, attendeeText, displayFormats, displayLocale, displayZone, durationText, entryOf, hourCycleOf, recurrenceTexts, repeatTexts, schedulingText, startText } from '../src/calendar-format.js';
+import { alarmText, attendeeText, displayFormats, displayLocale, displayZone, durationText, entryOf, hourCycleOf, recurrenceTexts, regionalTag, repeatTexts, schedulingText, startText } from '../src/calendar-format.js';
 import { Messages } from '../src/index.js';
 
 /** Without the isolates of messages, and with ordinary spaces. */
@@ -41,6 +41,23 @@ describe('The locale of dates (R-UX-21)', () => {
     expect(hourCycleOf('en-IS')).toBe('h23');
     // 11 am to 0 pm, and still 12 hours.
     expect(hourCycleOf('en-US-u-hc-h11')).toBe('h12');
+  });
+
+  it('follows the clock of the computer where the browser says no more than English, as it comes', () => {
+    const zones = (region: string) => ({ US: ['America/New_York', 'Pacific/Honolulu'], DD: ['Europe/Berlin'], DE: ['Europe/Berlin'], FR: ['Europe/Paris'], IN: ['Asia/Calcutta'] })[region] ?? [];
+    const tag = (language: string, zone: string) => regionalTag(language, zone, zones);
+    expect(tag('en-US', 'Europe/Paris')).toBe('en-FR');
+    expect(tag('en', 'Europe/Paris')).toBe('en-FR');
+    // By a former code of the country, and by another name of the zone.
+    expect(tag('en-US', 'Europe/Berlin')).toBe('en-DE');
+    expect(tag('en-US', 'Asia/Kolkata')).toBe('en-IN');
+    // Americans at home; a clock that says nothing of a country.
+    expect(tag('en-US', 'Pacific/Honolulu')).toBe('en-US');
+    expect(tag('en-US', 'UTC')).toBe('en-US');
+    expect(tag('en-US', 'Nowhere/Else')).toBe('en-US');
+    // Whoever chose a region keeps it, wherever they are.
+    expect(tag('en-GB', 'Europe/Paris')).toBe('en-GB');
+    expect(tag('fr-CA', 'Europe/Paris')).toBe('fr-CA');
   });
 });
 

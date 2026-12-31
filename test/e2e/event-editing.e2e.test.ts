@@ -358,7 +358,7 @@ describe.each(targets)('$label', (target) => {
     const [master = [], moved = []] = events((await onServer(STAND_UP)).text);
     const started = await start();
     const { page } = started;
-    await act(page, 'Edit', 'Stand-up', 'December 16');
+    await act(page, 'Edit', 'Stand-up', '16 December');
     expect(await dialogText(page, 'calendar', 'repeats')).toContain('Stand-up repeats. What do you want to edit ?');
     await expect.poll(async () => dialogButtons(page)).toEqual(['Only this occurrence', 'This occurrence and those that follow', 'All occurrences', 'Back']);
     await press(page, 'Back', 'calendar');
@@ -377,7 +377,7 @@ describe.each(targets)('$label', (target) => {
       expect.arrayContaining(['SUMMARY:Stand-up with cake', 'DTSTART;TZID=Europe/Paris:20261216T093000']),
     );
 
-    await edit(page, 'This occurrence and those that follow', 'Stand-up', 'December 21');
+    await edit(page, 'This occurrence and those that follow', 'Stand-up', '21 December');
     await choose(page, 'Start time', '10:30');
     await press(page, 'Save');
     await notice(page, 'The event was saved.');
@@ -391,7 +391,7 @@ describe.each(targets)('$label', (target) => {
     expect(objects).toHaveLength(3);
     await entryCount(page, '10:30', 5);
 
-    await edit(page, 'All occurrences', 'Stand-up', 'December 9');
+    await edit(page, 'All occurrences', 'Stand-up', ', 9 December');
     expect(await editorText(page, 'form > p, .body > p')).toBe('All occurrences');
     await retype(page, 'Title', 'Daily');
     await press(page, 'Save');
@@ -405,7 +405,7 @@ describe.each(targets)('$label', (target) => {
   it('warns before a new repetition loses an occurrence that was changed on its own (R-DATA-26)', async () => {
     const started = await start();
     const { page } = started;
-    await edit(page, 'All occurrences', 'Stand-up', 'December 16');
+    await edit(page, 'All occurrences', 'Stand-up', '16 December');
     expect(await editorText(page, '.in-words')).toContain('Monday, Wednesday, Friday');
     await (await field(page, 'Fri')).click();
     await press(page, 'Save');
@@ -425,7 +425,7 @@ describe.each(targets)('$label', (target) => {
   it('duplicates one occurrence, or the whole series with its rule (5.1)', async () => {
     const started = await start();
     const { page } = started;
-    await act(page, 'Duplicate', 'Stand-up', 'December 16');
+    await act(page, 'Duplicate', 'Stand-up', '16 December');
     await expect.poll(async () => dialogButtons(page)).toEqual(['Only this occurrence', 'The whole series', 'Back']);
     await press(page, 'Only this occurrence', 'calendar');
     await editorOpen(page, true);
@@ -435,7 +435,7 @@ describe.each(targets)('$label', (target) => {
     await notice(page, 'The event was created in Work.');
     await entryCount(page, 'Retrospective', 1);
 
-    await act(page, 'Duplicate', 'Stand-up', 'December 16');
+    await act(page, 'Duplicate', 'Stand-up', '16 December');
     await press(page, 'The whole series', 'calendar');
     await editorOpen(page, true);
     await pick(page, 'Calendar', 'Home');
@@ -461,7 +461,7 @@ describe.each(targets)('$label', (target) => {
     const { page } = started;
     const count = async () => (await entries(page)).filter((name) => name.includes('Stand-up')).length;
     const before = await count();
-    await act(page, 'Delete', 'Stand-up', 'December 16');
+    await act(page, 'Delete', 'Stand-up', '16 December');
     expect(await dialogText(page, 'calendar', 'Delete Stand-up')).toContain('Delete Stand-up from Work ? It is deleted on the server');
     expect(await focused(page)).toBe('button Keep it');
     await press(page, 'Keep it', 'calendar');
@@ -472,14 +472,14 @@ describe.each(targets)('$label', (target) => {
     expect(await count()).toBe(before - 1);
     expect((await onServer(STAND_UP)).text).toContain('20261216T093000');
 
-    await act(page, 'Delete', 'Stand-up', 'December 28');
+    await act(page, 'Delete', 'Stand-up', '28 December');
     await (await field(page, 'This occurrence and those that follow', { scope: 'calendar' })).click();
     await confirm();
     await notice(page, 'Stand-up was deleted from that occurrence on.');
-    await entryCount(page, 'December 28', 0);
-    await entryCount(page, 'December 23', 1);
+    await entryCount(page, '28 December', 0);
+    await entryCount(page, '23 December', 1);
 
-    await act(page, 'Delete', 'Stand-up', 'December 9');
+    await act(page, 'Delete', 'Stand-up', ', 9 December');
     await (await field(page, 'All occurrences', { scope: 'calendar' })).click();
     await confirm();
     await notice(page, 'Stand-up was deleted.');
@@ -501,13 +501,13 @@ describe.each(targets)('$label', (target) => {
     const before = (await onServer(STAND_UP)).text;
     const started = await start();
     const { page } = started;
-    await act(page, 'Move to…', 'Stand-up', 'December 16');
+    await act(page, 'Move to…', 'Stand-up', '16 December');
     expect(await dialogText(page, 'calendar', 'Move Stand-up')).toContain('Move Stand-up from Work to another calendar. It moves on the server, for every device and program that uses these calendars. It repeats: all its occurrences move.');
     await press(page, 'Move', 'calendar');
     await notice(page, 'Stand-up was moved to Home.');
     expect((await onServer(STAND_UP)).status).toBe(404);
     expect(await contents(HOME)).toEqual([before]);
-    await openEvent(page, 'Stand-up', 'December 16');
+    await openEvent(page, 'Stand-up', '16 December');
     await finish(started);
   });
 
@@ -572,7 +572,7 @@ describe.each(targets)('$label', (target) => {
     await entryCount(page, 'Review after all', 1);
     expect((await contents(WORK)).filter((text) => text.includes('SUMMARY:Review after all'))).toHaveLength(1);
 
-    await edit(page, 'Only this occurrence', 'Stand-up', 'December 16');
+    await edit(page, 'Only this occurrence', 'Stand-up', '16 December');
     await otherClient(STAND_UP, 'EXDATE;TZID=Europe/Paris:20261225T093000', 'EXDATE;TZID=Europe/Paris:20261216T093000\r\nEXDATE;TZID=Europe/Paris:20261225T093000');
     await retype(page, 'Title', 'Stand-up with guests');
     await press(page, 'Save');
@@ -626,7 +626,7 @@ describe.each(targets)('$label', (target) => {
     expect(await values(page, 'Title')).toEqual({ Title: 'Unfinished' });
     expect(await section()).toBe('#calendar');
     // Another event is not opened over it either.
-    await act(page, 'Edit', 'Stand-up', 'December 16');
+    await act(page, 'Edit', 'Stand-up', '16 December');
     await press(page, 'Only this occurrence', 'calendar');
     await dialogText(page, 'editor', 'Discard');
     await press(page, 'Keep editing');
@@ -703,7 +703,7 @@ describe.each(targets)('$label', (target) => {
     await expect.poll(() => dialogButtons(started.page)).toEqual(['Duplicate', 'Export', 'Close']);
     await press(started.page, 'Close', 'calendar');
     await drag(started.page, await entrySpot(started.page, ['With a task']), await daySpot(started.page, '2026-12-14'));
-    expect(await entries(started.page)).toEqual(expect.arrayContaining([expect.stringMatching(/With a task.*December 11/u)]));
+    expect(await entries(started.page)).toEqual(expect.arrayContaining([expect.stringMatching(/With a task.*11 December/u)]));
     expect(writes(started)).toEqual([]);
     await finish(started);
     const readOnly = await start({
@@ -765,16 +765,16 @@ describe.each(targets)('$label', (target) => {
     await daySpot(page, '2026-12-17', 12);
     // Taken by its middle, at 10:30.
     await drag(page, await entrySpot(page, ['Project review']), await daySpot(page, '2026-12-17', 14.52));
-    expect(await noticeText(page, 'Project review now takes place')).toMatch(/Thu, December 17, 2:00 . 3:00 PM\.$/u);
+    expect(await noticeText(page, 'Project review now takes place')).toMatch(/Thu, 17 December, 14:00.15:00\.$/u);
     expect(writes(started)).toEqual(['PUT']);
     const [start1, end1] = ['DTSTART;TZID=Europe/Paris:20261217T140000', 'DTEND;TZID=Europe/Paris:20261217T150000'];
     const moved = (await onServer(REVIEW)).text;
     expect(unfold(moved)).toEqual(expect.arrayContaining([start1, end1]));
     expect(untouched(moved, start1, end1)).toEqual(untouched(before, 'DTSTART;TZID=Europe/Paris:20261215T100000', 'DTEND;TZID=Europe/Paris:20261215T110000'));
-    expect(await focused(page)).toMatch(/^button Project review 2:00 . 3:00 PM/u);
+    expect(await focused(page)).toMatch(/^button Project review 14:00.15:00/u);
 
     await drag(page, await entrySpot(page, ['Project review'], 'end'), await daySpot(page, '2026-12-17', 16.45));
-    expect(await noticeText(page, 'Project review now takes place')).toMatch(/2:00 . 4:30 PM\.$/u);
+    expect(await noticeText(page, 'Project review now takes place')).toMatch(/14:00.16:30\.$/u);
     expect(unfold((await onServer(REVIEW)).text)).toEqual(expect.arrayContaining([start1, 'DTEND;TZID=Europe/Paris:20261217T163000']));
 
     // Among the whole days, it becomes one.
@@ -782,7 +782,7 @@ describe.each(targets)('$label', (target) => {
       const box = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot?.querySelector('.view')?.shadowRoot?.querySelector('[data-day="2026-12-16"]')?.getBoundingClientRect();
       return box === undefined ? { x: 0, y: 0 } : { x: box.x + box.width / 2, y: box.bottom - 4 };
     }));
-    await noticeText(page, 'Project review now takes place Wed, December 16.');
+    await noticeText(page, 'Project review now takes place Wed, 16 December.');
     expect(unfold((await onServer(REVIEW)).text)).toEqual(expect.arrayContaining(['DTSTART;VALUE=DATE:20261216', 'DTEND;VALUE=DATE:20261217']));
     await finish(started);
   });
@@ -825,22 +825,22 @@ describe.each(targets)('$label', (target) => {
   it('asks which occurrences move, and moves nothing without an answer (R-DATA-25)', async () => {
     const started = await start();
     const { page } = started;
-    const toThursday = async () => { await drag(page, await entrySpot(page, ['Stand-up', 'December 16']), await daySpot(page, '2026-12-17')); };
+    const toThursday = async () => { await drag(page, await entrySpot(page, ['Stand-up', '16 December']), await daySpot(page, '2026-12-17')); };
     await toThursday();
     const question = await dialogText(page, 'calendar', 'Change');
-    expect(question).toMatch(/^Change Stand-up to Thu, December 17, 9:30 . 9:45 AM \?\s?It repeats\./u);
+    expect(question).toMatch(/^Change Stand-up to Thu, 17 December, 09:30.09:45 \?\s?It repeats\./u);
     expect(await dialogButtons(page)).toEqual(['Only this occurrence', 'This occurrence and those that follow', 'All occurrences', 'Leave it as it was']);
     // It is already drawn where it would go.
-    await entryCount(page, 'December 17', 1);
+    await entryCount(page, '17 December', 1);
     expect(await screenProblems(page)).toEqual([]);
     await page.keyboard.press('Escape');
-    await entryCount(page, 'December 17', 0);
-    expect(await focused(page)).toMatch(/^button 9:30 AM Stand-up, .*December 16/u);
+    await entryCount(page, '17 December', 0);
+    expect(await focused(page)).toMatch(/^button 09:30 Stand-up, .*16 December/u);
     expect(writes(started)).toEqual([]);
 
     await toThursday();
     await press(page, 'All occurrences', 'calendar');
-    await noticeText(page, 'All occurrences of Stand-up were changed. This one now takes place Thu, December 17');
+    await noticeText(page, 'All occurrences of Stand-up were changed. This one now takes place Thu, 17 December');
     const [master = [], override = []] = events((await onServer(STAND_UP)).text);
     expect(master).toEqual(expect.arrayContaining(['DTSTART;TZID=Europe/Paris:20261208T093000', 'EXDATE;TZID=Europe/Paris:20261226T093000']));
     expect(master.find((line) => line.startsWith('RRULE:'))).toMatch(/BYDAY=TU,TH,SA/u);
@@ -848,16 +848,16 @@ describe.each(targets)('$label', (target) => {
     expect(override).toEqual(expect.arrayContaining(['RECURRENCE-ID;TZID=Europe/Paris:20261219T093000', 'DTSTART;TZID=Europe/Paris:20261218T110000']));
 
     // One occurrence, by the keyboard alone (R-UX-10).
-    await focusEntry(page, 'Stand-up', 'December 22');
+    await focusEntry(page, 'Stand-up', '22 December');
     await chord(page, 'Alt', 'ArrowRight');
     await chord(page, 'Alt', 'ArrowRight');
-    await expect.poll(() => viewStatus(page)).toMatch(/Thu, December 24/u);
+    await expect.poll(() => viewStatus(page)).toMatch(/Thu, 24 December/u);
     await page.keyboard.press('Enter');
     await dialogText(page, 'calendar', 'Change');
     await expect.poll(() => focused(page)).toBe('button Only this occurrence');
     await page.keyboard.press('Enter');
-    await noticeText(page, 'This occurrence of Stand-up now takes place Thu, December 24');
-    await expect.poll(() => focused(page)).toMatch(/^button 9:30 AM Stand-up, .*December 24/u);
+    await noticeText(page, 'This occurrence of Stand-up now takes place Thu, 24 December');
+    await expect.poll(() => focused(page)).toMatch(/^button 09:30 Stand-up, .*24 December/u);
     const found = events((await onServer(STAND_UP)).text);
     expect(found).toHaveLength(3);
     expect(found.find((event) => event.includes('RECURRENCE-ID;TZID=Europe/Paris:20261222T093000'))).toContain('DTSTART;TZID=Europe/Paris:20261224T093000');
@@ -879,13 +879,13 @@ describe.each(targets)('$label', (target) => {
     await to('2026-12-10');
     await notice(page, 'Someone changed this event meanwhile, so it was left as it is now. Check it, then change it again if you still want to.');
     expect(await onServer(REVIEW)).toEqual(theirs);
-    await entrySpot(page, ['Project review', 'December 22']);
+    await entrySpot(page, ['Project review', '22 December']);
 
     // The editor open beside the calendar keeps its changes, and saves them with the move.
     await edit(page, undefined, 'Project review');
     await retype(page, 'Title', 'Annual review');
     await to('2026-12-10');
-    await noticeText(page, 'Project review now takes place Thu, December 10');
+    await noticeText(page, 'Project review now takes place Thu, 10 December');
     await press(page, 'Save');
     await notice(page, 'The event was saved, with the changes someone else made meanwhile.');
     expect(unfold((await onServer(REVIEW)).text)).toEqual(expect.arrayContaining(['SUMMARY:Annual review', 'DTSTART;TZID=Europe/Paris:20261210T150000']));
@@ -904,17 +904,17 @@ describe.each(targets)('$label', (target) => {
       dav: (method, path) => (broken && ((method === 'PUT' && path === new URL(STAND_UP).pathname) || method === 'DELETE') ? { status: 503 } : undefined),
     });
     const { page } = started;
-    await drag(page, await entrySpot(page, ['Stand-up', 'December 16']), await daySpot(page, '2026-12-17'));
+    await drag(page, await entrySpot(page, ['Stand-up', '16 December']), await daySpot(page, '2026-12-17'));
     await press(page, 'This occurrence and those that follow', 'calendar');
     await dialogText(page, 'calendar', 'some may be there twice');
     expect(await dialogButtons(page)).toEqual(['This occurrence and those that follow', 'Leave it as it was']);
     expect(await contents(WORK)).toHaveLength(3);
     broken = false;
     await press(page, 'This occurrence and those that follow', 'calendar');
-    await noticeText(page, 'Stand-up was changed from this occurrence on, which now takes place Thu, December 17');
+    await noticeText(page, 'Stand-up was changed from this occurrence on, which now takes place Thu, 17 December');
     expect(await contents(WORK)).toHaveLength(3);
     expect(events((await onServer(STAND_UP)).text)[0]?.find((line) => line.startsWith('RRULE:'))).toMatch(/UNTIL=2026121/u);
-    await entryCount(page, 'December 16', 0);
+    await entryCount(page, '16 December', 0);
     await finish(started);
   });
 
@@ -924,13 +924,13 @@ describe.each(targets)('$label', (target) => {
     const { page } = started;
     await drag(page, await entrySpot(page, ['Invited']), await daySpot(page, '2026-12-11'));
     await notice(page, 'Only its organiser can change when Invited takes place.');
-    await entrySpot(page, ['Invited', 'December 10']);
+    await entrySpot(page, ['Invited', '10 December']);
     await drag(page, await entrySpot(page, ['Organised']), await daySpot(page, '2026-12-08'));
     await dialogText(page, 'calendar', 'The server tells the people invited by itself: Gus.');
     expect(await dialogButtons(page)).toEqual(['Change it', 'Leave it as it was']);
     expect(writes(started)).toEqual([]);
     await press(page, 'Change it', 'calendar');
-    await noticeText(page, 'Organised now takes place Tue, December 8');
+    await noticeText(page, 'Organised now takes place Tue, 8 December');
     await finish(started);
   });
 
@@ -1049,7 +1049,7 @@ describe.each(targets)('$label', (target) => {
   it('works by the keyboard, at 360 pixels, and for those who hear the page (R-UX-10, R-UX-11)', async () => {
     const started = await start();
     const { page } = started;
-    await edit(page, 'All occurrences', 'Stand-up', 'December 16');
+    await edit(page, 'All occurrences', 'Stand-up', '16 December');
     await press(page, 'Add a reminder');
     expect(await screenProblems(page)).toEqual([]);
     await page.setViewport({ width: 360, height: 740 });
@@ -1071,7 +1071,7 @@ describe.each(targets)('$label', (target) => {
     await press(page, 'Discard changes');
     await editorOpen(page, false);
     await page.setViewport({ width: 1400, height: 900 });
-    await act(page, 'Delete', 'Stand-up', 'December 16');
+    await act(page, 'Delete', 'Stand-up', '16 December');
     await dialogText(page, 'calendar', 'What to delete');
     expect(await screenProblems(page)).toEqual([]);
     await (await button(page, 'Keep it', 'calendar')).click();

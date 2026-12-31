@@ -87,19 +87,25 @@ export class NmContacts extends LitElement {
     }
     .layout {
       display: grid;
-      grid-template-rows: auto auto minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr) auto;
       block-size: 100%;
+      --list: clamp(16rem, 34%, 22rem);
+    }
+    /* What concerns the list is as wide as it, and in its heading: nothing of it is over the contact. */
+    .browse {
+      display: flex;
+      flex-direction: column;
+      min-block-size: 0;
     }
     .toolbar {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 0.5rem 0.75rem;
+      gap: 0.5rem;
       margin-block-end: 0.75rem;
     }
-    /* As wide as the list that it searches. */
     .search {
-      inline-size: var(--list);
+      flex: 1 1 11rem;
     }
     label {
       display: grid;
@@ -113,13 +119,26 @@ export class NmContacts extends LitElement {
       min-block-size: 1.75rem;
     }
     .toolbar > label {
+      flex: 1 1 100%;
       display: flex;
       align-items: center;
-      gap: 0.375rem;
+      gap: 0.5rem;
       min-inline-size: 0;
     }
+    .toolbar select {
+      flex: 1;
+      min-inline-size: 0;
+    }
+    .list-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.125rem;
+    }
+    .list-actions > button:not(.only-icon) {
+      padding-inline: 0.5rem;
+    }
     .show-options {
-      margin-inline-start: auto;
       anchor-name: --nm-options;
     }
     #display-options {
@@ -131,9 +150,6 @@ export class NmContacts extends LitElement {
       grid-template-columns: minmax(0, 1fr);
       gap: 0.75rem;
     }
-    .layout {
-      --list: clamp(14rem, 34%, 22rem);
-    }
     .panes {
       display: grid;
       grid-template-columns: var(--list) minmax(0, 1fr);
@@ -142,6 +158,7 @@ export class NmContacts extends LitElement {
       min-block-size: 0;
     }
     nm-contact-list {
+      flex: 1;
       min-block-size: 0;
     }
     .back {
@@ -174,17 +191,13 @@ export class NmContacts extends LitElement {
       .panes {
         grid-template-columns: minmax(0, 1fr);
       }
-      .search {
-        flex: 1 1 14rem;
-      }
       .dropdown {
         inset: 0;
         margin: auto;
         position-area: none;
       }
       .panes[data-pane='list'] .contact,
-      .panes[data-pane='contact'] nm-contact-list,
-      .layout:has(.panes[data-pane='contact']) :is(.export-list, .duplicates) {
+      .panes[data-pane='contact'] .browse {
         display: none;
       }
       .back {
@@ -205,7 +218,8 @@ export class NmContacts extends LitElement {
       .notice,
       .contact-actions,
       .back,
-      .panes[data-pane='contact'] nm-contact-list,
+      nm-contact-list > .list-actions,
+      .panes[data-pane='contact'] .browse,
       .panes[data-pane='list'] .contact {
         display: none;
       }
@@ -304,94 +318,99 @@ export class NmContacts extends LitElement {
     const { session } = this;
     const preferences = state.contactPreferences;
     const groups = session?.contacts?.groups(t.locale) ?? [];
+    const busy = this.working === 'no' ? 'false' : 'true';
     return html`<div class="layout">
-      <div class="toolbar" part="toolbar">
-        <div class="search">
-          ${icon('search')}
-          <input type="search" aria-label=${t.format('contacts.search')} placeholder=${t.format('contacts.search')} .value=${this.search} @input=${this.#searched} />
-        </div>
-        ${groups.length === 0
-          ? nothing
-          : html`<label
-              >${t.format('contacts.group')}
-              <select @change=${this.#groupChosen}>
-                <option value="" ?selected=${this.group === undefined}>${t.format('contacts.group.all')}</option>
-                ${groups.map(
-                  (group) =>
-                    html`<option value=${group.id} ?selected=${group.id === this.group}>
-                      ${t.format('contacts.group.option', { name: group.name, size: group.size })}
-                    </option>`,
-                )}
-              </select>
-            </label>`}
-        ${this.#newCollection() === undefined || this.mode.kind !== 'view'
-          ? nothing
-          : html`<button type="button" class="primary new" @click=${this.#create}>${icon('plus')}${t.format('contacts.new')}</button>`}
-        ${(session?.contacts?.collections().length ?? 0) === 0
-          ? nothing
-          : html`<button type="button" class="quiet export-list" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#exportList}>${icon('export')}${t.format('contacts.export-list')}</button>`}
-        ${this.#firstWritable() === undefined
-          ? nothing
-          : html`<button type="button" class="quiet duplicates" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#findDuplicates}>${icon('duplicates')}${t.format('contacts.duplicates')}</button>`}
-        <button type="button" class="quiet only-icon show-options" popovertarget="display-options" @focusout=${closeBehindFocus} aria-label=${t.format('contacts.options')} title=${t.format('contacts.options')}>
-          ${icon('options')}
-        </button>
-        <div id="display-options" class="dropdown" popover role="group" aria-label=${t.format('contacts.options')} @focusout=${closeBehindFocus}>
-          <div>
-            <label
-              >${t.format('contacts.name-order')}
-              <select
-                @change=${(event: Event) => {
-                  this.#prefer({ nameOrder: (event.target as HTMLSelectElement).value as NameOrder });
-                }}
-              >
-                ${NAME_ORDERS.map(
-                  (order) =>
-                    html`<option value=${order} ?selected=${order === preferences.nameOrder}>${t.format(`contacts.name-order.${order}`)}</option>`,
-                )}
-              </select>
-            </label>
-            <label
-              >${t.format('contacts.sort-by')}
-              <select
-                @change=${(event: Event) => {
-                  this.#prefer({ sortBy: (event.target as HTMLSelectElement).value as SortOrder });
-                }}
-              >
-                ${SORT_ORDERS.map(
-                  (order) => html`<option value=${order} ?selected=${order === preferences.sortBy}>${t.format(`contacts.sort-by.${order}`)}</option>`,
-                )}
-              </select>
-            </label>
-            <label class="check"
-              ><input
-                type="checkbox"
-                .checked=${preferences.groupByCompany}
-                @change=${(event: Event) => {
-                  this.#prefer({ groupByCompany: (event.target as HTMLInputElement).checked });
-                }}
-              />${t.format('contacts.group-by-company')}</label
-            >
-          </div>
-        </div>
-      </div>
-      ${noticePanel(t, this, this.#undo)}
       <div class="panes" data-pane=${this.pane}>
-        <nm-contact-list
-          .session=${this.session}
-          .messages=${t}
-          .search=${this.search}
-          .group=${this.group}
-          .selected=${this.selected}
-          @nm-contact-select=${this.#chosen}
-          @nm-contact-open=${this.#opened}
-        ></nm-contact-list>
+        <div class="browse">
+          <div class="toolbar" part="toolbar">
+            <div class="search">
+              ${icon('search')}
+              <input type="search" aria-label=${t.format('contacts.search')} placeholder=${t.format('contacts.search')} .value=${this.search} @input=${this.#searched} />
+            </div>
+            ${this.#newCollection() === undefined || this.mode.kind !== 'view'
+              ? nothing
+              : html`<button type="button" class="primary new" @click=${this.#create}>${icon('plus')}${t.format('contacts.new')}</button>`}
+            ${groups.length === 0
+              ? nothing
+              : html`<label
+                  >${t.format('contacts.group')}
+                  <select title=${t.format('contacts.group.hint')} @change=${this.#groupChosen}>
+                    <option value="" ?selected=${this.group === undefined}>${t.format('contacts.group.all')}</option>
+                    ${groups.map(
+                      (group) =>
+                        html`<option value=${group.id} ?selected=${group.id === this.group}>
+                          ${t.format('contacts.group.option', { name: group.name, size: group.size })}
+                        </option>`,
+                    )}
+                  </select>
+                </label>`}
+          </div>
+          <nm-contact-list
+            .session=${this.session}
+            .messages=${t}
+            .search=${this.search}
+            .group=${this.group}
+            .selected=${this.selected}
+            @nm-contact-select=${this.#chosen}
+            @nm-contact-open=${this.#opened}
+          >
+            <div slot="actions" class="list-actions">
+              ${(session?.contacts?.collections().length ?? 0) === 0
+                ? nothing
+                : html`<button type="button" class="quiet export-list" aria-disabled=${busy} aria-label=${t.format('contacts.export-list')} title=${t.format('contacts.export-list.hint')} @click=${this.#exportList}>${t.format('contacts.export')}</button>`}
+              ${this.#firstWritable() === undefined
+                ? nothing
+                : html`<button type="button" class="quiet duplicates" aria-disabled=${busy} title=${t.format('contacts.duplicates.hint')} @click=${this.#findDuplicates}>${t.format('contacts.duplicates')}</button>`}
+              <button type="button" class="quiet only-icon show-options" popovertarget="display-options" @focusout=${closeBehindFocus} aria-label=${t.format('contacts.options')} title=${t.format('contacts.options')}>
+                ${icon('options')}
+              </button>
+              ${this.#options(t, preferences)}
+            </div>
+          </nm-contact-list>
+        </div>
         <div class="contact pane">
           <div>
             <button type="button" class="quiet back" @click=${this.#back}>${icon('previous')}${t.format('contacts.back')}</button>
             ${this.mode.kind === 'view' ? this.#viewPane(t) : this.mode.kind === 'duplicates' ? this.#duplicatesPane(t) : this.#editorPane(t)}
           </div>
         </div>
+      </div>
+      ${noticePanel(t, this, this.#undo)}
+    </div>`;
+  }
+
+  #options(t: Messages, preferences: ContactPreferences) {
+    return html`<div id="display-options" class="dropdown" popover role="group" aria-label=${t.format('contacts.options')} @focusout=${closeBehindFocus}>
+      <div>
+        <label
+          >${t.format('contacts.name-order')}
+          <select
+            @change=${(event: Event) => {
+              this.#prefer({ nameOrder: (event.target as HTMLSelectElement).value as NameOrder });
+            }}
+          >
+            ${NAME_ORDERS.map((order) => html`<option value=${order} ?selected=${order === preferences.nameOrder}>${t.format(`contacts.name-order.${order}`)}</option>`)}
+          </select>
+        </label>
+        <label
+          >${t.format('contacts.sort-by')}
+          <select
+            @change=${(event: Event) => {
+              this.#prefer({ sortBy: (event.target as HTMLSelectElement).value as SortOrder });
+            }}
+          >
+            ${SORT_ORDERS.map((order) => html`<option value=${order} ?selected=${order === preferences.sortBy}>${t.format(`contacts.sort-by.${order}`)}</option>`)}
+          </select>
+        </label>
+        <label class="check"
+          ><input
+            type="checkbox"
+            .checked=${preferences.groupByCompany}
+            @change=${(event: Event) => {
+              this.#prefer({ groupByCompany: (event.target as HTMLInputElement).checked });
+            }}
+          />${t.format('contacts.group-by-company')}</label
+        >
       </div>
     </div>`;
   }
@@ -418,18 +437,18 @@ export class NmContacts extends LitElement {
     const movable = writable && session.moveTargets(entry.collection).length > 0;
     const filtered = this.group === undefined ? undefined : session?.contacts?.groups(t.locale).find((g) => g.id === this.group);
     const removable = writable && filtered !== undefined && session.contacts?.members(filtered.id, t.locale)?.has(entry.id) === true;
-    const exported = html`<button type="button" class="quiet export" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#exportOne}>${t.format('contacts.export')}</button>`;
+    const exported = html`<button type="button" class="quiet export" title=${t.format('contacts.export.hint')} aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#exportOne}>${t.format('contacts.export')}</button>`;
     return html`${writable
         ? html`<div class="contact-actions">
             <button type="button" class="edit" @click=${this.#edit}>${t.format('contacts.edit')}</button>
-            <button type="button" class="quiet groups" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#askGroups}>${t.format('contacts.groups')}</button>
+            <button type="button" class="quiet groups" title=${t.format('contacts.groups.hint')} aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#askGroups}>${t.format('contacts.groups')}</button>
             ${removable
               ? html`<button type="button" class="quiet leave-group" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${() => this.#leave(filtered.name)}>
                   ${t.format('contacts.groups.remove', { group: filtered.name })}
                 </button>`
               : nothing}
             ${movable
-              ? html`<button type="button" class="quiet move" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#askMove}>${t.format('contacts.move')}</button>`
+              ? html`<button type="button" class="quiet move" title=${t.format('contacts.move.hint')} aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#askMove}>${t.format('contacts.move')}</button>`
               : nothing}
             ${exported}
             <button type="button" class="quiet danger delete" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#askDelete}>${t.format('contacts.delete')}</button>

@@ -167,10 +167,10 @@ describe('the choice of a language (R-UX-23)', () => {
     expect(Object.fromEntries(said)).toEqual({
       English: 'Sign out',
       Deutsch: 'Abmelden',
-      'español': 'Cerrar sesión',
-      'français': 'Se déconnecter',
-      italiano: 'Esci',
-      'português': 'Sair',
+      Español: 'Cerrar sesión',
+      Français: 'Se déconnecter',
+      Italiano: 'Esci',
+      Português: 'Sair',
     });
   });
 });

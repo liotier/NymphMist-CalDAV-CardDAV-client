@@ -101,6 +101,7 @@ The list alone, for a host that shows contacts its own way.
 
 - Properties: `session`, `messages`; `search`, the words to look for; `group`, the key of a group; `selected`, the key of the contact chosen.
 - Events: `nm-contact-select`, `nm-contact-open`.
+- Slots: `actions`, beside the number of contacts, for what the host does with the list.
 - Parts: `list`, `swatch`.
 - Styles: `--nm-contact-row-height`.
 

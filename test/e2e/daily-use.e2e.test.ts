@@ -178,7 +178,7 @@ describe.each(targets)('$label', (target) => {
     await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-preferences')?.shadowRoot?.querySelector('button.allow') === null);
     await page.keyboard.press('Escape');
     await remind(page, 2);
-    expect(await reminders(page)).toEqual([expect.stringMatching(/^Dentist Tue, March 2, 9:00 .*AM · in 15 minutes · Main street$/u), expect.stringMatching(/^School concert Tue, March 2, 9:30 .*AM · in 45 minutes · Main street$/u)]);
+    expect(await reminders(page)).toEqual([expect.stringMatching(/^Dentist Tue, 2 March, 09:00.* · in 15 minutes · Main street$/u), expect.stringMatching(/^School concert Tue, 2 March, 09:30.* · in 45 minutes · Main street$/u)]);
     expect(clean(await page.$eval(`${REMINDERS}.announced`, (region) => region.textContent))).toContain('Reminder: Dentist');
     expect(await screenProblems(page)).toEqual([]);
 
@@ -259,7 +259,7 @@ describe.each(targets)('$label', (target) => {
     await goTo(page, '2027-03-02');
     await page.setOfflineMode(true);
     const offline = await page.waitForSelector(`${STATUS}.offline`);
-    expect(clean((await offline?.evaluate((element) => element.textContent)) ?? '')).toMatch(/^This browser is offline\. .* What you see dates from \d{1,2}:\d{2} [AP]M\.$/u);
+    expect(clean((await offline?.evaluate((element) => element.textContent)) ?? '')).toMatch(/^This browser is offline\. .* What you see dates from \d{1,2}:\d{2}\.$/u);
     expect(await screenProblems(page)).toEqual([]);
     const before = methods.length;
     await openEvent(page, 'Dentist');

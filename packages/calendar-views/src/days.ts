@@ -114,6 +114,10 @@ export class CalendarDays extends CalendarGrid {
         min-inline-size: 0;
         border-inline-start: 1px solid var(--calendar-edge);
       }
+      /* On the line of the first entries, which start 2 px lower. */
+      .long [role='rowheader'] {
+        line-height: calc(var(--calendar-lane) + 2px);
+      }
       .long [role='gridcell'] {
         block-size: calc(var(--lanes) * var(--calendar-lane) + 0.25rem);
       }

@@ -172,7 +172,7 @@ describe.each(targets)('$label', (target) => {
     await giveFile(page, fixture('outlook-invitation.ics'));
     expect(await importText(page, 'is new')).toContain('Import from outlook-invitation.ics The file holds 1 event.');
     // Read by "Romance Standard Time", shown in the time zone of the calendar.
-    expect(await rows(page)).toEqual([['Weekly review', expect.stringMatching(/^Wed, January 6, 2027.* 2:30.*3:30.PM, repeats$/u), 'New']]);
+    expect(await rows(page)).toEqual([['Weekly review', expect.stringMatching(/^Wed, 6 January 2027.* 14:30.*15:30, repeats$/u), 'New']]);
     expect(await offered(page)).toEqual(['Home', 'Home', 'Work']);
     expect(await workers(page)).toEqual(['nymphmist-import']);
     expect(writes(started)).toEqual([]);
@@ -183,7 +183,7 @@ describe.each(targets)('$label', (target) => {
     await importClosed(page);
     // Wednesdays, but the second on a Thursday.
     await entryCount(page, 'Weekly review', 4);
-    await entryCount(page, 'January 14', 1);
+    await entryCount(page, '14 January', 1);
     expect(writes(started)).toEqual(['PUT']);
     expect((await stored(HOME))[0]).not.toContain('METHOD');
     await finish(started);

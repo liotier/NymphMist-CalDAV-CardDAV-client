@@ -19,7 +19,7 @@ import {
   type SkippedItem,
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from 'lit';
-import { browserTimeZone, displayLocale, hourCycleOf, issueTexts } from './calendar-format.js';
+import { browserRegion, browserTimeZone, displayLocale, hourCycleOf, issueTexts } from './calendar-format.js';
 import { collectionName, sortCollections } from './collection-format.js';
 import { controlStyles } from './control-styles.js';
 import { diagnose } from './diagnosis.js';
@@ -593,7 +593,7 @@ export class NmImportDialog extends LitElement {
   #timeFormat(t: Messages): (item: ImportItem) => string {
     const state = this.#state.state;
     const preferences = state?.status === 'signed-in' ? state.calendarPreferences : undefined;
-    const region = this.locale ?? navigator.language;
+    const region = this.locale ?? browserRegion();
     const formats = new Formats(displayLocale(t.locale, region), preferences?.hourCycle ?? hourCycleOf(region));
     const zone = preferences?.timeZone ?? this.timeZone ?? browserTimeZone();
     return ({ time }) => {

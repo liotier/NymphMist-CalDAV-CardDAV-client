@@ -44,7 +44,8 @@ export async function loadMessages(language: Language): Promise<Messages> {
   return new Messages(language, await CATALOGUES[language]());
 }
 
-/** The name of a language in that language, as whoever looks for it knows it. */
+/** The name of a language in that language, as whoever looks for it knows it, with the capital of an entry of a list, which not every language gives it in a sentence. */
 export function ownName(language: Language): string {
-  return new Intl.DisplayNames(language, { type: 'language' }).of(language) ?? language;
+  const name = new Intl.DisplayNames(language, { type: 'language' }).of(language) ?? language;
+  return name.charAt(0).toLocaleUpperCase(language) + name.slice(1);
 }

@@ -137,8 +137,8 @@ describe.each(targets)('$label', (target) => {
     await set('.hours-from', '9');
     await vi.waitFor(async () => {
       const [first = '', second = '', zone = '', ...rest] = await text();
-      expect(first).toMatch(/^Wednesday.*: 9:00.*10:30.*, 11:30.*6:00/u);
-      expect(second).toMatch(/^Thursday.*: 9:00.*6:00/u);
+      expect(first).toMatch(/^Wednesday.*: 09:00.*10:30.*, 11:30.*18:00/u);
+      expect(second).toMatch(/^Thursday.*: 09:00.*18:00/u);
       expect(zone).toBe('(time zone: Europe/Paris)');
       expect(rest).toEqual([]);
     });

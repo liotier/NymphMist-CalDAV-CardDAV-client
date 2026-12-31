@@ -6,7 +6,7 @@ import { hrefKey, isShown, type Session, type SignedIn } from '@nymphmist/core';
 import { css, html, LitElement, nothing } from 'lit';
 import { live } from 'lit/directives/live.js';
 import { type AvailabilityQuery, availabilityText, freeDays, takesOwnTime } from './availability.js';
-import { displayFormats, displayZone, durationText } from './calendar-format.js';
+import { browserRegion, displayFormats, displayZone, durationText } from './calendar-format.js';
 import { collectionName, sortCollections } from './collection-format.js';
 import { readDay } from './event-editing.js';
 import { formStyles } from './form-styles.js';
@@ -139,7 +139,7 @@ export class NmAvailability extends LitElement {
     const events = this.session?.events;
     if (events === undefined) return '';
     const timeZone = displayZone(calendarPreferences, this.timeZone);
-    const weekend = calendarPreferences.weekend ?? weekOf(this.locale ?? navigator.language).weekend;
+    const weekend = calendarPreferences.weekend ?? weekOf(this.locale ?? browserRegion()).weekend;
     const days = freeDays(query, (span) => events.taking(span, timeZone).filter(({ collection }) => calendars.has(collection)), weekend, Temporal.Now.plainDateTimeISO(timeZone));
     return availabilityText(days, t, formats, timeZone);
   }

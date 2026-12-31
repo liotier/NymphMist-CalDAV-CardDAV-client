@@ -12,7 +12,7 @@
 import { OPTIONAL, readableAddress, readPerson, REQUIRED, sameAddress, UNANSWERED, writePerson, type CalendarUser, type ContactDirectory, type Correspondent, type DraftPerson, type Session } from '@nymphmist/core';
 import { html, nothing, type ReactiveControllerHost } from 'lit';
 import { live } from 'lit/directives/live.js';
-import { answerText, displayLocale } from './calendar-format.js';
+import { answerText, browserRegion, displayLocale } from './calendar-format.js';
 import { roleText } from './event-words.js';
 import type { MessageKey } from './i18n/en.js';
 import type { Messages } from './i18n/messages.js';
@@ -116,7 +116,7 @@ export class PeopleField {
   #typedUser(people: readonly DraftPerson[]): CalendarUser | undefined {
     const typed = readPerson(this.#typed);
     if (typed === undefined || typed.name !== '') return typed;
-    const known = this.#find(readableAddress(typed.address), people, navigator.language).found.flatMap((one) => one.people);
+    const known = this.#find(readableAddress(typed.address), people, browserRegion()).found.flatMap((one) => one.people);
     return known.find(({ address }) => sameAddress(address, typed.address)) ?? typed;
   }
 
@@ -254,7 +254,7 @@ export class PeopleField {
 
   #search(t: Messages, people: readonly DraftPerson[]) {
     const asked = this.#typed.trim();
-    const { found, total } = this.#find(asked, people, displayLocale(t.locale, navigator.language));
+    const { found, total } = this.#find(asked, people, displayLocale(t.locale, browserRegion()));
     const said =
       asked === '' || this.#problem !== undefined || (total === 0 && readPerson(asked) !== undefined)
         ? nothing

@@ -49,6 +49,7 @@ export interface ContactOpenDetail extends ContactSelectDetail {
  *
  * @fires nm-contact-select - a contact was chosen; detail `{ id }`
  * @fires nm-contact-open - the chosen contact was opened, by Enter or a click; detail `{ id, keyboard }`
+ * @slot actions - what can be done with the list, beside the number of its contacts
  * @cssprop --nm-contact-row-height - the height of a row, 3.25rem by default
  * @csspart list - the scrolling listbox
  * @csspart swatch - the colour of the address book of a contact
@@ -78,10 +79,18 @@ export class NmContactList extends LitElement {
       background: Canvas;
       --_row-height: var(--nm-contact-row-height, 3.25rem);
     }
-    .count {
-      margin: 0;
-      padding: 0.375rem 0.75rem;
+    .head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      column-gap: 0.5rem;
+      padding-inline: 0.75rem 0.25rem;
       border-block-end: 1px solid var(--_edge);
+    }
+    .count {
+      flex: 1 0 auto;
+      margin: 0;
+      padding-block: 0.375rem;
       font-size: var(--_small);
       color: var(--_muted);
     }
@@ -260,7 +269,8 @@ export class NmContactList extends LitElement {
     if (state?.status !== 'signed-in') return nothing;
     const listing = this.#listing();
     const ready = listing !== undefined && (state.contactsLoaded || listing.total > 0);
-    return html`${telling(ready ? this.#count(t, listing) : t.format('contact-list.loading'), { name: 'count' })} ${ready ? this.#renderList(t, state, listing) : nothing}`;
+    return html`<div class="head">${telling(ready ? this.#count(t, listing) : t.format('contact-list.loading'), { name: 'count' })}<slot name="actions"></slot></div>
+      ${ready ? this.#renderList(t, state, listing) : nothing}`;
   }
 
   #count(t: Messages, { count, total }: ContactListing): string {

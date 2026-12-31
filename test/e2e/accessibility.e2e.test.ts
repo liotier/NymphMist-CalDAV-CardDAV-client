@@ -357,17 +357,17 @@ describe.each(targets)('$label', (target) => {
 
     await press(page, 'Enter');
     await shown(page, `${CALENDAR}dialog[open]`);
-    expect(await page.$eval(`${CALENDAR}dialog[open]`, (dialog) => dialog.ariaLabel)).toMatch(/Dentist.*December 18, 2026/u);
+    expect(await page.$eval(`${CALENDAR}dialog[open]`, (dialog) => dialog.ariaLabel)).toMatch(/Dentist.*18 December 2026/u);
     await focusOn(page, 'Close');
     await press(page, 'Escape');
     await focusOn(page, /Dentist/u);
     await pageIsBack();
 
     await chord(page, 'Alt', 'ArrowRight');
-    await heard(page, 'December 19');
+    await heard(page, '19 December');
     await press(page, 'Enter');
     await heard(page, 'Dentist now takes place');
-    await focusOn(page, /Dentist.*December 19/u);
+    await focusOn(page, /Dentist.*19 December/u);
 
     await press(page, 'Enter');
     await click(page, `${CALENDAR}.event-actions .delete`);
@@ -379,10 +379,10 @@ describe.each(targets)('$label', (target) => {
     // A day opened from the month is the one that has the focus in its own view.
     await focusEntry(page, 'Project review');
     await press(page, 'ArrowUp');
-    await focusOn(page, /December 11/u);
+    await focusOn(page, /11 December/u);
     await press(page, 'Enter');
     await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot?.querySelector('calendar-days') != null);
-    await focusOn(page, /December 11/u);
+    await focusOn(page, /11 December/u);
 
     await page.type(`${CALENDAR}input[type="search"]`, 'review');
     await heard(page, '1 event found');

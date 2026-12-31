@@ -140,7 +140,7 @@ export class CalendarWeeks extends CalendarGrid {
           padding-inline: 0.125rem;
         }
       }
-      /* On paper, every entry has its line, and the weeks share what is left of the page. */
+      /* On paper, every entry is there with its whole title, on as many lines as it takes, and the weeks share what is left of the page. */
       @media print {
         :host {
           display: grid;
@@ -155,9 +155,34 @@ export class CalendarWeeks extends CalendarGrid {
           overflow: visible;
         }
         .weeks > [role='row'] {
-          flex: 1 0 0;
-          min-block-size: calc(2rem + var(--lanes) * var(--calendar-lane));
+          flex: 1 0 auto;
+          grid-template-rows: var(--rows);
           break-inside: avoid;
+        }
+        /* The days of a week share its lines: what lasts several days goes straight through them. */
+        .weeks [role='gridcell'] {
+          grid-row: 1 / -1;
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          grid-template-rows: subgrid;
+        }
+        .entry.line,
+        .entry {
+          position: relative;
+          inset: auto;
+          grid-area: calc(var(--lane) + 2) / 1;
+          align-self: start;
+          display: block;
+          block-size: auto;
+          margin-block-end: 2px;
+          margin-inline-start: calc(var(--column, 0%) + 1px);
+          font-size: 0.6875rem;
+          line-height: 1.3;
+          white-space: normal;
+        }
+        .entry.line > .title {
+          overflow: visible;
+          overflow-wrap: anywhere;
         }
         [aria-selected='true'] {
           box-shadow: none;
@@ -259,7 +284,9 @@ export class CalendarWeeks extends CalendarGrid {
     const owner = (segment: Segment) => (chosen >= segment.from && chosen <= segment.to ? chosen : segment.from);
     const cells = Array.from({ length: 7 }, (): Segment[] => []);
     for (const segment of [...fitted.shown].sort((a, b) => a.lane - b.lane)) cells[owner(segment)]?.push(segment);
-    return html`<div role="row" ${properties({ '--lanes': String(lanes) })}>
+    // The heights of the lines on paper: the numbers of the days, each lane of entries, and what is left.
+    const rows = `1.75rem ${'auto '.repeat(lanes)}1fr`;
+    return html`<div role="row" ${properties({ '--rows': rows })}>
       ${cells.map((cell, column) => {
         const count = segments.filter((segment) => column >= segment.from && column <= segment.to).length;
         const at = going?.from === column ? { ...going, lane } : undefined;

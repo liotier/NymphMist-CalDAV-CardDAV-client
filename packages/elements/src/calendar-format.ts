@@ -118,7 +118,7 @@ export function defaultZone(host: string | undefined): string {
 }
 
 /** How dates and times are written: in the language of the interface, with the habits of the region and the user's clock. */
-export function displayFormats({ hourCycle }: Pick<CalendarPreferences, 'hourCycle'>, t: Messages, region = navigator.language): Formats {
+export function displayFormats({ hourCycle }: Pick<CalendarPreferences, 'hourCycle'>, t: Messages, region = browserRegion()): Formats {
   return new Formats(displayLocale(t.locale, region), hourCycle ?? hourCycleOf(region));
 }
 
@@ -200,6 +200,42 @@ export function hourCycleOf(preferred: string): HourCycle {
 /** The zone of the browser, hence usually of the computer. */
 export function browserTimeZone(): string {
   return new Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/** The time zones of a country, by the names that the browser gives them; none for what is no country. */
+function zonesOf(region: string): readonly string[] {
+  return new Intl.Locale('und', { region }).getTimeZones() ?? [];
+}
+
+function isSameZone(one: string, other: string): boolean {
+  const start = new Temporal.Instant(0n);
+  return start.toZonedDateTimeISO(one).equals(start.toZonedDateTimeISO(other));
+}
+
+/**
+ * The tag whose region sets how dates are written, when neither the user nor
+ * the host chose one (5.1): that of the browser, unless it says no more than
+ * English or American English, which is how browsers come, while the clock of
+ * the computer is set to another country. Then this country's: "en-FR".
+ */
+export function regionalTag(language: string, zone: string, zones = zonesOf): string {
+  const locale = localeOf(language);
+  if (locale?.language !== 'en' || (locale.region ?? 'US') !== 'US' || !isTimeZone(zone) || zones('US').includes(zone)) return language;
+  const letters = Array.from({ length: 26 }, (_, at) => String.fromCharCode(65 + at));
+  const regions = letters.flatMap((first) => letters.map((second) => first + second));
+  // By its name first, which is quick; then under another name of the same zone, "Asia/Calcutta" for "Asia/Kolkata".
+  const region = regions.find((code) => zones(code).includes(zone)) ?? regions.find((code) => zones(code).some((other) => isSameZone(other, zone)));
+  // A former code gives the present one: "DD" is before "DE".
+  return region === undefined ? language : new Intl.Locale('en', { region }).toString();
+}
+
+let browserHabits: { readonly language: string; readonly zone: string; readonly tag: string } | undefined;
+
+/** `regionalTag` for this browser. */
+export function browserRegion(): string {
+  const [language, zone] = [navigator.language, browserTimeZone()];
+  if (browserHabits?.language !== language || browserHabits.zone !== zone) browserHabits = { language, zone, tag: regionalTag(language, zone) };
+  return browserHabits.tag;
 }
 
 function localeOf(tag: string): Intl.Locale | undefined {

@@ -130,12 +130,20 @@ export const noticeStyles = css`
   .notice p {
     margin-block: 0 0.5rem;
   }
-  .notice[data-alert] {
-    border: 1px solid var(--_error);
-    border-inline-start-width: 0.25rem;
+  /* Under what it speaks of, which nothing covers; at the foot of the window where that is taller. */
+  .notice[data-said] {
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 5;
+    margin-block-start: 0.5rem;
+    border: 1px solid var(--_edge);
     border-radius: var(--_radius);
     padding: 0.5rem 0.75rem 0;
-    margin-block-end: 0.5rem;
+    background: Canvas;
+  }
+  .notice[data-alert] {
+    border-color: var(--_error);
+    border-inline-start-width: 0.25rem;
   }
   .notice .alert {
     border: 0;
@@ -164,7 +172,7 @@ export function noticePanel(t: Messages, { notice, working }: Pick<Operating, 'n
       ? undefined
       : html`<p>${t.format(notice.message, notice.args ?? {})}</p>
           ${error === undefined || !advice ? nothing : html`<p>${t.format(diagnose(error).advice)}</p>`}`;
-  return html`<div class="notice" ?data-alert=${alert}>
+  return html`<div class="notice" ?data-said=${text !== undefined || working === 'shown'} ?data-alert=${alert}>
     <div class="outcome">
       <div>
         ${alerting(alert ? text : undefined)}

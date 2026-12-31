@@ -184,7 +184,7 @@ describe.each(targets)('$label', (target) => {
     await type(page, 'Marie Curie <marie@example.org>', 'Enter');
     await vi.waitFor(async () => { expect((await listedPeople(page)).slice(1)).toEqual(['Otto Hahn otto@example.org needed no answer yet', 'Marie Curie marie@example.org needed no answer yet']); });
     await vi.waitFor(async () => {
-      expect(clean(await editorText(page, '.scheduling'))).toBe('The server tells nobody: Lise Meitner, Otto Hahn, and Marie Curie will not know of this change unless you tell them.');
+      expect(clean(await editorText(page, '.scheduling'))).toBe('The server tells nobody: Lise Meitner, Otto Hahn and Marie Curie will not know of this change unless you tell them.');
     });
     expect(await screenProblems(page)).toEqual([]);
 
@@ -214,7 +214,7 @@ describe.each(targets)('$label', (target) => {
     expect(await screenProblems(page)).toEqual([]);
     expect(mail.pathname).toBe('lise@work.example,otto@example.org,emmy@example.org');
     expect(mail.searchParams.get('subject')).toBe(summary);
-    expect(mail.searchParams.get('body')).toMatch(/^Splitting the atom .*\r\n.*January 6, 2027.*\(Europe\/Paris\)$/u);
+    expect(mail.searchParams.get('body')).toMatch(/^Splitting the atom .*\r\n.*6 January 2027.*\(Europe\/Paris\)$/u);
     await page.click(`${EVENT}.unsent button`);
     const file = `${summary.replaceAll(/[^\p{L}\p{N}. ()-]/gu, '-')}.ics`;
     await vi.waitFor(async () => { expect(clean((await page.$eval(`${EVENT}.said`, ({ textContent }) => textContent)))).toMatch(/^Exported to Splitting the atom .*\.ics\.$/u); });

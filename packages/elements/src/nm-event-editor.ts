@@ -36,7 +36,7 @@ import { css, html, LitElement, nothing, type PropertyValues, type TemplateResul
 import { live } from 'lit/directives/live.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { clashesWith, clashText } from './availability.js';
-import { alarmText, answerText, browserTimeZone, displayLocale, hourCycleOf, repeatTexts, schedulingText, weekdayName } from './calendar-format.js';
+import { alarmText, answerText, browserRegion, browserTimeZone, displayLocale, hourCycleOf, repeatTexts, schedulingText, weekdayName } from './calendar-format.js';
 import { collectionName } from './collection-format.js';
 import { cssProperty } from './directives/css-property.js';
 import {
@@ -575,7 +575,7 @@ export class NmEventEditor extends LitElement implements Operating {
       return html`${noticePanel(t, this)}
         <div class="actions"><button type="button" @click=${this.#close}>${t.format('editor.cancel')}</button></div>`;
     }
-    const formats = new Formats(this.locale ?? displayLocale(t.locale, navigator.language), this.hourCycle ?? hourCycleOf(navigator.language));
+    const formats = new Formats(this.locale ?? displayLocale(t.locale, browserRegion()), this.hourCycle ?? hourCycleOf(browserRegion()));
     const busy = this.working !== 'no';
     return html`<form novalidate @submit=${this.#submitted} aria-labelledby="editor-heading">
         <h2 id="editor-heading">${this.#heading(t, task)}</h2>

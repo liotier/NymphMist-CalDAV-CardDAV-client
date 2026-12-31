@@ -86,7 +86,7 @@ describe.each(targets)('Undo (R-UX-8), in $label', (target) => {
 
   const toFriday = async (page: Page): Promise<void> => {
     await drag(page, await entrySpot(page, ['Project review']), await daySpot(page, '2027-02-12'));
-    await noticeText(page, 'Project review now takes place Fri, February 12');
+    await noticeText(page, 'Project review now takes place Fri, 12 February');
   };
 
   it('puts back an event that was dragged, by the button, then by the keys', async () => {
@@ -102,7 +102,7 @@ describe.each(targets)('Undo (R-UX-8), in $label', (target) => {
     // One more revision, not an older one (R-DATA-9).
     expect((await get(REVIEW)).text).toMatch(/^SEQUENCE:2\r?$/mu);
     await entryCount(page, 'Project review', 1);
-    await expect.poll(() => focused(page)).toMatch(/^button .*Project review.*February 10/u);
+    await expect.poll(() => focused(page)).toMatch(/^button .*Project review.*10 February/u);
 
     await toFriday(page);
     // In a field, the keys take back what was typed there.
@@ -124,18 +124,29 @@ describe.each(targets)('Undo (R-UX-8), in $label', (target) => {
   it('gives back what was deleted, and takes back what was edited or created', async () => {
     const [event, series] = [await lines(REVIEW), await lines(STAND_UP)];
     const { page, errors } = await start();
-    await openEvent(page, 'Stand-up', 'February 10');
+    await openEvent(page, 'Stand-up', '10 February');
     await press(page, 'Delete', 'calendar');
     // "Only this occurrence" is chosen already.
     await dialogText(page, 'calendar', 'Delete Stand-up from Work');
     await press(page, 'Delete', 'calendar');
     await notice(page, 'One occurrence of Stand-up was deleted.');
     await entryCount(page, 'Stand-up', 4);
+    // The message is under the days; on a telephone, at the foot of the window.
+    const place = () =>
+      page.evaluate(() => {
+        const root = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot;
+        const [view, message] = ['.view', '.notice'].map((name) => root?.querySelector(name)?.getBoundingClientRect());
+        return { under: (message?.top ?? 0) >= (view?.bottom ?? Infinity), inSight: (message?.bottom ?? Infinity) <= innerHeight && (message?.top ?? -1) >= 0 };
+      });
+    expect(await place()).toEqual({ under: true, inSight: true });
+    await page.setViewport({ width: 360, height: 480 });
+    expect(await place()).toMatchObject({ inSight: true });
+    await page.setViewport({ width: 1280, height: 800 });
     await page.click(UNDO);
     await notice(page, 'The change was undone.');
     await entryCount(page, 'Stand-up', 5);
     expect(await lines(STAND_UP)).toEqual(series);
-    await expect.poll(() => focused(page)).toMatch(/^button .*Stand-up.*February 10/u);
+    await expect.poll(() => focused(page)).toMatch(/^button .*Stand-up.*10 February/u);
 
     // Moved out of sight by the form, it comes back into sight.
     await openEvent(page, 'Project review');
@@ -148,7 +159,7 @@ describe.each(targets)('Undo (R-UX-8), in $label', (target) => {
     await page.click(UNDO);
     await notice(page, 'The change was undone.');
     await entryCount(page, 'Stand-up', 5);
-    await expect.poll(() => focused(page)).toMatch(/^button .*Project review.*February 10/u);
+    await expect.poll(() => focused(page)).toMatch(/^button .*Project review.*10 February/u);
     expect(await lines(REVIEW)).toEqual(event);
     expect(errors).toEqual([]);
   });

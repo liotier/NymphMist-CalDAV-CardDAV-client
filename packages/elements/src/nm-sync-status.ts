@@ -202,7 +202,7 @@ export class NmSyncStatus extends LitElement {
           </div>`;
     return html`
       <div class="bar">
-        <button type="button" part="refresh" class=${running && this.slow ? 'quiet slow' : 'quiet'} title=${t.format('sync.refresh')} aria-disabled=${running ? 'true' : 'false'} @click=${this.#refresh}>
+        <button type="button" part="refresh" class=${running && this.slow ? 'quiet slow' : 'quiet'} title=${t.format('sync.refresh.hint')} aria-disabled=${running ? 'true' : 'false'} @click=${this.#refresh}>
           ${icon('refresh')}<span class="label">${t.format('sync.refresh')}</span>
         </button>
         ${telling(running && this.slow ? t.format('sync.progress') : nothing)}

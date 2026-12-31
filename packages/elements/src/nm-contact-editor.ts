@@ -46,7 +46,7 @@ import {
   type DateReading,
   type Section,
 } from './contact-editing.js';
-import { displayLocale } from './calendar-format.js';
+import { browserRegion, displayLocale } from './calendar-format.js';
 import { labelText, propertyCaption, propertyHeading } from './contact-format.js';
 import { diagnose, technicalDetail } from './diagnosis.js';
 import { formStyles } from './form-styles.js';
@@ -871,7 +871,7 @@ export class NmContactEditor extends LitElement {
   }
 
   #locale(t: Messages): string {
-    return displayLocale(t.locale, this.locale ?? navigator.language);
+    return displayLocale(t.locale, this.locale ?? browserRegion());
   }
 
   /** A date in three fields: they hold one without a year, and need no calendar for a day long gone (R-DATA-17). */

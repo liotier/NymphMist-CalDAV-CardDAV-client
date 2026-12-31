@@ -23,6 +23,13 @@ if (found === undefined) throw new Error('No account nora.');
 const nora = found;
 /** More in one day than any screen shows of a month. */
 const MEETINGS = Array.from({ length: 12 }, (_, index) => `Meeting ${String(index + 1).padStart(2, '0')}`);
+/** In another month, titles that no day of a month is wide enough for. */
+const LONG = [
+  [';VALUE=DATE:20270405', ';VALUE=DATE:20270408', 'Conference on the history of nuclear physics, with a visit of the former laboratory and a dinner'],
+  [':20270406T070000Z', ':20270406T080000Z', 'Preparation of the general assembly with the treasurer'],
+  [':20270406T120000Z', ':20270406T130000Z', 'Donaudampfschifffahrtsgesellschaftskapitänsversammlung'],
+  [':20270407T120000Z', ':20270407T130000Z', 'Tea'],
+] as const;
 const CALENDAR = 'nm-shell >>> nm-calendar >>>';
 const MORE = `${CALENDAR} .view >>> .more`;
 
@@ -39,6 +46,10 @@ beforeAll(async () => {
   for (const [index, name] of MEETINGS.entries()) {
     const event = [`UID:${String(index)}`, 'DTSTAMP:20270101T000000Z', `DTSTART:20270210T${String(index + 7).padStart(2, '0')}0000Z`, 'DURATION:PT45M', `SUMMARY:${name}`, 'LOCATION:Berlin'];
     await put(`${nora.calendarHome}work/${String(index)}.ics`, 'text/calendar', 'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//A client//EN', 'BEGIN:VEVENT', ...event, 'END:VEVENT', 'END:VCALENDAR');
+  }
+  for (const [index, [start, end, name]] of LONG.entries()) {
+    const event = [`UID:long${String(index)}`, 'DTSTAMP:20270101T000000Z', `DTSTART${start}`, `DTEND${end}`, `SUMMARY:${name}`];
+    await put(`${nora.calendarHome}work/long${String(index)}.ics`, 'text/calendar', 'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//A client//EN', 'BEGIN:VEVENT', ...event, 'END:VEVENT', 'END:VCALENDAR');
   }
   await put(`${nora.addressbookHome}people/lise.vcf`, 'text/vcard', 'BEGIN:VCARD', 'VERSION:3.0', 'UID:lise', 'FN:Lise Meitner', 'N:Meitner;Lise;;;', 'EMAIL:lise@example.org', 'END:VCARD');
 });
@@ -121,6 +132,54 @@ describe.each(targets)('Printing (R-UX-31), in $label', (target) => {
     await page.waitForSelector(MORE);
     expect(await violations(page)).toEqual([]);
     expect(errors).toEqual([]);
+  });
+
+  it('gives each title of a month whole, on as many lines as it takes', async () => {
+    const { page } = await open();
+    await goTo(page, '2027-04-07');
+    await entryCount(page, 'Conference', 1);
+    // A sheet of A4 on its side, within its margins, drawn on the screen by the rules of paper.
+    await page.setViewport({ width: 1047, height: 718 });
+    await page.evaluate(() => {
+      const visit = (root: Document | ShadowRoot): void => {
+        for (const sheet of [...root.styleSheets, ...root.adoptedStyleSheets]) {
+          for (const rule of sheet.cssRules) if (rule instanceof CSSMediaRule && rule.media.mediaText === 'print') rule.media.mediaText = 'all';
+        }
+        for (const { shadowRoot } of root.querySelectorAll('*')) if (shadowRoot !== null) visit(shadowRoot);
+      };
+      visit(document);
+      window.dispatchEvent(new Event('beforeprint'));
+    });
+    const drawn = await page.evaluate(() => {
+      const view = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot?.querySelector('.view')?.shadowRoot;
+      return [...(view?.querySelectorAll('.entry') ?? [])].map((entry) => {
+        const box = entry.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(entry.querySelector('.title') ?? entry);
+        const lines = [...range.getClientRects()];
+        const week = entry.closest('[role="row"]')?.getBoundingClientRect();
+        return {
+          title: entry.querySelector('.title')?.textContent ?? '',
+          lines: new Set(lines.map(({ top }) => Math.round(top))).size,
+          whole: lines.every(({ left, right, top, bottom }) => left >= box.left && right <= box.right && top >= box.top - 1 && bottom <= box.bottom + 1),
+          inWeek: week !== undefined && box.bottom <= week.bottom,
+          days: Math.round((box.width / (week?.width ?? 1)) * 7),
+          box: [box.left, box.top, box.right, box.bottom] as const,
+        };
+      });
+    });
+    const parted = drawn.every(({ box: a }, index) => drawn.slice(index + 1).every(({ box: b }) => a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1]));
+    expect(drawn.map(({ title, days, whole, inWeek }) => ({ title, days, whole, inWeek }))).toEqual(
+      expect.arrayContaining([
+        { title: LONG[0][2], days: 3, whole: true, inWeek: true },
+        ...LONG.slice(1).map(([, , title]) => ({ title, days: 1, whole: true, inWeek: true })),
+      ]),
+    );
+    expect(drawn.filter(({ lines }) => lines > 1).length).toBeGreaterThanOrEqual(2);
+    expect(parted).toBe(true);
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('afterprint'));
+    });
   });
 
   it('gives a week with its 24 hours on one sheet, and an agenda', async () => {

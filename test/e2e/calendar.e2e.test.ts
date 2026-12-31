@@ -212,7 +212,7 @@ describe.each(targets)('$label', (target) => {
 
     await press(page, '.view-agenda');
     await goTo(page, '2026-12-16');
-    await expect.poll(async () => title(page)).toContain('Dec 16, 2026');
+    await expect.poll(async () => title(page)).toContain('16 Dec 2026');
     const listed = await entries(page);
     // 09:30 in Paris on Wednesdays; the occurrence of the 18th was moved, that of the 25th deleted.
     expect(listed.filter((name) => name.includes('Stand-up (moved)'))).toHaveLength(1);
@@ -236,15 +236,15 @@ describe.each(targets)('$label', (target) => {
     expect(await title(page)).toBe('January 2027');
     await press(page, '.earlier');
     await press(page, '.view-week');
-    await expect.poll(async () => title(page)).toBe('December 13 – 19, 2026');
+    await expect.poll(async () => title(page)).toBe('14–20 December 2026');
     await press(page, 'calendar-picker >>> [data-day="2026-12-22"]');
-    await expect.poll(async () => title(page)).toBe('December 20 – 26, 2026');
+    await expect.poll(async () => title(page)).toBe('21–27 December 2026');
     await page.evaluate(() => {
       const view = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot?.querySelector('calendar-days')?.shadowRoot;
       view?.querySelector<HTMLElement>('[data-day="2026-12-22"]')?.focus();
     });
     await page.keyboard.press('PageDown');
-    await expect.poll(async () => title(page)).toBe('Dec 27, 2026 – Jan 2, 2027');
+    await expect.poll(async () => title(page)).toBe('28 Dec 2026 – 3 Jan 2027');
 
     // Four weeks, one page earlier and back: the same four weeks.
     await press(page, '.view-weeks');
@@ -281,11 +281,13 @@ describe.each(targets)('$label', (target) => {
       expect(await select?.select(value)).toEqual([value]);
     };
     const review = async () => (await entries(page)).find((name) => name.includes('Project review'));
-    expect(await review()).toContain('10:00 – 11:00 AM');
+    // American English is how browsers come: this one is set to the time of Paris, hence its clock and its weeks (5.1).
+    expect(await page.evaluate(() => navigator.language)).toBe('en-US');
+    expect(await review()).toContain('10:00–11:00');
     expect(await page.$(`${CALENDAR}p.zone`)).toBeNull();
     await choose('clock', 'h23');
     await choose('zone', 'Asia/Tokyo');
-    await expect.poll(review).toContain('18:00 – 19:00');
+    await expect.poll(review).toContain('18:00–19:00');
     expect(clean(await page.$eval(`${CALENDAR}p.zone`, (line) => line.textContent))).toBe('Times in Asia/Tokyo');
 
     const headers = async () =>
@@ -294,17 +296,17 @@ describe.each(targets)('$label', (target) => {
         return [...(view?.querySelectorAll('[role="columnheader"]') ?? [])].map((header) => header.textContent.trim());
       });
     const first = (await headers())[0];
-    expect(first).toContain('Sun');
-    await choose('first-day', '1');
-    await expect.poll(async () => (await headers())[0]).toContain('Mon');
+    expect(first).toContain('Mon');
+    await choose('first-day', '7');
+    await expect.poll(async () => (await headers())[0]).toContain('Sun');
 
     await page.reload();
     await page.waitForSelector(`${CALENDAR}h2`);
     await goTo(page, '2026-12-16');
-    await expect.poll(review).toContain('18:00 – 19:00');
+    await expect.poll(review).toContain('18:00–19:00');
     await press(page, '.show-options');
     await choose('zone', '');
-    await expect.poll(review).toContain('10:00 – 11:00');
+    await expect.poll(review).toContain('10:00–11:00');
   });
 
   it('takes the region and the time zone from the configuration, until the user chooses (7.6, R-UX-21, R-DATA-32)', async () => {
@@ -325,7 +327,7 @@ describe.each(targets)('$label', (target) => {
     const { page, errors } = await calendar();
     await openEvent(page, "Point d'équipe");
     expect(await event(page)).toMatchObject({
-      When: ['Wed, December 16, 2026, 10:00 – 11:00 AM'],
+      When: ['Wed, 16 December 2026, 10:00–11:00'],
       Organiser: ['Jeanne Martin (jeanne.martin@example.org)'],
       Attendees: ['Jeanne Martin: accepted (jeanne.martin@example.org)', 'Dupont, Paul: no answer yet (paul.dupont@example.org)'],
       Calendar: ['Work'],
@@ -341,7 +343,7 @@ describe.each(targets)('$label', (target) => {
     expect(clean(focused)).toContain("Point d'équipe");
 
     await openEvent(page, 'Stand-up');
-    expect(await event(page)).toMatchObject({ Repeats: ['Every week, on Monday, Wednesday, Friday', 'Until Friday, February 26, 2027'], Calendar: ['Personal'] });
+    expect(await event(page)).toMatchObject({ Repeats: ['Every week, on Monday, Wednesday, Friday', 'Until Friday, 26 February 2027'], Calendar: ['Personal'] });
     await page.keyboard.press('Escape');
 
     await openEvent(page, 'Assemblée générale');
@@ -396,7 +398,7 @@ describe.each(targets)('$label', (target) => {
 
     // An occurrence changed on its own is found by its own title.
     await search('stand-up moved');
-    await expect.poll(async () => (await entries(page)).map((name) => name.includes('December 18, 2026') && name.includes('Stand-up (moved)'))).toEqual([true]);
+    await expect.poll(async () => (await entries(page)).map((name) => name.includes('18 December 2026') && name.includes('Stand-up (moved)'))).toEqual([true]);
 
     // Tasks are not events (R-DATA-21); a calendar that is not shown is not searched.
     await search('water the plants');
@@ -546,7 +548,7 @@ describe.each(targets)('$label', (target) => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
     await press(page, '.choose-date');
     await press(page, 'calendar-picker >>> [data-day="2026-12-20"]');
-    await expect.poll(async () => title(page)).toContain('Dec 20, 2026');
+    await expect.poll(async () => title(page)).toContain('20 Dec 2026');
     expect(await page.$(`${CALENDAR}#picker:popover-open`)).toBeNull();
     expect(await screenProblems(page)).toEqual([]);
   });

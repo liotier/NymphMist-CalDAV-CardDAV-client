@@ -39,7 +39,7 @@ import {
   writtenUrl,
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
-import { birthdayEntryOf, browserTimeZone, calendarText, defaultZone, displayFormats, displayZone, entryOf, hourCycleOf, schedulingText, titleOf } from './calendar-format.js';
+import { birthdayEntryOf, browserRegion, browserTimeZone, calendarText, defaultZone, displayFormats, displayZone, entryOf, hourCycleOf, schedulingText, titleOf } from './calendar-format.js';
 import { collectionName, sortCollections } from './collection-format.js';
 import { draftZone, newEventTime } from './event-editing.js';
 import { paneStyles } from './control-styles.js';
@@ -606,7 +606,7 @@ export class NmCalendar extends LitElement implements Operating {
   }
 
   #displayOf(preferences: CalendarPreferences, t: Messages): Display {
-    const region = this.locale ?? navigator.language;
+    const region = this.locale ?? browserRegion();
     const { timeZone, firstDay, weekend, hourCycle } = preferences;
     const key = [t.locale, region, this.timeZone, timeZone, firstDay, weekend, hourCycle].join(' ');
     if (this.#display?.key !== key) {
@@ -758,7 +758,7 @@ export class NmCalendar extends LitElement implements Operating {
               </button>
             </div>` : html`<div class="buttons">
               <button type="button" class="leave-search" @click=${this.#leaveSearch}>${t.format('calendar.search.back')}</button>
-              ${found.events === 0 ? nothing : html`<button type="button" class="quiet export-found" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${() => { void this.#exportFound(found); }}>${icon('export')}${t.format('calendar.search.export')}</button>`}
+              ${found.events === 0 ? nothing : html`<button type="button" class="quiet export-found" title=${t.format('calendar.search.export.hint')} aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${() => { void this.#exportFound(found); }}>${icon('export')}${t.format('calendar.search.export')}</button>`}
             </div>`}
             <h2><span aria-live="polite" aria-atomic="true">${found === undefined ? this.#title(view, day, range, formats) : t.format('calendar.search.found', { count: found.events })}</span></h2>
             ${found === undefined ? html`<div class="segments" role="group" aria-label=${t.format('calendar.view')}>
@@ -778,13 +778,14 @@ export class NmCalendar extends LitElement implements Operating {
             <slot name="toolbar"></slot>
           </div>
           ${timeZone === browserTimeZone() ? nothing : html`<p class="zone">${t.format('calendar.zone', { zone: timeZone })}</p>`}
-          ${noticePanel(t, this, this.#undo)} ${this.#unreadable(state, t)}
+          ${this.#unreadable(state, t)}
           ${telling(loading ? t.format('calendar.loading') : nothing)}
           ${loading
             ? nothing
             : found !== undefined
               ? this.#renderResults(state, found, display, t)
               : this.#renderView(view, day, range, entries, display, { from: preferences.businessFrom, to: preferences.businessTo }, text, writable.length > 0)}
+          ${noticePanel(t, this, this.#undo)}
         </div>
         ${this.editing === undefined
           ? nothing
@@ -973,13 +974,13 @@ export class NmCalendar extends LitElement implements Operating {
     // Of a time when someone else is busy, there is nothing to copy or to keep (R-DATA-71).
     const known = state.collections.find(({ url }) => hrefKey(url) === occurrence.collection)?.busyOnly !== true;
     const movable = writable && (this.session?.moveTargets(occurrence.collection).length ?? 0) > 0;
-    const button = (kind: Action, label: string, rank = 'quiet') => html`<button type="button" class=${`${rank} ${kind}`} @click=${() => { void this.#ask(kind); }}>${label}</button>`;
+    const button = (kind: Action, label: string, rank = 'quiet', hint?: string) => html`<button type="button" class=${`${rank} ${kind}`} title=${hint ?? nothing} @click=${() => { void this.#ask(kind); }}>${label}</button>`;
     return html`<div class="event-actions" role="group" aria-label=${t.format('event.actions')}>
       ${this.search.trim() === '' ? nothing : html`<button type="button" class="quiet show" @click=${() => { void this.#showInCalendar(occurrence); }}>${t.format('calendar.search.show')}</button>`}
       ${writable ? button('edit', t.format('event.edit'), 'primary') : nothing}
       ${known && this.#writable(state).length > 0 ? button('copy', t.format('event.duplicate')) : nothing}
-      ${movable ? button('move', t.format('event.move')) : nothing}
-      ${known ? html`<button type="button" class="quiet export" @click=${() => { void this.#export(occurrence); }}>${t.format('event.export')}</button>` : nothing}
+      ${movable ? button('move', t.format('event.move'), 'quiet', t.format('event.move.hint')) : nothing}
+      ${known ? html`<button type="button" class="quiet export" title=${t.format('event.export.hint')} @click=${() => { void this.#export(occurrence); }}>${t.format('event.export')}</button>` : nothing}
       ${writable ? button('delete', t.format('event.delete'), 'quiet danger') : nothing}
       ${this.#closing(t)}
     </div>`;

@@ -291,6 +291,29 @@ describe.each(targets)('$label', (target) => {
       await context.close();
     });
 
+    it('keeps what concerns the list in the column of the list, and says what each button does (5.2, R-UX-43)', async () => {
+      const context = await browser.createBrowserContext();
+      const { page } = await openApplication(context, applicationUrl);
+      await page.setViewport({ width: 1280, height: 800 });
+      await submitForm(page, { username: carol.user, password: carol.password });
+      await waitForCount(page, '6 contacts');
+      await open(page, 'Marie Curie');
+      const controls = await page.evaluate(() => {
+        const root = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot;
+        const list = root?.querySelector('nm-contact-list')?.getBoundingClientRect();
+        const outside = [...(root?.querySelectorAll<HTMLElement>('input[type="search"], .new, .toolbar select, .export-list, .duplicates, .show-options') ?? [])].filter((control) => {
+          const { left, right, width } = control.getBoundingClientRect();
+          return list === undefined || width === 0 || left < list.left || right > list.right;
+        });
+        const hints = [...(root?.querySelectorAll<HTMLElement>('.list-actions > button, .contact-actions > button:not(.edit, .delete)') ?? [])].map(({ title }) => title);
+        return { outside: outside.map(({ className }) => className), top: root?.querySelector('.contact')?.getBoundingClientRect().top === root?.querySelector('.search')?.getBoundingClientRect().top, hints };
+      });
+      expect(controls).toMatchObject({ outside: [], top: true });
+      expect(controls.hints).toEqual(expect.arrayContaining(['Groups this contact belongs to', 'Save this contact to a file', 'Save the contacts of this list to a file', 'Look for the contacts that are there twice, to merge them']));
+      expect(controls.hints).not.toContain('');
+      await context.close();
+    });
+
     it('renders a hostile contact inert: no script, no dangerous link, no remote image (R-SEC-1, R-SEC-3, R-SEC-21)', async () => {
       const context = await browser.createBrowserContext();
       const methods: string[] = [];
