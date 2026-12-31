@@ -55,6 +55,9 @@ try {
   const collections = session.state.status === 'signed-in' ? session.state.collections.filter(({ displayName }) => displayName === NAME) : [];
   const [book, calendar] = [collections.find(({ eventCalendar }) => !eventCalendar), collections.find(({ eventCalendar }) => eventCalendar)].map((found) => found && hrefKey(found.url));
   if (book === undefined || calendar === undefined) throw new Error(`finds no address book and calendar named "${NAME}".`);
+  // Only what the account shows is synchronised (7.3), and a choice made in a
+  // browser (R-PROTO-50) does not hold what another program has created since.
+  if (session.state.status === 'signed-in' && session.state.shown !== undefined) await session.setShown([...session.state.shown, book, calendar]);
 
   for (const [file, name, date] of BIRTHDAYS) {
     const start = await session.startEdit(`${book}/${file}`);

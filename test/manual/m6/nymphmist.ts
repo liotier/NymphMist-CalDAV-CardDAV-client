@@ -157,6 +157,11 @@ async function edit(step: string): Promise<void> {
       return;
     }
     case 'N4':
+      // The guide may come back to this step.
+      if (signed.listed(day(0), day(1)).some(({ summary }) => summary === 'Daily stand-up')) {
+        console.log('NymphMist: every "Stand-up" is a "Daily stand-up" already.');
+        return;
+      }
       await change(signed, 'Stand-up', day(0), 'all', () => ({ summary: 'Daily stand-up' }));
       console.log('NymphMist: every "Stand-up" is a "Daily stand-up".');
       return;

@@ -151,8 +151,16 @@ run() {
 		# Asked for anew when it was wrong.
 		if grep -qiE 'refused the password|could not sign in' "$output"; then unset M4_PASSWORD; fi
 		echo
-		say "**It did not end as hoped.** Either the step is not quite done, or the program has not synchronised yet, or this is what the test was to find."
-		ask 'r to run it again, Enter to go on:'
+		if [ -z "${M4_PASSWORD:-}" ]; then
+			say "**The password was refused.** You will be asked for it again."
+			ask 'r to run it again, q to leave:'
+		elif [[ $1 == *' check '* ]]; then
+			say "**It did not end as hoped.** Either the step is not quite done, or the program has not synchronised yet, or this is what the test was to find."
+			ask 'r to run it again, Enter to go on:'
+		else
+			say "**That did not work, and it is not your doing:** this command prepares what follows. Unless the text above says that it does not matter, leave with q and send what it printed; the guide will come back to this step."
+			ask 'q to leave, r to run it again, Enter to go on all the same:'
+		fi
 		[ "$moved" = '' ] || return 0
 		case $reply in r | R) password ;; *) break ;; esac
 	done
