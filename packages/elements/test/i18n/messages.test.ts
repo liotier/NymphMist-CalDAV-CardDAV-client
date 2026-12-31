@@ -3,14 +3,25 @@
 
 import { MessageFormat } from 'messageformat';
 import { describe, expect, it, vi } from 'vitest';
+import { cs } from '../../src/i18n/cs.js';
+import { da } from '../../src/i18n/da.js';
 import { de } from '../../src/i18n/de.js';
 import { en, EN_EXAMPLES, type MessageKey } from '../../src/i18n/en.js';
 import { es } from '../../src/i18n/es.js';
+import { fa } from '../../src/i18n/fa.js';
+import { fi } from '../../src/i18n/fi.js';
 import { fr } from '../../src/i18n/fr.js';
+import { id } from '../../src/i18n/id.js';
 import { it as italian } from '../../src/i18n/it.js';
-import { chooseLanguage, LANGUAGES, loadMessages, ownName } from '../../src/i18n/languages.js';
+import { chooseLanguage, directionOf, LANGUAGES, loadMessages, ownName } from '../../src/i18n/languages.js';
 import { Messages } from '../../src/i18n/messages.js';
+import { nl } from '../../src/i18n/nl.js';
+import { pl } from '../../src/i18n/pl.js';
 import { pt } from '../../src/i18n/pt.js';
+import { sv } from '../../src/i18n/sv.js';
+import { tr } from '../../src/i18n/tr.js';
+import { uk } from '../../src/i18n/uk.js';
+import { zh } from '../../src/i18n/zh.js';
 
 const FSI = String.fromCodePoint(0x2068);
 const PDI = String.fromCodePoint(0x2069);
@@ -20,11 +31,22 @@ type Sources = Readonly<Record<MessageKey, string>>;
 
 const CATALOGUES = [
   { language: 'en', catalogue: en as Sources },
+  { language: 'cs', catalogue: cs },
+  { language: 'da', catalogue: da },
   { language: 'de', catalogue: de },
   { language: 'es', catalogue: es },
+  { language: 'fa', catalogue: fa },
+  { language: 'fi', catalogue: fi },
   { language: 'fr', catalogue: fr },
+  { language: 'id', catalogue: id },
   { language: 'it', catalogue: italian },
+  { language: 'nl', catalogue: nl },
+  { language: 'pl', catalogue: pl },
   { language: 'pt', catalogue: pt },
+  { language: 'sv', catalogue: sv },
+  { language: 'tr', catalogue: tr },
+  { language: 'uk', catalogue: uk },
+  { language: 'zh', catalogue: zh },
 ] as const;
 
 /** The text of a message, each expression ({$name}, {$count :number}) standing as a word. */
@@ -132,8 +154,52 @@ describe('the typography of each language (R-UX-24)', () => {
     ['Spanish', es],
     ['Italian', italian],
     ['Portuguese', pt],
+    ['Czech', cs],
+    ['Danish', da],
+    ['Finnish', fi],
+    ['Indonesian', id],
+    ['Dutch', nl],
+    ['Polish', pl],
+    ['Swedish', sv],
+    ['Turkish', tr],
+    ['Ukrainian', uk],
   ])('%s: no space before a mark, nor inside guillemets', (_language, catalogue) => {
     for (const key of KEYS) expect(textOf(catalogue[key]), key).not.toMatch(/[ \u00A0\u202F][?!:;,.]\B|\u00AB\s|\s\u00BB/u);
+  });
+
+  // Those of the CLDR; the double ones of Dutch, as everyone writes them. What config.json holds is quoted as it is there.
+  it.each([
+    ['Czech', cs, '\u201E', '\u201C'],
+    ['Danish', da, '\u201C', '\u201D'],
+    ['Persian', fa, '\u00AB', '\u00BB'],
+    ['Finnish', fi, '\u201D', '\u201D'],
+    ['Indonesian', id, '\u201C', '\u201D'],
+    ['Dutch', nl, '\u201C', '\u201D'],
+    ['Polish', pl, '\u201E', '\u201D'],
+    ['Swedish', sv, '\u201D', '\u201D'],
+    ['Turkish', tr, '\u201C', '\u201D'],
+    ['Ukrainian', uk, '\u00AB', '\u00BB'],
+    ['Chinese', zh, '\u201C', '\u201D'],
+  ])('%s: one pair of quotation marks, each opened and closed', (_language, catalogue, opening, closing) => {
+    for (const key of KEYS.filter((name) => !name.startsWith('config.'))) {
+      const marks = textOf(catalogue[key]).replaceAll(/[^"\u201C-\u201F\u00AB\u00BB]/gu, '');
+      expect(marks, key).toBe((opening + closing).repeat(marks.length / 2));
+    }
+  });
+
+  it('Persian: its own comma, semicolon and question mark, and no space before a mark', () => {
+    for (const key of KEYS) {
+      const text = textOf(fa[key]).replaceAll(/https?:\/\/\S+/gu, 'x');
+      expect(text, key).not.toMatch(/[,;?]/u);
+      expect(text, key).not.toMatch(/\s[\u060C\u061B\u061F!:.](?=\s|$)|\u00AB\s|\s\u00BB/u);
+    }
+  });
+
+  it('Chinese: full-width marks, without a space around them', () => {
+    for (const key of KEYS) {
+      const text = textOf(zh[key]);
+      expect(text, key).not.toMatch(/\p{Script=Han}[,;:?!]|\s[\uFF0C\u3002\u3001\uFF1B\uFF1A\uFF1F\uFF01]|[\uFF0C\u3002\u3001\uFF1B\uFF1A\uFF1F\uFF01][^\S\n]/u);
+    }
   });
 
   it('Spanish: a question and an exclamation open with their mark', () => {
@@ -150,12 +216,22 @@ describe('the choice of a language (R-UX-23)', () => {
   it.each([
     [['fr-CA', 'en'], 'fr'],
     [['de'], 'de'],
-    [['nl-NL', 'ja', 'de-AT', 'en'], 'de'],
+    [['ja', 'ru-RU', 'de-AT', 'en'], 'de'],
+    [['nl-BE', 'fr-BE'], 'nl'],
+    [['uk', 'en'], 'uk'],
+    [['fa-AF'], 'fa'],
+    // The former tag of Indonesian, and the characters of Chinese.
+    [['in'], 'id'],
+    [['zh-CN'], 'zh'],
+    [['zh-SG', 'en'], 'zh'],
+    [['zh-TW', 'en'], 'en'],
+    [['zh-HK', 'zh-Hant', 'fr'], 'fr'],
+    [['zh-Hans-HK'], 'zh'],
     [['es-MX', 'en'], 'es'],
     [['it-CH', 'fr-CH'], 'it'],
     [['pt-PT'], 'pt'],
     [['en-GB', 'fr'], 'en'],
-    [['nl'], 'en'],
+    [['ja'], 'en'],
     [['not a tag', '', 'fr'], 'fr'],
     [[], 'en'],
   ])('offers for %j the catalogue in %s', (wanted, language) => {
@@ -166,12 +242,27 @@ describe('the choice of a language (R-UX-23)', () => {
     const said = await Promise.all(LANGUAGES.map(async (language) => [ownName(language), (await loadMessages(language)).format('shell.sign-out')]));
     expect(Object.fromEntries(said)).toEqual({
       English: 'Sign out',
+      'Bahasa Indonesia': 'Keluar',
+      Čeština: 'Odhlásit se',
+      Dansk: 'Log ud',
       Deutsch: 'Abmelden',
       Español: 'Cerrar sesión',
       Français: 'Se déconnecter',
       Italiano: 'Esci',
+      Nederlands: 'Afmelden',
+      Polski: 'Wyloguj się',
       Português: 'Sair',
+      Suomi: 'Kirjaudu ulos',
+      Svenska: 'Logga ut',
+      Türkçe: 'Oturumu kapat',
+      Українська: 'Вийти',
+      فارسی: 'خروج',
+      中文: '退出登录',
     });
+  });
+
+  it('says in which direction each is written (R-UX-22)', () => {
+    expect(LANGUAGES.filter((language) => directionOf(language) === 'rtl')).toEqual(['fa']);
   });
 });
 
@@ -187,6 +278,8 @@ describe('the days of the week, whose names come from the browser (R-UX-23)', ()
     ['es-ES', es, ['el primer', 'el primer', 'el primer', 'el primer', 'el primer', 'el primer', 'el primer'], ['El último', 'El último']],
     ['pt-BR', pt, ['na primeira', 'na primeira', 'na primeira', 'na primeira', 'na primeira', 'no primeiro', 'no primeiro'], ['A última', 'O último']],
     ['pt-PT', pt, ['na primeira', 'na primeira', 'na primeira', 'na primeira', 'na primeira', 'no primeiro', 'no primeiro'], ['A última', 'O último']],
+    ['pl-PL', pl, ['pierwszy', 'pierwszy', 'pierwsza', 'pierwszy', 'pierwszy', 'pierwsza', 'pierwsza'], ['Ostatni', 'Ostatnia']],
+    ['uk-UA', uk, ['перший', 'перший', 'перша', 'перший', 'перша', 'перша', 'перша'], ['Останній', 'Остання']],
   ])('%s: the ordinal has the gender of the day', (locale, catalogue, first, [lastMonday, lastSunday]) => {
     const messages = new Messages(locale.slice(0, 2), catalogue);
     const names = weekdays(locale);
@@ -197,6 +290,15 @@ describe('the days of the week, whose names come from the browser (R-UX-23)', ()
     }
     expect(said(messages, 'event-editor.repeat.on.last-weekday', { weekday: names[0] })).toContain([lastMonday, names[0]].join(' '));
     expect(said(messages, 'event-editor.repeat.on.last-weekday', { weekday: names[6] })).toContain([lastSunday, names[6]].join(' '));
+  });
+
+  it('cs-CZ: the second has three genders, the first one form', () => {
+    const messages = new Messages('cs', cs);
+    const second = ['druhé', 'druhé', 'druhá', 'druhý', 'druhý', 'druhá', 'druhá'];
+    for (const [i, weekday] of weekdays('cs-CZ').entries()) {
+      expect(said(messages, 'recurrence.monthly-weekday', { interval: 1, ordinal: 1, weekday })).toContain(`první ${weekday}`);
+      expect(said(messages, 'recurrence.monthly-weekday', { interval: 1, ordinal: 2, weekday })).toContain(`${second[i] ?? ''} ${weekday}`);
+    }
   });
 });
 

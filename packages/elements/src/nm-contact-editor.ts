@@ -903,7 +903,7 @@ export class NmContactEditor extends LitElement {
           set(event, field);
         }}
       />`;
-    const months = new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' });
+    const months = new Intl.DateTimeFormat(locale, { calendar: 'gregory', month: 'long', timeZone: 'UTC' });
     const controls = {
       day: html`<label>${t.format('editor.date.day')}${number('day', 2)}</label>`,
       month: html`<label

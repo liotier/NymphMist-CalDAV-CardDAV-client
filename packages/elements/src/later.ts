@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-// The elements that are large and that no first screen needs: their code is
+// The elements that no first screen needs, the large ones above all: their code is
 // fetched when they first appear, or before that when their host asks for it
 // (9.4). One that is not there yet stands empty in its place, and takes the
 // properties that it was given meanwhile.
@@ -12,6 +12,7 @@ const LATER = {
   'nm-duplicates': async () => (await import('./nm-duplicates.js')).NmDuplicates,
   'nm-event-editor': async () => (await import('./nm-event-editor.js')).NmEventEditor,
   'nm-import-dialog': async () => (await import('./nm-import-dialog.js')).NmImportDialog,
+  'nm-preferences': async () => (await import('./nm-preferences.js')).NmPreferences,
 } satisfies Readonly<Record<string, () => Promise<CustomElementConstructor>>>;
 
 export type LaterElement = keyof typeof LATER;

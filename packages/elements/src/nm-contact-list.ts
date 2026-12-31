@@ -336,8 +336,8 @@ export class NmContactList extends LitElement {
                     ${cssProperty('--_collection-color', safeColor(book.color))}
                   ></span>`
                 : nothing}
-              <span class="name ${row.name === undefined ? 'placeholder' : ''}">${name}</span>
-              <span class="detail">${detail ?? ''}</span>
+              <span class="name ${row.name === undefined ? 'placeholder' : ''}"><bdi>${name}</bdi></span>
+              <span class="detail"><bdi>${detail ?? ''}</bdi></span>
               ${several && book !== undefined ? html`<span class="spoken-only">${t.format('contact-list.address-book', { name: collectionName(book) })}</span>` : nothing}
             </div>`;
           })}

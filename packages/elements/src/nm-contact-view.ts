@@ -292,7 +292,7 @@ export class NmContactView extends LitElement {
     return html`<article aria-labelledby="name">
       <header class=${contact.photos[0]?.kind === 'inline' ? 'with-photo' : ''}>
         ${this.#photo(t, contact.photos[0], name)}
-        <h2 id="name" tabindex="-1">${name}</h2>
+        <h2 id="name" tabindex="-1"><bdi>${name}</bdi></h2>
         ${this.#identity(t, contact)} ${bookLine}
       </header>
       ${sections}
@@ -309,7 +309,7 @@ export class NmContactView extends LitElement {
         : html`<section>
             <h3>${t.format('contact-view.section.categories')}</h3>
             <ul class="chips">
-              ${contact.categories.map((category) => html`<li>${category}</li>`)}
+              ${contact.categories.map((category) => html`<li><bdi>${category}</bdi></li>`)}
             </ul>
           </section>`}
       ${groups.length === 0
@@ -317,7 +317,7 @@ export class NmContactView extends LitElement {
         : html`<section>
             <h3>${t.format('contact-view.section.groups')}</h3>
             <ul class="chips">
-              ${groups.map((group) => html`<li>${group}</li>`)}
+              ${groups.map((group) => html`<li><bdi>${group}</bdi></li>`)}
             </ul>
           </section>`}
     </article>`;
@@ -354,7 +354,7 @@ export class NmContactView extends LitElement {
       if (phonetic?.organization !== undefined) lines.push(t.format('contact-view.phonetic', { name: phonetic.organization }));
     }
     if (contact.kind === 'org') lines.push(t.format('contact-view.company'));
-    return lines.map((line) => html`<p>${line}</p>`);
+    return lines.map((line) => html`<p><bdi>${line}</bdi></p>`);
   }
 
   #section(t: Messages, heading: MessageKey, fields: readonly ContactField[]) {
@@ -388,18 +388,18 @@ export class NmContactView extends LitElement {
         return this.#link(mailLink(field.text), field.text, field.text);
       case 'address': {
         const address = field.address;
-        if (address === undefined) return field.text;
+        if (address === undefined) return html`<bdi>${field.text}</bdi>`;
         const query = addressQuery(address);
         const map = query === '' ? undefined : mapLink(links?.address, { query });
-        return html`<address>${addressLines(address).map((line) => html`${line}<br />`)}</address>
+        return html`<address>${addressLines(address).map((line) => html`<bdi>${line}</bdi><br />`)}</address>
           ${map === undefined ? nothing : this.#mapLink(t, map, query)}`;
       }
       case 'geo': {
         const coordinates = field.coordinates;
-        if (coordinates === undefined) return field.text;
+        if (coordinates === undefined) return html`<bdi>${field.text}</bdi>`;
         const place = `${String(coordinates.latitude)}, ${String(coordinates.longitude)}`;
         const map = mapLink(links?.coordinates, { latitude: String(coordinates.latitude), longitude: String(coordinates.longitude) });
-        return html`${place} ${map === undefined ? nothing : this.#mapLink(t, map, place)}`;
+        return html`<bdi>${place}</bdi> ${map === undefined ? nothing : this.#mapLink(t, map, place)}`;
       }
       case 'url':
       case 'messaging':
@@ -407,13 +407,13 @@ export class NmContactView extends LitElement {
       case 'related':
         return this.#link(safeLinkUrl(field.text, WEB), field.text);
       case 'date':
-        return field.date === undefined ? field.text : formatPartialDate(field.date, displayLocale(t.locale, this.locale ?? browserRegion()));
+        return field.date === undefined ? html`<bdi>${field.text}</bdi>` : formatPartialDate(field.date, displayLocale(t.locale, this.locale ?? browserRegion()));
       case 'note':
-        return html`<p class="note">${field.text}</p>`;
+        return html`<p class="note" dir="auto">${field.text}</p>`;
       case 'binary':
         return t.format('contact-view.binary');
       case 'text':
-        return field.property === 'LANG' ? languageName(field.text, t.locale) : field.text;
+        return html`<bdi>${field.property === 'LANG' ? languageName(field.text, t.locale) : field.text}</bdi>`;
     }
   }
 

@@ -359,7 +359,7 @@ export class NmDuplicates extends LitElement {
     return html`<fieldset>
       <legend>${t.format('conflict.field', { field: propertyHeading(property, t) })}</legend>
       ${values.map((value, side) =>
-        this.#radio(`choice-${property}`, chosen === side, html`${text(value)}${property === 'PHOTO' ? thumbnail(value) : nothing}`, choose(side as Side)),
+        this.#radio(`choice-${property}`, chosen === side, html`<bdi>${text(value)}</bdi>${property === 'PHOTO' ? thumbnail(value) : nothing}`, choose(side as Side)),
       )}
       ${several ? this.#radio(`choice-${property}`, chosen === 'both', t.format('conflict.both'), choose('both')) : nothing}
     </fieldset>`;

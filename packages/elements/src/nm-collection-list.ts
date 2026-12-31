@@ -370,7 +370,7 @@ export class NmCollectionList extends LitElement {
   #named(color: string | undefined, name: string) {
     return html`
       <span part="swatch" class="swatch" ${cssProperty('--_collection-color', color)}></span>
-      <span class="name">${name}</span>
+      <span class="name"><bdi>${name}</bdi></span>
     `;
   }
 

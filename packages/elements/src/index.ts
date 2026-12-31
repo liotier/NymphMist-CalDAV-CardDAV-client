@@ -40,7 +40,7 @@ export { defineLater, defineRest, type LaterElement } from './later.js';
 export { diagnose, technicalDetail, type Diagnosis } from './diagnosis.js';
 export { cssProperty } from './directives/css-property.js';
 export { en, type MessageKey } from './i18n/en.js';
-export { chooseLanguage, type Language, LANGUAGES, loadMessages } from './i18n/languages.js';
+export { chooseLanguage, directionOf, type Language, LANGUAGES, loadMessages } from './i18n/languages.js';
 export { type Catalogue, type MessageArguments, Messages, type MessagesOptions } from './i18n/messages.js';
 export { controlStyles, themeStyles } from './control-styles.js';
 export { focusedElement } from './modal-dialogs.js';

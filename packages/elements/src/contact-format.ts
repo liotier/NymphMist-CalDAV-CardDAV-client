@@ -110,16 +110,16 @@ export function addressQuery(address: Address): string {
     .join(', ');
 }
 
-/** A date of which parts may be missing, written for the locale. */
+/** A date of which parts may be missing, written for the locale, in the calendar of the vCard: some locales, the Persian one among them, have another by default. */
 export function formatPartialDate(date: PartialDate, locale: string): string {
   const { year, month, day } = date;
   if (month === undefined) {
-    if (year !== undefined) return String(year);
+    if (year !== undefined) return new Intl.NumberFormat(locale, { useGrouping: false }).format(year);
     return day === undefined ? '' : new Intl.NumberFormat(locale).format(day);
   }
   // A leap year, so that 29 February without a year can be written.
   const instant = Date.UTC(year ?? 2000, month - 1, day ?? 1);
-  const options: Intl.DateTimeFormatOptions = { timeZone: 'UTC', month: 'long' };
+  const options: Intl.DateTimeFormatOptions = { calendar: 'gregory', timeZone: 'UTC', month: 'long' };
   if (year !== undefined) options.year = 'numeric';
   if (day !== undefined) options.day = 'numeric';
   return new Intl.DateTimeFormat(locale, options).format(instant);

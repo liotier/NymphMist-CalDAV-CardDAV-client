@@ -361,7 +361,7 @@ function patternText(rule: RecurrenceRule, t: Messages, formats: Formats): strin
   // "The fourth Thursday of November": without BYMONTH, the ordinal would count from the start of the year.
   const month = /^\d+$/u.test(rule.byMonth[0] ?? '') ? Number(rule.byMonth[0]) : 0;
   if (frequency === 'YEARLY' && nth !== undefined && rule.byMonth.length === 1 && month >= 1 && month <= 12 && beyond.flat().length === 1 && rule.calendar === undefined) {
-    const name = new Intl.DateTimeFormat(formats.locale, { month: 'long' }).format(new Temporal.PlainDate(1970, month, 1));
+    const name = new Intl.DateTimeFormat(formats.locale, { calendar: 'gregory', month: 'long' }).format(new Temporal.PlainDate(1970, month, 1));
     return t.format('recurrence.yearly-weekday', { interval, ordinal: nth.ordinal, weekday: weekdayName(nth.weekday, formats), month: name });
   }
   if (beyond.some((values) => values.length > 0) || rule.calendar !== undefined) return other;

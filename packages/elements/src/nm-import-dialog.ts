@@ -530,7 +530,7 @@ export class NmImportDialog extends LitElement {
             (item, index) =>
               html`<tr>
                 <td>
-                  ${this.#titleOf(t, file, item.title)} ${issueTexts(new Set(item.issues), t).map((text) => html`<span class="issue">${text}</span>`)}
+                  <bdi>${this.#titleOf(t, file, item.title)}</bdi> ${issueTexts(new Set(item.issues), t).map((text) => html`<span class="issue">${text}</span>`)}
                 </td>
                 ${when === undefined ? nothing : html`<td>${when(item)}</td>`}
                 <td>${plan === undefined ? nothing : t.format(`import.outcome.${outcomeOf(plan.duplicates[index], this.policy)}`)}</td>
@@ -566,7 +566,7 @@ export class NmImportDialog extends LitElement {
               (item) =>
                 html`<tr>
                   <td class="number">${item.line}</td>
-                  <td>${item.title}</td>
+                  <td><bdi>${item.title}</bdi></td>
                   <td>${reason(item)}</td>
                 </tr>`,
             )}
@@ -694,7 +694,7 @@ export class NmImportDialog extends LitElement {
           ${failures.map(
             ({ index, kind, status }) =>
               html`<tr>
-                <td>${this.#titleOf(t, file, file.items[index]?.title ?? '')}</td>
+                <td><bdi>${this.#titleOf(t, file, file.items[index]?.title ?? '')}</bdi></td>
                 <td>${t.format(FAILURES[kind] ?? 'import.failure.refused')}</td>
                 <td>${status === undefined ? nothing : `HTTP ${String(status)}`}</td>
               </tr>`,

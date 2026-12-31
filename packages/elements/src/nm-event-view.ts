@@ -220,7 +220,7 @@ export class NmEventView extends LitElement {
     const privacy =
       details.classification === 'PRIVATE' ? 'event-view.private' : details.classification === 'CONFIDENTIAL' ? 'event-view.confidential' : undefined;
     return html`<article>
-      <h2 class=${entry.status === 'cancelled' ? 'cancelled' : ''}>${titleOf(occurrence.summary, calendar, t)}</h2>
+      <h2 class=${entry.status === 'cancelled' ? 'cancelled' : ''}><bdi>${titleOf(occurrence.summary, calendar, t)}</bdi></h2>
       ${calendar?.busyOnly === true ? html`<p class="hint">${t.format('event-view.busy-only')}</p>` : nothing}
       ${issueTexts(occurrence.issues, t).map((issue) => html`<p class="issue">${issue}</p>`)}
       <dl>
@@ -233,7 +233,7 @@ export class NmEventView extends LitElement {
         ${this.#row(t, 'event-view.location', [linkTo(this, safeLinkUrl(location, WEB), location)])}
         ${this.#row(t, 'event-view.conference', details.conferences.map(({ uri, label }) => linkTo(this, safeLinkUrl(uri), label ?? uri)))}
         ${this.#row(t, 'event-view.url', [url === undefined ? '' : linkTo(this, safeLinkUrl(url), url)])}
-        ${this.#row(t, 'event-view.description', [details.description === '' ? '' : html`<p class="description">${details.description}</p>`])}
+        ${this.#row(t, 'event-view.description', [details.description === '' ? '' : html`<p class="description" dir="auto">${details.description}</p>`])}
         ${this.#row(t, 'event-view.organizer', organizer === undefined ? [] : [this.#person(organizer, participantName(organizer))])}
         ${this.#row(
           t,
@@ -248,7 +248,7 @@ export class NmEventView extends LitElement {
         ${calendar === undefined
           ? nothing
           : this.#row(t, 'event-view.calendar', [
-              html`<span class="swatch" part="swatch" ${cssProperty('--_collection-color', safeColor(calendar.color))}></span>${collectionName(calendar)}
+              html`<span class="swatch" part="swatch" ${cssProperty('--_collection-color', safeColor(calendar.color))}></span><bdi>${collectionName(calendar)}</bdi>
                 ${calendar.readOnly ? html`<span class="badge">${t.format(calendar.busyOnly ? 'collections.busy-only' : 'collections.read-only')}</span>` : nothing}`,
             ])}
       </dl>

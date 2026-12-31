@@ -71,9 +71,11 @@ export class NmPreferences extends LitElement {
   }
 
   /** Opens the dialog; nothing happens unless the session is signed in. */
-  show(): void {
+  async show(): Promise<void> {
     this.access = notificationAccess();
     this.address = undefined;
+    // It comes later than its host, which may ask for the dialog before it is drawn.
+    await this.updateComplete;
     const dialog = this.renderRoot.querySelector('dialog');
     if (dialog !== null && !dialog.open) dialog.showModal();
   }

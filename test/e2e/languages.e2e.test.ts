@@ -12,7 +12,7 @@ import { dav, elementTexts } from '../servers/dav.js';
 import { screenProblems } from './accessibility.js';
 import { clean, refreshed } from './contact-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
-import { applicationUrl, fromAccount, outcome, prepare, submitForm, type Interception } from './sign-in-helpers.js';
+import { applicationUrl, fromAccount, openPreferences, outcome, prepare, submitForm, type Interception } from './sign-in-helpers.js';
 
 const targets = await browserTargets();
 const server = referenceServer();
@@ -72,8 +72,7 @@ describe.each(targets)('$label', (target) => {
   }
 
   async function choose(page: Page, language: string): Promise<void> {
-    await fromAccount(page, '.preferences');
-    await page.waitForSelector(`${DIALOG}dialog[open]`);
+    await openPreferences(page);
     await page.select(`${DIALOG}select.language`, language);
   }
 
@@ -86,7 +85,7 @@ describe.each(targets)('$label', (target) => {
     // The dialog, still open on the same choice, and what lies under it.
     expect(await text(one.page, `${DIALOG}h2`)).toBe('Préférences');
     expect(await one.page.$eval(`${DIALOG}select.language`, (select) => (select).value)).toBe('fr');
-    expect((await one.page.$$eval(`${DIALOG}select.language option`, (options) => options.map((option) => option.textContent.trim()))).map(clean)).toEqual(['Par défaut (English)', 'Deutsch', 'English', 'Español', 'Français', 'Italiano', 'Português']);
+    expect((await one.page.$$eval(`${DIALOG}select.language option`, (options) => options.map((option) => option.textContent.trim()))).map(clean)).toEqual(['Par défaut (English)', 'Bahasa Indonesia', 'Čeština', 'Dansk', 'Deutsch', 'English', 'Español', 'Français', 'Italiano', 'Nederlands', 'Polski', 'Português', 'Suomi', 'Svenska', 'Türkçe', 'Українська', 'فارسی', '中文']);
     expect(await text(one.page, 'nm-shell >>> nav a')).toBe('Calendrier');
     expect(await text(one.page, 'nm-shell >>> nm-sync-status >>> button')).toBe('Actualiser');
     // The names of the days come from the browser, in the same language (R-UX-21).
@@ -143,7 +142,41 @@ describe.each(targets)('$label', (target) => {
     expect(await page.evaluate(() => document.documentElement.lang)).toBe('en');
   });
 
-  it.each(['de-DE', 'fr-FR'])('fits a narrow screen in %s, whose words are longer (R-UX-30)', async (locale) => {
+  it('says so when the preferences could not be fetched, which the first screen does not load (9.4)', async () => {
+    const { page } = await opened({ missing: /\/nm-preferences-[\w-]+\.js$/u });
+    await signIn(page);
+    await fromAccount(page, '.preferences');
+    await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('#account .alert')?.textContent.includes('could not be fetched') === true);
+    expect(await text(page, 'nm-shell >>> nav a')).toBe('Calendar');
+  });
+
+  it('is written from right to left in Persian, with its digits and the Gregorian calendar (R-UX-22, R-UX-23)', async () => {
+    const { page, errors } = await opened(siteIn('fa-IR'));
+    await signIn(page);
+    await speaks(page, 'fa');
+    expect(await page.evaluate(() => [document.documentElement.dir, getComputedStyle(document.body).direction])).toEqual(['rtl', 'rtl']);
+    const year = new Intl.DateTimeFormat('fa', { calendar: 'gregory', year: 'numeric', timeZone: 'Europe/Paris' }).format();
+    expect(year).toMatch(/^[\u06F0-\u06F9]{4}$/u);
+    expect(await text(page, 'nm-shell >>> nm-calendar >>> .toolbar h2')).toContain(year);
+    // The list of calendars is on the side where reading begins.
+    const left = (selector: string) => page.$eval(selector, (element) => element.getBoundingClientRect().left);
+    expect(await left('nm-shell >>> nm-collection-list')).toBeGreaterThan(await left('nm-shell >>> nm-calendar >>> .view'));
+    expect(await screenProblems(page)).toEqual([]);
+    await page.evaluate(() => {
+      location.hash = '#contacts';
+    });
+    // What is typed has its own direction; an empty field would lose its hint by it, in Firefox.
+    const search = await page.waitForSelector('nm-shell >>> nm-contacts >>> input[type="search"]');
+    const bidi = () => search?.evaluate((input) => getComputedStyle(input).unicodeBidi);
+    expect(await bidi()).not.toBe('plaintext');
+    await search?.type('Lise');
+    expect(await bidi()).toBe('plaintext');
+    expect(await screenProblems(page)).toEqual([]);
+    expect(await violations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it.each(['de-DE', 'fi-FI', 'fr-FR', 'uk-UA', 'fa-IR'])('fits a narrow screen in %s, whose words are longer, or go the other way (R-UX-30)', async (locale) => {
     const { page } = await opened(siteIn(locale));
     await page.setViewport({ width: 360, height: 740 });
     await signIn(page);

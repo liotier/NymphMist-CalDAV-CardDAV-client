@@ -176,6 +176,11 @@ export const controlStyles = css`
     color: CanvasText;
     background: Canvas;
   }
+  /* What is typed has the direction of its own script, whatever that of the page (R-UX-22); in Firefox, an empty field would lose its placeholder by it. */
+  input:is([type='text'], [type='search'], [type='email'], [type='url']):not(:placeholder-shown),
+  textarea {
+    unicode-bidi: plaintext;
+  }
   ::placeholder {
     color: var(--_muted);
     opacity: 1;

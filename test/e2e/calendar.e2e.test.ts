@@ -701,7 +701,7 @@ it('keeps the JavaScript of the first screen within the budget (9.4)', async () 
   const size = (await Promise.all(named.map(compressed))).reduce((sum, length) => sum + length, catalogue);
   console.info(`Compressed JavaScript: ${String(Math.round(size / 1000))} KB, of which ${String(Math.round(catalogue / 1000))} for a catalogue.`);
   // The elements that come later are in files of their own.
-  for (const element of ['nm-availability', 'nm-contact-editor', 'nm-event-editor', 'nm-import-dialog']) {
+  for (const element of ['nm-availability', 'nm-contact-editor', 'nm-duplicates', 'nm-event-editor', 'nm-import-dialog', 'nm-preferences']) {
     expect(files.filter((name) => name.startsWith(`${element}-`) && name.endsWith('.js')), element).toHaveLength(1);
     expect(named.join(' ')).not.toContain(element);
   }

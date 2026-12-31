@@ -62,7 +62,7 @@ Properties that many have in common:
 | Property | Attribute | |
 |---|---|---|
 | `session` | | The `Session`. Required |
-| `messages` | | The words: `await loadMessages(chooseLanguage(navigator.languages))`, or `new Messages(locale, catalogue)` for a catalogue of the host. English otherwise |
+| `messages` | | The words: `await loadMessages(chooseLanguage(navigator.languages))`, or `new Messages(locale, catalogue)` for a catalogue of the host. English otherwise. The host gives its page the language and the direction of the words: `lang`, and `dir` from `directionOf(language)`, `rtl` for Persian |
 | `locale` | `locale` | The region that decides how dates and times are written, as a BCP 47 tag; the browser's otherwise |
 | `timeZone` | `time-zone` | The time zone of the display, as an IANA name; the browser's otherwise. The user's own choice, in the preferences, comes first |
 | `hourCycle` | `hour-cycle` | `h12` or `h23`; that of the locale otherwise |
@@ -168,7 +168,7 @@ The button that refreshes, and what is wrong when the server does not answer.
 
 ### `nm-preferences`
 
-The preferences of the application, in a dialog.
+The preferences of the application, in a dialog. It comes later (below).
 
 - Properties: `session`, `messages`; `defaultLanguage`, that of the host for whoever chose none.
 - Methods: `show()`.
@@ -194,7 +194,7 @@ The link to the source code that the licence asks for.
 - Properties: `messages`; `sourceUrl` (attribute `source-url`), the address of the source of the version served.
 - Parts: `link`.
 
-**Later.** Four elements are large and no first screen needs them: their code is fetched when they first appear. `defineElements()` leaves them out; those that need one ask for it. A host that wants them at hand, the network or not, calls `defineRest()` once its first screen is there; `defineLater(name)` registers a single one.
+**Later.** Six elements are in no first screen: the two editors, the import dialog, the free times, the duplicates and the preferences. Their code is fetched when it is needed. `defineElements()` leaves them out; those that need one ask for it. A host that wants them at hand, the network or not, calls `defineRest()` once its first screen is there; `defineLater(name)` registers a single one.
 
 ## Events
 

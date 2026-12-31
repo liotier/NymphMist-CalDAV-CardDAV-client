@@ -12,7 +12,7 @@ import { dav, elementTexts } from '../servers/dav.js';
 import { screenProblems } from './accessibility.js';
 import { clean, refreshed } from './contact-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
-import { applicationUrl, fromAccount, outcome, PREFERENCES, prepare, submitForm, WRITE_METHODS, type Interception } from './sign-in-helpers.js';
+import { applicationUrl, openPreferences, outcome, PREFERENCES, prepare, submitForm, WRITE_METHODS, type Interception } from './sign-in-helpers.js';
 
 const targets = await browserTargets();
 const server = referenceServer();
@@ -84,7 +84,7 @@ describe.each(targets)('$label', (target) => {
     const chosen = await shown(one.page);
     expect(Object.values(chosen)).toContain(false);
 
-    await fromAccount(one.page, '.preferences');
+    await openPreferences(one.page);
     await one.page.waitForSelector(`${DIALOG}dialog[open]`);
     expect(await value(one.page, `${DIALOG}select.refresh`)).toBe('2');
     await one.page.select(`${DIALOG}select.refresh`, '15');
@@ -116,6 +116,8 @@ describe.each(targets)('$label', (target) => {
     await two.page.waitForSelector(`${CALENDAR}select.zone`);
     expect(await value(two.page, `${CALENDAR}select.zone`)).toBe('Asia/Tokyo');
     expect(await value(two.page, `${CALENDAR}select.first-day`)).toBe('7');
+    // The dialog comes once the first screen is there (9.4).
+    await two.page.waitForSelector(`${DIALOG}select.refresh`);
     expect(await value(two.page, `${DIALOG}select.refresh`)).toBe('15');
     await two.page.evaluate(() => {
       location.hash = '#contacts';
@@ -130,8 +132,7 @@ describe.each(targets)('$label', (target) => {
 
   it('a server that refuses preferences leaves them on the browser, which the dialog says', async () => {
     const { page } = await signedIn({ dav: (method) => (method === 'PROPPATCH' ? { status: 403 } : undefined) });
-    await fromAccount(page, '.preferences');
-    await page.waitForSelector(`${DIALOG}dialog[open]`);
+    await openPreferences(page);
     await page.select(`${DIALOG}select.refresh`, '0');
     await vi.waitFor(async () => {
       expect(await kept(page)).toBe('Your server does not keep preferences. They stay on this browser, and are lost with its data.');
@@ -139,6 +140,7 @@ describe.each(targets)('$label', (target) => {
     expect(await held()).toEqual({});
     await page.reload();
     expect((await outcome(page)).account).toBe('Signed in as alice');
+    await openPreferences(page);
     expect(await value(page, `${DIALOG}select.refresh`)).toBe('0');
   });
 });

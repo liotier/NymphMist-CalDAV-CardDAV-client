@@ -18,7 +18,7 @@ import { screenProblems } from './accessibility.js';
 import { clean, open, refreshed } from './contact-helpers.js';
 import { goTo, openEvent, withLookups } from './event-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
-import { applicationUrl, fromAccount, prepare, submitForm, WRITE_METHODS } from './sign-in-helpers.js';
+import { applicationUrl, openPreferences, prepare, submitForm, WRITE_METHODS } from './sign-in-helpers.js';
 
 const targets = await browserTargets();
 const server = referenceServer();
@@ -172,7 +172,7 @@ describe.each(targets)('$label', (target) => {
   it('reminds of events in the page and by the system, until the user answers (5.1)', async () => {
     // Four seconds before both alarms ring: they do when the minute comes, or as soon as the events are there.
     const { page, errors } = await signedIn('08:44:56');
-    await fromAccount(page, '.preferences');
+    await openPreferences(page);
     await page.select(`${PREFERENCES}select.reminders`, 'system');
     await (await page.waitForSelector(`${PREFERENCES}button.allow`))?.click();
     await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-preferences')?.shadowRoot?.querySelector('button.allow') === null);

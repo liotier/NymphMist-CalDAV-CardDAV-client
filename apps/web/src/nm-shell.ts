@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import { DEFAULT_APPLICATION_PREFERENCES, hrefKey, indexedDbCacheProvider, isSelectable, Session, webTabs } from '@nymphmist/core';
-import { alerting, alertStyles, closeBehindFocus, controlStyles, chooseLanguage, type DayChangeDetail, defineRest, domXmlParser, focusedElement, icon, type Language, loadMessages, type MapLinks, Messages, type NmAvailability, type NmCalendar, type NmContacts, type NmImportDialog, type NmPreferences, type NmSignIn, type ReminderOpenDetail, SessionController, telling } from '@nymphmist/elements';
+import { alerting, alertStyles, closeBehindFocus, controlStyles, chooseLanguage, type DayChangeDetail, defineLater, defineRest, directionOf, domXmlParser, focusedElement, icon, type Language, loadMessages, type MapLinks, Messages, type NmAvailability, type NmCalendar, type NmContacts, type NmImportDialog, type NmPreferences, type NmSignIn, type ReminderOpenDetail, SessionController, telling } from '@nymphmist/elements';
 import { css, html, LitElement, nothing } from 'lit';
 import { type AppConfig, type ConfigLoad, DEFAULT_TITLE, loadConfig } from './config.js';
 import { tabCredentialStore } from './credential-store.js';
@@ -60,6 +60,7 @@ export class NmShell extends LitElement {
     dismissed: { state: true },
     section: { state: true },
     messages: { state: true },
+    unfetched: { state: true },
   };
 
   static override styles = [alertStyles, controlStyles, css`
@@ -336,6 +337,8 @@ export class NmShell extends LitElement {
   declare section: Section | undefined;
   /** The words of the interface, in the language chosen (R-UX-23). */
   declare messages: Messages;
+  /** The code of the preferences could not be fetched. */
+  declare unfetched: boolean;
   /** The language that the interface has, or is about to have. */
   #language: Language = 'en';
   readonly #session = new SessionController(this);
@@ -355,6 +358,7 @@ export class NmShell extends LitElement {
     this.state = { kind: 'starting' };
     this.forgetting = undefined;
     this.dismissed = false;
+    this.unfetched = false;
     this.section = undefined;
     this.messages = new Messages();
   }
@@ -460,6 +464,7 @@ export class NmShell extends LitElement {
       if (this.#language !== language) return;
       this.messages = messages;
       document.documentElement.lang = language;
+      document.documentElement.dir = directionOf(language);
     } catch {
       // The site was upgraded since this page was loaded, or the network failed: another language is better than no word.
     }
@@ -656,9 +661,16 @@ export class NmShell extends LitElement {
     this.renderRoot.querySelector<HTMLElement>('#account')?.hidePopover();
   }
 
-  #showPreferences(): void {
+  async #showPreferences(): Promise<void> {
+    this.unfetched = false;
+    try {
+      await defineLater('nm-preferences');
+    } catch {
+      this.unfetched = true;
+      return;
+    }
     this.#closeAccount();
-    this.renderRoot.querySelector<NmPreferences>('nm-preferences')?.show();
+    await this.renderRoot.querySelector<NmPreferences>('nm-preferences')?.show();
   }
 
   #showAvailability(): void {
@@ -742,6 +754,7 @@ export class NmShell extends LitElement {
           <p>${who}</p>
           <button type="button" class="quiet preferences" @click=${this.#showPreferences}>${t.format('shell.preferences')}</button>
           <button type="button" class="quiet sign-out" @click=${this.#signOut}>${t.format('shell.sign-out')}</button>
+          ${alerting(this.unfetched ? t.format('editor.not-fetched') : undefined)}
         </div>
       </div>
     `;

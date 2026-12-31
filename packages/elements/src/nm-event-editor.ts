@@ -1083,7 +1083,7 @@ export class NmEventEditor extends LitElement implements Operating {
                     this.#focusOn = '[data-field="category"]';
                   }}
                 >
-                  ${name} <span aria-hidden="true">×</span>
+                  <bdi>${name}</bdi> <span aria-hidden="true">×</span>
                 </button>
               </li>`,
             )}

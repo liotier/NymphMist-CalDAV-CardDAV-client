@@ -160,3 +160,9 @@ export async function fromAccount(page: Page, button: '.preferences' | '.sign-ou
   await (await page.waitForSelector('nm-shell >>> .open-account'))?.click();
   await (await page.waitForSelector(`nm-shell >>> #account ${button}`, { visible: true }))?.click();
 }
+
+/** Opens the preferences, whose code may only be on its way. */
+export async function openPreferences(page: Page): Promise<void> {
+  await fromAccount(page, '.preferences');
+  await page.waitForSelector('nm-shell >>> nm-preferences >>> dialog[open]');
+}

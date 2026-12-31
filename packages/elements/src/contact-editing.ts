@@ -130,6 +130,11 @@ export function dateFields(value: string): DateFields | undefined {
   return { day: text(date.day, 1), month: text(date.month, 1), year: text(date.year, 4) };
 }
 
+/** A text with the digits of a Persian or an Arabic keyboard turned into those of the standards (RFC 6350 has no other). */
+function westernDigits(text: string): string {
+  return text.replaceAll(/[\u0660-\u0669\u06F0-\u06F9]/gu, (digit) => String(digit.charCodeAt(0) & 0xf));
+}
+
 /**
  * Reads the fields, for a card of `version` (R-DATA-17). A date has a day and
  * a month at least; vCard 4.0 also has years and months without a day (RFC
@@ -137,7 +142,7 @@ export function dateFields(value: string): DateFields | undefined {
  * gives its time and its way of writing to the new one.
  */
 export function readDate(fields: DateFields, version: '3.0' | '4.0', replaced = ''): DateReading {
-  const [day, month, year] = [fields.day.trim(), fields.month, fields.year.trim()];
+  const [day, month, year] = [westernDigits(fields.day.trim()), fields.month, westernDigits(fields.year.trim())];
   if (`${day}${month}${year}` === '') return { value: '' };
   if (!/^(?:\d{4})?$/u.test(year)) return { problem: 'incomplete', field: 'year' };
   if (day === '' && year !== '' && version === '4.0') return { value: month === '' ? year : `${year}-${month.padStart(2, '0')}` };
@@ -156,7 +161,7 @@ export function readDate(fields: DateFields, version: '3.0' | '4.0', replaced = 
 /** The order in which a locale writes the day, the month and the year. */
 export function dateOrder(locale: string): readonly (keyof DateFields)[] {
   const isField = (type: string): type is keyof DateFields => type === 'day' || type === 'month' || type === 'year';
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' })
+  return new Intl.DateTimeFormat(locale, { calendar: 'gregory', dateStyle: 'long', timeZone: 'UTC' })
     .formatToParts(0)
     .map(({ type }) => type)
     .filter(isField);

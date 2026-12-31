@@ -19,7 +19,7 @@ import { screenProblems } from './accessibility.js';
 import { clean } from './contact-helpers.js';
 import { choose, daySpot, dialogButtons, dialogText, drag, editorOpen, editorText, entries, entryCount, entrySpot, goTo, openEvent, press, retype, withLookups } from './event-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
-import { applicationUrl, fromAccount, type Interception, multistatus, prepare, propstat, submitForm } from './sign-in-helpers.js';
+import { applicationUrl, openPreferences, type Interception, multistatus, prepare, propstat, submitForm } from './sign-in-helpers.js';
 
 const targets = await browserTargets();
 const server = referenceServer();
@@ -265,7 +265,7 @@ describe.each(targets)('$label', (target) => {
     expect(await page.$(`${EVENT}.unsent`)).toBeNull();
     await press(page, 'Close', 'calendar');
 
-    await fromAccount(page, '.preferences');
+    await openPreferences(page);
     const PREFERENCES = 'nm-shell >>> nm-preferences >>> ';
     const address = await page.waitForSelector(`${PREFERENCES}input.address`);
     await address?.type('lena');

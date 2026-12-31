@@ -159,10 +159,15 @@ describe('dates in the form (R-DATA-17)', () => {
     expect(readDate(fields('16', '4', '1996'), '4.0', 'the fifteenth')).toEqual({ value: '19960416' });
   });
 
+  it('reads the digits of Persian and Arabic, and writes those of vCard', () => {
+    expect(readDate(fields('۱۵', '4', '۱۹۹۶'), '4.0')).toEqual({ value: '19960415' });
+    expect(readDate(fields('١٥', '4', ''), '4.0')).toEqual({ value: '--0415' });
+  });
+
   it('puts the fields in the order of the locale', () => {
     expect(dateOrder('en-US')).toEqual(['month', 'day', 'year']);
-    for (const locale of ['en-GB', 'fr', 'de', 'es', 'it', 'pt']) expect(dateOrder(locale)).toEqual(['day', 'month', 'year']);
-    expect(dateOrder('hu')).toEqual(['year', 'month', 'day']);
+    for (const locale of ['en-GB', 'fr', 'de', 'es', 'it', 'pt', 'cs', 'da', 'fa', 'fi', 'id', 'nl', 'pl', 'sv', 'tr', 'uk']) expect(dateOrder(locale), locale).toEqual(['day', 'month', 'year']);
+    for (const locale of ['hu', 'zh']) expect(dateOrder(locale), locale).toEqual(['year', 'month', 'day']);
   });
 });
 
