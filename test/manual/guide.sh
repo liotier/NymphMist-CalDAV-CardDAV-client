@@ -10,7 +10,8 @@
 #
 #   guide.sh           go on with the tests
 #   guide.sh steps     the list of the steps, with those that are done
-#   guide.sh answers   what was answered and what the checks said, to be sent
+#   guide.sh answers   what was answered to these steps and what the checks
+#                      said, to be sent
 #   guide.sh again N   forget the answer to step N, to make that step again
 #
 # What the page is made of: "## " begins a part, whose text introduces its
@@ -265,6 +266,23 @@ steps() {
 	done
 }
 
+# The answers to the steps of the page: those to a former page stay in the file.
+answered() {
+	local line keep=0 found=0 title
+	if [ -s "$answers" ]; then
+		while IFS= read -r line; do
+			case $line in
+			'### '[0-9]*)
+				keep=0
+				for title in "${titles[@]}"; do [ "$(name_of "$title")" != "$(name_of "$line")" ] || keep=1 found=1; done
+				;;
+			esac
+			[ $keep = 0 ] || printf '%s\n' "$line"
+		done <"$answers"
+	fi
+	[ $found = 1 ] || echo 'No answer yet.'
+}
+
 again() {
 	local title
 	for title in "${titles[@]}"; do
@@ -284,7 +302,7 @@ read_addresses
 case ${1:-} in
 '') go_on ;;
 steps) steps ;;
-answers) if [ -s "$answers" ]; then cat "$answers"; else echo 'No answer yet.'; fi ;;
+answers) answered ;;
 again) again "${2:-}" ;;
 *) die 'usage: guide.sh | guide.sh steps | guide.sh answers | guide.sh again N' ;;
 esac

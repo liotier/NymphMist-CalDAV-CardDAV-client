@@ -180,7 +180,8 @@ function yearless({ value, parameters }: Line): string | undefined {
   const [, month, day] = /^--(\d\d)-?(\d\d)/u.exec(value) ?? [];
   if (month !== undefined && day !== undefined) return `${month}-${day}`;
   const [, year, ofYear, ofMonth] = /^(\d{4})-?(\d\d)-?(\d\d)/u.exec(value) ?? [];
-  return year !== undefined && parameters.get('X-APPLE-OMIT-YEAR') === year ? `${ofYear ?? ''}-${ofMonth ?? ''}` : undefined;
+  // 1604 is the year that says that there is none, with the parameter that explains it or without.
+  return year !== undefined && (parameters.get('X-APPLE-OMIT-YEAR') ?? '1604') === year ? `${ofYear ?? ''}-${ofMonth ?? ''}` : undefined;
 }
 
 function birthday(before: Record<string, string>, now: Record<string, string>, file: string, name: string, day: string): Result[] {
@@ -192,6 +193,7 @@ function birthday(before: Record<string, string>, now: Record<string, string>, f
   const ok = lines.length === 1 && line !== undefined && yearless(line) === day;
   return [
     { ok: added, text: added ? `${name} has the new number` : `${name} does not have the number 06 00 00 00 01: not added, or not synchronised yet` },
+    ...(ok && /^1604/u.test(line.value) && !line.parameters.has('X-APPLE-OMIT-YEAR') ? [{ ok: undefined, text: 'the parameter that says that 1604 is no year was taken out: another program may show that year' }] : []),
     ...(added ? [{ ok, text: `${ok ? 'the birthday still has no year' : 'the birthday is not what it was'}: ${lines.map((one) => one.text).join(' and ') || 'none'}` }, ...changes(former, text, ['TEL', 'BDAY'])] : []),
   ];
 }
