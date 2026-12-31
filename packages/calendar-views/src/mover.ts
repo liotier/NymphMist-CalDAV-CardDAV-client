@@ -94,6 +94,8 @@ export class Mover implements ReactiveController {
   /** When the pointer came to an edge that the view scrolls at, and the time of the last frame there. */
   #edge: { readonly since: number; last: number } | undefined;
   #moving: Moving | undefined;
+  /** Lets scroll again what a finger that holds an entry keeps still. */
+  #release: (() => void) | undefined;
   #news: MoverNews | undefined;
   /** The click that ends a drag opens nothing. */
   #swallow = false;
@@ -214,6 +216,8 @@ export class Mover implements ReactiveController {
 
   /** The browser took the pointer back, to scroll for instance. */
   readonly #lost = (event: Event): void => {
+    // What a finger touches holds it at first, and loses it to the grid when the entry is taken.
+    if (event.type === 'lostpointercapture' && event.target !== this.#host.renderRoot.querySelector('[role="grid"]')) return;
     if (this.#press?.pointer === (event as PointerEvent).pointerId) this.#end();
   };
 
@@ -252,6 +256,12 @@ export class Mover implements ReactiveController {
       // The pointer is gone already: its release was not seen.
       this.#end();
       return;
+    }
+    if (press.touch) {
+      // Firefox asks the page whether a finger may scroll once, when it first
+      // moves, and every finger trembles while it rests: to refuse the moves
+      // that follow is not enough.
+      this.#release = keptStill(this.#host.scrollArea(press.y)?.element);
     }
     // The focus may be elsewhere: some platforms do not give it to a button that is pressed.
     window.addEventListener('keydown', this.#escaped, { capture: true });
@@ -381,6 +391,8 @@ export class Mover implements ReactiveController {
     this.#frame = undefined;
     this.#edge = undefined;
     window.removeEventListener('keydown', this.#escaped, { capture: true });
+    this.#release?.();
+    this.#release = undefined;
     if (this.#moving === undefined) return;
     this.#moving = undefined;
     this.#news = undefined;
@@ -398,6 +410,35 @@ function handled(event: Event): void {
 /** Whether an element of a view is free time: a click there chooses the day. */
 function isFree(element: Element): boolean {
   return element.closest('[data-cell]') !== null && element.closest('button') === null;
+}
+
+/**
+ * Keeps an element where it is, and all that scrolls around it, whatever a
+ * finger does: a page scrolls in the place of what does not. The program may
+ * still scroll them, as the view does at its edges. Returns what gives them
+ * back.
+ */
+function keptStill(element: Element | undefined): () => void {
+  const held: { readonly style: CSSStyleDeclaration; readonly overflow: string; readonly scrollbarGutter: string }[] = [];
+  for (let at = element; at !== undefined; at = around(at)) {
+    if (!(at instanceof HTMLElement) || (at.scrollHeight <= at.clientHeight && at.scrollWidth <= at.clientWidth)) continue;
+    if (at !== document.scrollingElement && !/auto|scroll/u.test(getComputedStyle(at).overflow)) continue;
+    const { style } = at;
+    held.push({ style, overflow: style.overflow, scrollbarGutter: style.scrollbarGutter });
+    style.overflow = 'hidden';
+    // The days stay where they are when the bar that scrolled them goes.
+    if (at.scrollHeight > at.clientHeight) style.scrollbarGutter = 'stable';
+  }
+  return () => {
+    for (const { style, overflow, scrollbarGutter } of held) Object.assign(style, { overflow, scrollbarGutter });
+  };
+}
+
+/** The element that holds another, out of a shadow tree too. */
+function around(element: Element): Element | undefined {
+  if (element.assignedSlot !== null) return element.assignedSlot;
+  const parent = element.parentNode;
+  return parent instanceof ShadowRoot ? parent.host : parent instanceof Element ? parent : undefined;
 }
 
 /** Which part of an entry is under a point: the marks of its ends say how far they go. */

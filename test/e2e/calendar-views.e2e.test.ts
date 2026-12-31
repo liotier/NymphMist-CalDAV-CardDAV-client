@@ -5,47 +5,24 @@
 // packages/calendar-views, built and served without the rest of NymphMist,
 // under the content security policy of the reference deployment (R-SEC-4).
 
-import { createServer, type Server } from 'node:http';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import { extname, join, normalize } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { Browser, Page } from 'puppeteer-core';
-import { build } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SECURITY_HEADERS } from '../../apps/web/security-headers.js';
 import { screenProblems } from './accessibility.js';
+import { type Demo, serveDemo } from './demo.js';
 import { browserTargets, launch, violations } from './harness.js';
 
 const targets = await browserTargets();
-const DEMO = fileURLToPath(new URL('../../packages/calendar-views/demo', import.meta.url));
-const TYPES: Readonly<Record<string, string>> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
 
-let directory: string;
-let server: Server;
+let demo: Demo;
 let origin: string;
 
 beforeAll(async () => {
-  directory = await mkdtemp(join(tmpdir(), 'nymphmist-demo-'));
-  await build({ root: DEMO, logLevel: 'error', build: { outDir: directory, emptyOutDir: true, modulePreload: { polyfill: false } } });
-  server = createServer((request, response) => {
-    const path = normalize(new URL(request.url ?? '/', 'http://localhost').pathname);
-    const file = path === '/' ? 'index.html' : path;
-    readFile(join(directory, file)).then(
-      (body) => response.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(body),
-      () => response.writeHead(404, SECURITY_HEADERS).end(),
-    );
-  });
-  await new Promise<void>((resolve) => {
-    server.listen(0, '127.0.0.1', resolve);
-  });
-  origin = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  demo = await serveDemo();
+  origin = demo.origin;
 });
 
 afterAll(async () => {
-  await new Promise((resolve) => server.close(resolve));
-  await rm(directory, { recursive: true, force: true });
+  await demo.close();
 });
 
 describe.each(targets)('the calendar views alone, in $label', (target) => {
@@ -489,6 +466,13 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
       moved: document.querySelector('output.moved')?.textContent,
       opened: document.querySelector('output.opened')?.textContent,
     }));
+  /** No finger rests without moving a little. */
+  const tremble = async (page: Page, { x, y }: { x: number; y: number }) => {
+    for (const slip of [2, 0, 2, 0]) {
+      await page.touchscreen.touchMove(x + slip, y + slip);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  };
   const state = (page: Page) =>
     page.evaluate(() => {
       const root = document.querySelector('.view')?.shadowRoot;
@@ -691,6 +675,7 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
       await page.touchscreen.touchEnd();
       const again = await at(page, '2027-03-04', 12.5);
       await page.touchscreen.touchStart(left.x, again.y);
+      await tremble(page, { x: left.x, y: again.y });
       await expect.poll(async () => (await state(page)).ghosts).toEqual(['Lunch 12:00–13:30 Bistro']);
       await page.touchscreen.touchMove(left.x, again.y + (to.y - from.y));
       await page.touchscreen.touchEnd();
@@ -779,6 +764,7 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
       const again = await at(page, '2027-03-03', 11.6);
       const to = await at(page, '2027-03-03', 13);
       await page.touchscreen.touchStart(again.x, again.y);
+      await tremble(page, again);
       await expect.poll(async () => (await state(page)).ghosts).toEqual(['New event 11:30–12:30']);
       // A finger that hardly slips still rests.
       await page.touchscreen.touchMove(again.x, again.y + 3);
