@@ -159,7 +159,8 @@ export function decodeUriValue(value: string): string {
   return current;
 }
 
-function unescapeOnce(value: string): string {
+/** A value without one level of its backslash escapes. */
+export function unescapeOnce(value: string): string {
   let out = '';
   for (let i = 0; i < value.length; i++) {
     const c = value.charAt(i);

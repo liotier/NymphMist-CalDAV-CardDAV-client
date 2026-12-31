@@ -27,6 +27,7 @@ import {
   OMITTED_YEAR,
   parseCoordinates,
   parsePartialDate,
+  unescapeOnce,
   type ContactImage,
   type Coordinates,
   type PartialDate,
@@ -305,7 +306,9 @@ function addressOf(value: string): Address {
 /**
  * Whether a property repeats an address of the card (R-DATA-13): Samsung's
  * contacts application writes each one twice, the second time under a name of
- * its own, followed by the whole address on one line.
+ * its own, followed by the whole address on one line. A server that does not
+ * know this name takes the value for text, and escapes its semicolons
+ * (Radicale, through vobject).
  */
 function repeatsAddress(property: Property, card: Component): boolean {
   if (!sameName(property.name, 'X-SAMSUNGADR')) return false;
@@ -314,7 +317,8 @@ function repeatsAddress(property: Property, card: Component): boolean {
       .slice(0, 7)
       .map((part) => part.join(' ').replace(/[\s,]+/gu, ' ').trim())
       .join(';');
-  return card.children.some((child) => child.kind === 'property' && sameName(child.name, 'ADR') && parts(child.value) === parts(property.value));
+  const addresses = new Set(card.children.flatMap((child) => (child.kind === 'property' && sameName(child.name, 'ADR') ? [parts(child.value)] : [])));
+  return addresses.has(parts(property.value)) || addresses.has(parts(unescapeOnce(property.value)));
 }
 
 function imageOf(property: Property): ContactImage {

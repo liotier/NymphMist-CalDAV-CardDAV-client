@@ -177,6 +177,10 @@ describe('readContact (R-DATA-10, R-DATA-13)', () => {
     expect(shown(';;12 Example Street;Exampleton;;00000;France', ';;12 Example Street;Exampleton;;00000;France;12 Example Street, 00000 Exampleton, France')).toEqual(['ADR']);
     // A comma that one escapes and the other does not.
     expect(shown(';;12\\, Example Street;Exampleton;;00000;France', ';;12, Example Street;Exampleton;;00000;France;12, Example Street 00000 Exampleton France')).toEqual(['ADR']);
+    // Radicale escapes the semicolons of a property that it does not know.
+    const escaped = ';;12 Example Street;Exampleton;;00000;France;12 Example Street 00000 Exampleton France'.replaceAll(';', '\\;');
+    expect(shown(';;12 Example Street;Exampleton;;00000;France', escaped)).toEqual(['ADR']);
+    expect(shown(';;14 Example Street;Exampleton;;00000;France', escaped)).toEqual(['ADR', 'X-SAMSUNGADR']);
     expect(shown(';;12 Example Street;Exampleton;;00000;France', ';;14 Example Street;Exampleton;;00000;France;14 Example Street, 00000 Exampleton, France')).toEqual(['ADR', 'X-SAMSUNGADR']);
   });
 
