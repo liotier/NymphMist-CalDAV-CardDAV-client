@@ -116,7 +116,7 @@ Not numbered: it waits for the owner's decision to announce NymphMist, not for i
 
 ## Later
 
-What could follow, as weighed on 28 December 2026, at the end of M12. None of it is decided: the opinions are those of the session that wrote M12, for the owner to contradict, and each part would begin with requirements of its own. The first of them, duplicates among contacts, has since become M13. Three were added on 31 December 2026, after questions of the owner: contacts and calendar together, feeds that the administrator chooses, and Joplin.
+What could follow, as weighed on 28 December 2026, at the end of M12. None of it is decided: the opinions are those of the session that wrote M12, for the owner to contradict, and each part would begin with requirements of its own. The first of them, duplicates among contacts, has since become M13. Three were added on 31 December 2026, after questions of the owner: contacts and calendar together, calendars that are files of the site, and Joplin.
 
 Worth doing next, in this order:
 
@@ -127,7 +127,7 @@ Worth doing next, in this order:
 
 When somebody asks for it:
 
-- **Feeds that the administrator chooses.** ADR 0020 refuses that something on the server fetch whatever address a user types. A list written by the administrator in the configuration of the web server is another matter: `proxy_pass` to three named addresses fetches nothing else, and is no program of ours. The calendar would be read when the page opens and at each refresh. Against it: every client but this one would still miss these calendars, which `vdirsyncer` gives to all.
+- **Calendars that are files of the site.** ADR 0020 refuses that something on the server fetch whatever address a user types. Files `.ics` in the folder of the application, named in `config.json`, are another matter: static files, on our own origin, shown as calendars that nobody may write. The public holidays of a country are such a file, which changes once a year. A feed becomes one when the administrator has `cron` run `curl` every hour, at an address that they chose: no program of ours, nothing for a user to aim at, no change of the policy of the site. Against it: only this client would show these calendars, which `vdirsyncer` gives to all, and only the administrator could add one. Medium cost.
 - **A printed address list.** Printing the contacts gives what the screen shows of them (R-UX-31). Names, telephone numbers and addresses of a whole address book on paper still have their public: associations, emergency folders, whoever has no telephone. Small.
 - **A contact as a QR code**, to pass it from an office screen to a telephone that shares no network with it. A card without its photo fits: a code holds up to [2,953 bytes](https://en.wikipedia.org/wiki/QR_code). Small, but the drawing of codes is either a dependency or some 300 lines of ours.
 - **The first time that suits everybody.** M10 shows when those invited are busy; to propose a time from the same answers is arithmetic. Only for servers that schedule.
