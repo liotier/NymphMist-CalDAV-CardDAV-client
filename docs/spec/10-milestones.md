@@ -116,7 +116,7 @@ Not numbered: it waits for the owner's decision to announce NymphMist, not for i
 
 ## Later
 
-What could follow, as weighed on 28 December 2026, at the end of M12. None of it is decided: the opinions are those of the session that wrote M12, for the owner to contradict, and each part would begin with requirements of its own. The first of them, duplicates among contacts, has since become M13. Three were added on 31 December 2026, after questions of the owner: contacts and calendar together, calendars that are files of the site, and Joplin.
+What could follow, as weighed on 28 December 2026, at the end of M12. None of it is decided: the opinions are those of the session that wrote M12, for the owner to contradict, and each part would begin with requirements of its own. The first of them, duplicates among contacts, has since become M13. Six were added on 31 December 2026, after questions of the owner: contacts and calendar together, calendars that are files of the site, sharing, actions on several contacts, shortcuts, and Joplin.
 
 Worth doing next, in this order:
 
@@ -127,6 +127,9 @@ Worth doing next, in this order:
 
 When somebody asks for it:
 
+- **Sharing a calendar or an address book.** The first thing that comparable clients offer and this one lacks (5.3). No program of ours is needed: the server keeps the shares, and Radicale has had them since version 3.7.0, with one user or behind a public address, for the whole calendar or for its busy times alone ([documentation](https://radicale.org/v3.html)). But each server has an interface of its own for it, and Radicale's is off by default: one adapter per server, which is what the rule of standards avoids. The [draft for WebDAV](https://datatracker.ietf.org/doc/draft-pot-webdav-resource-sharing/) never became one. Medium cost, for Radicale alone.
+- **Actions on several contacts at once**: move, delete, put in a group. The list opens one contact at a time; its export alone takes them all. Small to medium cost, in the list above all.
+- **Shortcuts of the keyboard** for what is done all day: a new event, today, the views. Every command can be reached by the keyboard already; single letters must be possible to turn off ([WCAG 2.1.4](https://www.w3.org/WAI/WCAG22/Understanding/character-key-shortcuts.html)). Small.
 - **Calendars that are files of the site.** ADR 0020 refuses that something on the server fetch whatever address a user types. Files `.ics` in the folder of the application, named in `config.json`, are another matter: static files, on our own origin, shown as calendars that nobody may write. The public holidays of a country are such a file, which changes once a year. A feed becomes one when the administrator has `cron` run `curl` every hour, at an address that they chose: no program of ours, nothing for a user to aim at, no change of the policy of the site. Against it: only this client would show these calendars, which `vdirsyncer` gives to all, and only the administrator could add one. Medium cost.
 - **A printed address list.** Printing the contacts gives what the screen shows of them (R-UX-31). Names, telephone numbers and addresses of a whole address book on paper still have their public: associations, emergency folders, whoever has no telephone. Small.
 - **A contact as a QR code**, to pass it from an office screen to a telephone that shares no network with it. A card without its photo fits: a code holds up to [2,953 bytes](https://en.wikipedia.org/wiki/QR_code). Small, but the drawing of codes is either a dependency or some 300 lines of ours.
