@@ -61,13 +61,14 @@ const PHONE = `
   Services.prefs.setStringPref('apz.touch_start_tolerance', '0.0625');
   arguments[0]();`;
 
-export async function touchedFirefox(executablePath: string): Promise<TouchedFirefox> {
+/** Firefox makes no window narrower than 450 pixels. */
+export async function touchedFirefox(executablePath: string, { width, height } = { width: 1300, height: 1000 }): Promise<TouchedFirefox> {
   const profile = await mkdtemp(join(tmpdir(), 'nymphmist-touch-'));
   const port = await freePort();
   await writeFile(join(profile, 'user.js'), `user_pref('marionette.port', ${String(port)});\nuser_pref('dom.w3c_touch_events.enabled', 1);\n`);
   const child = spawn(executablePath, ['--headless', '--marionette', '--profile', profile, '--no-remote', 'about:blank'], {
     stdio: 'ignore',
-    env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1', MOZ_HEADLESS_WIDTH: '1300', MOZ_HEADLESS_HEIGHT: '1000' },
+    env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1', MOZ_HEADLESS_WIDTH: String(width), MOZ_HEADLESS_HEIGHT: String(height) },
   });
   const ended = new Promise((resolve) => child.once('exit', resolve));
   const socket = await reach(port);

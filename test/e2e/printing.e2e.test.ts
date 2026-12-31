@@ -30,6 +30,20 @@ const LONG = [
   [':20270406T120000Z', ':20270406T130000Z', 'Donaudampfschifffahrtsgesellschaftskapitänsversammlung'],
   [':20270407T120000Z', ':20270407T130000Z', 'Tea'],
 ] as const;
+/** A month as full as those of the owner, which went over the sheet by one line: long titles on different days, each at its own place in the day. */
+const FULL = Array.from({ length: 30 }, (_, day) =>
+  Array.from({ length: day % 7 === 3 ? 5 : 3 }, (_, at) => {
+    const date = `202709${String(day + 1).padStart(2, '0')}`;
+    return [`:${date}T${String(at + 7).padStart(2, '0')}0000Z`, `:${date}T${String(at + 7).padStart(2, '0')}3000Z`, day + at === 0 ? 'First of September' : (day + at) % 3 === 0 ? 'Review of the roadmap with the suppliers' : 'Planning'] as const;
+  }),
+).flat();
+/** And one that no sheet can hold: two dozen events on the first day of each week. */
+const OVERFULL = [4, 11, 18, 25].flatMap((day) =>
+  Array.from({ length: 24 }, (_, at) => {
+    const time = `202710${String(day).padStart(2, '0')}T${String(Math.floor(at / 4) + 7).padStart(2, '0')}${String((at % 4) * 15).padStart(2, '0')}00Z`;
+    return [`:${time}`, `:${time}`, at === 0 ? 'First call' : `Call ${String(at + 1)}`] as const;
+  }),
+);
 const CALENDAR = 'nm-shell >>> nm-calendar >>>';
 const MORE = `${CALENDAR} .view >>> .more`;
 
@@ -47,10 +61,12 @@ beforeAll(async () => {
     const event = [`UID:${String(index)}`, 'DTSTAMP:20270101T000000Z', `DTSTART:20270210T${String(index + 7).padStart(2, '0')}0000Z`, 'DURATION:PT45M', `SUMMARY:${name}`, 'LOCATION:Berlin'];
     await put(`${nora.calendarHome}work/${String(index)}.ics`, 'text/calendar', 'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//A client//EN', 'BEGIN:VEVENT', ...event, 'END:VEVENT', 'END:VCALENDAR');
   }
-  for (const [index, [start, end, name]] of LONG.entries()) {
+  const long = [...LONG, ...FULL, ...OVERFULL].map(([start, end, name], index) => async () => {
     const event = [`UID:long${String(index)}`, 'DTSTAMP:20270101T000000Z', `DTSTART${start}`, `DTEND${end}`, `SUMMARY:${name}`];
     await put(`${nora.calendarHome}work/long${String(index)}.ics`, 'text/calendar', 'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//A client//EN', 'BEGIN:VEVENT', ...event, 'END:VEVENT', 'END:VCALENDAR');
-  }
+  });
+  // Eight at a time, which the server takes in its stride.
+  while (long.length > 0) await Promise.all(long.splice(0, 8).map((write) => write()));
   await put(`${nora.addressbookHome}people/lise.vcf`, 'text/vcard', 'BEGIN:VCARD', 'VERSION:3.0', 'UID:lise', 'FN:Lise Meitner', 'N:Meitner;Lise;;;', 'EMAIL:lise@example.org', 'END:VCARD');
 });
 
@@ -180,6 +196,17 @@ describe.each(targets)('Printing (R-UX-31), in $label', (target) => {
     await page.evaluate(() => {
       window.dispatchEvent(new Event('afterprint'));
     });
+  });
+
+  it('gives a full month on one sheet, upright too, and begins under its title one that needs more', async () => {
+    const { page } = await open();
+    await goTo(page, '2027-09-15');
+    await entryCount(page, 'First of September', 1);
+    expect(await print(page, 'full')).toEqual({ sheets: 1, shown: { entries: FULL.length, more: 0 } });
+    await goTo(page, '2027-10-13');
+    await entryCount(page, 'First call', 4);
+    // Two weeks a sheet, and none cut in two; the first week has the end of September.
+    expect(await print(page, 'overfull')).toEqual({ sheets: 3, shown: { entries: OVERFULL.length + 4 * 3, more: 0 } });
   });
 
   it('gives a week with its 24 hours on one sheet, and an agenda', async () => {

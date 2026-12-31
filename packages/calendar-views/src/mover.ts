@@ -7,8 +7,8 @@ import { dragged, drawn, type Grip, halfHour, type Place, pointed, samePlacement
 
 /** How far the pointer goes, in pixels, before a press is a drag and not a click. */
 const THRESHOLD = 4;
-/** How long a finger rests on an entry before it takes it, or on free time before it draws; until then, it scrolls. */
-const HOLD_DELAY = 500;
+/** How long, in milliseconds, a finger rests on an entry before it takes it, or on free time before it draws; until then, it scrolls. Less than the long press of a system, 400 on Android, which has uses of its own. */
+const HOLD_DELAY = 350;
 /** How far a resting finger may slip. */
 const HOLD_SLIP = 10;
 /** Within this distance of an edge, in pixels, the view scrolls under the entry dragged. */

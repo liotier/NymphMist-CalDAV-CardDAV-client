@@ -462,7 +462,8 @@ export class NmCalendar extends LitElement implements Operating {
         display: none;
       }
       .view {
-        min-block-size: calc(100vh - 4rem);
+        --calendar-sheet: calc(100vh - 4rem);
+        min-block-size: var(--calendar-sheet);
         /* Chromium cuts what touches the edge. */
         margin-inline-end: 1px;
         border-radius: 0;

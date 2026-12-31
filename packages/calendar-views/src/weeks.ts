@@ -5,7 +5,7 @@ import { css, html, nothing, type PropertyDeclarations, type PropertyValues, typ
 import { dateChanged, epochDay, startOfWeek } from './dates.js';
 import type { Formats } from './format.js';
 import { CalendarGrid, GRID_STYLES, nearest, segmentClasses, segmentPlace } from './grid.js';
-import { type FittedRow, fitRow, layOutRow, type Segment } from './layout.js';
+import { fitRow, layOutRow, type Segment } from './layout.js';
 import type { Weekday } from './model.js';
 import type { ScrollArea } from './mover.js';
 import type { Place, Step } from './placement.js';
@@ -37,6 +37,7 @@ import { PrintController } from './print.js';
  * @csspart ghost - an entry where it would go, or a new one as it is drawn
  * @csspart moving - what the keyboard does to an entry
  * @cssprop --calendar-lane - the height of an entry
+ * @cssprop --calendar-sheet - what is left of a sheet of paper for the weeks, which share it; the whole sheet otherwise
  * @cssprop --calendar-accent - the colour of the present day, and of entries without one
  */
 export class CalendarWeeks extends CalendarGrid {
@@ -142,29 +143,50 @@ export class CalendarWeeks extends CalendarGrid {
       }
       /* On paper, every entry is there with its whole title, on as many lines as it takes, and the weeks share what is left of the page. */
       @media print {
+        /* In blocks as far as can be: Firefox puts a grid that is longer than the sheet on the next one, and cuts it anywhere. */
         :host {
-          display: grid;
+          display: block;
           overflow: visible;
         }
+        /* Each line of the grid has its own part of the frame: around them all, it ends anywhere once there are several sheets. */
+        :host::after {
+          display: none;
+        }
+        [role='row'] {
+          border: 1px solid var(--calendar-edge);
+          border-block-end-width: 0;
+        }
+        .weeks > [role='row'] {
+          border-block-width: 0 1px;
+          /* Under the upper edge of the next week, if that one is on the same sheet. */
+          margin-block-end: -1px;
+        }
         .grid {
+          display: block;
           block-size: auto;
         }
         .weeks {
           display: flex;
           flex-direction: column;
           overflow: visible;
+          min-block-size: calc(var(--calendar-sheet, 100vh) - 2.5rem);
         }
         .weeks > [role='row'] {
           flex: 1 0 auto;
           grid-template-rows: var(--rows);
           break-inside: avoid;
         }
-        /* The days of a week share its lines: what lasts several days goes straight through them. */
+        /* The days of a week share the lines of what lasts several days, which goes straight through them; under these, each has its own. */
         .weeks [role='gridcell'] {
           grid-row: 1 / -1;
           display: grid;
           grid-template-columns: minmax(0, 1fr);
           grid-template-rows: subgrid;
+        }
+        .number,
+        .day {
+          block-size: 1.25rem;
+          min-block-size: 0;
         }
         .entry.line,
         .entry {
@@ -183,6 +205,10 @@ export class CalendarWeeks extends CalendarGrid {
         .entry.line > .title {
           overflow: visible;
           overflow-wrap: anywhere;
+        }
+        .own {
+          grid-area: calc(var(--lane) + 2) / 1 / -1;
+          min-inline-size: 0;
         }
         [aria-selected='true'] {
           box-shadow: none;
@@ -272,43 +298,60 @@ export class CalendarWeeks extends CalendarGrid {
 
   #week(first: number, week: number, active: number, today: Temporal.PlainDate): TemplateResult {
     const segments = layOutRow(this.entries, first + week * 7, 7);
+    if (this.#paper.printing) return this.#printedWeek(first, week, segments, today);
     const { ghost, room } = this;
-    const lanes = segments.reduce((most, segment) => Math.max(most, segment.lane + 1), 0);
     const [going] = ghost === undefined ? [] : layOutRow([ghost], first + week * 7, 7);
     // On its own line if it was in this week already.
     const lane = Math.min(segments.find((segment) => segment.entry.id === going?.entry.id)?.lane ?? 0, room - 1);
-    const fitted = fitRow(segments, 7, this.#paper.printing ? Math.max(lanes, 1) : room);
+    const fitted = fitRow(segments, 7, room);
     const chosen = active - week * 7;
     // A bar is drawn once, from the chosen day when it covers it, so that
     // it comes after that day in the order of the tab key.
     const owner = (segment: Segment) => (chosen >= segment.from && chosen <= segment.to ? chosen : segment.from);
     const cells = Array.from({ length: 7 }, (): Segment[] => []);
     for (const segment of [...fitted.shown].sort((a, b) => a.lane - b.lane)) cells[owner(segment)]?.push(segment);
-    // The heights of the lines on paper: the numbers of the days, each lane of entries, and what is left.
-    const rows = `1.75rem ${'auto '.repeat(lanes)}1fr`;
-    return html`<div role="row" ${properties({ '--rows': rows })}>
+    return html`<div role="row">
       ${cells.map((cell, column) => {
         const count = segments.filter((segment) => column >= segment.from && column <= segment.to).length;
         const at = going?.from === column ? { ...going, lane } : undefined;
-        return this.#cell(this.from.add({ days: week * 7 + column }), column, cell, at, count, fitted, chosen === column, today);
+        const drawn = html`${cell.map((segment) => this.#segment(segment, column, chosen === column))} ${at === undefined ? nothing : this.#ghost(at, column)}`;
+        return this.#cell(this.from.add({ days: week * 7 + column }), drawn, count, fitted.hidden[column] ?? 0, chosen === column, today);
+      })}
+    </div>`;
+  }
+
+  /**
+   * A week on paper, with every entry. What lasts several days has its lines
+   * across the week; the others follow one another in their day, so that a
+   * long title makes no room in the days beside it.
+   */
+  #printedWeek(first: number, week: number, segments: readonly Segment[], today: Temporal.PlainDate): TemplateResult {
+    const lasting = new Set(segments.filter(({ from, to }) => from !== to).map(({ entry }) => entry));
+    const bars = layOutRow([...lasting], first + week * 7, 7);
+    // The heights of the lines: the numbers of the days, each lane of bars, and what is left.
+    const rows = `1.25rem ${'auto '.repeat(lanesOf(bars))}1fr`;
+    return html`<div role="row" ${properties({ '--rows': rows })}>
+      ${Array.from({ length: 7 }, (_, column) => {
+        const through = bars.filter(({ from, to }) => from <= column && column <= to);
+        const own = segments.filter(({ entry, from }) => from === column && !lasting.has(entry));
+        const drawn = html`${through.filter(({ from }) => from === column).map((bar) => this.#segment(bar, column, false))}
+          <div class="own" ${properties({ '--lane': String(lanesOf(through)) })}>${own.map((segment) => this.#segment(segment, column, false))}</div>`;
+        return this.#cell(this.from.add({ days: week * 7 + column }), drawn, through.length + own.length, 0, false, today);
       })}
     </div>`;
   }
 
   #cell(
     date: Temporal.PlainDate,
-    column: number,
-    segments: readonly Segment[],
-    going: Segment | undefined,
+    entries: unknown,
     count: number,
-    fitted: FittedRow,
+    hidden: number,
     active: boolean,
     today: Temporal.PlainDate,
   ): TemplateResult {
     const iso = date.toString();
     const other = this.month !== undefined && (date.month !== this.month.month || date.year !== this.month.year);
     const classes = [other ? 'other' : '', this.weekend.includes(date.dayOfWeek as Weekday) ? 'weekend' : ''].filter((name) => name !== '').join(' ');
-    const hidden = fitted.hidden[column] ?? 0;
     const more = this.text.more(hidden);
     // The first of a month names it where there is room.
     const number = this.formats.number(date.day);
@@ -328,7 +371,7 @@ export class CalendarWeeks extends CalendarGrid {
           ${label}
         </button>
       </div>
-      ${segments.map((segment) => this.#segment(segment, column, active))} ${going === undefined ? nothing : this.#ghost(going, column)}
+      ${entries}
       ${hidden === 0
         ? nothing
         : html`<button
@@ -428,6 +471,11 @@ export class CalendarWeeks extends CalendarGrid {
     event.preventDefault();
     this.moveTo(day, true);
   };
+}
+
+/** How many lanes some entries take. */
+function lanesOf(segments: readonly Segment[]): number {
+  return segments.reduce((most, { lane }) => Math.max(most, lane + 1), 0);
 }
 
 /** A time is worth showing on the day an entry starts. */

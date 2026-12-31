@@ -9,7 +9,7 @@ This package is the calendar of NymphMist, kept apart so that it can serve elsew
 ## What they do
 
 - **Keyboard and assistive technologies.** ARIA grids with a roving tab stop: the chosen day and its entries, not the hundred others. Every entry is named by its title, time, place and calendar. Targets are at least 24 px high.
-- **Moving entries**, in the grids: by dragging them or one of their ends, with a finger after holding them for half a second, or with Alt (with Shift, their end) and the arrow keys, then Enter. Each step of the keyboard is announced.
+- **Moving entries**, in the grids: by dragging them or one of their ends, with a finger after holding them for a third of a second, or with Alt (with Shift, their end) and the arrow keys, then Enter. Each step of the keyboard is announced.
 - **Strict content security policies.** No `style` attribute, no style element, no HTML parsed from strings: they work under `style-src 'self'` and `require-trusted-types-for 'script'`.
 - **Any language.** Dates and times come from `Intl`, words from the host; right-to-left layout and mirrored arrow keys follow `dir`.
 - **Untrusted entries.** Text is only ever text, and a colour that is not one is dropped.
@@ -42,7 +42,7 @@ document.body.append(view);
 
 **The host decides where entries go.** A view never changes its entries either: when the user has moved one, it dispatches `calendar-entry-move` with the new time, and shows the entry where the host then says it is. A host that takes a moment to save gives the entry at its new time at once, and at the former one if it fails.
 
-**The host makes new entries.** With `creatable`, the user draws one on free time: by dragging over it, or with two clicks for an hour, or for a day where the view has no hours; a finger rests for half a second first, so that a swipe still scrolls. The view then dispatches `calendar-entry-create` with the time, and forgets it: the host opens a form, or adds an entry at once. These are gestures of the pointer alone, so a host also offers a button that makes a new entry on the chosen day.
+**The host makes new entries.** With `creatable`, the user draws one on free time: by dragging over it, or with two clicks for an hour, or for a day where the view has no hours; a finger rests for a third of a second first, so that a swipe still scrolls. The view then dispatches `calendar-entry-create` with the time, and forgets it: the host opens a form, or adds an entry at once. These are gestures of the pointer alone, so a host also offers a button that makes a new entry on the chosen day.
 
 **The host decides which days are shown.** A view never changes its range: when the user moves to another day, it dispatches `calendar-day-change`, and the host gives it the day and the range that holds it. `monthRange`, `weeksRange`, `weekRange` and `daysRange` compute the usual ones. A complete host is in [`demo/main.ts`](demo/main.ts), served by `npm run demo` at the root of the repository.
 
