@@ -55,6 +55,15 @@ function digits(text: string, start: number, count: number): number | undefined 
 export const OMITTED_YEAR = { parameter: 'X-APPLE-OMIT-YEAR', year: 1604 } as const;
 
 /**
+ * Whether the year of a date stands for none (R-DATA-17): the one that the
+ * parameter names, and Apple's own without it, since CardBook writes the date
+ * again and loses the parameter; nobody in an address book was born then.
+ */
+export function isOmittedYear(year: number, declared: readonly string[]): boolean {
+  return year === OMITTED_YEAR.year || declared.some((value) => Number(value) === year);
+}
+
+/**
  * Reads a date, date-time or partial date in the basic or extended ISO 8601
  * forms vCard uses: `1867-11-07`, `18671107`, `--0203`, `--02-03`, `---07`,
  * `1980-02`, `1980`, `20090808T1430-0500` (the time is ignored). Returns

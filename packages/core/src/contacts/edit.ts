@@ -20,7 +20,7 @@ import { component, firstProperty, parameterValues, property as newProperty, wit
 import { matchItems } from '../model/match.js';
 import { decodeText, encodeText, sanitiseInput, splitValue } from '../model/text.js';
 import type { WriteStamp } from '../product.js';
-import { cleanBase64, decodeUriValue, imageMediaType, OMITTED_YEAR, parsePartialDate, sniffImageType } from './values.js';
+import { cleanBase64, decodeUriValue, imageMediaType, isOmittedYear, OMITTED_YEAR, parsePartialDate, sniffImageType } from './values.js';
 import { appleLabels, isPreferred, labelOf, type Label } from './vcard.js';
 
 /**
@@ -216,8 +216,7 @@ function dateText(property: Property): string {
   const written = decodeUriValue(property.value);
   const { year, month, day } = parsePartialDate(written) ?? {};
   if (year === undefined || month === undefined || day === undefined) return written;
-  const omitted = parameterValues(property, OMITTED_YEAR.parameter).some((value) => Number(value) === year);
-  return omitted ? `-${dateValue('3.0', year, month, day).slice(4)}` : written;
+  return isOmittedYear(year, parameterValues(property, OMITTED_YEAR.parameter)) ? `-${dateValue('3.0', year, month, day).slice(4)}` : written;
 }
 
 /**

@@ -23,6 +23,7 @@ import {
   imageFromUri,
   imageMediaType,
   inlineImage,
+  isOmittedYear,
   OMITTED_YEAR,
   parseCoordinates,
   parsePartialDate,
@@ -301,6 +302,21 @@ function addressOf(value: string): Address {
   return { poBox, extended, street, locality, region, postalCode, country };
 }
 
+/**
+ * Whether a property repeats an address of the card (R-DATA-13): Samsung's
+ * contacts application writes each one twice, the second time under a name of
+ * its own, followed by the whole address on one line.
+ */
+function repeatsAddress(property: Property, card: Component): boolean {
+  if (!sameName(property.name, 'X-SAMSUNGADR')) return false;
+  const parts = (value: string): string =>
+    components(value)
+      .slice(0, 7)
+      .map((part) => part.join(' ').replace(/[\s,]+/gu, ' ').trim())
+      .join(';');
+  return card.children.some((child) => child.kind === 'property' && sameName(child.name, 'ADR') && parts(child.value) === parts(property.value));
+}
+
 function imageOf(property: Property): ContactImage {
   if (isBinary(property)) {
     const declared = [...parameterValues(property, 'TYPE'), ...parameterValues(property, 'MEDIATYPE')]
@@ -315,8 +331,7 @@ function dateOf(property: Property, value: string): PartialDate | undefined {
   const isText = parameterValues(property, 'VALUE').some((v) => v.trim().toLowerCase() === 'text');
   const date = isText ? undefined : parsePartialDate(value);
   if (date?.year === undefined) return date;
-  const omitted = parameterValues(property, OMITTED_YEAR.parameter).some((v) => Number(v) === date.year);
-  return omitted ? { ...date, year: undefined } : date;
+  return isOmittedYear(date.year, parameterValues(property, OMITTED_YEAR.parameter)) ? { ...date, year: undefined } : date;
 }
 
 function kindOf(card: Component): ContactKind {
@@ -484,7 +499,7 @@ export function readContact(card: Component): Contact {
         break;
     }
 
-    if (TECHNICAL_PROPERTIES.has(key)) continue;
+    if (TECHNICAL_PROPERTIES.has(key) || repeatsAddress(property, card)) continue;
     if (MESSAGING.has(key)) {
       fields.push(field(property, 'messaging', labelOf(property, labels, MESSAGING.get(key)), decodeUriValue(text(property.value)).trim()));
     } else if (LINKS.has(key)) {

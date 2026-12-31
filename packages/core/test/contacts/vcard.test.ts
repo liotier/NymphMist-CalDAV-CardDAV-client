@@ -164,6 +164,22 @@ describe('readContact (R-DATA-10, R-DATA-13)', () => {
     expect(contact.fields[0]?.date).toEqual({ year: undefined, month: 3, day: 15 });
   });
 
+  it('reads Apple\'s year as none where the parameter was lost, as CardBook leaves it (R-DATA-17)', () => {
+    for (const line of ['BDAY:16040619', 'BDAY:1604-06-19', 'BDAY;VALUE=DATE:16040619']) {
+      const contact = readContact(parseComponent(`BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Emmy Noether\r\n${line}\r\nEND:VCARD\r\n`));
+      expect(contact.fields[0]?.date).toEqual({ year: undefined, month: 6, day: 19 });
+    }
+  });
+
+  it('shows an address once that Samsung writes twice, and what differs from it (R-DATA-13)', () => {
+    const shown = (address: string, samsung: string) =>
+      readContact(parseComponent(`BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Lise Meitner\r\nADR;TYPE=HOME:${address}\r\nX-SAMSUNGADR;TYPE=HOME:${samsung}\r\nEND:VCARD\r\n`)).fields.map(({ property }) => property);
+    expect(shown(';;12 Example Street;Exampleton;;00000;France', ';;12 Example Street;Exampleton;;00000;France;12 Example Street, 00000 Exampleton, France')).toEqual(['ADR']);
+    // A comma that one escapes and the other does not.
+    expect(shown(';;12\\, Example Street;Exampleton;;00000;France', ';;12, Example Street;Exampleton;;00000;France;12, Example Street 00000 Exampleton France')).toEqual(['ADR']);
+    expect(shown(';;12 Example Street;Exampleton;;00000;France', ';;14 Example Street;Exampleton;;00000;France;14 Example Street, 00000 Exampleton, France')).toEqual(['ADR', 'X-SAMSUNGADR']);
+  });
+
   it('lists inline binary data of unknown properties without its content', () => {
     const contact = readContact(parseComponent('BEGIN:VCARD\r\nVERSION:3.0\r\nFN:A\r\nSOUND;ENCODING=b;TYPE=WAVE:UklGRiQ=\r\nEND:VCARD\r\n'));
     expect(contact.fields[0]).toMatchObject({ property: 'SOUND', kind: 'binary', text: '' });

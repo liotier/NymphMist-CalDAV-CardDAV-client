@@ -602,6 +602,7 @@ describe('dates (R-DATA-17)', () => {
     expect(shown('3.0', 'BDAY;X-APPLE-OMIT-YEAR=1604:1604-04-12')).toBe('--04-12');
     expect(shown('3.0', 'BDAY;VALUE=date;X-APPLE-OMIT-YEAR=1604:16040412')).toBe('--04-12');
     expect(shown('3.0', 'BDAY;X-APPLE-OMIT-YEAR=1604:1960-04-12')).toBe('1960-04-12');
+    expect(shown('3.0', 'BDAY:16040412')).toBe('--04-12');
     expect(shown('4.0', 'BDAY:--0412')).toBe('--0412');
     expect(shown('4.0', 'BDAY;VALUE=text:circa 1800\\, in spring')).toBe('circa 1800, in spring');
   });
@@ -611,6 +612,7 @@ describe('dates (R-DATA-17)', () => {
     expect(written('3.0', 'BDAY:1960-04-12', '--04-13')).toEqual(['BDAY;X-APPLE-OMIT-YEAR=1604:1604-04-13']);
     expect(written('3.0', 'item1.X-ABDATE;type=pref:1960-04-12', '--04-13')).toEqual(['item1.X-ABDATE;type=pref;X-APPLE-OMIT-YEAR=1604:1604-04-13']);
     expect(written('3.0', 'BDAY:--0412', '--04-13')).toEqual(['BDAY;X-APPLE-OMIT-YEAR=1604:1604-04-13']);
+    expect(written('3.0', 'BDAY:16040412', '--04-13')).toEqual(['BDAY;X-APPLE-OMIT-YEAR=1604:1604-04-13']);
   });
 
   it('drops the parameter once the year is known', () => {
@@ -634,7 +636,7 @@ describe('dates (R-DATA-17)', () => {
   });
 
   it('leaves a date that was not changed as it is, however it is written', () => {
-    for (const line of ['BDAY;X-APPLE-OMIT-YEAR=1604:1604-04-12', 'BDAY;VALUE=text:circa 1800', 'BDAY:04/12/1960']) {
+    for (const line of ['BDAY;X-APPLE-OMIT-YEAR=1604:1604-04-12', 'BDAY:16040412', 'BDAY;VALUE=text:circa 1800', 'BDAY:04/12/1960']) {
       const base = card(text('3.0', line));
       expect(editOperations(draftItems(base), draftItems(base))).toEqual([]);
     }
