@@ -37,9 +37,9 @@ const FULL = Array.from({ length: 30 }, (_, day) =>
     return [`:${date}T${String(at + 7).padStart(2, '0')}0000Z`, `:${date}T${String(at + 7).padStart(2, '0')}3000Z`, day + at === 0 ? 'First of September' : (day + at) % 3 === 0 ? 'Review of the roadmap with the suppliers' : 'Planning'] as const;
   }),
 ).flat();
-/** And one that no sheet can hold: two dozen events on the first day of each week. */
+/** And one that no sheet can hold: 28 events on the first day of each week. */
 const OVERFULL = [4, 11, 18, 25].flatMap((day) =>
-  Array.from({ length: 24 }, (_, at) => {
+  Array.from({ length: 28 }, (_, at) => {
     const time = `202710${String(day).padStart(2, '0')}T${String(Math.floor(at / 4) + 7).padStart(2, '0')}${String((at % 4) * 15).padStart(2, '0')}00Z`;
     return [`:${time}`, `:${time}`, at === 0 ? 'First call' : `Call ${String(at + 1)}`] as const;
   }),
@@ -205,7 +205,7 @@ describe.each(targets)('Printing (R-UX-31), in $label', (target) => {
     expect(await print(page, 'full')).toEqual({ sheets: 1, shown: { entries: FULL.length, more: 0 } });
     await goTo(page, '2027-10-13');
     await entryCount(page, 'First call', 4);
-    // Two weeks a sheet, and none cut in two; the first week has the end of September.
+    // At most two weeks a sheet, and none cut in two; the first week has the end of September.
     expect(await print(page, 'overfull')).toEqual({ sheets: 3, shown: { entries: OVERFULL.length + 4 * 3, more: 0 } });
   });
 

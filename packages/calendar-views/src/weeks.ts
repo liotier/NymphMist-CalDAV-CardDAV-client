@@ -196,14 +196,17 @@ export class CalendarWeeks extends CalendarGrid {
           align-self: start;
           display: block;
           block-size: auto;
-          margin-block-end: 2px;
+          margin-block-end: 1px;
           margin-inline-start: calc(var(--column, 0%) + 1px);
+          padding-block: 0;
           font-size: 0.6875rem;
-          line-height: 1.3;
+          line-height: 1.2;
           white-space: normal;
         }
         .entry.line > .title {
           overflow: visible;
+          /* Bold letters are wider, and a title has some 25 mm. */
+          font-weight: normal;
           overflow-wrap: anywhere;
         }
         .own {
