@@ -31,8 +31,8 @@ describe('a finger on the calendar, in Firefox for Android', () => {
     firefox = await phone('apz.inputqueue:4,apz.inputstate:4,apz.eventstate:4,apz.gesture:4');
   });
   afterAll(async () => {
-    await firefox.close();
     await demo.close();
+    await firefox.close();
   });
 
   for (const padding of [0, 3000])

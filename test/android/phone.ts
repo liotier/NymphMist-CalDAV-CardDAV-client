@@ -44,7 +44,7 @@ export interface Phone {
 export async function phone(log = ''): Promise<Phone> {
   const driver = spawn('geckodriver', ['--port', String(PORT), '--allow-system-access'], { stdio: 'inherit' });
   const ask = async (method: string, path: string, body?: object): Promise<unknown> => {
-    const response = await fetch(`http://127.0.0.1:${String(PORT)}${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const response = await fetch(`http://127.0.0.1:${String(PORT)}${path}`, { method, signal: AbortSignal.timeout(60_000), ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
     const { value } = (await response.json()) as { readonly value: unknown };
     if (!response.ok) throw new Error(`${path}: ${JSON.stringify(value)}`);
     return value;
@@ -58,10 +58,14 @@ export async function phone(log = ''): Promise<Phone> {
       await pause(200);
     }
   }
+  // Nothing waits for a driver whose session never began.
   const { sessionId } = (await ask('POST', '/session', {
     capabilities: {
       alwaysMatch: { 'moz:firefoxOptions': { androidPackage: 'org.mozilla.firefox', prefs: AS_ON_A_PHONE, ...(log === '' ? {} : { env: { MOZ_LOG: log } }) } },
     },
+  }).catch((error: unknown) => {
+    driver.kill();
+    throw error;
   })) as { readonly sessionId: string };
   const session = `/session/${sessionId}`;
   const run = async <T>(script: string, ...args: readonly unknown[]) => (await ask('POST', `${session}/execute/sync`, { script, args })) as T;
@@ -92,8 +96,11 @@ export async function phone(log = ''): Promise<Phone> {
       await writeFile(file, stdout);
     },
     close: async () => {
-      await ask('DELETE', session);
-      driver.kill();
+      try {
+        await ask('DELETE', session);
+      } finally {
+        driver.kill();
+      }
     },
   };
 }

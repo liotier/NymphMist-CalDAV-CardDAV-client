@@ -66,6 +66,7 @@ jobs:
           adb install firefox.apk
           geckodriver --version
       - run: adb logcat -G 16M && npm run test:android
+        timeout-minutes: 10
       - name: What the phone said
         if: always()
         run: tail -20 test/android/out/emulator.log; timeout 60 adb logcat -d > test/android/out/logcat.txt
