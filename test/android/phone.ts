@@ -152,8 +152,11 @@ async function connect(log: string): Promise<Phone> {
       }
     },
     onGlass: async (x, y) => {
-      const [left, top, ratio] = await run<[number, number, number]>('return [mozInnerScreenX, mozInnerScreenY, devicePixelRatio];');
-      return [Math.round((left + x) * ratio), Math.round((top + y) * ratio)];
+      // What is seen of the page may be a part of it, smaller than it is.
+      const [left, top, ratio, scale, fromLeft, fromTop] = await run<[number, number, number, number, number, number]>(
+        'const { scale, offsetLeft, offsetTop } = visualViewport; return [mozInnerScreenX, mozInnerScreenY, devicePixelRatio, scale, offsetLeft, offsetTop];',
+      );
+      return [Math.round((left + (x - fromLeft) * scale) * ratio), Math.round((top + (y - fromTop) * scale) * ratio)];
     },
     slide: async (from, to, rest) => {
       const STEPS = 30;
