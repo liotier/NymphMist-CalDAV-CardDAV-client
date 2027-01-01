@@ -292,4 +292,17 @@ describe.each(targets)('$label', (target) => {
     expect(await page.$(`${STATUS}.offline`)).not.toBeNull();
     await page.setOfflineMode(false);
   });
+
+  it('says that a part of it cannot be fetched, and shows the other (9.4, R-EMB-8)', async () => {
+    const { page } = await openApplication(context, applicationUrl, { prepare: prepare(methods, { missing: /define-calendar-/u }) });
+    const alice = server.accounts.find(({ user }) => user === 'alice');
+    await submitForm(page, { username: 'alice', password: alice?.password ?? '' });
+    const alert = await page.waitForSelector(`${SHELL}main > .alerting > .alert`);
+    expect(clean((await alert?.evaluate((element) => element.textContent)) ?? '')).toBe('This part of the application could not be fetched. Reload the page, then try again.');
+    expect(await screenProblems(page)).toEqual([]);
+    await page.evaluate(() => { location.hash = '#contacts'; });
+    await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot?.querySelector('nm-contact-list')?.shadowRoot?.querySelector('[role="option"]') != null);
+    await open(page, 'Ada Lovelace');
+    expect(await page.$(`${SHELL}main > .alerting > .alert`)).toBeNull();
+  });
 });

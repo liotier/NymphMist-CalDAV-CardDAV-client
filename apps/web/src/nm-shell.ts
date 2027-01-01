@@ -61,6 +61,7 @@ export class NmShell extends LitElement {
     section: { state: true },
     messages: { state: true },
     unfetched: { state: true },
+    absent: { state: true },
   };
 
   static override styles = [alertStyles, controlStyles, css`
@@ -228,6 +229,15 @@ export class NmShell extends LitElement {
       grid-area: contacts;
       min-block-size: 0;
     }
+    /* A part whose code has not come yet is empty: what it is given to hold would stand alone. */
+    nm-calendar:not(:defined) {
+      visibility: hidden;
+    }
+    main.workspace > .alerting {
+      grid-row: 1;
+      grid-column: 1 / -1;
+      place-self: start center;
+    }
     /* R-UX-30: narrow, one column, the contacts before the choice of collections. */
     @media (width < 48rem) {
       :host {
@@ -339,6 +349,8 @@ export class NmShell extends LitElement {
   declare messages: Messages;
   /** The code of the preferences could not be fetched. */
   declare unfetched: boolean;
+  /** That of the part of the workspace to show could not either. */
+  declare absent: boolean;
   /** The language that the interface has, or is about to have. */
   #language: Language = 'en';
   readonly #session = new SessionController(this);
@@ -349,6 +361,8 @@ export class NmShell extends LitElement {
   #triggers: { readonly minutes: number; readonly stop: () => void } | undefined;
   /** Where the user was in the calendar, to find it again after the contacts. */
   #day: Temporal.PlainDate | undefined;
+  /** The part whose code was last asked for. */
+  #fetched: Section | undefined;
   /** The elements that come later have been asked for. */
   #complete = false;
   #maps: { readonly config: AppConfig; readonly links: MapLinks } | undefined;
@@ -359,6 +373,7 @@ export class NmShell extends LitElement {
     this.forgetting = undefined;
     this.dismissed = false;
     this.unfetched = false;
+    this.absent = false;
     this.section = undefined;
     this.messages = new Messages();
   }
@@ -389,6 +404,7 @@ export class NmShell extends LitElement {
       this.forgetting = undefined;
       // Settled once: a calendar that appears later must not take the place of the contacts.
       this.section ??= sectionOf(location.hash) ?? (state.collections.some((c) => c.kind === 'calendar' && c.eventCalendar) ? 'calendar' : 'contacts');
+      this.#fetch(this.section);
     } else {
       this.section = undefined;
       this.#day = undefined;
@@ -422,7 +438,19 @@ export class NmShell extends LitElement {
     }
   }
 
+  /** Has a part of the workspace come, once: each is fetched when it is shown, and the other after the first refresh (9.4). */
+  #fetch(section: Section): void {
+    if (this.#fetched === section) return;
+    this.#fetched = section;
+    this.absent = false;
+    defineLater(`nm-${section}`).catch(() => {
+      if (this.#fetched === section) this.absent = true;
+    });
+  }
+
   async #start(): Promise<void> {
+    // The part that the address names, or else the calendar, comes along with the configuration and not after the sign-in.
+    this.#fetch(sectionOf(location.hash) ?? 'calendar');
     // The words come before the first screen, which is thus not rewritten in another language.
     const browserLanguage = this.#speak(this.#defaultLanguage());
     const load = await loadConfig((input, init) => fetch(input, init), new URL('config.json', document.baseURI));
@@ -517,6 +545,7 @@ export class NmShell extends LitElement {
 
   override render() {
     const config = this.state.kind === 'ready' ? this.state.config : undefined;
+    const t = this.messages;
     return html`
       <header>
         <h1>${config?.branding.title ?? DEFAULT_TITLE}</h1>
@@ -531,7 +560,7 @@ export class NmShell extends LitElement {
         @nm-reminders-done=${this.#remindersDone}
       ></nm-reminders>
       <main class=${this.#workspace() ? `workspace ${this.section ?? ''}` : ''}>
-        ${this.#workspace() ? nothing : this.#renderProblem()} ${this.#renderMain()}
+        ${this.#workspace() ? alerting(this.absent ? t.format('editor.not-fetched') : undefined) : this.#renderProblem()} ${this.#renderMain()}
       </main>
       <footer>
         ${config === undefined
@@ -641,7 +670,9 @@ export class NmShell extends LitElement {
     this.section = 'calendar';
     location.hash = '#calendar';
     await this.updateComplete;
-    await this.renderRoot.querySelector<NmCalendar>('nm-calendar')?.showEvent(occurrence);
+    // Where it cannot be fetched, the page says so.
+    await defineLater('nm-calendar').catch(() => undefined);
+    await this.renderRoot.querySelector<NmCalendar>('nm-calendar:defined')?.showEvent(occurrence);
   }
 
   /** The form that had the focus is gone: the user is told where they are, unless they went on already. */
@@ -721,7 +752,8 @@ export class NmShell extends LitElement {
 
   /** Whether the calendar or the contacts may be left: at once, unless there are unsaved changes and the user keeps them. */
   async #leaveSection(): Promise<boolean> {
-    const section = this.renderRoot.querySelector<NmCalendar | NmContacts>('nm-calendar, nm-contacts');
+    // A part that has not come yet holds nothing to lose.
+    const section = this.renderRoot.querySelector<NmCalendar | NmContacts>('nm-calendar:defined, nm-contacts:defined');
     return section === null || (await section.requestLeave());
   }
 

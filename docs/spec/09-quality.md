@@ -52,7 +52,7 @@
 
 ## 9.4 Budgets (revisited at M3)
 
-- JavaScript transferred for the first screen: under 200 KB compressed, excluding time-zone data loaded on demand. The two editors, the import dialog and the other dialogs that few sessions open are not part of it: their code is fetched once the first refresh has ended, so that they open at once and without the network, or when they are asked for before that.
+- JavaScript transferred for the first screen: under 200 KB compressed, excluding time-zone data loaded on demand. The two editors, the import dialog and the other dialogs that few sessions open are not part of it: their code is fetched once the first refresh has ended, so that they open at once and without the network, or when they are asked for before that. Nor is, of the calendar and the contacts, the one that is not on the screen: it comes in the same way.
 - Sign-in to calendar displayed: under 3 s for 1,000 events; under 10 s for 10,000 contacts, with the list usable while it fills.
 - Scrolling and view switching without dropped frames on a mid-range laptop.
 
@@ -86,7 +86,7 @@
 
 **Measured at M9.** The first screen loads 178 KB, of which 15 KB of catalogue: the two editors, the import dialog and the free times, 25 KB together, now come after it (R-EMB-8). Firefox ESR 153 remembers a file that it could not fetch: there, the user must reload the page, as the message says, before the element can be had; the current Firefox and Chromium ask for it again.
 
-**Measured with seventeen languages.** The first screen loads 199 KB with the largest catalogue, the Ukrainian one, 21 KB: its letters take two bytes each. With the others, 14 to 18 KB, it loads less. The dialog of the preferences comes later as well, which was needed to stay within the budget; nothing is left of the margin. The next feature of any size must first make the part that is not on the screen, the contacts when the calendar is and the calendar when the contacts are, come later too: 9 KB less in the first case, 31 KB in the second, by a trial of 1 January 2027 (M14).
+**Measured with seventeen languages.** The first screen loads 192 KB when it is the calendar and 171 KB when it is the contacts, with the largest catalogue, the Ukrainian one, 21 KB: its letters take two bytes each. With the others, 14 to 18 KB, it loads less. The test counts the larger of the two. The dialog of the preferences, and the part that is not on the screen, come later, which was needed to stay within the budget: with both parts it was 199 KB (M14).
 
 ## 9.5 Definition of done for a slice
 

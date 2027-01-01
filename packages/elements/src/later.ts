@@ -6,25 +6,28 @@
 // (9.4). One that is not there yet stands empty in its place, and takes the
 // properties that it was given meanwhile.
 
+import { defineAll } from './define-parts.js';
+
 const LATER = {
-  'nm-availability': async () => (await import('./nm-availability.js')).NmAvailability,
-  'nm-contact-editor': async () => (await import('./nm-contact-editor.js')).NmContactEditor,
-  'nm-duplicates': async () => (await import('./nm-duplicates.js')).NmDuplicates,
-  'nm-event-editor': async () => (await import('./nm-event-editor.js')).NmEventEditor,
-  'nm-import-dialog': async () => (await import('./nm-import-dialog.js')).NmImportDialog,
-  'nm-preferences': async () => (await import('./nm-preferences.js')).NmPreferences,
-} satisfies Readonly<Record<string, () => Promise<CustomElementConstructor>>>;
+  'nm-availability': async (registry) => { defineAll(registry, { 'nm-availability': (await import('./nm-availability.js')).NmAvailability }); },
+  'nm-calendar': async (registry) => { (await import('./define-calendar.js')).defineCalendar(registry); },
+  'nm-contact-editor': async (registry) => { defineAll(registry, { 'nm-contact-editor': (await import('./nm-contact-editor.js')).NmContactEditor }); },
+  'nm-contacts': async (registry) => { (await import('./define-contacts.js')).defineContacts(registry); },
+  'nm-duplicates': async (registry) => { defineAll(registry, { 'nm-duplicates': (await import('./nm-duplicates.js')).NmDuplicates }); },
+  'nm-event-editor': async (registry) => { defineAll(registry, { 'nm-event-editor': (await import('./nm-event-editor.js')).NmEventEditor }); },
+  'nm-import-dialog': async (registry) => { defineAll(registry, { 'nm-import-dialog': (await import('./nm-import-dialog.js')).NmImportDialog }); },
+  'nm-preferences': async (registry) => { defineAll(registry, { 'nm-preferences': (await import('./nm-preferences.js')).NmPreferences }); },
+} satisfies Readonly<Record<string, (registry: CustomElementRegistry) => Promise<void>>>;
 
 export type LaterElement = keyof typeof LATER;
 
 /**
- * Registers an element that comes later under its default name; resolves
- * when it can be used, and rejects when its code cannot be fetched.
+ * Registers an element that comes later under its default name, and those
+ * that it is made of; resolves when it can be used, and rejects when its code
+ * cannot be fetched.
  */
 export async function defineLater(name: LaterElement, registry: CustomElementRegistry = customElements): Promise<void> {
-  if (registry.get(name) !== undefined) return;
-  const element = await LATER[name]();
-  if (registry.get(name) === undefined) registry.define(name, element);
+  if (registry.get(name) === undefined) await LATER[name](registry);
 }
 
 /** Registers all of them: for a host whose first screen is there, so that they are at hand when they are needed, the network or not. */

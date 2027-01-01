@@ -111,7 +111,7 @@ What the end of the plan left worth doing, each part in a commit of its own, so 
 
 Planned at the owner's request (1 January 2027). In this order, each part in a commit of its own:
 
-- **Room first** (R-EMB-8, 9.4). Of the two parts, contacts and calendar, the one that is not on the screen comes after the first refresh. Measured on 1 January 2027, with the largest catalogue: 190 KB instead of 199 when the calendar is first, 168 KB when the contacts are. That is little, and M14 to M16 have to live on it: should they not, what only writes in the core - merging, groups, collections, import - comes later too.
+- **Room first** (R-EMB-8, 9.4). Of the two parts, contacts and calendar, the one that is not on the screen comes after the first refresh. Done on 1 January 2027: with the largest catalogue, 192 KB instead of 199 when the calendar is first, 171 KB when the contacts are. That is not much, and M14 to M16 have to live on it: should they not, what only writes in the core - merging, groups, collections, import - comes later too.
 - Who is who: the people of an event among the contacts (R-DATA-76).
 - From an event, the card of a person, in place; and "Add to contacts" for somebody who has none (5.1).
 - The events of a contact, on its card (R-DATA-77, 5.2); "New event" with that person invited.

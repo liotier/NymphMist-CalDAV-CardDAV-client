@@ -7,10 +7,14 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./define.js": "./src/define.ts"
+    "./define.js": "./src/define.ts",
+    "./define-frame.js": "./src/define-frame.ts"
   },
   "sideEffects": [
-    "./src/define.ts"
+    "./src/define.ts",
+    "./src/define-frame.ts",
+    "./src/define-calendar.ts",
+    "./src/define-contacts.ts"
   ],
   "dependencies": {
     "@nymphmist/calendar-views": "0.0.0",

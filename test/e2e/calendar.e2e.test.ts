@@ -691,15 +691,31 @@ describe.each(targets)('$label', (target) => {
 it('keeps the JavaScript of the first screen within the budget (9.4)', async () => {
   const dist = new URL('../../apps/web/dist/', import.meta.url);
   const compressed = async (path: string) => gzipSync(await readFile(new URL(path, dist))).length;
-  // What the page names (Vite lists there the static imports too), and a catalogue, of which a user has one: the largest (R-UX-23).
+  // What the page names (Vite lists there the static imports too), the part that it shows, the calendar or the contacts,
+  // and a catalogue, of which a user has one: the largest of both (R-UX-23).
   // The worker that reads files to import is loaded when the first one is chosen.
   const named = [...(await readFile(new URL('index.html', dist), 'utf8')).matchAll(/(?:src|href)="\/(assets\/[^"]+\.js)"/gu)].map((match) => match[1] ?? '');
   const files = await readdir(new URL('assets/', dist));
   const catalogues = files.filter((name) => LANGUAGES.some((language) => name.startsWith(`${language}-`)));
   expect(catalogues).toHaveLength(LANGUAGES.length - 1);
   const catalogue = Math.max(...(await Promise.all(catalogues.map((name) => compressed(`assets/${name}`)))));
-  const size = (await Promise.all(named.map(compressed))).reduce((sum, length) => sum + length, catalogue);
-  console.info(`Compressed JavaScript: ${String(Math.round(size / 1000))} KB, of which ${String(Math.round(catalogue / 1000))} for a catalogue.`);
+  const parts = await Promise.all(
+    ['define-calendar', 'define-contacts'].map(async (part) => {
+      const [first = '', ...others] = files.filter((name) => name.startsWith(`${part}-`) && name.endsWith('.js'));
+      expect([first, others], part).toEqual([expect.any(String), []]);
+      expect(named.join(' ')).not.toContain(part);
+      // With what it imports, which the page does not name.
+      const brought = new Set([`assets/${first}`]);
+      for (const path of brought) {
+        const code = await readFile(new URL(path, dist), 'utf8');
+        for (const [, name = ''] of code.matchAll(/(?:from|import) ?"\.\/([^"]+)"/gu)) if (!named.includes(`assets/${name}`)) brought.add(`assets/${name}`);
+      }
+      return (await Promise.all([...brought].map(compressed))).reduce((sum, length) => sum + length, 0);
+    }),
+  );
+  const size = (await Promise.all(named.map(compressed))).reduce((sum, length) => sum + length, catalogue + Math.max(...parts));
+  const inKb = (length: number) => String(Math.round(length / 1000));
+  console.info(`Compressed JavaScript: ${inKb(size)} KB, of which ${inKb(catalogue)} for a catalogue, and ${parts.map(inKb).join(' or ')} for the calendar or the contacts.`);
   // The elements that come later are in files of their own.
   for (const element of ['nm-availability', 'nm-contact-editor', 'nm-duplicates', 'nm-event-editor', 'nm-import-dialog', 'nm-preferences']) {
     expect(files.filter((name) => name.startsWith(`${element}-`) && name.endsWith('.js')), element).toHaveLength(1);
