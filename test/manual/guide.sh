@@ -26,7 +26,7 @@ export M4_GUIDED=1
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/../.." && pwd)
-page=$root/docs/acceptance/for-the-owner.md
+page=${GUIDE_PAGE:-$root/docs/acceptance/for-the-owner.md}
 states=${XDG_STATE_HOME:-$HOME/.local/state}
 state=$states/nymphmist-guide
 answers=$state/answers.md
@@ -63,7 +63,6 @@ read_page() {
 			;;
 		esac
 	done <"$page"
-	[ ${#titles[@]} -gt 0 ] || die "no step in $page."
 }
 
 # The addresses of this machine, in the place of the words that stand for them.
@@ -311,6 +310,12 @@ mkdir -p "$state"
 chmod 700 "$state"
 read_page
 read_addresses
+case ${1:-} in
+'' | steps) if [ ${#titles[@]} = 0 ]; then
+	echo "No step awaits you. What only you can decide is in $page."
+	exit
+fi ;;
+esac
 case ${1:-} in
 '') go_on ;;
 steps) steps ;;

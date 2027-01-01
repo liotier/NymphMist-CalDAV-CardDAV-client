@@ -3,7 +3,7 @@
 # SPDX-FileCopyrightText: 2026 NymphMist contributors
 #
 # What DAVx5, Thunderbird and CardBook make of what NymphMist writes
-# (docs/acceptance/for-the-owner.md), on the stack that ../m4/m4.sh builds and
+# (docs/acceptance/m10.md, m12.md and m13.md), on the stack that ../m4/m4.sh builds and
 # runs, with the account alice. ../guide.sh calls it when its turn comes.
 #
 #   clients.sh seed           create the address book and the calendar "Other

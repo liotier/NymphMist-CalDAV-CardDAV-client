@@ -62,7 +62,7 @@ Each milestone is a vertical slice sized for one implementation session, two at 
 - Implicit scheduling warnings (R-PROTO-38); conflict handling extended to events (5.5).
 - Calendar creation, renaming, recolouring, deletion with the task warning (R-PROTO-43, R-PROTO-40).
 - **Accepted when** the corpus shows every untouched line unchanged after edits (R-DATA-3); resources containing VTODO are never written (R-DATA-22); generated VTIMEZONEs match the reference definitions for the sample of zones ([ADR 0009](../decisions/0009-time-zone-data.md)); all conflict scenarios in the test plan resolve without silent overwrite (R-UX-6).
-- **Accepted on 2027-01-01**, but for one gesture in Firefox on a phone ([section 5.5](../acceptance/m6.md#55-results)): evidence in [the acceptance record](../acceptance/m6.md).
+- **Accepted on 2027-01-01**: evidence in [the acceptance record](../acceptance/m6.md).
 
 ## M7 - Import and export
 
@@ -124,7 +124,7 @@ Planned at the owner's request (1 January 2027). In this order, each part in a c
 - From an event, the card of a person, in place; and "Add to contacts" for somebody who has none (5.1).
 - The events of a contact, on its card (R-DATA-77, 5.2); "New event" with that person invited.
 - **Accepted when** every person of the fixture invitations (Outlook, Google, Apple) who has a card is recognised, and nobody else; the telephone number of somebody invited is two clicks away from the month, and the event is there again after one more; the events of a contact are right for a series, a moved occurrence, a cancelled event and a refusal; opening a card among 10,000 contacts and 1,000 events takes no longer than before (9.4); nothing is written and nothing asked of the server by any of it; the first screen is under its budget in all seventeen languages.
-- **Done on 1 January 2027**: evidence in [the acceptance record](../acceptance/m14.md).
+- **Accepted on 2027-01-01**: evidence in [the acceptance record](../acceptance/m14.md).
 
 ## M15 - Actions on several contacts
 
@@ -132,13 +132,13 @@ Planned at the owner's request (1 January 2027). In this order, each part in a c
 - Moving them, deleting them, putting them into groups or taking them out, exporting them (R-PROTO-45, R-DATA-50).
 - Undo of the whole (R-UX-8).
 - **Accepted when** 500 of 10,000 contacts are moved, deleted, and brought back, on Radicale and Baïkal, each ending where it was with every line unchanged (R-DATA-3); a contact changed elsewhere meanwhile is left alone and named; an interruption at any point, by the user, the network or the server, loses nothing and says what was done; adding 200 contacts to a group that is a card writes that one card once; what was chosen can be told without seeing colours, and by a screen reader; other clients show the same address books and groups afterwards.
-- **Done on 1 January 2027**: evidence in [the acceptance record](../acceptance/m15.md).
+- **Accepted on 2027-01-01**: evidence in [the acceptance record](../acceptance/m15.md).
 
 ## M16 - Keyboard shortcuts
 
 - The shortcuts of R-UX-16, their list behind "?" and in the account menu, their names in the tooltips, and the preference that turns them off.
 - **Accepted when** each does what its button does, in both browsers, and on French, Ukrainian and Persian keyboards as on an American one; none acts while the user types, in a dialog, or when NymphMist is a component in somebody else's page; none writes anything by itself; with the preference off, none acts; no command of the browser or of a screen reader is taken away, but for the `/` of Firefox (R-UX-16).
-- **Done on 1 January 2027**: evidence in [the acceptance record](../acceptance/m16.md). Escape was added the same day, after the owner had tried the keys: it is "Cancel", hence acts in the fields of a form, and whatever the preference says.
+- **Accepted on 2027-01-01**: evidence in [the acceptance record](../acceptance/m16.md). Escape was added the same day, after the owner had tried the keys: it is "Cancel", hence acts in the fields of a form, and whatever the preference says.
 
 ## Packaging, before the announcement
 
@@ -153,6 +153,7 @@ What could follow, as weighed on 28 December 2026, at the end of M12. None of it
 
 Worth doing next, in this order:
 
+- **A tab that says it runs a former version.** Added on 1 January 2027, after a gesture that failed on a phone and passed once its tabs were closed ([M6, 5.5](../acceptance/m6.md#55-results)). The server has its pages revalidated, but only when they are loaded: a tab that stays open, which is what a calendar is for, runs the program of the day it was opened, through any number of upgrades, and nothing says so. Comparing the page of the server with the one that runs is one small request to our own origin, answered by a static file; a discreet message would then offer to reload, never by itself, since a form may be under way. The version would also stand in "Diagnostics", for whoever reports a fault. Small.
 - **An MCP server on the headless core.** The core was kept free of any browser for this (1.5, R-ARCH-1), and Node.js 26 has the `Temporal` that the core needs ([release notes](https://nodejs.org/en/blog/release/v26.0.0)). What is left to decide is trust, not code. Much of a calendar is written by others, and any invitation can carry instructions for the agent that reads it ([indirect prompt injection](https://genai.owasp.org/llmrisk/llm01-prompt-injection/)): an agent that may also write can thus be made to write by a stranger. Hence reading alone at first, in a process of the user's own, with the credentials of the user; writing later, each change confirmed outside the conversation. Medium cost.
 - **Answers that come as a file.** On a server that does not schedule, such as Radicale, those invited answer by e-mail, often with a `REPLY` ([RFC 5546 section 3.2.3](https://www.rfc-editor.org/rfc/rfc5546#section-3.2.3)), which the import refuses today with its reason. The organiser notes the answer by hand instead (R-DATA-29). Read, the file would say "Lise Meitner accepts" and need one click; an answer from somebody who was not invited, or to a time that has changed since (`SEQUENCE`), would have to be refused. Small cost, small benefit: the hand does it already.
 - **Sign-in left to the web server.** A household or an association with a single sign-on in front of its services still needs a password for the DAV server. Radicale can take the name of the user from the web server ([`http_x_remote_user`](https://radicale.org/v3.html)); the application would then ask for nothing. Little code and much thought: what an expired session looks like to `fetch`, what protects a write from a forged request once a cookie is enough for it, what signing out means. A decision record first, and somebody who needs it.

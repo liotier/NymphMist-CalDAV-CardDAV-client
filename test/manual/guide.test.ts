@@ -21,19 +21,22 @@ const steps = page
 
 describe('the page that guide.sh reads', () => {
   let folder: string;
+  /** The page of this test: the one that is there, which may have no step, or one of its own. */
+  let read: string;
   beforeEach(() => {
     folder = mkdtempSync(join(tmpdir(), 'guide-'));
+    read = file('../../docs/acceptance/for-the-owner.md');
   });
   afterEach(() => {
     rmSync(folder, { recursive: true });
   });
   const guide = (...args: string[]) => {
-    const { status, stdout, stderr } = spawnSync('bash', [file('guide.sh'), ...args], { env: { ...process.env, XDG_STATE_HOME: folder }, encoding: 'utf8' });
+    const { status, stdout, stderr } = spawnSync('bash', [file('guide.sh'), ...args], { env: { ...process.env, XDG_STATE_HOME: folder, GUIDE_PAGE: read }, encoding: 'utf8' });
     return { status, stdout, stderr };
   };
 
   it('numbers its steps in order, under titles of their own', () => {
-    expect(steps.length).toBeGreaterThan(2);
+    expect(guide('steps').stdout.trimEnd().split('\n')).toEqual(steps.length === 0 ? [expect.stringMatching(/^No step awaits you\./u)] : steps.map(({ title }) => `        ${title}`));
     expect(steps.map(({ title }) => Number.parseInt(title, 10))).toEqual(steps.map((_, i) => i + 1));
     expect(new Set(steps.map(({ title }) => title.replace(/^\d+\. /u, ''))).size).toBe(steps.length);
   });
@@ -80,18 +83,20 @@ describe('the page that guide.sh reads', () => {
   });
 
   it('is read by the guide, which forgets one answer when told to', () => {
-    const [first, second, third] = steps.map(({ title }) => title);
+    const [first, second, third] = ['1. Look', '2. Look again', '3. Tell'] as const;
+    read = join(folder, 'page.md');
+    writeFileSync(read, `# Steps\n\n## Part 1 - Eyes\n\n### ${first}\n\nA.\n\n### ${second}\n\nB.\n\n### ${third}\n\n> C ?\n`);
     mkdirSync(join(folder, 'nymphmist-guide'));
     // The answers to a former page are kept, and neither counted nor printed.
     const former = '### 9. A step of last year\n\nAs said.\n\n';
     const kept = join(folder, 'nymphmist-guide', 'answers.md');
     writeFileSync(kept, former);
     expect(guide('answers').stdout).toBe('No answer yet.\n');
-    writeFileSync(kept, former + [first, second].map((title) => `### ${title ?? ''}\n\nAs said.\n\n`).join(''));
-    expect(guide('steps').stdout.split('\n').slice(0, 3)).toEqual([`  done  ${first ?? ''}`, `  done  ${second ?? ''}`, `        ${third ?? ''}`]);
+    writeFileSync(kept, former + [first, second].map((title) => `### ${title}\n\nAs said.\n\n`).join(''));
+    expect(guide('steps').stdout.split('\n').slice(0, 3)).toEqual([`  done  ${first}`, `  done  ${second}`, `        ${third}`]);
     expect(guide('again', '1').status).toBe(0);
-    expect(guide('answers').stdout).toBe(`### ${second ?? ''}\n\nAs said.\n\n`);
-    expect(readFileSync(kept, 'utf8')).toBe(`${former}### ${second ?? ''}\n\nAs said.\n\n`);
+    expect(guide('answers').stdout).toBe(`### ${second}\n\nAs said.\n\n`);
+    expect(readFileSync(kept, 'utf8')).toBe(`${former}### ${second}\n\nAs said.\n\n`);
     expect(guide('again', '1')).toMatchObject({ status: 2, stderr: 'guide.sh: step 1 has no answer yet.\n' });
   });
 });
