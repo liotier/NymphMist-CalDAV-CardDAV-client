@@ -452,3 +452,81 @@ describe('the answers of the user to invitations (R-DATA-29)', () => {
     expect(events.version).toBe(version);
   });
 });
+
+describe('the events of somebody (R-DATA-77)', () => {
+  const now = Date.parse('2027-03-03T12:00:00Z');
+  const meeting = (uid: string, start: string, ...lines: string[]): string[] => vevent(uid, `SUMMARY:${uid}`, `DTSTART:${start}`, 'DURATION:PT30M', 'ORGANIZER:mailto:otto@example.org', ...lines);
+  const LISE = 'ATTENDEE;PARTSTAT=ACCEPTED:mailto:Lise@example.org';
+  const ask = (events: EventDirectory, options: { readonly addresses?: readonly string[]; readonly limit?: number } = {}) => {
+    const { coming, past, ...rest } = events.meetings({ addresses: ['lise@example.org'], timeZone: 'Europe/Paris', now, limit: 5, ...options });
+    const named = (meetings: typeof coming) => meetings.map(({ occurrence, declined }) => `${occurrence.summary} ${occurrence.start.toString().slice(5, 16)}${declined ? ' declined' : ''}${occurrence.status === 'cancelled' ? ' cancelled' : ''}`);
+    return { coming: named(coming), past: named(past), ...rest };
+  };
+
+  it('are those that one of their addresses organises or is invited to, whatever else names them', () => {
+    const events = directory(
+      object(`${WORK}a.ics`, calendar(meeting('invited', '20270304T080000Z', LISE))),
+      object(`${WORK}b.ics`, calendar(vevent('organised', 'SUMMARY:organised', 'DTSTART:20270305T080000Z', 'ORGANIZER:MAILTO:lise@work.example', 'ATTENDEE:mailto:max@example.org'))),
+      object(`${WORK}c.ics`, calendar(meeting('of others', '20270304T080000Z', 'ATTENDEE;CN=Lise:mailto:max@example.org', 'DESCRIPTION:lise@example.org sends her regards'))),
+      object(`${WORK}d.ics`, calendar(vevent('Lunch with Lise', 'SUMMARY:Lunch with Lise', 'DTSTART:20270304T110000Z'))),
+    );
+    expect(ask(events)).toEqual({ coming: ['invited 03-04T09:00'], past: [], events: 1, address: 'lise@example.org' });
+    expect(ask(events, { addresses: ['lise@work.example', 'LISE@example.org'] }).coming).toEqual(['invited 03-04T09:00', 'organised 03-05T09:00']);
+    expect(ask(events, { addresses: [] })).toEqual({ coming: [], past: [], events: 0, address: undefined });
+    expect(ask(events, { addresses: ['nobody'] }).events).toBe(0);
+  });
+
+  it('are the next ones, the soonest first, then the last ones, the latest first, and are counted beyond', () => {
+    const days = ['01', '02', '04', '05', '06'];
+    const events = directory(...days.map((at) => object(`${WORK}${at}.ics`, calendar(meeting(at, `202703${at}T080000Z`, LISE)))));
+    expect(ask(events)).toMatchObject({ coming: ['04 03-04T09:00', '05 03-05T09:00', '06 03-06T09:00'], past: ['02 03-02T09:00', '01 03-01T09:00'], events: 5 });
+    expect(ask(events, { limit: 1 })).toMatchObject({ coming: ['04 03-04T09:00'], past: ['02 03-02T09:00'], events: 5 });
+  });
+
+  it('are there once when they repeat: at the next occurrence, or at the last one', () => {
+    const events = directory(
+      object(`${WORK}a.ics`, calendar(meeting('weekly', '20270106T080000Z', 'RRULE:FREQ=WEEKLY', LISE))),
+      object(`${WORK}b.ics`, calendar(meeting('ended', '20270106T080000Z', 'RRULE:FREQ=WEEKLY;COUNT=3', LISE))),
+    );
+    expect(ask(events)).toMatchObject({ coming: ['weekly 03-10T09:00'], past: ['ended 01-20T09:00'], events: 2 });
+  });
+
+  it('are where an occurrence was moved to, and only those that they were invited to', () => {
+    const rule = 'RRULE:FREQ=DAILY;COUNT=9';
+    const events = directory(
+      object(`${WORK}a.ics`, calendar(meeting('moved', '20270301T080000Z', rule, LISE), meeting('moved', '20270304T150000Z', 'RECURRENCE-ID:20270304T080000Z', LISE))),
+      object(`${WORK}b.ics`, calendar(meeting('once', '20270301T080000Z', rule), meeting('once', '20270306T080000Z', 'RECURRENCE-ID:20270306T080000Z', LISE))),
+      object(`${WORK}c.ics`, calendar(meeting('but once', '20270301T080000Z', rule, LISE), meeting('but once', '20270304T080000Z', 'RECURRENCE-ID:20270304T080000Z'))),
+    );
+    expect(ask(events).coming).toEqual(['moved 03-04T16:00', 'but once 03-05T09:00', 'once 03-06T09:00']);
+  });
+
+  it('say that they are cancelled, and that they declined', () => {
+    const events = directory(
+      object(`${WORK}a.ics`, calendar(meeting('a', '20270304T080000Z', 'STATUS:CANCELLED', LISE))),
+      object(`${WORK}b.ics`, calendar(meeting('b', '20270305T080000Z', 'ATTENDEE;PARTSTAT=declined:mailto:lise@example.org'))),
+      object(`${WORK}c.ics`, calendar(meeting('c', '20270306T080000Z', 'ATTENDEE;PARTSTAT=DECLINED:mailto:lise@example.org', 'ATTENDEE;PARTSTAT=ACCEPTED:mailto:lise@work.example'))),
+    );
+    expect(ask(events).coming).toEqual(['a 03-04T09:00 cancelled', 'b 03-05T09:00 declined', 'c 03-06T09:00 declined']);
+    expect(ask(events, { addresses: ['lise@example.org', 'lise@work.example'] }).coming.at(-1)).toBe('c 03-06T09:00');
+  });
+
+  it('name the address by which a search finds most of them', () => {
+    const events = directory(
+      object(`${WORK}a.ics`, calendar(meeting('a', '20270304T080000Z', LISE))),
+      ...['b', 'c'].map((uid) => object(`${WORK}${uid}.ics`, calendar(meeting(uid, '20270305T080000Z', 'ATTENDEE:mailto:lise@work.example')))),
+    );
+    const { address } = ask(events, { addresses: ['lise@example.org', 'Lise@work.example'] });
+    expect(address).toBe('Lise@work.example');
+    expect(events.search({ text: address ?? '', timeZone: 'Europe/Paris', now }).events).toBe(2);
+  });
+});
+
+it('names the people of the invitations that other programs send, and nobody else (R-DATA-76)', () => {
+  const ORGANISERS = { 'import/outlook-invitation.ics': 'niels.bohr@example.com', 'import/google-invitation.ics': 'chien-shiung.wu@example.com', 'import/apple-invitation.ics': 'marie.curie@example.com' };
+  for (const [name, organiser] of Object.entries(ORGANISERS)) {
+    const events = directory(object(`${WORK}a.ics`, fixture(name)));
+    const count = (address: string) => events.meetings({ addresses: [address], timeZone: 'Europe/Paris', now: 0, limit: 5 }).events;
+    expect([name, count(organiser), count('alice@example.org'), count('bob@example.org')]).toEqual([name, 1, 1, 0]);
+  }
+});

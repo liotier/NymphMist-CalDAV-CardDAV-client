@@ -21,7 +21,7 @@
  * kept until the next change.
  */
 
-import { addressKey, mailAddress, type CalendarUser } from '../calendar/people.js';
+import { addressKey, mailAddress, mailKey, type CalendarUser } from '../calendar/people.js';
 import { hrefKey } from '../dav/href.js';
 import { parseComponent } from '../model/content-line.js';
 import type { StoreChange, StoredObject } from '../sync/store.js';
@@ -84,6 +84,12 @@ export interface Correspondent {
   readonly name: string;
   /** The contact, at one of their addresses; the members of the group, each at the first of theirs. */
   readonly people: readonly CalendarUser[];
+}
+
+/** A contact, under the name that the list gives it. */
+export interface NamedContact {
+  readonly entry: ContactEntry;
+  readonly name: string | undefined;
 }
 
 export interface ContactGroup {
@@ -229,6 +235,8 @@ export class ContactDirectory {
   #birthdays: { readonly key: string; readonly found: readonly Birthday[] } | undefined;
   #duplicates: { readonly key: string; readonly distinct: readonly DistinctPair[]; readonly found: readonly DuplicatePair[] } | undefined;
   #grouping: Grouping | undefined;
+  /** The contacts by their e-mail addresses (`mailKey`), made when first asked for. */
+  #byMail: ReadonlyMap<string, readonly ContactEntry[]> | undefined;
 
   /** Grows at every change. */
   get version(): number {
@@ -396,6 +404,32 @@ export class ContactDirectory {
   }
 
   /**
+   * Who somebody is whom an event names by an e-mail address (R-DATA-76):
+   * every contact who has it, and no group, sorted by name.
+   */
+  who(address: string, { preferences, locale }: Pick<ContactQuery, 'preferences' | 'locale'>): readonly NamedContact[] {
+    const found = this.#mails().get(mailKey(address) ?? '') ?? [];
+    const { sort } = this.#collator(locale);
+    return found.map((entry) => ({ entry, name: displayName(entry, preferences.nameOrder) })).sort((a, b) => sort.compare(a.name ?? '', b.name ?? '') || (a.entry.id < b.entry.id ? -1 : 1));
+  }
+
+  #mails(): ReadonlyMap<string, readonly ContactEntry[]> {
+    if (this.#byMail === undefined) {
+      const byMail = new Map<string, ContactEntry[]>();
+      for (const entry of this.#entries.values()) {
+        if (entry.kind === 'group') continue;
+        for (const key of new Set(entry.emails.flatMap((mail) => mailKey(mail) ?? []))) {
+          const known = byMail.get(key);
+          if (known === undefined) byMail.set(key, [entry]);
+          else known.push(entry);
+        }
+      }
+      this.#byMail = byMail;
+    }
+    return this.#byMail;
+  }
+
+  /**
    * The birthdays from a day, included, to another, excluded (R-DATA-72), by
    * date, then in the order of the contacts; the same array until something
    * changes.
@@ -490,6 +524,7 @@ export class ContactDirectory {
     this.#birthdays = undefined;
     this.#duplicates = undefined;
     this.#grouping = undefined;
+    this.#byMail = undefined;
   }
 
   #collator(locale: string): { readonly sort: Intl.Collator; readonly base: Intl.Collator } {

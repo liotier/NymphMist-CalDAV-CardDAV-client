@@ -391,3 +391,38 @@ describe('whom to write to (R-DATA-29)', () => {
     expect(ask('example', { except: ['mailto:otto@example.org'] }).total).toBe(5);
   });
 });
+
+describe('who somebody is in an event (R-DATA-76)', () => {
+  const contacts = directory(
+    card(BOOK, 'meitner', ['FN:Lise Meitner', 'N:Meitner;Lise;;;', 'EMAIL:lise@home.example', 'EMAIL;TYPE=WORK,PREF:Lise.Meitner+kwi@Work.example']),
+    card(BOOK, 'other', ['FN:Lise Meitner', 'N:Meitner;Lise;;;', 'EMAIL:another.lise@example.org']),
+    card(BOOK, 'hahn', ['FN:Otto Hahn', 'N:Hahn;Otto;;;', 'EMAIL:lab@example.org', 'EMAIL:LAB@example.org']),
+    card(BOOK, 'bohr', ['FN:Niels Bohr', 'N:Bohr;Niels;;;', 'EMAIL:lab@example.org', 'NOTE:secretary@example.org']),
+    card(BOOK, 'nobody', ['FN:No address', 'N:;;;;', 'EMAIL:alice']),
+    card(BOOK, 'group', ['FN:Everyone', 'N:;;;;', 'KIND:group', 'EMAIL:everyone@example.org']),
+  );
+  const who = (address: string, preferences = {}) => contacts.who(address, { preferences: { ...DEFAULT_CONTACT_PREFERENCES, ...preferences }, locale: 'en' }).map(({ name }) => name);
+
+  it('is the contact who has the address, whatever the case and the way in which it is written', () => {
+    expect(who('mailto:LISE@home.example')).toEqual(['Lise Meitner']);
+    expect(who('lise@home.example')).toEqual(['Lise Meitner']);
+    expect(who('MAILTO:lise.meitner%2Bkwi@work.example')).toEqual(['Lise Meitner']);
+    expect(who('lise@home.example', { nameOrder: 'family-first' })).toEqual(['Meitner, Lise']);
+  });
+
+  it('is every contact who has it, each once', () => {
+    expect(who('mailto:lab@example.org')).toEqual(['Niels Bohr', 'Otto Hahn']);
+  });
+
+  it('is nobody for a name, a note, a group, an address of another sort or one unknown', () => {
+    for (const address of ['Lise Meitner', 'mailto:secretary@example.org', 'mailto:everyone@example.org', 'mailto:alice', 'alice', '/dav/principals/lise/', 'mailto:max@example.org', 'mailto:%ZZ', '']) expect(who(address)).toEqual([]);
+  });
+
+  it('follows the address books', () => {
+    const d = directory(card(BOOK, 'a', ['FN:Ada', 'EMAIL:ada@example.org']));
+    const ada = () => d.who('ada@example.org', { preferences: DEFAULT_CONTACT_PREFERENCES, locale: 'en' }).length;
+    expect(ada()).toBe(1);
+    d.drop(hrefKey(BOOK));
+    expect(ada()).toBe(0);
+  });
+});

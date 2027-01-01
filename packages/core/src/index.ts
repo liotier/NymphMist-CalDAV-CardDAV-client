@@ -253,6 +253,7 @@ export {
   type ContactListing,
   type ContactQuery,
   type ContactRow,
+  type NamedContact,
 } from './contacts/directory.js';
 export type { Birthday } from './contacts/birthdays.js';
 
@@ -284,7 +285,7 @@ export {
   type CalendarViewName,
 } from './calendar/preferences.js';
 export { type EventAlarm } from './calendar/alarms.js';
-export { EventDirectory, eventEntryOf, type EventEntry, type EventQuery, type EventSearch, type EventsFound, type Occurrence, type Reminder, type ReminderQuery } from './calendar/directory.js';
+export { EventDirectory, eventEntryOf, type EventEntry, type EventQuery, type EventSearch, type EventsFound, type Meeting, type Meetings, type Occurrence, type PersonQuery, type Reminder, type ReminderQuery } from './calendar/directory.js';
 export {
   askedAgain,
   emptyDraft,
@@ -333,7 +334,7 @@ export {
 export { type Placed, type PlacedEdit, type Placement, placeOccurrence } from './calendar/place.js';
 export { type BusyTimesFailure, type BusyTimesStatus } from './calendar/busy-calendar.js';
 export { type BusyPeriod, freeSpans, type PersonBusy, takesTime, type WallSpan } from './calendar/free-busy.js';
-export { OPTIONAL, readableAddress, readPerson, REQUIRED, sameAddress, UNANSWERED, writePerson, type CalendarUser, type DraftPerson } from './calendar/people.js';
+export { mailAddress, OPTIONAL, readableAddress, readPerson, REQUIRED, sameAddress, UNANSWERED, writePerson, type CalendarUser, type DraftPerson } from './calendar/people.js';
 export { autoSchedules, notifiedOf, notifiedWith, type Notified } from './calendar/scheduling.js';
 export { zoneDefinition } from './calendar/definition.js';
 

@@ -22,7 +22,7 @@ import type { StoreChange, StoredObject } from '../sync/store.js';
 import { dayOf, dayOfWall, wallOf, wallToDateTime } from './civil.js';
 import { isForeign } from './edit.js';
 import { takesTime, type WallSpan } from './free-busy.js';
-import { ownAnswer } from './people.js';
+import { mailKey, ownAnswer, readInvolved } from './people.js';
 import { alarmsOf } from './reminders.js';
 import { eventSearchText, eventTerms, nearestOccurrences } from './search.js';
 import { isRecurring, occurrencesOf, readEvents, type EventIssue, type EventSeries, type EventSummary, type SeriesOccurrence } from './series.js';
@@ -41,6 +41,8 @@ export interface EventEntry {
   readonly series: readonly EventSeries[];
   /** What a search looks through, for each VEVENT of the resource in its order. */
   readonly texts: readonly string[];
+  /** Who has to do with each of them, as `readInvolved` gives it. */
+  readonly involved: readonly ReadonlyMap<string, string>[];
   /** It holds components other than events: never edited, moved or deleted (R-DATA-22, R-DATA-23). */
   readonly foreign: boolean;
   /** It should hold an event, but none could be read. */
@@ -105,6 +107,35 @@ export interface EventsFound {
   readonly events: number;
 }
 
+export interface PersonQuery {
+  /** The e-mail addresses of one person. */
+  readonly addresses: readonly string[];
+  readonly timeZone: string;
+  /** The instant that parts what is to come from the past, in milliseconds since 1970. */
+  readonly now: number;
+  /** How many events to give in each list. */
+  readonly limit: number;
+}
+
+/** An event that somebody organises or is invited to. */
+export interface Meeting {
+  readonly occurrence: Occurrence;
+  /** They said that they would not come. */
+  readonly declined: boolean;
+}
+
+/** The events of one person (R-DATA-77), each once: at its next occurrence, else at its last. */
+export interface Meetings {
+  /** The soonest first. */
+  readonly coming: readonly Meeting[];
+  /** The latest first. */
+  readonly past: readonly Meeting[];
+  /** How many there are, beyond those given. */
+  readonly events: number;
+  /** The address that names them in most of these, by which a search finds them. */
+  readonly address: string | undefined;
+}
+
 export interface ReminderQuery {
   /** The instants between which the alarms ring, in milliseconds since 1970; the second excluded. */
   readonly from: number;
@@ -133,10 +164,10 @@ export function eventEntryOf(collection: string, object: StoredObject, names: Zo
     const foreign = isForeign(calendar);
     const series = readEvents(calendar, names);
     const onlyOther = children.length > 0 && children.every(({ name }) => sameName(name, 'VTIMEZONE') || COMPONENTS_BESIDE_EVENTS.some((other) => sameName(name, other)));
-    const texts = findComponents(calendar, 'VEVENT').map(eventSearchText);
-    return { ...base, series, texts, foreign, unreadable: series.length === 0 && !onlyOther };
+    const events = findComponents(calendar, 'VEVENT');
+    return { ...base, series, texts: events.map(eventSearchText), involved: events.map(readInvolved), foreign, unreadable: series.length === 0 && !onlyOther };
   } catch {
-    return { ...base, series: [], texts: [], foreign: false, unreadable: true };
+    return { ...base, series: [], texts: [], involved: [], foreign: false, unreadable: true };
   }
 }
 
@@ -359,6 +390,44 @@ export class EventDirectory {
     const found = { coming: listed(coming), past: listed(past).reverse(), events };
     this.#found = { key, found };
     return found;
+  }
+
+  /**
+   * The events of the calendars held that somebody organises or is invited
+   * to, by any of their addresses (R-DATA-76, R-DATA-77).
+   *
+   * @throws RangeError when the platform does not know the zone
+   */
+  meetings({ addresses, timeZone, now, limit }: PersonQuery): Meetings {
+    const uses = new Map(addresses.flatMap((address) => mailKey(address) ?? []).map((key) => [key, 0]));
+    const display = platformZone(timeZone);
+    const coming: (Placed & Meeting)[] = [];
+    const past: (Placed & Meeting)[] = [];
+    for (const entries of uses.size === 0 ? [] : this.#collections.values()) {
+      for (const entry of entries.values()) {
+        const theirs = entry.involved.map((involved) => [...uses.keys()].filter((key) => involved.has(key)));
+        if (theirs.every((keys) => keys.length === 0)) continue;
+        for (const [position, series] of entry.series.entries()) {
+          const nearest = nearestOccurrences(series, Math.floor(now / 1000), display, ({ index }) => (theirs[index]?.length ?? 0) > 0);
+          const [next] = nearest.coming;
+          const found = next ?? nearest.past[0];
+          if (found === undefined) continue;
+          const { index } = found.version;
+          const keys = theirs[index] ?? [];
+          for (const key of keys) uses.set(key, (uses.get(key) ?? 0) + 1);
+          const declined = keys.every((key) => entry.involved[index]?.get(key) === 'DECLINED');
+          (next === undefined ? past : coming).push({ ...placedOf(entry, position, series, found, nearest.issues, display, this.#me), declined });
+        }
+      }
+    }
+    const listed = (placed: (Placed & Meeting)[]): Meeting[] => placed.slice(0, limit).map(({ occurrence, declined }) => ({ occurrence, declined }));
+    const [most] = [...uses].sort(([, a], [, b]) => b - a);
+    return {
+      coming: listed(coming.sort(byTime)),
+      past: listed(past.sort(byTime).reverse()),
+      events: coming.length + past.length,
+      address: addresses.find((address) => mailKey(address) === most?.[0]),
+    };
   }
 
   /**

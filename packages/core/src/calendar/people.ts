@@ -72,6 +72,16 @@ export function readableAddress(address: string): string {
   }
 }
 
+/**
+ * What tells people apart by their e-mail address (R-DATA-76), as an event
+ * or a card writes it: without case nor scheme. `undefined` for what is no
+ * such address.
+ */
+export function mailKey(address: string): string | undefined {
+  const key = readableAddress(address).trim().toLowerCase();
+  return key.includes('@') ? key : undefined;
+}
+
 /** Reads what someone types to name a person: `lise@example.org`, or `Lise Meitner <lise@example.org>` as mail programs write it. */
 export function readPerson(text: string): CalendarUser | undefined {
   const typed = text.trim();
@@ -121,6 +131,25 @@ export function roleOf(event: Component, me: readonly string[]): 'organizer' | '
 }
 
 const NOBODY: ReadonlyMap<string, string> = new Map();
+
+/**
+ * Who organises an event or is invited to it, by their e-mail addresses
+ * (`mailKey`), each with their answer; that of an organiser who is not
+ * invited is empty.
+ */
+export function readInvolved(event: Component): ReadonlyMap<string, string> {
+  const organizer = firstProperty(event, 'ORGANIZER');
+  const attendees = findProperties(event, 'ATTENDEE');
+  if (organizer === undefined && attendees.length === 0) return NOBODY;
+  const involved = new Map<string, string>();
+  const add = (property: Property, answer: string): void => {
+    const key = mailKey(property.value);
+    if (key !== undefined) involved.set(key, answer);
+  };
+  if (organizer !== undefined) add(organizer, '');
+  for (const property of attendees) add(property, parameterOf(property, 'PARTSTAT')?.toUpperCase() ?? UNANSWERED);
+  return involved;
+}
 
 /** What those invited answered (PARTSTAT, in upper case), the organiser left out, in a form that only `ownAnswer` reads. */
 export function readAnswers(event: Component): ReadonlyMap<string, string> {
