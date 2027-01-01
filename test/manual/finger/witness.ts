@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+// What the browser of a phone does while a finger rests on the calendar, then
+// slides: the gesture works wherever a test can hold it, and not in the hand
+// of the owner (docs/acceptance/m6.md, section 5.5). This stands in front of
+// the NymphMist of the test stack, lets everything through, and adds one
+// script to its page, which tells what it saw of each touch. Nothing of it is
+// in NymphMist.
+//
+// Usage: node witness.ts [TOUCHES], which ends after that many, three by
+// default, or after twenty minutes.
+// Environment: M4_ORIGIN, the NymphMist to stand in front of
+// (http://localhost by default); WITNESS_PORT (8090).
+
+import { createServer, request, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { text } from 'node:stream/consumers';
+import { pathToFileURL } from 'node:url';
+
+const SCRIPT = '/witness.js';
+const REPORT = '/witness';
+const PATIENCE = 20 * 60_000;
+
+/** What the page tells of one touch; times in milliseconds since the finger came, lengths in pixels of the page. */
+export interface Touch {
+  readonly browser: string;
+  /** The window, what is seen of it, its zoom, and the dots of the screen for one pixel. */
+  readonly screen: string;
+  /** The program of the page, whose name changes with each version. */
+  readonly program: string;
+  /** What happened, in order. */
+  readonly events: readonly string[];
+  /** When the hour appeared, or the event was taken, and what was under the finger at the end. */
+  readonly drawn?: number;
+  readonly last?: string;
+  /** What scrolled, and how far. */
+  readonly scrolled: Readonly<Record<string, number>>;
+  /** When the browser took the finger back. */
+  readonly lost?: number;
+  readonly lasted: number;
+  /** How far the finger went in the end. */
+  readonly went: number;
+  /** The longest time that the page took to hear of something. */
+  readonly late: number;
+}
+
+/** Runs in the page: its text is sent there, so that it knows nothing of this file. */
+function watch(): void {
+  type Seen = { -readonly [K in keyof Touch]: Touch[K] };
+  const round = Math.round;
+  let seen: Seen | undefined;
+  let began = 0;
+  let from: readonly [number, number] = [0, 0];
+  let scrollers: readonly (readonly [string, Element, number])[] = [];
+  let ending: ReturnType<typeof setTimeout> | undefined;
+  const since = (): number => round(performance.now() - began);
+  const size = (): string => `${String(innerWidth)}x${String(innerHeight)}, seen ${String(round(visualViewport?.width ?? 0))}x${String(round(visualViewport?.height ?? 0))}, zoom ${(visualViewport?.scale ?? 1).toFixed(2)}, ${devicePixelRatio.toFixed(2)} dots`;
+  const places = (): number[] => [...scrollers.map(([, element]) => element.scrollTop), visualViewport?.pageTop ?? 0];
+  let before: number[] = [];
+
+  const send = (): void => {
+    const told = seen;
+    seen = undefined;
+    if (told !== undefined) void fetch('/witness', { method: 'POST', body: JSON.stringify(told) });
+  };
+  const look = (grid: HTMLElement): void => {
+    const now = seen;
+    if (now === undefined) return;
+    const ghost = grid.querySelector('.ghost');
+    if (ghost !== null) {
+      if (now.drawn === undefined) now.events = [...now.events, `${String(since())} drawn`];
+      now.drawn ??= since();
+      now.last = ghost.textContent.replace(/\s+/gu, ' ').trim();
+    }
+    const after = places();
+    after.forEach((place, i) => {
+      if (place === before[i]) return;
+      const name = scrollers[i]?.[0] ?? 'what is seen of the page';
+      now.scrolled = { ...now.scrolled, [name]: round(place - (scrollers[i]?.[2] ?? 0)) };
+      now.events = [...now.events, `${String(since())} ${name} at ${String(round(place))}`];
+    });
+    before = after;
+    if (size() !== now.screen && !now.events.includes(size())) now.events = [...now.events, size()];
+    requestAnimationFrame(() => {
+      look(grid);
+    });
+  };
+
+  const hear = (event: Event): void => {
+    const first = event.type === 'pointerdown' && seen === undefined;
+    const grid = event.composedPath().find((target): target is HTMLElement => target instanceof HTMLElement && target.role === 'grid');
+    const point = event instanceof MouseEvent ? event : (event as TouchEvent).touches[0];
+    if (first) {
+      // A finger, on the days of a calendar.
+      if (grid === undefined || (event as PointerEvent).pointerType !== 'touch') return;
+      began = performance.now();
+      from = [(event as PointerEvent).clientX, (event as PointerEvent).clientY];
+      const around = event.composedPath().filter((target): target is Element => target instanceof Element);
+      scrollers = around.filter((element) => element === document.scrollingElement || element.scrollHeight > element.clientHeight).map((element) => [`${element.localName}${element.className === '' ? '' : `.${element.className.split(' ')[0] ?? ''}`}`, element, element.scrollTop]);
+      before = places();
+      const program = document.querySelector<HTMLScriptElement>('script[type="module"]')?.src ?? '';
+      seen = { browser: navigator.userAgent, screen: size(), program: program.slice(program.lastIndexOf('/') + 1), events: [], scrolled: {}, lasted: 0, went: 0, late: 0 };
+      look(grid);
+    }
+    const now = seen;
+    if (now === undefined) return;
+    const late = round(performance.now() - event.timeStamp);
+    now.late = Math.max(now.late, late);
+    const at = since();
+    const ends = /up$|end$|cancel$/u.test(event.type);
+    if (event.type === 'pointercancel') now.lost = at;
+    if (point !== undefined && !ends) now.went = Math.max(now.went, round(Math.hypot(point.clientX - from[0], point.clientY - from[1])));
+    now.lasted = at;
+    const place = now.events.length;
+    now.events = [...now.events, `${String(at)} ${event.type}${point === undefined ? '' : ` ${String(round(point.clientX - from[0]))},${String(round(point.clientY - from[1]))}`}${event.cancelable ? '' : ' final'}${late > 50 ? ` late ${String(late)}` : ''}`];
+    // Whether the calendar refused what the browser would do next is known once it has heard of it too.
+    setTimeout(() => {
+      if (event.defaultPrevented) now.events = now.events.map((line, i) => (i === place ? `${line} refused` : line));
+    });
+    clearTimeout(ending);
+    // The page may go on by itself once the finger has left.
+    if (ends) ending = setTimeout(send, 1000);
+  };
+  for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture', 'touchstart', 'touchmove', 'touchend', 'touchcancel', 'contextmenu']) window.addEventListener(type, hear, { capture: true, passive: true });
+}
+
+/** A touch in a few lines, for a person, then whole, for whoever corrects the program. */
+export function told(touch: Touch, number: number): string {
+  // It comes from a page: nothing in it is for the terminal.
+  const plain = (line: string): string => line.replace(/\p{Cc}/gu, ' ');
+  const scrolled = Object.entries(touch.scrolled).filter(([, by]) => by !== 0);
+  return [
+    `Touch ${String(number)}: ${String(touch.lasted)} ms, ${String(touch.went)} pixels.`,
+    touch.drawn === undefined ? '  No hour appeared, and no event was taken.' : `  After ${String(touch.drawn)} ms an hour appeared, or an event was taken; at the end: ${touch.last ?? ''}`,
+    scrolled.length === 0 ? '  Nothing scrolled.' : `  SCROLLED: ${scrolled.map(([name, by]) => `${name} by ${String(by)}`).join(', ')}`,
+    ...(touch.lost === undefined ? [] : [`  THE BROWSER TOOK THE FINGER BACK after ${String(touch.lost)} ms.`]),
+    `  ${touch.screen}; ${touch.program}; at most ${String(touch.late)} ms late`,
+    `  ${touch.events.join(' | ')}`,
+  ]
+    .map(plain)
+    .join('\n');
+}
+
+/** Stands in front of a NymphMist, and says what its page tells of each touch. */
+export function witness(origin: string, tell: (touch: Touch) => void): Server {
+  const script = `(${watch.toString()})();\n`;
+  const pass = (from: IncomingMessage, to: ServerResponse): void => {
+    const page = from.method === 'GET' && from.url === '/';
+    const headers = { ...from.headers, host: new URL(origin).host };
+    if (page) for (const name of ['accept-encoding', 'if-none-match', 'if-modified-since']) Reflect.deleteProperty(headers, name);
+    const onwards = request(new URL(from.url ?? '/', origin), { method: from.method ?? 'GET', headers }, (answer) => {
+      const { ...kept } = answer.headers;
+      if (!page) {
+        to.writeHead(answer.statusCode ?? 502, kept);
+        answer.pipe(to);
+        return;
+      }
+      for (const name of ['content-length', 'etag', 'last-modified']) Reflect.deleteProperty(kept, name);
+      void text(answer).then((html) => to.writeHead(answer.statusCode ?? 502, { ...kept, 'cache-control': 'no-store' }).end(html.replace('</head>', `<script src="${SCRIPT}"></script></head>`)));
+    });
+    onwards.on('error', () => {
+      if (!to.headersSent) to.writeHead(502);
+      to.end();
+    });
+    from.pipe(onwards);
+  };
+  return createServer((from, to) => {
+    if (from.url === SCRIPT) to.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' }).end(script);
+    else if (from.url === REPORT && from.method === 'POST') {
+      void text(from).then((body) => {
+        to.writeHead(204).end();
+        tell(JSON.parse(body) as Touch);
+      });
+    } else pass(from, to);
+  });
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const wanted = Number(process.argv[2] ?? 3);
+  let count = 0;
+  const server = witness(process.env['M4_ORIGIN'] ?? 'http://localhost', (touch) => {
+    // A tap, or a finger that scrolls at once, is no part of it.
+    if (touch.lasted < 300) return;
+    count += 1;
+    if (count === 1) console.log(touch.browser.replace(/\p{Cc}/gu, ' '));
+    console.log(told(touch, count));
+    if (count < wanted) return;
+    console.log('That is all: thank you.');
+    process.exit();
+  });
+  server.listen(Number(process.env['WITNESS_PORT'] ?? 8090), '127.0.0.1', () => {
+    console.log(`Waiting for ${String(wanted)} touches of the phone. It ends by itself.`);
+  });
+  setTimeout(() => {
+    console.log(`Nothing more came in twenty minutes, and ${String(count)} of ${String(wanted)} touches were seen.`);
+    process.exit(1);
+  }, PATIENCE);
+}

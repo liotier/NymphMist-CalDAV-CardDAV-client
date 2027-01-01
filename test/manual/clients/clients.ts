@@ -92,7 +92,7 @@ const without = (address: string): string => address.replace(/^mailto:/iu, '').t
 // ---------------------------------------------------------------------------
 // What the clients are to find.
 
-const UID = Object.fromEntries(['isaac', 'emmy', 'blaise', 'sofia', 'marie', 'curie', 'physics', 'seminar', 'workshop'].map((name, i) => [name, `c11e0000-0000-4000-8000-00000000000${String(i + 1)}`])) as Record<'isaac' | 'emmy' | 'blaise' | 'sofia' | 'marie' | 'curie' | 'physics' | 'seminar' | 'workshop', string>;
+const UID = Object.fromEntries(['isaac', 'emmy', 'blaise', 'sofia', 'marie', 'curie', 'physics', 'seminar', 'workshop', 'lise', 'otto'].map((name, i) => [name, `c11e0000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`])) as Record<'isaac' | 'emmy' | 'blaise' | 'sofia' | 'marie' | 'curie' | 'physics' | 'seminar' | 'workshop' | 'lise' | 'otto', string>;
 
 const card = (version: string, name: string, ...lines: string[]): string => {
   const [given = '', family = ''] = name.split(' ');
@@ -125,6 +125,9 @@ const CARDS: Readonly<Record<string, string>> = {
   'sofia.vcf': card('4.0', 'Sofia Kovalevskaya', `UID;VALUE=text:${UID.sofia}`),
   'marie-1.vcf': card('3.0', 'Marie Curie', `UID:${UID.marie}`, 'TEL;TYPE=WORK:+33 1 00 00 00 06', 'ORG:Institut du Radium', 'TITLE:Director', 'NOTE:Met in Stockholm.'),
   'marie-2.vcf': card('3.0', 'Marie Curie', `UID:${UID.curie}`, 'TEL;TYPE=CELL:06 00 00 00 03', 'EMAIL;TYPE=INTERNET:marie@example.org', 'TITLE:Professor'),
+  // Those whom NymphMist invites (nymphmist.ts).
+  'lise.vcf': card('3.0', 'Lise Meitner', `UID:${UID.lise}`, 'TEL;TYPE=CELL:06 00 00 00 04', 'EMAIL;TYPE=INTERNET:lise@example.org'),
+  'otto.vcf': card('4.0', 'Otto Hahn', `UID;VALUE=text:${UID.otto}`, 'EMAIL:otto@example.org'),
   'physics.vcf': card('3.0', 'Physics', `UID:${UID.physics}`, 'X-ADDRESSBOOKSERVER-KIND:group', `X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:${UID.curie}`, `X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:${UID.isaac}`).replace('N:;Physics', 'N:Physics;'),
 };
 /** Their times are in UTC, an hour before those of Paris in January. */

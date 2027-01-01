@@ -8,8 +8,8 @@
 #
 #   clients.sh seed           create the address book and the calendar "Other
 #                             programs", and let NymphMist write in them: four
-#                             birthdays without a year, two events with guests;
-#                             again, it starts them anew
+#                             birthdays without a year, two events with guests,
+#                             who have cards; again, it starts them anew
 #   clients.sh check STEP...  what the server holds after a step:
 #                             B1, B2 birthdays, on the phone and in CardBook;
 #                             I1, I2 the place of an event with guests, in

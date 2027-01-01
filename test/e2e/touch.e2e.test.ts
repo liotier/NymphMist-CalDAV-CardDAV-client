@@ -7,7 +7,9 @@
 // of the page. The tests of calendar-views.e2e.test.ts, whose touches go to
 // the page alone, passed when none of this worked on the owner's phone.
 
+import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { told, type Touch, witness } from '../manual/finger/witness.js';
 import { dav } from '../servers/dav.js';
 import { seedAccount } from '../servers/seed.js';
 import { type Demo, serveDemo } from './demo.js';
@@ -108,8 +110,11 @@ describe.each(targets)('a finger on the calendar, in $label', (target) => {
   });
 });
 
-// The owner's phone scrolled there too when the demonstration no longer did.
-describe.each(targets)('a finger on the application, as wide as a phone, in $label', (target) => {
+// The owner's phone scrolled there too when the demonstration no longer did;
+// it is asked what it does by a witness in the page (test/manual/finger/).
+describe.each(targets.flatMap((target) => [false, true].map((witnessed) => ({ ...target, witnessed, by: witnessed ? 'under the eyes of the witness' : 'alone' }))))('a finger on the application, as wide as a phone, in $label, $by', (target) => {
+  const touches: Touch[] = [];
+  const server = witness(new URL(applicationUrl).origin, (touch) => touches.push(touch));
   /** Finds an element in whatever shadow root it is. */
   const ONE = `const all = (root) => [...root.querySelectorAll('*')].flatMap((e) => [e, ...(e.shadowRoot === null ? [] : all(e.shadowRoot))]);
     const one = (selector) => all(document).find((e) => e.matches(selector));`;
@@ -133,7 +138,10 @@ describe.each(targets)('a finger on the application, as wide as a phone, in $lab
       { name: 'work', kind: 'calendar', displayName: 'Work', color: '#1565C0', components: ['VEVENT'], items: [] },
     ]);
     firefox = await touchedFirefox(target.executablePath, { width: 450, height: 900 });
-    await firefox.goTo(applicationUrl);
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    await firefox.goTo(target.witnessed ? `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/` : applicationUrl);
     await vi.waitUntil(() => run<boolean>(`return one('input[name="password"]') !== undefined;`), { timeout: 15_000, interval: 100 });
     await run(
       `for (const [index, name] of ['username', 'password'].entries()) {
@@ -152,6 +160,8 @@ describe.each(targets)('a finger on the application, as wide as a phone, in $lab
   });
   afterAll(async () => {
     await firefox.close();
+    server.closeAllConnections();
+    server.close();
   });
 
   it('scrolls the hours when it does not rest', async () => {
@@ -169,5 +179,15 @@ describe.each(targets)('a finger on the application, as wide as a phone, in $lab
     await swipeIn(firefox, x, y, REST, to - y);
     expect(await scrolled()).toEqual(before);
     await expect.poll(() => run(`return all(one('nm-event-editor')?.shadowRoot ?? document.createElement('p')).filter((e) => e.matches('input')).map((e) => e.value).filter((value) => /^\\d\\d?:\\d\\d/.test(value));`)).toEqual(['14:00', '15:30']);
+  });
+
+  it.runIf(target.witnessed)('is told by the witness: what scrolled, what was drawn, and when', async () => {
+    await vi.waitFor(() => { expect(touches).toHaveLength(2); }, 5000);
+    const [scrolling, drawing] = touches.map((touch, i) => told(touch, i + 1));
+    expect(scrolling).toMatch(/No hour appeared.*\n {2}SCROLLED: div\.grid by \d+/u);
+    expect(scrolling).toContain('pointercancel');
+    expect(drawing).toMatch(/After 3\d\d ms an hour appeared.*3:30 PM$/mu);
+    expect(drawing).toContain('Nothing scrolled.');
+    expect(drawing).toMatch(/touchmove [^|]* refused/u);
   });
 });

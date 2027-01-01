@@ -32,7 +32,7 @@ state=$states/nymphmist-guide
 answers=$state/answers.md
 # What the stack listens on, as ../m4/m4.sh wrote it.
 override=$states/nymphmist-m4/compose.override.yaml
-allowed='^\./test/manual/(m6/m6|clients/clients)\.sh( [A-Za-z0-9]+)+$'
+allowed='^\./test/manual/(m6/m6|clients/clients|finger/finger)\.sh( [A-Za-z0-9]+)+$'
 
 die() {
 	echo "guide.sh: $*" >&2
@@ -155,6 +155,9 @@ run() {
 		if [ -z "${M4_PASSWORD:-}" ]; then
 			say "**The password was refused.** You will be asked for it again."
 			ask 'r to run it again, q to leave:'
+		elif [[ $1 == *' watch '* ]]; then
+			say "**Not every touch was seen.** Run it again when the phone is at hand, or go on with what it saw."
+			ask 'r to run it again, Enter to go on:'
 		elif [[ $1 == *' check '* ]]; then
 			say "**It did not end as hoped.** Either the step is not quite done, or the program has not synchronised yet, or this is what the test was to find."
 			ask 'r to run it again, Enter to go on:'
@@ -165,8 +168,8 @@ run() {
 		[ "$moved" = '' ] || return 0
 		case $reply in r | R) password ;; *) break ;; esac
 	done
-	# The stack takes some seconds and many lines to start: only checks matter.
-	if [[ $1 == *' check '* ]]; then said+=$(sed 's/^/    /' "$output")$'\n'; fi
+	# The stack takes some seconds and many lines to start: only what was found matters.
+	if [[ $1 == *' check '* || $1 == *' watch '* ]]; then said+=$(sed 's/^/    /' "$output")$'\n'; fi
 	rm -f "$output"
 }
 
