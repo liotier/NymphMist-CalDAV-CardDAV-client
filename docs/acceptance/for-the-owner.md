@@ -12,7 +12,7 @@ git pull
 ./test/manual/guide.sh
 ```
 
-The guide shows one small step at a time, waits for as long as you like, makes the checks on the server by itself, and writes down what you answer. Leave it at any moment, with `q`, Ctrl+C or by closing the terminal: the same command takes up the step where you were, tomorrow as well as in a minute. `b` goes back to the step before, `s` leaves a step out. Most steps end with Enter, "all is as said"; those that ask a question want a few words, and "nothing special" is an answer.
+The guide first brings the test bed up to date if need be, which takes some minutes and keeps its data, its accounts and its addresses. Then it shows one small step at a time, waits for as long as you like, makes the checks on the server by itself, and writes down what you answer. Leave it at any moment, with `q`, Ctrl+C or by closing the terminal: the same command takes up the step where you were, tomorrow as well as in a minute. `b` goes back to the step before, `s` leaves a step out. Most steps end with Enter, "all is as said"; those that ask a question want a few words, and "nothing special" is an answer.
 
 Your former answers are kept, and do not get in the way. At the end, or whenever you like, this prints the new ones, to be sent:
 
@@ -24,15 +24,9 @@ The steps are below, for whoever prefers to read them here; the guide reads them
 
 ## Part 1 - The finger in Firefox
 
-### 1. Bring the test bed up to date
+### 1. Close NymphMist on the phone
 
-It keeps the data, the accounts and the addresses, and takes some minutes.
-
-```bash
-./test/manual/m6/m6.sh up
-```
-
-Then, on the phone, close every tab of NymphMist in Firefox.
+In Firefox, on the phone, close every tab of NymphMist, whatever its address.
 
 ### 2. The witness, at the usual address this time
 

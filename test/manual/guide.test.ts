@@ -6,7 +6,7 @@
 // halfway by a page that was edited since.
 
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,6 +36,39 @@ describe('the page that guide.sh reads', () => {
     expect(steps.length).toBeGreaterThan(2);
     expect(steps.map(({ title }) => Number.parseInt(title, 10))).toEqual(steps.map((_, i) => i + 1));
     expect(new Set(steps.map(({ title }) => title.replace(/^\d+\. /u, ''))).size).toBe(steps.length);
+  });
+
+  // The guide would take a new step for the one that was answered under its title.
+  it('takes no title of a former page up again', () => {
+    const git = (...args: string[]) => spawnSync('git', args, { cwd: file('../..'), encoding: 'utf8' }).stdout;
+    const titles = (text: string) => new Set([...text.matchAll(/^### \d+\. (.*)$/gmu)].map(([, title]) => title));
+    const path = 'docs/acceptance/for-the-owner.md';
+    const former = git('log', '--format=%H', '--', path)
+      .split('\n')
+      .filter(Boolean)
+      .map((commit) => titles(git('show', `${commit}:${path}`)));
+    for (const title of titles(page)) {
+      const since = former.findIndex((of) => !of.has(title));
+      expect(since === -1 ? [] : former.slice(since).filter((of) => of.has(title)), title).toEqual([]);
+    }
+  });
+
+  it('runs on a stack of this version, and the scripts say how to have one', () => {
+    const state = join(folder, 'nymphmist-m4');
+    // A Docker that answers, and does nothing.
+    writeFileSync(join(folder, 'docker'), '#!/bin/sh\n', { mode: 0o755 });
+    const script = (path: string, ...args: string[]) =>
+      spawnSync('bash', [file(path), ...args], { cwd: file('.'), env: { ...process.env, PATH: `${folder}:${process.env['PATH'] ?? ''}`, XDG_STATE_HOME: folder, M4_PASSWORD: 'none' }, encoding: 'utf8' });
+    expect(script('m4/m4.sh', 'stale').status).toBe(1);
+    mkdirSync(state);
+    writeFileSync(join(state, 'compose.override.yaml'), '');
+    expect(script('m4/m4.sh', 'stale').status).toBe(0);
+    for (const [path, ...args] of [['m6/m6.sh', 'seed'], ['clients/clients.sh', 'seed'], ['finger/finger.sh', 'watch']] as const) {
+      const { status, stderr } = script(path, ...args);
+      expect(status).toBe(2);
+      const advised = /another version of NymphMist: run "(.*m6\.sh) up" first/u.exec(stderr)?.[1];
+      expect(existsSync(new URL(advised ?? 'nothing', import.meta.url)), stderr).toBe(true);
+    }
   });
 
   it('asks for commands that exist, and that the guide runs', () => {

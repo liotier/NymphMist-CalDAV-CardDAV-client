@@ -394,6 +394,11 @@ usage='usage: m4.sh up [ADDRESS...] | status | seed | edit STEP... | check STEP.
 command=${1:-}
 [ $# -gt 0 ] && shift
 case $command in
+# For ../guide.sh: whether a stack is there, and of another version.
+stale)
+	[ -f "$override" ] && stale
+	exit
+	;;
 up | status | seed | edit | check | calendars | show | dump | down | tool | ready) docker_ready ;;
 *) die "$usage" ;;
 esac

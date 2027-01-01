@@ -6,7 +6,7 @@
 # reads them from docs/acceptance/for-the-owner.md, makes the checks on the
 # server by itself, and writes down the answers. It can be left at any moment,
 # for a minute or for a week: run again, it takes up the first step that has
-# no answer yet.
+# no answer yet. After "git pull", it first brings the test bed up to date.
 #
 #   guide.sh           go on with the tests
 #   guide.sh steps     the list of the steps, with those that are done
@@ -173,9 +173,18 @@ run() {
 	rm -f "$output"
 }
 
+# The test bed runs what this checkout holds, whichever step comes next.
+renew() {
+	"$here/m4/m4.sh" stale || return 0
+	say "**The test bed still runs a former version of NymphMist.** It is brought up to date first: that takes some minutes, and keeps its data, its accounts and its addresses. There is nothing to do meanwhile."
+	run './test/manual/m6/m6.sh up'
+}
+
 # One step: its text, its commands where they stand, its questions, its answer.
 step() {
 	local title=${titles[$1]} line block='' fence='' answer='' asked question questions=()
+	[ ! -t 1 ] || clear
+	renew
 	said=''
 	[ ! -t 1 ] || clear
 	if [ -n "${parts[$1]}" ]; then

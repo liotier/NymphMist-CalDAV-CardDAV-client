@@ -17,7 +17,9 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-export M4_PROGRAM=$0
+# What the stack advises, this script does not do: ../m6/m6.sh does.
+M4_PROGRAM=$(realpath --relative-to=. "$here/../m6/m6.sh")
+export M4_PROGRAM
 
 case ${1:-} in
 watch) "$here/../m4/m4.sh" tool finger/witness.ts "${2:-3}" ;;

@@ -24,8 +24,9 @@ set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 stack=$here/../m4/m4.sh
-# The messages name it as it was typed, so that what they say can be typed too.
-export M4_PROGRAM=$0
+# What the stack advises, this script does not do: ../m6/m6.sh does.
+M4_PROGRAM=$(realpath --relative-to=. "$here/../m6/m6.sh")
+export M4_PROGRAM
 
 die() {
 	echo "clients.sh: $*" >&2
