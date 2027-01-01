@@ -1,6 +1,6 @@
 {
   "name": "nymphmist",
-  "version": "0.0.0",
+  "version": "0.1.0-dev",
   "private": true,
   "description": "A standards-first CalDAV and CardDAV web client",
   "license": "AGPL-3.0-or-later",
@@ -18,6 +18,7 @@
     "build": "npm run build --workspace apps/web",
     "typecheck": "tsc -p packages/core && tsc -p packages/core/test && tsc -p packages/calendar-views && tsc -p packages/calendar-views/test && tsc -p packages/calendar-views/demo && tsc -p packages/elements && tsc -p packages/elements/test && tsc -p examples/mail && tsc -p apps/web && tsc -p apps/web/test && tsc -p test && tsc -p .",
     "lint": "eslint . && node scripts/check-spdx.mjs && node scripts/check-comments.mjs",
+    "package": "node scripts/package.mjs",
     "test": "vitest run --project unit",
     "test:integration": "npm run build && vitest run --project integration",
     "test:e2e": "npm run build && vitest run --project e2e --silent=false",

@@ -15,8 +15,8 @@ NymphMist behind [Caddy](https://caddyserver.com/), and [Radicale](https://radic
 ```bash
 git clone https://github.com/liotier/NymphMist-CalDAV-CardDAV-client.git
 cd NymphMist-CalDAV-CardDAV-client/deploy/compose
-docker compose run --rm --no-deps -T --entrypoint htpasswd radicale -nbB alice wonderland > radicale/users
-docker compose up --build --detach
+docker compose -f compose.yaml -f compose-source.yaml up --build --detach --wait
+docker compose exec -T radicale htpasswd -bB /var/lib/radicale/users alice wonderland
 ```
 
 Open `http://localhost:8080/` and sign in as `alice`, with the password `wonderland`. `docker compose down --volumes` leaves nothing behind.

@@ -95,11 +95,11 @@ jobs:
       - run: npm run browsers -- ${{ matrix.browser }}
       - run: npm run test:e2e
 
-  compose:
-    # The Compose stack (8.6), built from this commit and started as the
-    # front page says, then checked from outside; then taken down and started
-    # again, to check that the data survive.
-    name: Compose stack
+  quickstart-docker:
+    # The first recipe of the front page (README.md), which builds the image
+    # from this commit; then the stack taken down and started again, to check
+    # that the data survive. What is published is tested by packages.yml.
+    name: Quickstart with Docker
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -108,16 +108,16 @@ jobs:
       # The account of that recipe.
       NM_USER: alice
       NM_PASSWORD: wonderland
+      # Without the files that the recipe names, for the commands below.
+      COMPOSE_FILE: compose.yaml:compose-source.yaml
     steps:
       - uses: actions/checkout@v5
       - name: Versions
         run: |
           docker version --format 'Docker Engine {{.Server.Version}}'
           docker compose version
-      - name: The recipe of the front page (README.md, Quickstart)
-        run: sh ../../test/deploy/quickstart.sh 'Try it, with Docker'
-      - name: Once it is ready
-        run: docker compose up --detach --wait
+      - name: The recipe
+        run: sh ../../test/deploy/recipe.sh README.md 'Try it, with Docker'
       - name: Check from outside
         run: sh ../../test/deploy/smoke.sh
       - name: Take down and start again
@@ -130,14 +130,13 @@ jobs:
         if: failure()
         run: docker compose logs
 
-  caddy:
+  quickstart-caddy:
     # The other recipe of the front page (8.2): a Radicale that is there
     # already, and the distribution's Caddy, as its package leaves it.
     name: Quickstart with Caddy
     runs-on: ubuntu-24.04
     env:
-      NM_USER: alice
-      NM_PASSWORD: wonderland
+      NM_WITHOUT_BROWSER: '1'
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -151,7 +150,7 @@ jobs:
           caddy version
           node scripts/install-servers.mjs radicale
       - name: The recipe, and a look from outside
-        run: sh test/deploy/caddy.sh
+        run: sh test/deploy/caddy.sh README.md 'Add it to the DAV server you have'
       - name: Logs
         if: failure()
         run: sudo journalctl --unit caddy --no-pager | tail -50

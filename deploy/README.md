@@ -1,16 +1,16 @@
 # Deploying NymphMist
 
-NymphMist is a folder of static files. Deploying it means putting that folder on a web server that also exposes your DAV server, and sends a few security headers. This guide explains why the setup looks the way it does, then walks through it step by step with Caddy or nginx.
+NymphMist is a folder of static files. Deploying it means putting that folder on a web server that also exposes your DAV server, and sends a few security headers. This guide explains why the setup looks the way it does, then walks through it step by step with Caddy or nginx. A copy of it is in the archive of each release.
 
 | Directory | Web server | Tested |
 |---|---|---|
 | [`caddy/`](caddy/README.md) | [Caddy](https://caddyserver.com/) 2: one file; Caddy obtains and renews the certificates | Caddy 2.6.2 (Ubuntu 24.04) in front of Radicale |
 | [`nginx/`](nginx/README.md) | [nginx](https://nginx.org/): three snippets and an example site | nginx 1.24 (Ubuntu 24.04) in front of Radicale and Baïkal |
-| [`compose/`](compose/README.md) | [Docker Compose](https://docs.docker.com/compose/): Caddy and Radicale in two containers, from nothing | Caddy 2.11.9 and Radicale 3.9.3 images, Docker Engine 28 and 29 |
+| [`compose/`](compose/README.md) | [Docker Compose](https://docs.docker.com/compose/) or [Portainer](https://www.portainer.io/): one image, with Radicale or for the one you have | Caddy 2.11.9 and Radicale 3.9.3 images, Docker Engine 28 and 29, Portainer Community Edition 2.45 |
 
-The Caddy and nginx configurations pass the same tests (`test/integration/proxy.integration.test.ts`) at every change of the repository, and the tests use their files unchanged, so what you copy is what was tested. The Compose stack derives its Caddyfile from the Caddy one; CI builds it, starts it and checks it from outside, and does the same with the [Quickstart](../README.md#quickstart) for a server that is there already. The reasoning behind them is in the specification, [chapter 8](../docs/spec/08-deployment.md).
+The Caddy and nginx configurations pass the same tests (`test/integration/proxy.integration.test.ts`) at every change of the repository, and the tests use their files unchanged, so what you copy is what was tested. The image derives its Caddyfile from the Caddy one. CI plays the commands of the guides, from nothing to a sign-in, and checks the result from outside. The reasoning behind them is in the specification, [chapter 8](../docs/spec/08-deployment.md).
 
-With Docker, [`compose/`](compose/README.md) starts NymphMist and Radicale from nothing and replaces the steps below; its guide follows them in its own terms.
+If your DAV server runs in a container, or if you have none yet, [`compose/`](compose/README.md) replaces the steps below.
 
 ## Principles
 
@@ -40,11 +40,34 @@ nymphmist.example.org | /          -> static files (NymphMist)           |  brow
 
 - A DAV server that works with your native clients, reachable from the web server. The examples assume Radicale on `127.0.0.1:5232`, with its own authentication (htpasswd, LDAP, IMAP...).
 - A host name for the application (`nymphmist.example.org` below) pointing at the web server and, if native clients should keep a host of their own, a second one (`dav.example.org`).
-- Node.js 22.13 or later on the machine that builds the application; it need not be the server.
 
-## Step 1 - Build the application
+## Step 1 - Get the application
 
-On the build machine:
+> **Until the first release**, there is no archive to download: [build the application](#building-it-yourself) instead.
+
+On the server, in an empty folder:
+
+```bash
+curl -fLO https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/releases/latest/download/nymphmist.tar.gz
+```
+
+```bash
+curl -fL https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/releases/latest/download/SHA256SUMS | sha256sum --check --ignore-missing
+```
+
+```bash
+tar -xzf nymphmist.tar.gz && cd nymphmist-*/
+```
+
+```bash
+sudo mkdir -p /srv/nymphmist && sudo cp -r site/. /srv/nymphmist/
+```
+
+Besides `site/`, the folder to serve, the archive holds the configurations for Caddy and nginx that go with this version, their guides, the licences and a list of the dependencies (`sbom.json`, in [CycloneDX](https://cyclonedx.org/) format).
+
+### Building it yourself
+
+You need Git and Node.js 22.13 or later, on any machine:
 
 ```bash
 git clone https://github.com/liotier/NymphMist-CalDAV-CardDAV-client.git
@@ -67,6 +90,8 @@ The application is now in `apps/web/dist/`. Copy that folder's content to the se
 ```bash
 rsync -a --delete apps/web/dist/ server.example.org:/srv/nymphmist/
 ```
+
+`npm run package` then makes the same archive as that of a release, in `dist/`: from the same commit, the very same bytes.
 
 ## Step 2 - Configure the application
 
@@ -133,17 +158,21 @@ Then open `https://nymphmist.example.org/` in Firefox or Chromium and sign in wi
 
 ## Updating
 
-Build the new version, copy it over the old one and keep your `config.json`:
+Read the [change log](../CHANGELOG.md): "To do when updating" says what has to be done by hand, such as a change in the web server's configuration, which then comes first.
+
+Then get the new version as in [step 1](#step-1---get-the-application), again in an empty folder, and copy it over the old one, but for your settings, in place of the last command:
+
+```bash
+sudo rsync -a --delete --exclude config.json site/ /srv/nymphmist/
+```
+
+If you build it yourself:
 
 ```bash
 rsync -a --delete --exclude config.json apps/web/dist/ server.example.org:/srv/nymphmist/
 ```
 
-On the server itself, leave `server.example.org:` out.
-
-Browsers revalidate `index.html` and `config.json` at each load, and the other files have names that change with their content, so nobody keeps running an old version for long. The data cached in browsers is rebuilt from the DAV server whenever needed.
-
-Compare the web server's configuration with that of this directory too: a new version may need another `Content-Security-Policy`, which must come first. Since imports of files exist, its `trusted-types` also names `nymphmist-worker`; without it they work, but a large file freezes the page while it is read.
+Browsers have the new version as soon as they load the page again: they revalidate `index.html` at each load, and the files it names change their names with their content. But a tab that stays open, which is what a calendar is for, goes on with the former version until it is reloaded. The version that runs stands beside "Source code", at the bottom of the page: look there first when a correction seems to have had no effect. The data cached in browsers is rebuilt from the DAV server whenever needed.
 
 ## Other setups
 
@@ -153,5 +182,4 @@ Compare the web server's configuration with that of this directory too: a new ve
   - the DAV host, which must send CORS headers: with nginx, the files `nymphmist-cors-http.conf` and `nymphmist-cors.conf` ([`nginx/`](nginx/README.md)).
 
   When one is missing, the sign-in form says which: "refuses requests from this application" is CORS, "is not set up to reach this server" is the policy.
-- **Containers**: [`compose/`](compose/README.md) builds the application into a Caddy image and runs it beside Radicale's own image; no NymphMist image is published ([8.6](../docs/spec/08-deployment.md#86-compose-stack)).
 - **Other web servers**: any server that can do what the principles above say will do. The tests in `test/integration/proxy.integration.test.ts` describe what the result must be.

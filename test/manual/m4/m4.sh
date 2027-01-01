@@ -34,7 +34,7 @@
 #                          this version of NymphMist
 #
 # The password of alice comes from M4_PASSWORD, or is asked for; it is
-# written nowhere but hashed, in deploy/compose/radicale/users.
+# written nowhere but hashed, in the volume of Radicale.
 # M4_APP_PORT, M4_DAV_PORT, M4_HTTPS_PORT and M4_APP_HTTPS_PORT replace 8080,
 # 8081, 8443 and 8444 where those are taken; set them for every command.
 
@@ -47,7 +47,8 @@ compose_dir=$root/deploy/compose
 program=${M4_PROGRAM:-m4.sh}
 state=${XDG_STATE_HOME:-$HOME/.local/state}/nymphmist-m4
 override=$state/compose.override.yaml
-users=$compose_dir/radicale/users
+# Where the accounts were until January 2027.
+former_users=$compose_dir/radicale/users
 user=alice
 user_name=$(id -un)
 app_port=${M4_APP_PORT:-8080}
@@ -86,7 +87,7 @@ docker_ready() {
 # A project name of its own: neither the data nor the containers of another
 # NymphMist stack on this machine are touched.
 compose() {
-	docker compose --progress quiet --project-name nymphmist-m4 --profile tools -f "$compose_dir/compose.yaml" -f "$override" "$@"
+	docker compose --progress quiet --project-name nymphmist-m4 --profile tools -f "$compose_dir/compose.yaml" -f "$compose_dir/compose-source.yaml" -f "$override" "$@"
 }
 
 # What the stack is made from, as of the last commit: Git's names for the
@@ -253,22 +254,21 @@ write_tls() {
 	CADDY
 }
 
+# Runs a command of the shell where the accounts are, with what it is given.
+in_radicale() {
+	compose run --rm --no-deps -T --entrypoint sh radicale -c "umask 077 && cd /var/lib/radicale && touch -a users && $1"
+}
+
 add_user() {
-	if [ -f "$users" ] && grep -q "^$user:" "$users"; then
-		echo "$user is already in radicale/users: her password there stays, and M4_PASSWORD must be the same."
-		return
+	if in_radicale "grep -q '^$user:' users" </dev/null; then
+		echo "$user has an account already: her password stays, and M4_PASSWORD must be the same."
+	elif [ -f "$former_users" ] && grep -q "^$user:" "$former_users"; then
+		grep "^$user:" "$former_users" | in_radicale 'cat >>users'
+		echo "$user's account moved into the volume of Radicale, with her password."
+	else
+		printf '%s\n' "$M4_PASSWORD" | in_radicale "htpasswd -iB users $user" 2>/dev/null
+		echo "$user has an account now."
 	fi
-	local line made=extended
-	line=$(printf '%s\n' "$M4_PASSWORD" | compose run --rm --no-deps -T --entrypoint htpasswd radicale -niB "$user" | grep "^$user:")
-	if [ ! -f "$users" ]; then
-		made=created
-		touch "$users"
-		# Radicale's user in the container has the user ID 1000 (deploy/compose/README.md, step 2).
-		if [ "$(id -u)" = 1000 ]; then chmod 600 "$users"; else chmod 644 "$users"; fi
-	fi
-	echo "$made" >"$state/users-file"
-	printf '%s\n' "$line" >>"$users"
-	echo "$user added to radicale/users."
 }
 
 # A server may take some seconds to answer once its container runs. It runs on
@@ -383,8 +383,8 @@ down() {
 	[ -f "$override" ] || die 'there is no stack to stop.'
 	compose down --volumes --rmi local --remove-orphans
 	case $(cat "$state/users-file" 2>/dev/null || true) in
-	created) rm -f "$users" ;;
-	extended) sed -i "/^$user:/d" "$users" ;;
+	created) rm -f "$former_users" ;;
+	extended) sed -i "/^$user:/d" "$former_users" ;;
 	esac
 	rm -rf "$state"
 	echo "The stack, its data, its images and $user's account are gone."

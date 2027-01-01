@@ -15,7 +15,7 @@ These files are included unchanged by the integration and end-to-end tests (`tes
 
 ## Installation
 
-1. Build and configure the application as described in [`../README.md`](../README.md) (steps 1 and 2), into `/srv/nymphmist/`.
+1. Get and configure the application as described in [`../README.md`](../README.md) (steps 1 and 2), into `/srv/nymphmist/`.
 2. Copy `nymphmist-http.conf`, `nymphmist-headers.conf` and `nymphmist-dav.conf` to `/etc/nginx/snippets/nymphmist/`.
 3. Copy `nymphmist.conf` to `/etc/nginx/conf.d/`, then replace the host names, the certificate paths, the application folder and Radicale's address. The certificates come from your usual source, for example [Certbot](https://certbot.eff.org/).
 4. Check the configuration, then reload nginx:

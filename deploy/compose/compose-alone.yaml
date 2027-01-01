@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 NymphMist contributors
+#
+# NymphMist alone, for a Radicale that runs already in a container, behind the
+# web server that you have: one file that needs no other, for Docker Compose,
+# or to be pasted into Portainer as a stack. See README.md in this folder, or
+# https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/tree/main/deploy/compose
+#
+# Two settings, in a .env file next to this one or in Portainer:
+#   DAV_NETWORK       the Docker network that the Radicale container is on
+#   RADICALE_ADDRESS  its name there and its port, radicale:5232 by default
+
+name: nymphmist
+
+services:
+  web:
+    image: ghcr.io/liotier/nymphmist:${NYMPHMIST_VERSION:-latest}
+    environment:
+      # Plain HTTP, under any host name: HTTPS and the name are the affair of
+      # the web server in front, which every public host needs (README).
+      NYMPHMIST_ADDRESS: ${NYMPHMIST_ADDRESS:-http://}
+      RADICALE_ADDRESS: ${RADICALE_ADDRESS:-radicale:5232}
+    ports:
+      - '${PUBLISH_HTTP:-127.0.0.1:8080}:80'
+    volumes:
+      # Caddy's state.
+      - caddy-data:/data
+      - caddy-config:/config
+      # Your own application settings (README, "Settings of the application"):
+      # - /path/to/config.json:/srv/nymphmist/config.json:ro
+    tmpfs:
+      - /tmp
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+networks:
+  default:
+    name: ${DAV_NETWORK:?name the Docker network that Radicale is on}
+    external: true
+
+volumes:
+  caddy-data:
+  caddy-config:

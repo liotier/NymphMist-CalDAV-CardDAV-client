@@ -4,9 +4,9 @@
 #
 # Derives the Caddyfile of the Compose stack from the reference one, so that
 # both keep the same headers and rules (specification 8.6): the two host
-# names become environment variables, with a trial on this machine as their
-# default, and Radicale's address becomes its Compose service. Fails if the
-# reference no longer contains exactly what is replaced.
+# names and Radicale's address become environment variables, with a trial on
+# this machine as their default, in front of the Compose service "radicale".
+# Fails if the reference no longer contains exactly what is replaced.
 #
 # Usage: caddyfile.sh deploy/caddy/Caddyfile output
 
@@ -33,12 +33,12 @@ expect "$reference" 'root * /srv/nymphmist' 1
 	echo
 	sed -e 's|^nymphmist\.example\.org {$|{$NYMPHMIST_ADDRESS:http://localhost} {|' \
 		-e 's|^dav\.example\.org {$|{$DAV_ADDRESS:http://localhost:8081} {|' \
-		-e 's|reverse_proxy 127\.0\.0\.1:5232 {$|reverse_proxy radicale:5232 {|' \
+		-e 's|reverse_proxy 127\.0\.0\.1:5232 {$|reverse_proxy {$RADICALE_ADDRESS:radicale:5232} {|' \
 		"$reference"
 } >"$output"
 
 expect "$output" '{$NYMPHMIST_ADDRESS:http://localhost} {' 1
 expect "$output" '{$DAV_ADDRESS:http://localhost:8081} {' 1
-expect "$output" 'reverse_proxy radicale:5232 {' 2
+expect "$output" 'reverse_proxy {$RADICALE_ADDRESS:radicale:5232} {' 2
 expect "$output" 'example.org {' 0
 expect "$output" 'reverse_proxy 127.0.0.1' 0

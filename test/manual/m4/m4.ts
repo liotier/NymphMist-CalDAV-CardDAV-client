@@ -220,7 +220,7 @@ function settings(): Settings {
 async function request(config: Settings, method: string, url: URL, headers: Record<string, string> = {}, body?: string): Promise<Response> {
   const response = await fetch(url, { method, headers: { Authorization: config.authorization, ...headers }, ...(body === undefined ? {} : { body }) });
   if (response.status === 401) {
-    throw new Error('Radicale refused the password (401): M4_PASSWORD is not the password hashed in deploy/compose/radicale/users.');
+    throw new Error('Radicale refused the password (401): M4_PASSWORD is not the password that alice was given at first.');
   }
   return response;
 }

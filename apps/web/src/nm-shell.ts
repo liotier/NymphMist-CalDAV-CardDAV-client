@@ -581,7 +581,7 @@ export class NmShell extends LitElement {
       <footer>
         ${config === undefined
           ? nothing
-          : html`<p><nm-source-link source-url=${config.sourceUrl.href} .messages=${this.messages}></nm-source-link></p>`}
+          : html`<p><nm-source-link source-url=${config.sourceUrl.href} version=${NYMPHMIST_VERSION} .messages=${this.messages}></nm-source-link></p>`}
       </footer>
       ${this.#files.dragged === undefined ? nothing : html`<p class="drop">${this.messages.format(this.#files.dragged === 'one' ? 'import.drop' : 'import.drop.several')}</p>`}
     `;

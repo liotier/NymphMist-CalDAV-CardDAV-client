@@ -12,10 +12,24 @@ The [`Caddyfile`](Caddyfile) is tested unchanged, but for its host names, folder
 
 ## Installation
 
-The [Quickstart](../../README.md#quickstart) has these steps as commands, for a Radicale on the same machine.
+### In five commands
+
+For a Radicale on the same machine, on port 5232, its default, and a Caddy that serves nothing else yet. Write your own domain in place of `YOUR.DOMAIN`, to which `nymphmist.` and `dav.` are added:
+
+```bash
+curl -fL https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/releases/latest/download/nymphmist.tar.gz | tar -xz
+cd nymphmist-*/
+sudo mkdir -p /srv/nymphmist && sudo cp -r site/. /srv/nymphmist/
+sed 's/example\.org/YOUR.DOMAIN/' caddy/Caddyfile | sudo tee -a /etc/caddy/Caddyfile > /dev/null
+sudo systemctl reload caddy
+```
+
+Until the first release, there is no archive to download: the [Quickstart](../../README.md#quickstart) builds the application first.
+
+### Step by step
 
 1. Install Caddy. Distributions may ship old versions (Ubuntu 24.04 and Debian 12 ship 2.6.2); the Caddy project publishes current ones for most systems ([installation](https://caddyserver.com/docs/install)), which carry its latest security fixes.
-2. Build and configure the application as described in [`../README.md`](../README.md) (steps 1 and 2), into `/srv/nymphmist/`.
+2. Get and configure the application as described in [`../README.md`](../README.md) (steps 1 and 2), into `/srv/nymphmist/`.
 3. Copy the content of [`Caddyfile`](Caddyfile) into `/etc/caddy/Caddyfile`, or next to your other sites in it. Replace `nymphmist.example.org` and `dav.example.org` with your host names, `/srv/nymphmist` with the application's folder, and `127.0.0.1:5232`, twice, with Radicale's address. The `dav.example.org` site, the last block of the file, gives Radicale an address for telephones and desktop programs: leave it out if they already have one.
 4. Make sure both host names point at the server and that ports 80 and 443 are open: Caddy needs them to obtain the certificates ([automatic HTTPS](https://caddyserver.com/docs/automatic-https)).
 5. Check the file, then reload Caddy:

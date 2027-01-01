@@ -5,5 +5,5 @@
     "types": ["node"],
     "allowJs": true
   },
-  "include": ["**/*.ts"]
+  "include": ["**/*.ts", "deploy/*.mjs"]
 }

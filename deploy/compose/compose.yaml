@@ -1,19 +1,23 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 NymphMist contributors
 #
-# NymphMist and Radicale with Docker Compose: see README.md in this folder.
+# NymphMist and Radicale, in one file that needs no other: for Docker Compose,
+# or to be pasted into Portainer as a stack. See README.md in this folder, or
+# https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/tree/main/deploy/compose
 # Without settings, a trial on this machine only: the application at
 # http://localhost:8080/, Radicale for native clients at
-# http://localhost:8081/. For a public host, set the variables of the README
-# in a .env file next to this one.
+# http://localhost:8081/. For a public host, set the variables of the README,
+# in a .env file next to this one or in Portainer.
+#
+# Nobody has an account at first. To give one to alice, or to change her
+# password:
+#   docker compose exec radicale htpasswd -B /var/lib/radicale/users alice
 
 name: nymphmist
 
 services:
   web:
-    build:
-      context: ../..
-      dockerfile: deploy/compose/Dockerfile
+    image: ghcr.io/liotier/nymphmist:${NYMPHMIST_VERSION:-latest}
     environment:
       NYMPHMIST_ADDRESS: ${NYMPHMIST_ADDRESS:-http://localhost}
       DAV_ADDRESS: ${DAV_ADDRESS:-http://localhost:8081}
@@ -26,8 +30,8 @@ services:
       # Certificates and Caddy's state.
       - caddy-data:/data
       - caddy-config:/config
-      # Your own application settings (README, step 5):
-      # - ./config.json:/srv/nymphmist/config.json:ro
+      # Your own application settings (README, "Settings of the application"):
+      # - /path/to/config.json:/srv/nymphmist/config.json:ro
     tmpfs:
       - /tmp
     depends_on:
@@ -43,14 +47,36 @@ services:
   radicale:
     # The image published by the Radicale project, at the version the tests
     # of this repository use (test/servers/).
-    image: ghcr.io/kozea/radicale:3.9.3
-    # IPv4 only: the Compose network has no IPv6 unless you enable it.
-    command: [--hosts, '0.0.0.0:5232']
+    image: ghcr.io/kozea/radicale:3.9.3@sha256:93f3677e53cab716562b33fa377457ffc994f684ef7df3764ec391bc51b42797
+    # Radicale does not start without a file of accounts: an empty one, which
+    # lets nobody in, until the first account is made.
+    entrypoint:
+      - sh
+      - -c
+      - umask 077 && touch -a /var/lib/radicale/users && exec /app/bin/python /app/bin/radicale "$$@"
+      - radicale
+    # Every option is described in Radicale's documentation:
+    # https://radicale.org/v3.html#configuration
+    command:
+      # IPv4 only: the Compose network has no IPv6 unless you enable it. No
+      # port is published: Caddy is the only way in.
+      - --hosts=0.0.0.0:5232
+      # One "name:hash" line per person. The kind of hash is named: Radicale
+      # 3.9.3 detects bcrypt only when an account has one as it starts, and
+      # answers 500 to the first account made later.
+      - --auth-type=htpasswd
+      - --auth-htpasswd-filename=/var/lib/radicale/users
+      - --auth-htpasswd-encryption=bcrypt
+      # Each person reaches their own address books and calendars only.
+      - --rights-type=owner_only
+      - --storage-filesystem-folder=/var/lib/radicale/collections
+      # Radicale's own web interface, at /.web/ on the native clients' host.
+      # NymphMist creates address books and calendars and imports files by
+      # itself: "none" turns this one off.
+      - --web-type=internal
     volumes:
-      # The address books and calendars: back this volume up.
+      # The address books, the calendars and the accounts: back this volume up.
       - radicale-data:/var/lib/radicale
-      # The configuration, and the accounts you create (README, step 2).
-      - ./radicale:/etc/radicale:ro
     tmpfs:
       - /tmp
     healthcheck:

@@ -188,7 +188,7 @@ const root = new URL(process.env['M4_HOME'] ?? `http://radicale:5232/${user}/`);
 async function request(method: string, url: URL, wanted: readonly number[], headers: Record<string, string> = {}, body?: string): Promise<void> {
   const response = await fetch(url, { method, headers: { Authorization: authorization, ...headers }, ...(body === undefined ? {} : { body }) });
   const text = await response.text();
-  if (response.status === 401) throw new Error('Radicale refused the password (401): M4_PASSWORD is not the password hashed in deploy/compose/radicale/users.');
+  if (response.status === 401) throw new Error('Radicale refused the password (401): M4_PASSWORD is not the password that alice was given at first.');
   if (!wanted.includes(response.status)) throw new Error(`${method} ${url.pathname}: HTTP ${String(response.status)} ${text.slice(0, 300)}`);
 }
 

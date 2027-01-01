@@ -5,11 +5,13 @@
 // localised message when the configuration cannot be used (R-SIGN-1,
 // R-UX-20).
 
+import { readFileSync } from 'node:fs';
 import type { Browser, Page } from 'puppeteer-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
 
 const targets = await browserTargets();
+const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { readonly version: string };
 const applicationUrl = `${referenceServer().origin}/`;
 
 /** Answers the application's request for config.json with `body`. */
@@ -30,6 +32,7 @@ interface Screen {
   readonly alert: string[];
   readonly details: string[];
   readonly sourceLink: string | null;
+  readonly sourceText: string;
 }
 
 /** The visible texts of the shell, without the invisible bidi isolates. */
@@ -40,7 +43,7 @@ async function screen(page: Page): Promise<Screen> {
       (text ?? '').replaceAll(String.fromCodePoint(0x2068), '').replaceAll(String.fromCodePoint(0x2069), '').trim();
     const texts = (selector: string) => [...(root?.querySelectorAll(selector) ?? [])].map((node) => clean(node.textContent));
     const anchor = root?.querySelector('nm-source-link')?.shadowRoot?.querySelector('a');
-    return { alert: texts('.alert p'), details: texts('details p, details li'), sourceLink: anchor?.href ?? null };
+    return { alert: texts('.alert p'), details: texts('details p, details li'), sourceLink: anchor?.href ?? null, sourceText: clean(anchor?.textContent) };
   });
 }
 
@@ -59,7 +62,7 @@ describe.each(targets)('$label', (target) => {
     await browser.close();
   });
 
-  it('takes the title and the source link from the configuration (7.6, R-SIGN-21)', async () => {
+  it('takes the title and the source link from the configuration, and says its version (7.6, R-SIGN-21)', async () => {
     const config = {
       dav: { mode: 'pinned', base: '/dav/' },
       sourceUrl: 'https://source.example/nymphmist-modified.tar.gz',
@@ -67,7 +70,7 @@ describe.each(targets)('$label', (target) => {
     };
     const { page, errors } = await openApplication(browser, applicationUrl, { prepare: serveConfig(JSON.stringify(config)), title: 'Agenda' });
     await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-source-link') !== null);
-    expect(await screen(page)).toEqual({ alert: [], details: [], sourceLink: 'https://source.example/nymphmist-modified.tar.gz' });
+    expect(await screen(page)).toEqual({ alert: [], details: [], sourceLink: 'https://source.example/nymphmist-modified.tar.gz', sourceText: `Source code (${version})` });
     expect(await violations(page)).toEqual([]);
     expect(errors).toEqual([]);
     await page.close();
@@ -115,7 +118,7 @@ describe.each(targets)('$label', (target) => {
   ])('%s, and stops (R-SIGN-1)', async (_name, prepare, details) => {
     const { page, errors } = await openApplication(browser, applicationUrl, { prepare });
     await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('.alert') !== null);
-    expect(await screen(page)).toEqual({ alert: FAILED, details, sourceLink: null });
+    expect(await screen(page)).toEqual({ alert: FAILED, details, sourceLink: null, sourceText: '' });
     expect(await violations(page)).toEqual([]);
     // The 404 is a resource error the browser logs; nothing else may be.
     expect(errors.filter((error) => !error.includes('404'))).toEqual([]);

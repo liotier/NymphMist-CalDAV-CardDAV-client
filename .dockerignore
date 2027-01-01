@@ -2,8 +2,9 @@
 # SPDX-FileCopyrightText: 2026 NymphMist contributors
 #
 # The build context of deploy/compose/Dockerfile: only what the build needs,
-# so that no local file (deploy/compose/users, .env, caches) ever reaches it.
+# so that no local file (.env, config.json, caches) ever reaches it.
 *
+!LICENSE
 !package.json
 !package-lock.json
 !tsconfig.base.json
