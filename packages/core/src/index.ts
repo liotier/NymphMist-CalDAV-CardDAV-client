@@ -243,6 +243,7 @@ export {
   type GroupModel,
   type NewGroupOptions,
 } from './contacts/groups.js';
+export type { GroupChange } from './contacts/group-plan.js';
 export {
   ContactDirectory,
   entryOf,
@@ -375,7 +376,6 @@ export {
   type EventChange,
   type EventChangeStart,
   type EventRecord,
-  type GroupChange,
   type UndoableChange,
   type CredentialStore,
   type KeptCredentials,

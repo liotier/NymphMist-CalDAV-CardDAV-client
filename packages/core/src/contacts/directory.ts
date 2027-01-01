@@ -219,6 +219,67 @@ interface Grouping {
   readonly members: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
+/** The order of the list: by company if asked, those without one last, then by name, those without one last. */
+function inOrder(collator: Intl.Collator, byCompany: boolean): (a: SortedItem, b: SortedItem) => number {
+  const missingLast = (a: boolean, b: boolean): number => Number(a) - Number(b);
+  const compareCompanies = ({ entry: { organization: a } }: SortedItem, { entry: { organization: b } }: SortedItem): number =>
+    a === undefined || b === undefined ? missingLast(a === undefined, b === undefined) : collator.compare(a, b);
+  const compareKeys = (a: readonly string[], b: readonly string[]): number => {
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+      const order = collator.compare(a[i] ?? '', b[i] ?? '');
+      if (order !== 0) return order;
+    }
+    return 0;
+  };
+  const compareIds = (a: string, b: string): number => Number(a > b) - Number(a < b);
+  return (a, b) => (byCompany ? compareCompanies(a, b) : 0) || missingLast(a.keys[0] === '', b.keys[0] === '') || compareKeys(a.keys, b.keys) || compareIds(a.entry.id, b.entry.id);
+}
+
+/** A group while its members are gathered, from cards of groups and from categories alike. */
+interface Building {
+  readonly name: string;
+  readonly cards: string[];
+  category: boolean;
+  readonly members: Set<string>;
+  missing: number;
+}
+
+/** Adds the groups of one address book, whose cards of groups name members of that book alone. */
+function gatherGroups(entries: readonly ContactEntry[], building: Map<string, Building>): void {
+  const groupOf = (name: string): Building => {
+    const id = groupKey(name);
+    const group = building.get(id) ?? { name, cards: [], category: false, members: new Set(), missing: 0 };
+    building.set(id, group);
+    return group;
+  };
+  const byUid = Map.groupBy(
+    entries.filter(({ kind }) => kind !== 'group'),
+    ({ uid }) => uid,
+  );
+  const addMembers = (entry: ContactEntry): void => {
+    const name = entry.formattedName ?? entry.name?.family.join(' ') ?? '';
+    if (name.trim() === '') return;
+    const group = groupOf(name);
+    group.cards.push(entry.id);
+    for (const member of entry.members) {
+      const found = byUid.get(member);
+      if (found === undefined) group.missing += 1;
+      else for (const { id } of found) group.members.add(id);
+    }
+  };
+  for (const entry of entries) {
+    if (entry.kind === 'group') {
+      addMembers(entry);
+      continue;
+    }
+    for (const category of entry.categories) {
+      const group = groupOf(category);
+      group.category = true;
+      group.members.add(entry.id);
+    }
+  }
+}
+
 /** What the order of the contacts depends on. */
 function orderKey({ preferences: { nameOrder, sortBy, groupByCompany }, locale }: Pick<ContactQuery, 'preferences' | 'locale'>): string {
   return JSON.stringify([nameOrder, sortBy, groupByCompany, locale]);
@@ -542,28 +603,7 @@ export class ContactDirectory {
   #sort(preferences: ContactListPreferences, locale: string): Sorted {
     const key = orderKey({ preferences, locale });
     if (this.#sorted?.key === key && this.#sorted.version === this.#version) return this.#sorted;
-    const collator = this.#collator(locale).sort;
-    const compare = (a: SortedItem, b: SortedItem): number => {
-      if (preferences.groupByCompany) {
-        const left = a.entry.organization;
-        const right = b.entry.organization;
-        if (left === undefined && right !== undefined) return 1;
-        if (left !== undefined && right === undefined) return -1;
-        if (left !== undefined && right !== undefined) {
-          const byOrganization = collator.compare(left, right);
-          if (byOrganization !== 0) return byOrganization;
-        }
-      }
-      const leftEmpty = a.keys[0] === '';
-      const rightEmpty = b.keys[0] === '';
-      if (leftEmpty !== rightEmpty) return leftEmpty ? 1 : -1;
-      const length = Math.max(a.keys.length, b.keys.length);
-      for (let i = 0; i < length; i++) {
-        const order = collator.compare(a.keys[i] ?? '', b.keys[i] ?? '');
-        if (order !== 0) return order;
-      }
-      return a.entry.id < b.entry.id ? -1 : a.entry.id > b.entry.id ? 1 : 0;
-    };
+    const compare = inOrder(this.#collator(locale).sort, preferences.groupByCompany);
     // What was sorted already and has not changed keeps its order: during a synchronisation, only what came since is sorted (9.4).
     const before = this.#sorted?.key === key ? this.#sorted.rows.filter(({ entry }) => this.#entries.get(entry.id) === entry) : [];
     const known = new Set(before.map(({ entry }) => entry));
@@ -578,52 +618,8 @@ export class ContactDirectory {
 
   #groupsFor(locale: string): Grouping {
     if (this.#grouping?.version === this.#version && this.#grouping.locale === locale) return this.#grouping;
-    interface Building {
-      name: string;
-      readonly cards: string[];
-      category: boolean;
-      readonly members: Set<string>;
-      missing: number;
-    }
     const building = new Map<string, Building>();
-    const groupOf = (name: string): Building => {
-      const id = groupKey(name);
-      let group = building.get(id);
-      if (group === undefined) {
-        group = { name, cards: [], category: false, members: new Set(), missing: 0 };
-        building.set(id, group);
-      }
-      return group;
-    };
-    for (const entries of this.#collections.values()) {
-      const byUid = new Map<string, string[]>();
-      for (const entry of entries.values()) {
-        if (entry.uid !== undefined && entry.kind !== 'group') {
-          const ids = byUid.get(entry.uid);
-          if (ids === undefined) byUid.set(entry.uid, [entry.id]);
-          else ids.push(entry.id);
-        }
-      }
-      for (const entry of entries.values()) {
-        if (entry.kind === 'group') {
-          const name = entry.formattedName ?? entry.name?.family.join(' ') ?? '';
-          if (name.trim() === '') continue;
-          const group = groupOf(name);
-          group.cards.push(entry.id);
-          for (const member of entry.members) {
-            const ids = byUid.get(member);
-            if (ids === undefined) group.missing += 1;
-            else for (const id of ids) group.members.add(id);
-          }
-        } else {
-          for (const category of entry.categories) {
-            const group = groupOf(category);
-            group.category = true;
-            group.members.add(entry.id);
-          }
-        }
-      }
-    }
+    for (const entries of this.#collections.values()) gatherGroups([...entries.values()], building);
     const collator = this.#collator(locale).sort;
     const groups = [...building]
       .map(([id, group]) => ({ id, name: group.name, size: group.members.size, missing: group.missing, cards: group.cards, category: group.category }))

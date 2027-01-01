@@ -363,77 +363,89 @@ function isTimed({ field }: EventOperation): boolean {
 }
 
 /** The operations to apply to a version, and the conflicts that stop some (R-UX-2). */
-function resolve(
-  operations: readonly EventOperation[],
-  base: EventDraft,
-  theirs: EventDraft,
-  choices: ReadonlyMap<number, EventChoice>,
-): { readonly resolved: EventOperation[]; readonly conflicts: EventConflict[] } {
-  const resolved: EventOperation[] = [];
-  const conflicts: EventConflict[] = [];
-  // Who is asked again is so whatever they answered meanwhile, to the former time.
-  const asks = (answer: string): boolean => answer === UNANSWERED && operations.some(isTimed);
-  const pairs = matchItems(base.alarms, theirs.alarms, sameAlarm);
-  operations.forEach((operation, n) => {
-    const choice = choices.get(n);
-    // Given up, whatever the other version says by now.
-    if (choice === 'theirs') return;
-    if (operation.kind === 'category') {
-      resolved.push(operation);
+class Resolution {
+  readonly #operations: readonly EventOperation[];
+  readonly #base: EventDraft;
+  readonly #theirs: EventDraft;
+  /** The alarms of the other version, by the position of the same one in the base. */
+  readonly #alarms: readonly (number | undefined)[];
+  readonly resolved: EventOperation[] = [];
+  readonly conflicts: EventConflict[] = [];
+
+  constructor(operations: readonly EventOperation[], base: EventDraft, theirs: EventDraft, choices: ReadonlyMap<number, EventChoice>) {
+    this.#operations = operations;
+    this.#base = base;
+    this.#theirs = theirs;
+    this.#alarms = matchItems(base.alarms, theirs.alarms, sameAlarm);
+    for (const [n, operation] of operations.entries()) {
+      const choice = choices.get(n);
+      // Given up, whatever the other version says by now.
+      if (choice === 'theirs') continue;
+      if (operation.kind === 'category') this.resolved.push(operation);
+      else if (operation.kind === 'person') this.#person(operation, n, choice);
+      else if (operation.kind === 'set') this.#field(operation, n, choice);
+      else this.#alarm(operation, n, choice);
+    }
+  }
+
+  #person(operation: EventOperation & { kind: 'person' }, n: number, choice: EventChoice | undefined): void {
+    const { before, after } = operation;
+    const current = this.#theirs.people.find(({ address }) => sameAddress(address, (before ?? after)?.address ?? ''));
+    if (before === undefined || after === undefined) {
+      // Invited on both sides, or on neither: nothing is left to do.
+      if ((current === undefined) === (before === undefined)) this.resolved.push({ ...operation, before: current });
       return;
     }
-    if (operation.kind === 'person') {
-      const { before, after } = operation;
-      const current = theirs.people.find(({ address }) => sameAddress(address, (before ?? after)?.address ?? ''));
-      if (before === undefined || after === undefined) {
-        // Invited on both sides, or on neither: nothing is left to do.
-        if ((current === undefined) === (before === undefined)) resolved.push({ ...operation, before: current });
-        return;
-      }
-      if (current === undefined) {
-        if (choice === 'mine') resolved.push({ ...operation, before: undefined });
-        else conflicts.push({ operation: n, field: 'people', base: before, mine: after, theirs: undefined, several: false });
-        return;
-      }
-      // What each side says of a person is compared apart: one may change the role while the other records an answer.
-      const merged = { ...current, role: before.role === after.role ? current.role : after.role, answer: before.answer === after.answer ? current.answer : after.answer };
-      const clashing = (base: string, mine: string, other: string): boolean => mine !== base && other !== base && other !== mine;
-      const clash = clashing(before.role, after.role, current.role) || (clashing(before.answer, after.answer, current.answer) && !asks(after.answer));
-      if (!clash || choice === 'mine') resolved.push({ ...operation, before: current, after: merged });
-      else conflicts.push({ operation: n, field: 'people', base: before, mine: after, theirs: current, several: false });
+    if (choice !== 'mine' && (current === undefined || this.#clash(before, after, current))) {
+      this.conflicts.push({ operation: n, field: 'people', base: before, mine: after, theirs: current, several: false });
       return;
     }
-    if (operation.kind === 'set') {
-      const current = theirs[operation.field];
-      if (sameValue(current, operation.after)) return;
-      if (sameValue(current, operation.before) || choice === 'mine') {
-        resolved.push({ ...operation, before: current } as EventOperation);
-      } else if (choice === undefined) {
-        // The value and its field go together, which the compiler does not see.
-        conflicts.push({ operation: n, field: operation.field, base: operation.before, mine: operation.after, theirs: current, several: false } as EventConflict);
-      }
-      return;
+    // What each side says of a person is compared apart: one may change the role while the other records an answer.
+    const merged = current && { ...current, role: before.role === after.role ? current.role : after.role, answer: before.answer === after.answer ? current.answer : after.answer };
+    this.resolved.push({ ...operation, before: current, after: merged ?? after });
+  }
+
+  #clash(before: DraftPerson, after: DraftPerson, current: DraftPerson): boolean {
+    const clashing = (base: string, mine: string, other: string): boolean => mine !== base && other !== base && other !== mine;
+    // Who is asked again is so whatever they answered meanwhile, to the former time.
+    const asks = after.answer === UNANSWERED && this.#operations.some(isTimed);
+    return clashing(before.role, after.role, current.role) || (clashing(before.answer, after.answer, current.answer) && !asks);
+  }
+
+  #field(operation: EventOperation & { kind: 'set' }, n: number, choice: EventChoice | undefined): void {
+    const { field, before, after } = operation;
+    const current = this.#theirs[field];
+    if (sameValue(current, after)) return;
+    if (sameValue(current, before) || choice === 'mine') {
+      this.resolved.push({ ...operation, before: current } as EventOperation);
+    } else if (choice === undefined) {
+      // The value and its field go together, which the compiler does not see.
+      this.conflicts.push({ operation: n, field, base: before, mine: after, theirs: current, several: false } as EventConflict);
     }
+  }
+
+  #alarm(operation: EventOperation & { kind: 'alarm' }, n: number, choice: EventChoice | undefined): void {
     const { ordinal, before, after } = operation;
+    const among = (alarms: EventDraft['alarms'], sought: DraftAlarm): boolean => alarms.some((alarm) => sameAlarm(alarm, sought));
     if (ordinal === undefined) {
       // The same alarm added on both sides is added once.
-      const added = after !== undefined && theirs.alarms.some((alarm) => sameAlarm(alarm, after)) && !base.alarms.some((alarm) => sameAlarm(alarm, after));
-      if (!added) resolved.push(operation);
+      const added = after !== undefined && among(this.#theirs.alarms, after) && !among(this.#base.alarms, after);
+      if (!added) this.resolved.push(operation);
       return;
     }
-    const pair = pairs[base.alarms.findIndex(({ origin }) => origin === ordinal)];
-    const current = pair === undefined ? undefined : theirs.alarms[pair];
+    const pair = this.#alarms[this.#base.alarms.findIndex(({ origin }) => origin === ordinal)];
+    const current = pair === undefined ? undefined : this.#theirs.alarms[pair];
+    const same = (a: DraftAlarm | undefined, b: DraftAlarm | undefined): boolean => (a === undefined || b === undefined ? a === b : sameAlarm(a, b));
+    if (same(current, after)) return;
     const add: EventOperation = { ...operation, ordinal: undefined, before: undefined };
-    if (current === undefined ? after === undefined : after !== undefined && sameAlarm(current, after)) return;
-    if ((current !== undefined && before !== undefined && sameAlarm(current, before)) || choice === 'mine') {
-      resolved.push(current === undefined ? add : { ...operation, ordinal: current.origin, before: current });
-    } else if (choice === 'both') {
-      if (after !== undefined) resolved.push(add);
-    } else {
-      conflicts.push({ operation: n, field: 'alarms', base: before, mine: after, theirs: current, several: true });
+    if (choice === 'mine' || (current !== undefined && same(current, before))) {
+      this.resolved.push(current === undefined ? add : { ...operation, ordinal: current.origin, before: current });
+    } else if (choice !== 'both') {
+      this.conflicts.push({ operation: n, field: 'alarms', base: before, mine: after, theirs: current, several: true });
+    } else if (after !== undefined) {
+      this.resolved.push(add);
     }
-  });
-  return { resolved, conflicts };
+  }
 }
 
 /** Applies operations to one VEVENT, whose draft says what it holds. */
@@ -484,6 +496,55 @@ function lengthOf(time: DraftTime): number {
   return dateTimeToWall(time.end) - dateTimeToWall(time.start);
 }
 
+/** A change of a series, as its occurrences changed on their own see it. */
+interface SeriesChange {
+  readonly operations: readonly EventOperation[];
+  readonly context: EventContext;
+  readonly set: RecurrenceSet;
+  readonly zones: ObjectZones;
+  /** What the master said, and what it says. */
+  readonly before: EventDraft;
+  readonly after: EventDraft;
+  /** By how many seconds of wall time the start moved. */
+  readonly shift: number;
+}
+
+/** The time of an occurrence that follows its series to `start`: with the length of its own, if it has one and can keep it. */
+function timeAlong(own: DraftTime, before: DraftTime, after: DraftTime, start: number): DraftTime {
+  const length = lengthOf(own) === lengthOf(before) ? lengthOf(after) : lengthOf(own);
+  // A day has no hours.
+  const fits = !after.allDay || (length > 0 && length % DAY_SECONDS === 0);
+  return { ...after, start: wallToDateTime(start), end: wallToDateTime(start + (fits ? length : lengthOf(after))) };
+}
+
+/** An occurrence changed on its own once its series changed: the operations hold wherever it says what the master said. */
+function alongSeries(override: Component, own: EventDraft, original: number, { operations, context, set, zones, before, after, shift }: SeriesChange): Component {
+  const follows = own.time.allDay === before.time.allDay && set.wallOf(timeValue(own.time, 'start')) === original;
+  // Those who are asked again answered to the time of the series, not to that of an occurrence which has its own.
+  const stays = !follows && operations.some(isTimed);
+  const theirs = inherited(operations, before, own).filter((operation) => !stays || operation.kind !== 'person' || operation.before === undefined || operation.after?.answer !== UNANSWERED);
+  const result = applyTo(override, own, theirs, zones, context);
+  if (!follows || sameValue(before.time, after.time)) return result;
+  return setField(result, 'time', timeAlong(own.time, before.time, after.time, original + shift), { before: own.time, zones, me: context.me });
+}
+
+/** The overrides of occurrences that the new repetition does not give, and that the former one gave. */
+function ungiven({ series, events, set }: Found, former: RecurrenceSet, shift: number, repeat: EventDraft['repeat']): Component[] {
+  return series.overrides.flatMap(({ index, recurrenceId }) => {
+    const override = events[index];
+    if (override === undefined || recurrenceId === undefined) return [];
+    const wall = set.wallOf(recurrenceId);
+    return repeat.type === 'none' || (former.holds(wall - shift) && !set.holds(wall)) ? [override] : [];
+  });
+}
+
+/** A master without the exceptions to occurrences that it does not give. */
+function withoutIdleExceptions(master: Component, set: RecurrenceSet): Component {
+  const kept = filterDates(master, 'EXDATE', (value) => set.holds(set.wallOf(value)));
+  const same = kept.children.length === master.children.length && kept.children.every((child, i) => child === master.children[i]);
+  return same ? master : kept;
+}
+
 /**
  * Applies operations to a whole series: to its master, and to the overrides
  * wherever they say what the master said, so that a title changed for all
@@ -506,59 +567,37 @@ function applyToSeries(
   const moved = !sameValue(oldStart, newStart);
   const repeats = operations.some((operation) => operation.field === 'repeat');
   const shift = newStart.wall - oldStart.wall;
-  const renamed = (value: TimeValue): TimeValue => like(newStart, set.wallOf(value) + shift);
-
   if (moved) master = datesAlong(repeats ? master : followStart(master, oldStart, newStart, zones), set, oldStart, newStart);
+
   const changes = new Map<Component, Component | undefined>();
-  for (const version of series.overrides) {
-    const override = events[version.index];
+  const change: SeriesChange = { operations, context, set, zones, before: draft, after: newDraft, shift };
+  for (const { index, recurrenceId } of series.overrides) {
+    const override = events[index];
     const own = override === undefined ? undefined : readDraft(override, zones, context.me);
-    if (override === undefined || own === undefined || version.recurrenceId === undefined) continue;
-    const original = set.wallOf(version.recurrenceId);
-    const follows = own.time.allDay === draft.time.allDay && set.wallOf(timeValue(own.time, 'start')) === original;
-    // Those who are asked again answered to the time of the series, not to that of an occurrence which has its own.
-    const stays = !follows && operations.some(isTimed);
-    const theirs = inherited(operations, draft, own).filter((operation) => !stays || operation.kind !== 'person' || operation.before === undefined || operation.after?.answer !== UNANSWERED);
-    let result = applyTo(override, own, theirs, zones, context);
-    if (follows && !sameValue(draft.time, newDraft.time)) {
-      const start = original + shift;
-      const length = lengthOf(own.time) === lengthOf(draft.time) ? lengthOf(newDraft.time) : lengthOf(own.time);
-      const time = { ...newDraft.time, start: wallToDateTime(start), end: wallToDateTime(start + length) };
-      // An occurrence that lasts a time of its own cannot always keep it: a day has no hours.
-      const fits = !time.allDay || (length > 0 && length % DAY_SECONDS === 0);
-      result = setField(result, 'time', fits ? time : { ...time, end: wallToDateTime(start + lengthOf(newDraft.time)) }, { before: own.time, zones, me: context.me });
-    }
-    if (moved) result = replaceNamed(result, 'RECURRENCE-ID', renamed(version.recurrenceId));
+    if (override === undefined || own === undefined || recurrenceId === undefined) continue;
+    const original = set.wallOf(recurrenceId);
+    const along = alongSeries(override, own, original, change);
+    const result = moved ? replaceNamed(along, 'RECURRENCE-ID', like(newStart, original + shift)) : along;
     if (result !== override) changes.set(override, result);
   }
   if (master !== event) changes.set(event, master);
   const edited = withEvents(calendar, changes);
   const origins = new Map([...changes].flatMap(([before, after]) => (after === undefined ? [] : [[after, before] as const])));
-  if (!repeats && !moved) return { calendar: edited, origins, dropped: 0 };
 
   // Occurrences that the new repetition does not give.
-  const after = find(edited, series.uid, context.names);
+  const after = repeats || moved ? find(edited, series.uid, context.names) : undefined;
   if (after === undefined) return { calendar: edited, origins, dropped: 0 };
-  const lost = new Map<Component, Component | undefined>();
-  for (const version of after.series.overrides) {
-    const override = after.events[version.index];
-    if (override === undefined || version.recurrenceId === undefined) continue;
-    const wall = after.set.wallOf(version.recurrenceId);
-    const orphan = !set.holds(wall - shift);
-    if (newDraft.repeat.type === 'none' || (!orphan && !after.set.holds(wall))) lost.set(override, undefined);
-  }
-  for (const override of lost.keys()) origins.delete(override);
-  const dropped = lost.size;
+  const lost = ungiven(after, set, shift, newDraft.repeat);
+  for (const override of lost) origins.delete(override);
+  const replaced = new Map<Component, Component | undefined>(lost.map((override) => [override, undefined]));
   const current = after.series.master === undefined ? undefined : after.events[after.series.master.index];
-  if (repeats && current !== undefined) {
-    const kept = filterDates(current, 'EXDATE', (value) => after.set.holds(after.set.wallOf(value)));
-    if (kept.children.length !== current.children.length || kept.children.some((child, i) => child !== current.children[i])) {
-      lost.set(current, kept);
-      origins.delete(current);
-      origins.set(kept, event);
-    }
+  const kept = repeats && current !== undefined ? withoutIdleExceptions(current, after.set) : current;
+  if (current !== undefined && kept !== undefined && kept !== current) {
+    replaced.set(current, kept);
+    origins.delete(current);
+    origins.set(kept, event);
   }
-  return { calendar: lost.size === 0 ? edited : withEvents(edited, lost), origins, dropped };
+  return { calendar: replaced.size === 0 ? edited : withEvents(edited, replaced), origins, dropped: lost.length };
 }
 
 /** Rewrites a property that names an occurrence, in the type and zone of the new start. */
@@ -728,7 +767,7 @@ export function replayEvent(
   const theirs = open(target, edit.target, edit.splitUid, write);
   const from = base === target ? theirs : open(base, edit.target, edit.splitUid, write);
   if (theirs === undefined || from === undefined) return { status: 'gone' };
-  const { resolved, conflicts } = resolve(edit.operations, from.draft, theirs.draft, choices);
+  const { resolved, conflicts } = new Resolution(edit.operations, from.draft, theirs.draft, choices);
   const unchanged = { status: 'replayed', calendar: target, created: undefined, conflicts, changed: false, dropped: 0 } as const;
   if (resolved.length === 0) return unchanged;
   const people = resolved.some(({ kind }) => kind === 'person');

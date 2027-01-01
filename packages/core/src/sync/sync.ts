@@ -14,7 +14,7 @@
 import { listCollections, PROPERTY, vcardVersion, type CollectionInfo } from '../dav/discovery.js';
 import { DavError, kindForStatus, type DavErrorKind } from '../dav/errors.js';
 import { hrefKey, isWithin } from '../dav/href.js';
-import { isSuccess } from '../dav/multistatus.js';
+import { isSuccess, type MultiStatus } from '../dav/multistatus.js';
 import { dataProperty, multigetBody, syncCollectionBody } from '../dav/requests.js';
 import type { DavResponse, DavTransport } from '../dav/transport.js';
 import { childNamed, NS } from '../dav/xml.js';
@@ -158,6 +158,86 @@ interface Member {
 /** Client errors that say nothing of a sync token: credentials (401), a slow request (408), too many of them (429). */
 const NOT_ABOUT_TOKENS: ReadonlySet<number> = new Set([401, 408, 429]);
 
+/** What the rounds of `sync-collection` tell of a collection. */
+class ReportedChanges {
+  readonly changed = new Map<string, Member>();
+  readonly removed = new Set<string>();
+  /** The server refused the token that the store held. */
+  tokenReset = false;
+  /** Everything that the collection holds is listed, not what changed since a token. */
+  full: boolean;
+  token: string;
+
+  constructor(token: string) {
+    this.token = token;
+    this.full = token === '';
+  }
+
+  /** The server forgot or refuses the token: start again from nothing. */
+  restart(): void {
+    this.token = '';
+    this.full = true;
+    this.tokenReset = true;
+    this.changed.clear();
+    this.removed.clear();
+  }
+
+  /** Takes the answer of one round; whether there is more to ask for. */
+  take({ responses, syncToken }: MultiStatus, collection: URL): boolean {
+    const key = hrefKey(collection);
+    let truncated = false;
+    for (const member of responses) {
+      // RFC 6578 section 3.6: 507 on the request-URI means "more to come".
+      if (hrefKey(member.url) === key) truncated ||= member.status === 507;
+      else this.#note(member);
+    }
+    if (syncToken === undefined || syncToken === '') {
+      throw new DavError('unexpected-response', 'sync-collection returned no sync token', { url: collection.href, method: 'REPORT' });
+    }
+    if (truncated && syncToken === this.token) {
+      throw new DavError('unexpected-response', 'sync-collection made no progress', { url: collection.href, method: 'REPORT' });
+    }
+    this.token = syncToken;
+    return truncated;
+  }
+
+  #note(member: MultiStatus['responses'][number]): void {
+    const key = hrefKey(member.url);
+    if (member.status === 404 || member.status === 410) {
+      this.removed.add(key);
+      this.changed.delete(key);
+    } else if (member.status === undefined || isSuccess(member.status)) {
+      this.changed.set(key, { url: member.url, etag: member.text(PROPERTY.getEtag)?.trim() });
+      this.removed.delete(key);
+    }
+  }
+}
+
+/** Asks for the changes since a token, round after round; `undefined` when the server refuses the report even without one. */
+async function reportedChanges(transport: DavTransport, { url }: CollectionInfo, since: string, options: SyncOptions): Promise<ReportedChanges | undefined> {
+  const reported = new ReportedChanges(since);
+  for (let round = 0; round < MAX_SYNC_ROUNDS; round += 1) {
+    const response = await transport.report(url, '1', syncCollectionBody(reported.token, [PROPERTY.getEtag]), withSignal(options.signal));
+    const { status } = response;
+    const clientError = status >= 400 && status < 500 && !NOT_ABOUT_TOKENS.has(status);
+    if (status === 207) {
+      if (!reported.take(transport.multiStatus(response), url)) return reported;
+    } else if (reported.token !== '' && clientError) {
+      reported.restart();
+    } else if (reported.token === '' && (clientError || status === 501)) {
+      return undefined;
+    } else {
+      throw new DavError(kindForStatus(status), `sync-collection answered ${String(status)}`, {
+        url: response.url.href,
+        method: 'REPORT',
+        status,
+        contentType: response.contentType,
+      });
+    }
+  }
+  throw new DavError('unexpected-response', 'sync-collection did not converge', { url: url.href, method: 'REPORT' });
+}
+
 /**
  * `sync-collection` (3.4 steps 1 and 2). Returns `undefined` when the server
  * refuses the report even without a token, so that the caller falls back to
@@ -170,96 +250,38 @@ async function viaSyncCollection(
   state: CollectionState | undefined,
   options: SyncOptions,
 ): Promise<SyncResult | undefined> {
-  const key = hrefKey(collection.url);
-  let token = state?.syncToken ?? '';
-  let full = token === '';
-  let tokenReset = false;
-  const changed = new Map<string, Member>();
-  const removed = new Set<string>();
+  const reported = await reportedChanges(transport, collection, state?.syncToken ?? '', options);
+  if (reported === undefined) return undefined;
+  const { changed, removed, full, token, tokenReset } = reported;
+  const known = await store.etags(hrefKey(collection.url));
+  const removals = full ? [...known.keys()].filter((member) => !changed.has(member)) : [...removed].filter((member) => known.has(member));
+  const taken = await takeChanges(transport, store, collection, options, { known, changed: changed.values(), removals, syncToken: token });
+  return { ...taken, method: 'sync-collection', tokenReset };
+}
 
-  for (let round = 0; ; round += 1) {
-    if (round >= MAX_SYNC_ROUNDS) {
-      throw new DavError('unexpected-response', 'sync-collection did not converge', { url: collection.url.href, method: 'REPORT' });
-    }
-    const response = await transport.report(collection.url, '1', syncCollectionBody(token, [PROPERTY.getEtag]), withSignal(options.signal));
-    if (response.status !== 207) {
-      const clientError = response.status >= 400 && response.status < 500 && !NOT_ABOUT_TOKENS.has(response.status);
-      if (token !== '' && clientError) {
-        // The server forgot or refuses the token: start again from nothing.
-        token = '';
-        full = true;
-        tokenReset = true;
-        changed.clear();
-        removed.clear();
-        continue;
-      }
-      if (token === '' && (clientError || response.status === 501)) {
-        return undefined;
-      }
-      throw new DavError(kindForStatus(response.status), `sync-collection answered ${String(response.status)}`, {
-        url: response.url.href,
-        method: 'REPORT',
-        status: response.status,
-        contentType: response.contentType,
-      });
-    }
-    const status = transport.multiStatus(response);
-    let truncated = false;
-    for (const member of status.responses) {
-      const memberKey = hrefKey(member.url);
-      if (memberKey === key) {
-        // RFC 6578 section 3.6: 507 on the request-URI means "more to come".
-        truncated ||= member.status === 507;
-        continue;
-      }
-      if (member.status === 404 || member.status === 410) {
-        removed.add(memberKey);
-        changed.delete(memberKey);
-      } else if (member.status === undefined || isSuccess(member.status)) {
-        changed.set(memberKey, { url: member.url, etag: member.text(PROPERTY.getEtag)?.trim() });
-        removed.delete(memberKey);
-      }
-    }
-    if (status.syncToken === undefined || status.syncToken === '') {
-      throw new DavError('unexpected-response', 'sync-collection returned no sync token', { url: collection.url.href, method: 'REPORT' });
-    }
-    if (truncated && status.syncToken === token) {
-      throw new DavError('unexpected-response', 'sync-collection made no progress', { url: collection.url.href, method: 'REPORT' });
-    }
-    token = status.syncToken;
-    if (!truncated) {
-      break;
-    }
-  }
-
-  const known = await store.etags(key);
-  const removals = new Set([...removed].filter((member) => known.has(member)));
-  if (full) {
-    for (const member of known.keys()) {
-      if (!changed.has(member)) {
-        removals.add(member);
-      }
-    }
-  }
-  const wanted = [...changed.values()].filter((member) => member.etag === undefined || known.get(hrefKey(member.url)) !== member.etag);
-  const fetched = await fetchMembers(transport, store, collection, wanted, options);
-  for (const gone of fetched.gone) {
-    if (known.has(gone)) {
-      removals.add(gone);
-    }
-  }
+/** Fetches the members that changed and brings the store up to date, its state last. */
+async function takeChanges(
+  transport: DavTransport,
+  store: SyncStore,
+  collection: CollectionInfo,
+  options: SyncOptions,
+  change: {
+    /** The entity tags in the store. */
+    readonly known: ReadonlyMap<string, string>;
+    readonly changed: Iterable<Member>;
+    readonly removals: readonly string[];
+    readonly syncToken: string | undefined;
+  },
+): Promise<Pick<SyncResult, 'collection' | 'fetched' | 'removed' | 'incomplete'>> {
+  const { known, syncToken } = change;
+  const wanted = [...change.changed].filter((member) => member.etag === undefined || known.get(hrefKey(member.url)) !== member.etag);
+  const { count, gone, incomplete } = await fetchMembers(transport, store, collection, wanted, options);
+  const removals = new Set([...change.removals, ...[...gone].filter((member) => known.has(member))]);
   await applyChange(store, collection, options, {
     removals: [...removals],
-    ...(fetched.incomplete ? {} : { state: { syncToken: token, ctag: collection.ctag } }),
+    ...(incomplete ? {} : { state: { syncToken, ctag: collection.ctag } }),
   });
-  return {
-    collection: key,
-    method: 'sync-collection',
-    fetched: fetched.count,
-    removed: removals.size,
-    tokenReset,
-    incomplete: fetched.incomplete,
-  };
+  return { collection: hrefKey(collection.url), fetched: count, removed: removals.size, incomplete };
 }
 
 /** ETag comparison (3.4 step 3): list the members, fetch what differs, remove what is gone. */
@@ -277,26 +299,9 @@ async function viaListing(transport: DavTransport, store: SyncStore, collection:
     listed.set(memberKey, { url: member.url, etag: member.text(PROPERTY.getEtag)?.trim() });
   }
   const known = await store.etags(key);
-  const removals = new Set([...known.keys()].filter((member) => !listed.has(member)));
-  const wanted = [...listed.values()].filter((member) => member.etag === undefined || known.get(hrefKey(member.url)) !== member.etag);
-  const fetched = await fetchMembers(transport, store, collection, wanted, options);
-  for (const gone of fetched.gone) {
-    if (known.has(gone)) {
-      removals.add(gone);
-    }
-  }
-  await applyChange(store, collection, options, {
-    removals: [...removals],
-    ...(fetched.incomplete ? {} : { state: { syncToken: undefined, ctag: collection.ctag } }),
-  });
-  return {
-    collection: key,
-    method: 'etag-listing',
-    fetched: fetched.count,
-    removed: removals.size,
-    tokenReset: false,
-    incomplete: fetched.incomplete,
-  };
+  const removals = [...known.keys()].filter((member) => !listed.has(member));
+  const taken = await takeChanges(transport, store, collection, options, { known, changed: listed.values(), removals, syncToken: undefined });
+  return { ...taken, method: 'etag-listing', tokenReset: false };
 }
 
 /**

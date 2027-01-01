@@ -606,28 +606,22 @@ class Plan {
 
     const children: (Property | Component)[] = [];
     this.#card.children.forEach((child, index) => {
-      const replacement = this.#replacements.get(index);
-      if (this.#removals.has(index)) {
-        // Removed.
-      } else if (replacement !== undefined) {
-        children.push(...replacement);
-      } else if (child.kind === 'property' && child.group !== undefined && QUALIFIERS.has(upper(child.name))) {
-        const group = child.group.toLowerCase();
-        const label = this.#labels.get(group);
-        if ((kept.get(group) ?? 0) === 0 && this.#removalTouches(group)) {
-          // An orphaned qualifier.
-        } else if (sameName(child.name, 'X-ABLABEL') && label !== undefined) {
-          if (label !== null) children.push(withValue(child, label));
-        } else {
-          children.push(child);
-        }
-      } else {
-        children.push(child);
-      }
+      if (!this.#removals.has(index)) children.push(...(this.#replacements.get(index) ?? this.#unedited(child, kept)));
       children.push(...(this.#additions.get(index) ?? []));
     });
     children.push(...(this.#additions.get(-1) ?? []));
     return { ...this.#card, children: this.#addressTouched ? withoutOldCopies(children) : children };
+  }
+
+  /** What becomes of a line that the edit does not name: a label follows its group. */
+  #unedited(child: Property | Component, kept: ReadonlyMap<string, number>): readonly (Property | Component)[] {
+    if (child.kind !== 'property' || child.group === undefined || !QUALIFIERS.has(upper(child.name))) return [child];
+    const group = child.group.toLowerCase();
+    // An orphaned qualifier.
+    if ((kept.get(group) ?? 0) === 0 && this.#removalTouches(group)) return [];
+    const label = sameName(child.name, 'X-ABLABEL') ? this.#labels.get(group) : undefined;
+    if (label === undefined) return [child];
+    return label === null ? [] : [withValue(child, label)];
   }
 
   #removalTouches(group: string): boolean {
@@ -645,6 +639,86 @@ function withoutOldCopies(children: Component['children']): Component['children'
   return children.filter((child) => child.kind !== 'property' || !isAddressCopy(child) || repeatsOneOf(addresses, child));
 }
 
+/** An edit while it is replayed on another version of its card. */
+class Replay {
+  readonly #before: ReturnType<typeof locate>;
+  readonly #items: ReturnType<typeof locate>;
+  readonly #pairs = new Map<string, (number | undefined)[]>();
+  readonly plan: Plan;
+  readonly conflicts: Conflict[] = [];
+
+  constructor(base: Component, target: Component) {
+    this.#before = locate(base);
+    this.#items = locate(target);
+    this.plan = new Plan(target);
+  }
+
+  apply(operation: Operation, n: number, choice: Choice | undefined): void {
+    // Given up, whatever the other version says by now.
+    if (choice === 'theirs') return;
+    const property = upper(operation.property);
+    const conflict = (theirs: ItemValue | undefined): void => {
+      this.conflicts.push({
+        operation: n,
+        property,
+        base: operation.kind === 'add' ? undefined : operation.before,
+        mine: operation.kind === 'remove' ? undefined : operation.after,
+        theirs,
+        several: !SINGLE_PROPERTIES.has(property),
+      });
+    };
+    if (operation.kind === 'add') this.#add(property, operation.after, choice, conflict);
+    else if (operation.kind === 'change') this.#change(property, operation, choice, conflict);
+    else this.#remove(property, operation, choice, conflict);
+  }
+
+  /** The item of the other version that is the one of this ordinal in the base. */
+  #paired(property: string, ordinal: number): Located | undefined {
+    let list = this.#pairs.get(property);
+    if (list === undefined) {
+      list = matchItems(this.#before.get(property) ?? [], this.#items.get(property) ?? [], (a, b) => sameItem(a.value, b.value));
+      this.#pairs.set(property, list);
+    }
+    const j = list[ordinal];
+    return j === undefined ? undefined : this.#items.get(property)?.[j];
+  }
+
+  #add(property: string, after: ItemValue, choice: Choice | undefined, conflict: (theirs: ItemValue) => void): void {
+    if (isEmpty(after)) return;
+    const existing = this.#items.get(property) ?? [];
+    const present = existing[0];
+    if (SINGLE_PROPERTIES.has(property) && present !== undefined) {
+      if (sameItem(present.value, after)) return;
+      if (choice === undefined) conflict(present.value);
+      else if (choice === 'mine') this.plan.change(present, after);
+      return;
+    }
+    // The same item added on both sides is added once.
+    const had = (this.#before.get(property) ?? []).some((item) => sameItem(item.value, after));
+    if (had || !existing.some((item) => sameItem(item.value, after))) this.plan.add(property, after);
+  }
+
+  #change(property: string, { ordinal, before, after }: Operation & { kind: 'change' }, choice: Choice | undefined, conflict: (theirs: ItemValue | undefined) => void): void {
+    const found = this.#paired(property, ordinal);
+    if (found !== undefined && sameItem(found.value, before)) {
+      this.plan.change(found, after);
+      return;
+    }
+    // The same change on both sides.
+    if (found !== undefined && sameItem(found.value, after)) return;
+    if (choice === undefined) conflict(found?.value);
+    else if (choice === 'mine' && found !== undefined) this.plan.change(found, after);
+    else if (choice === 'mine' || !SINGLE_PROPERTIES.has(property)) this.plan.add(property, after);
+  }
+
+  #remove(property: string, { ordinal, before }: Operation & { kind: 'remove' }, choice: Choice | undefined, conflict: (theirs: ItemValue) => void): void {
+    const found = this.#paired(property, ordinal);
+    if (found === undefined) return; // Removed on both sides.
+    if (choice === 'mine' || sameItem(found.value, before)) this.plan.remove(found);
+    else if (choice === undefined) conflict(found.value);
+  }
+}
+
 /**
  * Replays an edit's operations on `target` (R-UX-2): the base itself for a
  * plain edit, or the server's newer version after a failed precondition.
@@ -658,81 +732,9 @@ export function replay(
   operations: readonly Operation[],
   choices: ReadonlyMap<number, Choice> = new Map(),
 ): Replayed {
-  const before = locate(base);
-  const items = locate(target);
-  const pairs = new Map<string, (number | undefined)[]>();
-  const paired = (property: string, ordinal: number): Located | undefined => {
-    let list = pairs.get(property);
-    if (list === undefined) {
-      list = matchItems(before.get(property) ?? [], items.get(property) ?? [], (a, b) => sameItem(a.value, b.value));
-      pairs.set(property, list);
-    }
-    const j = list[ordinal];
-    return j === undefined ? undefined : items.get(property)?.[j];
-  };
-  const plan = new Plan(target);
-  const conflicts: Conflict[] = [];
-
-  operations.forEach((operation, n) => {
-    const property = upper(operation.property);
-    const several = !SINGLE_PROPERTIES.has(property);
-    const choice = choices.get(n);
-    // Given up, whatever the other version says by now.
-    if (choice === 'theirs') return;
-    const conflict = (theirs: ItemValue | undefined): void => {
-      conflicts.push({
-        operation: n,
-        property,
-        base: operation.kind === 'add' ? undefined : operation.before,
-        mine: operation.kind === 'remove' ? undefined : operation.after,
-        theirs,
-        several,
-      });
-    };
-    switch (operation.kind) {
-      case 'add': {
-        if (isEmpty(operation.after)) return;
-        const existing = items.get(property) ?? [];
-        const present = existing[0];
-        if (!several && present !== undefined) {
-          if (sameItem(present.value, operation.after)) return;
-          if (choice === undefined) conflict(present.value);
-          else if (choice === 'mine') plan.change(present, operation.after);
-          return;
-        }
-        // The same item added on both sides is added once.
-        const had = before.get(property) ?? [];
-        const added = existing.some((item) => sameItem(item.value, operation.after) && !had.some((b) => sameItem(b.value, operation.after)));
-        if (!added) plan.add(property, operation.after);
-        return;
-      }
-      case 'change': {
-        const found = paired(property, operation.ordinal);
-        if (found !== undefined && sameItem(found.value, operation.before)) {
-          plan.change(found, operation.after);
-        } else if (found !== undefined && sameItem(found.value, operation.after)) {
-          // The same change on both sides.
-        } else if (choice === undefined) {
-          conflict(found?.value);
-        } else if (choice === 'mine') {
-          if (found === undefined) plan.add(property, operation.after);
-          else plan.change(found, operation.after);
-        } else if (several) {
-          plan.add(property, operation.after);
-        }
-        return;
-      }
-      case 'remove': {
-        const found = paired(property, operation.ordinal);
-        if (found === undefined) return; // Removed on both sides.
-        if (sameItem(found.value, operation.before)) plan.remove(found);
-        else if (choice === undefined) conflict(found.value);
-        else if (choice === 'mine') plan.remove(found);
-        return;
-      }
-    }
-  });
-
+  const replayed = new Replay(base, target);
+  for (const [n, operation] of operations.entries()) replayed.apply(operation, n, choices.get(n));
+  const { plan, conflicts } = replayed;
   return { card: plan.changed ? plan.build() : target, conflicts, changed: plan.changed };
 }
 

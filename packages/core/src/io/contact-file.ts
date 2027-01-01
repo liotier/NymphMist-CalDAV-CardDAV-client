@@ -11,7 +11,7 @@ import { parseComponent, serialise, type Component } from '../model/content-line
 import { firstProperty, insertChild, property } from '../model/edit.js';
 import { decodeText, encodeText, splitValue } from '../model/text.js';
 import { cutCards, refold, type Block } from './blocks.js';
-import { DEFAULT_IMPORT_LIMITS, ImportError, type ImportFile, type ImportItem, type ImportOptions, type SkippedItem } from './item.js';
+import { DEFAULT_IMPORT_LIMITS, ImportError, type ImportFile, type ImportItem, type ImportOptions, type SkippedItem, type SkipReason } from './item.js';
 import { convert21 } from './vcard21.js';
 
 function versionOf(block: Block): string | undefined {
@@ -51,6 +51,50 @@ function completed(card: Component, version: '3.0' | '4.0', uid: string, name: s
   return result;
 }
 
+/** A card as it will be created, in version 4.0 too when it comes from 2.1. */
+interface ReadCard {
+  readonly card: Component;
+  readonly text4?: string;
+}
+
+/** Converts a card of version 2.1, or says why not. */
+function readCard21({ lines }: Block, uid: string, options: ImportOptions): ReadCard | SkipReason {
+  const { card, name } = convert21(lines, '3.0');
+  if (name === '' && firstProperty(card, 'FN') === undefined) return 'incomplete';
+  const finish = (target: Component, to: '3.0' | '4.0'): Component => stamp(insertChild(completed(target, to, uid, name), 1, property('PRODID', encodeText(options.product))), options);
+  return { card: finish(card, '3.0'), text4: serialise(finish(convert21(lines, '4.0').card, '4.0')) };
+}
+
+/** Reads a card of another version, or says why not. */
+function readCard({ lines }: Block, version: string | undefined, uid: string): ReadCard | SkipReason {
+  // Without a version, it is read as the most common; with one that does not exist, it is not.
+  const known = version === '4.0' ? '4.0' : '3.0';
+  if (version !== undefined && version !== known) return 'unreadable';
+  let card: Component;
+  try {
+    card = parseComponent(refold(lines).join('\n'));
+  } catch {
+    return 'unreadable';
+  }
+  const name = nameIn(card);
+  if (name === '' && (firstProperty(card, 'FN')?.value.trim() ?? '') === '') return 'incomplete';
+  return { card: completed(card, known, uid, name) };
+}
+
+/** What is imported of a card, which was given the UID `fresh` if it had none. */
+function itemOf({ card, text4 }: ReadCard, fresh: string): ImportItem {
+  const contact = readContact(card);
+  const uid = firstProperty(card, 'UID')?.value.trim() ?? fresh;
+  return {
+    uid,
+    named: uid !== fresh,
+    text: serialise(card),
+    ...(text4 === undefined ? {} : { text4 }),
+    title: contact.formattedName?.trim() ?? '',
+    ...(contact.kind === 'group' ? { group: true } : {}),
+  };
+}
+
 /**
  * Reads the text of a .vcf file, as `readCalendarFile` does for a calendar.
  *
@@ -63,69 +107,26 @@ export function readContactFile(content: string, options: ImportOptions): Import
   if (cards.length > limit) throw new ImportError('too-many', `The file holds more than ${String(limit)} contacts`);
   const newUid = options.uid ?? (() => crypto.randomUUID());
   const skipped: SkippedItem[] = [];
-  const items = new Map<string, { readonly item: ImportItem; readonly rev: string; readonly line: number }>();
+  const kept = new Map<string, { readonly item: ImportItem; readonly rev: string; readonly line: number }>();
 
   for (const block of cards) {
-    const skip = (reason: SkippedItem['reason']): void => {
-      skipped.push({ reason, title: titleOf(block), line: block.line });
-    };
-    if (!block.closed) {
-      skip('unreadable');
+    const { line } = block;
+    const fresh = block.closed ? newUid() : '';
+    const version = versionOf(block);
+    let read: ReadCard | SkipReason = 'unreadable';
+    if (block.closed) read = version === '2.1' ? readCard21(block, fresh, options) : readCard(block, version, fresh);
+    if (typeof read === 'string') {
+      skipped.push({ reason: read, title: titleOf(block), line });
       continue;
     }
-    const version = versionOf(block);
-    const fresh = newUid();
-    let card: Component;
-    let text4: string | undefined;
-    if (version === '2.1') {
-      const { card: converted, name } = convert21(block.lines, '3.0');
-      if (name === '' && firstProperty(converted, 'FN') === undefined) {
-        skip('incomplete');
-        continue;
-      }
-      const finish = (target: Component, to: '3.0' | '4.0'): Component => stamp(insertChild(completed(target, to, fresh, name), 1, property('PRODID', encodeText(options.product))), options);
-      card = finish(converted, '3.0');
-      text4 = serialise(finish(convert21(block.lines, '4.0').card, '4.0'));
-    } else {
-      try {
-        card = parseComponent(refold(block.lines).join('\n'));
-      } catch {
-        skip('unreadable');
-        continue;
-      }
-      // Without a version, or with one that does not exist, it is read as the most common.
-      const known = version === '4.0' ? '4.0' : '3.0';
-      if (version !== undefined && version !== known) {
-        skip('unreadable');
-        continue;
-      }
-      const name = nameIn(card);
-      if (name === '' && (firstProperty(card, 'FN')?.value.trim() ?? '') === '') {
-        skip('incomplete');
-        continue;
-      }
-      card = completed(card, known, fresh, name);
-    }
-    const contact = readContact(card);
-    const uid = firstProperty(card, 'UID')?.value.trim() ?? fresh;
-    const item: ImportItem = {
-      uid,
-      named: uid !== fresh,
-      text: serialise(card),
-      ...(text4 === undefined ? {} : { text4 }),
-      title: contact.formattedName?.trim() ?? '',
-      ...(contact.kind === 'group' ? { group: true } : {}),
-    };
     // A date in either format, as digits.
-    const rev = (firstProperty(card, 'REV')?.value ?? '').replace(/[^\dT]/gu, '');
-    const other = items.get(uid);
-    if (other !== undefined) {
-      const later = rev >= other.rev;
-      const dropped = later ? other : { item, line: block.line };
-      skipped.push({ reason: 'repeated', title: dropped.item.title, line: dropped.line });
-      if (!later) continue;
-    }
-    items.set(uid, { item, rev, line: block.line });
+    const rev = (firstProperty(read.card, 'REV')?.value ?? '').replace(/[^\dT]/gu, '');
+    const found = { item: itemOf(read, fresh), rev, line };
+    const other = kept.get(found.item.uid);
+    const later = other === undefined || rev >= other.rev;
+    const dropped = later ? other : found;
+    if (dropped !== undefined) skipped.push({ reason: 'repeated', title: dropped.item.title, line: dropped.line });
+    if (later) kept.set(found.item.uid, found);
   }
-  return { kind: 'addressbook', name: undefined, items: [...items.values()].map(({ item }) => item), skipped: skipped.sort((a, b) => a.line - b.line) };
+  return { kind: 'addressbook', name: undefined, items: [...kept.values()].map(({ item }) => item), skipped: skipped.sort((a, b) => a.line - b.line) };
 }

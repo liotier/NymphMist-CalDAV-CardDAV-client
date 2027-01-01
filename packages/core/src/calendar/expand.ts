@@ -154,6 +154,7 @@ class Expander {
   /** Times of day, in seconds, for frequencies of a day or more. */
   readonly #times: readonly number[];
   #work = 0;
+  #gaveUp = false;
 
   constructor(rule: RecurrenceRule, start: number, allDay: boolean) {
     this.#rule = rule;
@@ -189,9 +190,26 @@ class Expander {
     this.#times = [...times].sort((a, b) => a - b);
   }
 
-  /** Whether the work allowed was spent. */
-  get exhausted(): boolean {
-    return this.#work > MAX_WORK;
+  /** Whether the occurrences stop for want of work allowed. */
+  get gaveUp(): boolean {
+    return this.#gaveUp;
+  }
+
+  /** The occurrences after DTSTART in order, from shortly before `from` if it is given, until the range ends or the work allowed is spent. */
+  *following(from: number | undefined, { to, until }: { readonly to: number; readonly until: number }): Generator<number, void> {
+    let previous = this.#start;
+    for (const period of this.#periods(from)) {
+      if (period.start >= to || period.start > until) return;
+      this.#gaveUp = this.#work > MAX_WORK;
+      if (this.#gaveUp) return;
+      for (const wall of period.walls) {
+        // Before DTSTART, or found twice (SKIP=FORWARD reaches into the next month).
+        if (wall <= previous) continue;
+        if (wall >= to || wall > until) return;
+        previous = wall;
+        yield wall;
+      }
+    }
   }
 
   /**
@@ -199,77 +217,99 @@ class Expander {
    * given, from one shortly before it. The occurrences of the first periods
    * may precede DTSTART.
    */
-  periods(from: number | undefined): Generator<Period, void> {
-    return this.#examine(from === undefined ? this.#startDay : Math.max(this.#startDay, dayOfWall(from) - 1));
+  #periods(from: number | undefined): Generator<Period, void> {
+    const target = from === undefined ? this.#startDay : Math.max(this.#startDay, dayOfWall(from) - 1);
+    switch (this.#rule.frequency) {
+      case 'YEARLY':
+        return this.#years(target);
+      case 'MONTHLY':
+        return this.#months(target);
+      case 'WEEKLY':
+        return this.#weeks(target);
+      case 'DAILY':
+        return this.#days(target);
+      case 'HOURLY':
+        return this.#withinDays(target, 24);
+      case 'MINUTELY':
+        return this.#withinDays(target, 1440);
+      case 'SECONDLY':
+        return this.#withinDays(target, DAY_SECONDS);
+    }
   }
 
-  *#examine(target: number): Generator<Period, void> {
-    const { frequency, interval } = this.#rule;
-    switch (frequency) {
-      case 'YEARLY': {
-        const first = this.#calendar.yearOf(this.#startDay);
-        const skipped = Math.max(0, Math.floor((this.#calendar.yearOf(target) - first) / interval) - 1);
-        for (let number = first + skipped * interval; ; number += interval) {
-          const year = this.#calendar.year(number);
-          yield this.#select(this.#daysOf(year, year.months), year.start);
-        }
-      }
-      case 'MONTHLY': {
-        let { year, index } = this.#locate(this.#startDay);
-        if (this.#calendar.gregorian) {
-          const to = this.#locate(target);
-          const months = (to.year.number - year.number) * 12 + to.index - index;
-          index += Math.max(0, Math.floor(months / interval) - 1) * interval;
-          year = this.#calendar.year(year.number + Math.floor(index / 12));
-          index = modulo(index, 12);
-        }
-        for (;;) {
-          const month = year.months[index];
-          if (month !== undefined) yield this.#select(this.#daysOf(year, [month]), month.start);
-          index += interval;
-          while (index >= year.months.length) {
-            this.#work++;
-            index -= year.months.length;
-            year = this.#calendar.year(year.number + 1);
-          }
-        }
-      }
-      case 'WEEKLY': {
-        const week = this.#startDay - modulo(weekdayOf(this.#startDay) - this.#rule.weekStart, 7);
-        const skipped = Math.max(0, Math.floor((target - week) / (7 * interval)) - 1);
-        for (let start = week + skipped * 7 * interval; ; start += 7 * interval) {
-          const days: number[] = [];
-          for (let day = start; day < start + 7; day++) if (this.#matches(day)) days.push(day);
-          yield this.#select(days, start);
-        }
-      }
-      case 'DAILY': {
-        const skipped = Math.max(0, Math.floor((target - this.#startDay) / interval) - 1);
-        for (let day = this.#startDay + skipped * interval; ; day += interval) {
-          yield this.#select(this.#matches(day) ? [day] : [], day);
-        }
-      }
-      case 'HOURLY':
-        yield* this.#withinDays(target, 24);
-        return;
-      case 'MINUTELY':
-        yield* this.#withinDays(target, 1440);
-        return;
-      case 'SECONDLY':
-        yield* this.#withinDays(target, DAY_SECONDS);
-        return;
+  /** How many units lie before the one that holds the target, or the one before it, in whole intervals. */
+  #skipped(units: number): number {
+    const { interval } = this.#rule;
+    return Math.max(0, Math.floor(units / interval) - 1) * interval;
+  }
+
+  *#years(target: number): Generator<Period, void> {
+    const first = this.#calendar.yearOf(this.#startDay);
+    for (let number = first + this.#skipped(this.#calendar.yearOf(target) - first); ; number += this.#rule.interval) {
+      const year = this.#calendar.year(number);
+      yield this.#select(this.#daysOf(year, year.months), year.start);
     }
+  }
+
+  *#months(target: number): Generator<Period, void> {
+    let { year, index } = this.#locate(this.#startDay);
+    if (this.#calendar.gregorian) {
+      const to = this.#locate(target);
+      index += this.#skipped((to.year.number - year.number) * 12 + to.index - index);
+      year = this.#calendar.year(year.number + Math.floor(index / 12));
+      index = modulo(index, 12);
+    }
+    for (;;) {
+      const month = year.months[index];
+      if (month !== undefined) yield this.#select(this.#daysOf(year, [month]), month.start);
+      index += this.#rule.interval;
+      while (index >= year.months.length) {
+        this.#work++;
+        index -= year.months.length;
+        year = this.#calendar.year(year.number + 1);
+      }
+    }
+  }
+
+  *#weeks(target: number): Generator<Period, void> {
+    const first = this.#startDay - modulo(weekdayOf(this.#startDay) - this.#rule.weekStart, 7);
+    for (let start = first + this.#skipped(Math.floor((target - first) / 7)) * 7; ; start += 7 * this.#rule.interval) {
+      const days = Array.from({ length: 7 }, (_, day) => start + day).filter((day) => this.#matches(day));
+      yield this.#select(days, start);
+    }
+  }
+
+  *#days(target: number): Generator<Period, void> {
+    for (let day = this.#startDay + this.#skipped(target - this.#startDay); ; day += this.#rule.interval) {
+      yield this.#select(this.#matches(day) ? [day] : [], day);
+    }
+  }
+
+  /** The seconds of an hour, a minute or a second at which the rule gives occurrences. */
+  #secondsWithin(units: number): number[] {
+    const { byMinute, bySecond } = this.#rule;
+    const time = modulo(this.#start, DAY_SECONDS);
+    const given = (list: readonly number[], own: number): readonly number[] => (list.length === 0 ? [own] : list);
+    const minutes = units === 24 ? given(byMinute, Math.floor(time / 60) % 60) : [0];
+    const seconds = units === DAY_SECONDS ? [0] : given(bySecond, time % 60);
+    return [...new Set(minutes.flatMap((minute) => seconds.map((second) => minute * 60 + second)))].sort((a, b) => a - b);
+  }
+
+  /** Whether the hour, minute or second of a day that begins at `time` may hold occurrences. */
+  #isUnit(time: number, units: number): boolean {
+    const { byHour, byMinute, bySecond } = this.#rule;
+    const allows = (list: readonly number[], value: number): boolean => list.length === 0 || list.includes(value);
+    if (!allows(byHour, Math.floor(time / 3600))) return false;
+    if (units > 24 && !allows(byMinute, Math.floor(time / 60) % 60)) return false;
+    return units !== DAY_SECONDS || allows(bySecond, time % 60);
   }
 
   /** Frequencies shorter than a day: the hours, minutes or seconds of each matching day, `units` a day. */
   *#withinDays(target: number, units: number): Generator<Period, void> {
-    const { interval, byHour, byMinute, bySecond } = this.#rule;
+    const { interval } = this.#rule;
     const length = DAY_SECONDS / units;
-    const time = modulo(this.#start, DAY_SECONDS);
-    const startUnit = Math.floor(time / length);
-    const minutes = units === 24 ? (byMinute.length === 0 ? [Math.floor(time / 60) % 60] : byMinute) : [0];
-    const seconds = units === DAY_SECONDS ? [0] : bySecond.length === 0 ? [time % 60] : bySecond;
-    const within = [...new Set(minutes.flatMap((minute) => seconds.map((second) => minute * 60 + second)))].sort((a, b) => a - b);
+    const startUnit = Math.floor(modulo(this.#start, DAY_SECONDS) / length);
+    const within = this.#secondsWithin(units);
     for (let day = target; ; day++) {
       // The day itself, so that the end of the range is noticed on a day without occurrence.
       yield { start: wallOf(day), walls: [] };
@@ -279,10 +319,7 @@ class Expander {
       for (let unit = elapsed < 0 ? -elapsed : modulo(-elapsed, interval); unit < units; unit += interval) {
         this.#work++;
         const base = unit * length;
-        if (byHour.length > 0 && !byHour.includes(Math.floor(base / 3600))) continue;
-        if (units > 24 && byMinute.length > 0 && !byMinute.includes(Math.floor(base / 60) % 60)) continue;
-        if (units === DAY_SECONDS && bySecond.length > 0 && !bySecond.includes(base % 60)) continue;
-        yield { start: wallOf(day, base), walls: this.#positions(within.map((second) => wallOf(day, base + second))) };
+        if (this.#isUnit(base, units)) yield { start: wallOf(day, base), walls: this.#positions(within.map((second) => wallOf(day, base + second))) };
       }
     }
   }
@@ -313,28 +350,36 @@ class Expander {
    * or after it, before BYDAY and BYYEARDAY apply (RFC 7529 section 4.1).
    */
   #skipping(year: Year, months: readonly Month[]): number[] {
-    const backward = this.#rule.skip === 'BACKWARD';
-    const chosen = new Set(months.filter((month) => this.#byMonth.length === 0 || this.#byMonth.includes(month.code)));
-    if (months.length > 1) {
-      for (const code of this.#byMonth) {
-        if (!code.endsWith('L') || year.months.some((month) => month.code === code)) continue;
-        const before = year.months.findIndex((month) => month.code === code.slice(0, -1));
-        const month = year.months[backward ? before : before + 1];
-        if (month !== undefined) chosen.add(month);
-      }
-    }
     const days = new Set<number>();
-    for (const month of chosen) {
+    for (const month of this.#chosenMonths(year, months)) {
       for (const number of this.#byMonthDay) {
         this.#work++;
         const position = number > 0 ? number : month.length + number + 1;
         if (position < 1) continue;
-        const day = month.start + (position <= month.length ? position - 1 : backward ? month.length - 1 : month.length);
+        const beyond = this.#backward ? month.length - 1 : month.length;
+        const day = month.start + (position <= month.length ? position - 1 : beyond);
         const { year: ownYear, month: ownMonth } = this.#locate(day);
         if (this.#matchesWeek(day, ownYear, ownMonth)) days.add(day);
       }
     }
     return [...days].sort((a, b) => a - b);
+  }
+
+  get #backward(): boolean {
+    return this.#rule.skip === 'BACKWARD';
+  }
+
+  /** The months that BYMONTH names, and the neighbours of the leap months that the year does not have. */
+  #chosenMonths(year: Year, months: readonly Month[]): ReadonlySet<Month> {
+    const chosen = new Set(months.filter((month) => this.#byMonth.length === 0 || this.#byMonth.includes(month.code)));
+    if (months.length <= 1) return chosen;
+    for (const code of this.#byMonth) {
+      if (!code.endsWith('L') || year.months.some((month) => month.code === code)) continue;
+      const before = year.months.findIndex((month) => month.code === code.slice(0, -1));
+      const month = year.months[this.#backward ? before : before + 1];
+      if (month !== undefined) chosen.add(month);
+    }
+    return chosen;
   }
 
   /** Whether a day matches every BY part on days, for frequencies where they only limit. */
@@ -404,6 +449,18 @@ function fixedStep(rule: RecurrenceRule): number | undefined {
   return length === undefined ? undefined : length * rule.interval;
 }
 
+/** The occurrences that come every `step` seconds: there is nothing to examine. */
+function atIntervals(step: number, start: number, { from, to, until, limit }: { readonly from: number; readonly to: number; readonly until: number; readonly limit: number }): Expansion {
+  const walls: number[] = [];
+  for (let index = Math.max(0, Math.ceil((from - start) / step)); index < limit; index++) {
+    const wall = start + index * step;
+    if (wall >= to || (wall > until && index > 0)) break;
+    if (walls.length === MAX_OCCURRENCES) return { walls, incomplete: true };
+    walls.push(wall);
+  }
+  return { walls, incomplete: false };
+}
+
 /**
  * The occurrences of a rule in a range. `start` is DTSTART's wall time.
  *
@@ -417,39 +474,20 @@ export function expandRule(rule: RecurrenceRule, start: number, options: ExpandO
   if (allDay && (rule.frequency === 'HOURLY' || rule.frequency === 'MINUTELY' || rule.frequency === 'SECONDLY')) {
     throw new RuleError('A date cannot recur within a day');
   }
-  const walls: number[] = [];
   const step = fixedStep(rule);
-  if (step !== undefined) {
-    // Nothing to examine: the occurrences are at regular intervals.
-    for (let index = Math.max(0, Math.ceil((from - start) / step)); index < limit; index++) {
-      const wall = start + index * step;
-      if (wall >= to || (wall > until && index > 0)) break;
-      if (walls.length === MAX_OCCURRENCES) return { walls, incomplete: true };
-      walls.push(wall);
-    }
-    return { walls, incomplete: false };
-  }
-  if (start >= from && start < to) walls.push(start);
+  if (step !== undefined) return atIntervals(step, start, { from, to, until, limit });
+  const walls: number[] = start >= from && start < to ? [start] : [];
   if (limit === 1 || start >= to) return { walls, incomplete: false };
   const expander = new Expander(rule, start, allDay);
   let count = 1;
-  let previous = start;
   // With COUNT, every occurrence since DTSTART has to be counted.
-  for (const period of expander.periods(rule.count === undefined ? from : undefined)) {
-    if (period.start >= to || period.start > until) break;
-    if (expander.exhausted) return { walls, incomplete: true };
-    for (const wall of period.walls) {
-      // Before DTSTART, or found twice (SKIP=FORWARD reaches into the next month).
-      if (wall <= previous) continue;
-      if (wall >= to || wall > until) return { walls, incomplete: false };
-      previous = wall;
-      if (wall >= from) {
-        if (walls.length === MAX_OCCURRENCES) return { walls, incomplete: true };
-        walls.push(wall);
-      }
-      count++;
-      if (count >= limit) return { walls, incomplete: false };
+  for (const wall of expander.following(rule.count === undefined ? from : undefined, { to, until })) {
+    if (wall >= from) {
+      if (walls.length === MAX_OCCURRENCES) return { walls, incomplete: true };
+      walls.push(wall);
     }
+    count++;
+    if (count >= limit) return { walls, incomplete: false };
   }
-  return { walls, incomplete: false };
+  return { walls, incomplete: expander.gaveUp };
 }

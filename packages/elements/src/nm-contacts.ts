@@ -518,39 +518,45 @@ export class NmContacts extends LitElement {
   }
 
   #viewPane(t: Messages) {
-    const session = this.session;
-    const entry = this.selected === undefined ? undefined : session?.contacts?.get(this.selected);
-    const writable = entry !== undefined && !entry.unreadable && session?.canWrite(entry.collection) === true;
-    const movable = writable && session.moveTargets(entry.collection).length > 0;
-    const filtered = this.group === undefined ? undefined : session?.contacts?.groups(t.locale).find((g) => g.id === this.group);
-    const removable = writable && filtered !== undefined && session.contacts?.members(filtered.id, t.locale)?.has(entry.id) === true;
-    const exported = html`<button type="button" class="quiet export" title=${t.format('contacts.export.hint')} aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#exportOne}>${t.format('contacts.export')}</button>`;
+    const entry = this.selected === undefined ? undefined : this.session?.contacts?.get(this.selected);
+    return html`${entry === undefined || entry.unreadable ? nothing : this.#actionsOf(t, entry)}
+      <nm-contact-view .session=${this.session} .messages=${t} .mapLinks=${this.mapLinks} .locale=${this.locale} .timeZone=${this.timeZone} .withCalendar=${this.withCalendar} .contact=${this.selected}></nm-contact-view>
+      ${entry === undefined ? nothing : this.#dialogsOf(t, entry)}`;
+  }
+
+  /** What can be done with the contact chosen. */
+  #actionsOf(t: Messages, entry: ContactEntry) {
+    const busy = this.working === 'no' ? 'false' : 'true';
+    const { session } = this;
     const meeting = this.#mayMeet(entry)
       ? html`<button type="button" class="quiet new-event" title=${t.format('contacts.new-event.hint')} @click=${() => { this.#meet(entry); }}>${t.format('event.new')}</button>`
       : nothing;
-    return html`${writable
-        ? html`<div class="contact-actions">
-            <button type="button" class="edit" title=${tipOf(t, this.shortcuts, 'edit')} aria-keyshortcuts=${keyOf(this.shortcuts, 'edit')} @click=${this.#edit}>${t.format('contacts.edit')}</button>
-            ${meeting}
-            <button type="button" class="quiet groups" title=${t.format('contacts.groups.hint')} aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#askGroups}>${t.format('contacts.groups')}</button>
-            ${removable
-              ? html`<button type="button" class="quiet leave-group" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${() => this.#leave(filtered.name)}>
-                  ${t.format('contacts.groups.remove', { group: filtered.name })}
-                </button>`
-              : nothing}
-            ${movable
-              ? html`<button type="button" class="quiet move" title=${t.format('contacts.move.hint')} aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#askMove}>${t.format('contacts.move')}</button>`
-              : nothing}
-            ${exported}
-            <button type="button" class="quiet danger delete" title=${tipOf(t, this.shortcuts, 'delete')} aria-keyshortcuts=${keyOf(this.shortcuts, 'delete')} aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#askDelete}>${t.format('contacts.delete')}</button>
-          </div>`
-        : entry === undefined || entry.unreadable
-          ? nothing
-          : html`<div class="contact-actions">${meeting} ${exported}</div>`}
-      <nm-contact-view .session=${this.session} .messages=${t} .mapLinks=${this.mapLinks} .locale=${this.locale} .timeZone=${this.timeZone} .withCalendar=${this.withCalendar} .contact=${this.selected}></nm-contact-view>
-      ${this.deleting && entry !== undefined ? this.#deleteDialog(t, entry.collection) : nothing}
-      ${this.moving !== undefined && entry !== undefined ? this.#moveDialog(t, entry.collection, this.moving) : nothing}
-      ${this.grouping !== undefined && entry !== undefined ? this.#groupsDialog(t, [entry.id], this.grouping) : nothing}`;
+    const exported = html`<button type="button" class="quiet export" title=${t.format('contacts.export.hint')} aria-disabled=${busy} @click=${this.#exportOne}>${t.format('contacts.export')}</button>`;
+    if (session?.canWrite(entry.collection) !== true) return html`<div class="contact-actions">${meeting} ${exported}</div>`;
+    const filtered = this.group === undefined ? undefined : session.contacts?.groups(t.locale).find((g) => g.id === this.group);
+    const removable = filtered !== undefined && session.contacts?.members(filtered.id, t.locale)?.has(entry.id) === true;
+    return html`<div class="contact-actions">
+      <button type="button" class="edit" title=${tipOf(t, this.shortcuts, 'edit')} aria-keyshortcuts=${keyOf(this.shortcuts, 'edit')} @click=${this.#edit}>${t.format('contacts.edit')}</button>
+      ${meeting}
+      <button type="button" class="quiet groups" title=${t.format('contacts.groups.hint')} aria-disabled=${busy} @click=${this.#askGroups}>${t.format('contacts.groups')}</button>
+      ${removable
+        ? html`<button type="button" class="quiet leave-group" aria-disabled=${busy} @click=${() => this.#leave(filtered.name)}>
+            ${t.format('contacts.groups.remove', { group: filtered.name })}
+          </button>`
+        : nothing}
+      ${session.moveTargets(entry.collection).length > 0
+        ? html`<button type="button" class="quiet move" title=${t.format('contacts.move.hint')} aria-disabled=${busy} @click=${this.#askMove}>${t.format('contacts.move')}</button>`
+        : nothing}
+      ${exported}
+      <button type="button" class="quiet danger delete" title=${tipOf(t, this.shortcuts, 'delete')} aria-keyshortcuts=${keyOf(this.shortcuts, 'delete')} aria-disabled=${busy} @click=${this.#askDelete}>${t.format('contacts.delete')}</button>
+    </div>`;
+  }
+
+  /** What an action on the contact chosen asks first. */
+  #dialogsOf(t: Messages, entry: ContactEntry) {
+    return html`${this.deleting ? this.#deleteDialog(t, entry.collection) : nothing}
+      ${this.moving === undefined ? nothing : this.#moveDialog(t, entry.collection, this.moving)}
+      ${this.grouping === undefined ? nothing : this.#groupsDialog(t, [entry.id], this.grouping)}`;
   }
 
   /** What can be done with the contacts chosen, in the place of one (5.2, R-PROTO-45). */

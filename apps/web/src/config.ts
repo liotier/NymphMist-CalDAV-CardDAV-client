@@ -102,77 +102,80 @@ export function parseConfig(value: unknown, location: URL): ConfigResult {
   // A page fetched over plain HTTP is not a secure context: the browser gives
   // it neither Web Locks nor random UUIDs, and whoever is on the way can read
   // the password typed into it (R-SEC-23).
-  const securePage = isSecureOrigin(location);
-  if (!securePage) check.report(location.origin, 'insecure');
+  if (!isSecureOrigin(location)) check.report(location.origin, 'insecure');
 
-  let dav: AppConfig['dav'] | undefined;
-  const davObject = check.required(root, '', 'dav') ? check.object(root['dav'], 'dav') : undefined;
-  if (davObject !== undefined) {
-    const mode = check.required(davObject, 'dav', 'mode') ? check.string(davObject, 'dav', 'mode') : undefined;
-    if (mode === 'open') {
-      check.allowOnly(davObject, 'dav', ['mode', 'servers']);
-      const servers = parseServers(check, davObject);
-      if (servers !== undefined) dav = { mode, servers };
-    } else if (mode !== undefined && mode !== 'pinned') {
-      check.report('dav.mode', 'mode');
-    } else {
-      check.allowOnly(davObject, 'dav', ['mode', 'base']);
-      const base = check.url(davObject, 'dav', 'base');
-      if (base !== undefined && !isSecureOrigin(base)) {
-        // Of the page's own origin, it is the page that is to be served otherwise.
-        if (securePage || base.origin !== location.origin) check.report('dav.base', 'insecure');
-      } else if (base !== undefined && mode === 'pinned') {
-        if (!base.pathname.endsWith('/')) {
-          base.pathname += '/';
-        }
-        base.search = '';
-        base.hash = '';
-        dav = { mode, base };
-      }
-    }
-  }
-
+  const dav = parseDav(check, root, location);
   const sourceUrl = check.url(root, '', 'sourceUrl');
   if (sourceUrl !== undefined && sourceUrl.protocol !== 'https:' && sourceUrl.protocol !== 'http:') {
     check.report('sourceUrl', 'not-http-url');
   }
-
-  let title = DEFAULT_TITLE;
-  const branding = root['branding'] === undefined ? undefined : check.object(root['branding'], 'branding');
-  if (branding !== undefined) {
-    check.allowOnly(branding, 'branding', ['title']);
-    title = check.string(branding, 'branding', 'title') ?? title;
-  }
-
-  let locale: string | null = null;
-  let timeZone: string | null = null;
-  const defaults = root['defaults'] === undefined ? undefined : check.object(root['defaults'], 'defaults');
-  if (defaults !== undefined) {
-    check.allowOnly(defaults, 'defaults', ['locale', 'timeZone']);
-    const rawLocale = check.string(defaults, 'defaults', 'locale');
-    if (rawLocale !== undefined) {
-      locale = canonicalLocale(rawLocale) ?? null;
-      if (locale === null) {
-        check.report('defaults.locale', 'locale');
-      }
-    }
-    const rawTimeZone = check.string(defaults, 'defaults', 'timeZone');
-    if (rawTimeZone !== undefined) {
-      if (knownTimeZone(rawTimeZone)) {
-        timeZone = rawTimeZone;
-      } else {
-        check.report('defaults.timeZone', 'time-zone');
-      }
-    }
-  }
-
+  const branding = { title: parseTitle(check, root) };
+  const defaults = parseDefaults(check, root);
   const maps = parseMaps(check, root['maps']);
   const importLimits = parseLimits(check, root['limits']);
 
   if (check.problems.length > 0 || dav === undefined || sourceUrl === undefined) {
     return { ok: false, problems: check.problems };
   }
-  return { ok: true, config: { dav, sourceUrl, branding: { title }, defaults: { locale, timeZone }, maps, importLimits } };
+  return { ok: true, config: { dav, sourceUrl, branding, defaults, maps, importLimits } };
+}
+
+/** The server, or the servers allowed (7.2). */
+function parseDav(check: Checker, root: JsonObject, page: URL): AppConfig['dav'] | undefined {
+  const dav = check.required(root, '', 'dav') ? check.object(root['dav'], 'dav') : undefined;
+  if (dav === undefined) return undefined;
+  const mode = check.required(dav, 'dav', 'mode') ? check.string(dav, 'dav', 'mode') : undefined;
+  switch (mode) {
+    case 'open': {
+      check.allowOnly(dav, 'dav', ['mode', 'servers']);
+      const servers = parseServers(check, dav);
+      return servers && { mode, servers };
+    }
+    case 'pinned':
+    case undefined: {
+      check.allowOnly(dav, 'dav', ['mode', 'base']);
+      const base = parseBase(check, dav, page);
+      return mode && base && { mode, base };
+    }
+    default:
+      check.report('dav.mode', 'mode');
+      return undefined;
+  }
+}
+
+/** The address of the server of pinned mode, as a directory. */
+function parseBase(check: Checker, dav: JsonObject, page: URL): URL | undefined {
+  const base = check.url(dav, 'dav', 'base');
+  if (base === undefined) return undefined;
+  if (!isSecureOrigin(base)) {
+    // Of the page's own origin, it is the page that is to be served otherwise.
+    if (isSecureOrigin(page) || base.origin !== page.origin) check.report('dav.base', 'insecure');
+    return undefined;
+  }
+  if (!base.pathname.endsWith('/')) base.pathname += '/';
+  base.search = '';
+  base.hash = '';
+  return base;
+}
+
+function parseTitle(check: Checker, root: JsonObject): string {
+  const branding = root['branding'] === undefined ? undefined : check.object(root['branding'], 'branding');
+  if (branding === undefined) return DEFAULT_TITLE;
+  check.allowOnly(branding, 'branding', ['title']);
+  return check.string(branding, 'branding', 'title') ?? DEFAULT_TITLE;
+}
+
+function parseDefaults(check: Checker, root: JsonObject): AppConfig['defaults'] {
+  const defaults = root['defaults'] === undefined ? undefined : check.object(root['defaults'], 'defaults');
+  if (defaults === undefined) return { locale: null, timeZone: null };
+  check.allowOnly(defaults, 'defaults', ['locale', 'timeZone']);
+  const givenLocale = check.string(defaults, 'defaults', 'locale');
+  const locale = givenLocale === undefined ? null : (canonicalLocale(givenLocale) ?? null);
+  if (givenLocale !== undefined && locale === null) check.report('defaults.locale', 'locale');
+  const givenZone = check.string(defaults, 'defaults', 'timeZone');
+  const timeZone = givenZone !== undefined && knownTimeZone(givenZone) ? givenZone : null;
+  if (givenZone !== undefined && timeZone === null) check.report('defaults.timeZone', 'time-zone');
+  return { locale, timeZone };
 }
 
 /** The servers of open mode (7.2): "any", or the origins allowed, at least one. */

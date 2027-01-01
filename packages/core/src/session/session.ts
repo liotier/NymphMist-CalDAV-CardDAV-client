@@ -24,6 +24,7 @@ import { ZoneNames } from '../calendar/zones.js';
 import { ContactDirectory, type ContactEntry } from '../contacts/directory.js';
 import { distinctPair, type DuplicatePair } from '../contacts/duplicates.js';
 import { draftItems, stamp, type DraftItem } from '../contacts/edit.js';
+import { planGroups, type GroupChange, type GroupMover, type GroupWrite } from '../contacts/group-plan.js';
 import { cardModels, groupKey, newGroupCard, withCategory, withMember, withMemberReplaced, type GroupModel } from '../contacts/groups.js';
 import type { MergeChoices } from '../contacts/merge.js';
 import { CALENDAR_PREFERENCES, readCalendarPreferences, type CalendarPreferences } from '../calendar/preferences.js';
@@ -293,13 +294,6 @@ export interface UndoableChange {
   readonly incomplete?: true;
 }
 
-/** What is to become of one group for several contacts at once. */
-export interface GroupChange {
-  readonly name: string;
-  /** Whether they are to be in it. */
-  readonly member: boolean;
-}
-
 /** An event as an edit, a deletion or a move starts from (M6). */
 export interface EventChange {
   /** The `hrefKey` of its calendar. */
@@ -443,6 +437,23 @@ function changedCache(collection: string, outcome: ChangeOutcome, known: StoredO
       return [outcome.object.etag === known.etag ? [] : [[collection, { upserts: [outcome.object] }]]];
     case 'gone':
       return [[[collection, { removals: [hrefKey(known.url)] }]]];
+  }
+}
+
+/** What the writes of one action leave to take back, and whether that is all of it. */
+class Undoable {
+  readonly parts: UndoableChange[] = [];
+  incomplete = false;
+
+  wrote(collection: string, before: StoredObject | undefined, answer: Written): void {
+    if (answer.status === 'stored') this.parts.push({ collection, before, after: answer.object });
+    else this.incomplete = true;
+  }
+
+  changed(collection: string, outcome: ChangeOutcome): void {
+    if (outcome.status !== 'saved') return;
+    if (outcome.over === undefined) this.incomplete = true;
+    else this.wrote(collection, outcome.over, outcome.written);
   }
 }
 
@@ -1468,50 +1479,13 @@ export class Session {
     const account = this.#signedInAccount();
     const { directory, transport } = account;
     const { starts, left } = await this.#starts(ids);
-    const named = changes.filter(({ name }) => name.trim() !== '');
-    const write = this.#stamp();
-    const parts: UndoableChange[] = [];
-    let incomplete = false;
-    const wrote = (collection: string, before: StoredObject | undefined, answer: Written): void => {
-      if (answer.status === 'stored') parts.push({ collection, before, after: answer.object });
-      else incomplete = true;
-    };
-    const changed = (collection: string, outcome: ChangeOutcome): void => {
-      if (outcome.status !== 'saved') return;
-      if (outcome.over === undefined) incomplete = true;
-      else wrote(collection, outcome.over, outcome.written);
-    };
-
-    const people = starts.flatMap((start) => {
+    const undoable = new Undoable();
+    const movers = starts.flatMap((start) => {
       const entry = directory.get(start.id);
-      return entry === undefined ? [] : [{ ...start, entry, uid: firstProperty(parseComponent(start.object.text), 'UID')?.value.trim() ?? '', categories: [] as GroupChange[] }];
+      return entry === undefined ? [] : [{ ...start, entry, uid: firstProperty(parseComponent(start.object.text), 'UID')?.value.trim() ?? '' }];
     });
-    const cards: { readonly collection: string; readonly card: ContactEntry; readonly member: boolean; readonly who: typeof people }[] = [];
-    const created: { readonly collection: string; readonly name: string; readonly who: typeof people; readonly sample: ContactEntry | undefined }[] = [];
-    for (const collection of new Set(people.map((person) => person.collection))) {
-      const here = people.filter((person) => person.collection === collection);
-      const held = directory.groupsIn(collection);
-      for (const change of named) {
-        const { name, member } = change;
-        const key = groupKey(name);
-        const own = held.cards.filter((card) => directory.groups('und').some((group) => group.id === key && group.cards.includes(card.id)));
-        // The model that the address book uses already; without a UID, no card can name the contact.
-        const asCategory = held.categories.has(key) || (held.cards.length === 0 && held.categories.size > 0);
-        for (const person of here) {
-          const carries = person.entry.categories.some((text) => groupKey(text) === key);
-          if (carries !== member && (!member || asCategory || person.uid === '')) person.categories.push(change);
-        }
-        for (const card of own) {
-          const who = here.filter(({ uid, entry }) => uid !== '' && entry.uid !== undefined && card.members.includes(entry.uid) !== member);
-          if (who.length > 0) cards.push({ collection, card, member, who });
-        }
-        const founders = here.filter(({ uid }) => uid !== '');
-        if (member && own.length === 0 && !asCategory && founders.length > 0) created.push({ collection, name, who: founders, sample: held.cards[0] });
-      }
-    }
-
-    const carriers = people.filter(({ categories }) => categories.length > 0);
-    const total = carriers.length + cards.length + created.length;
+    const { carriers, cards } = planGroups(directory, movers, changes.filter(({ name }) => name.trim() !== ''));
+    const total = carriers.length + cards.length;
     const progress = (before: number): SeveralOptions => ({
       ...(options.signal === undefined ? {} : { signal: options.signal }),
       onProgress: ({ done }) => options.onProgress?.({ done: before + done, total }),
@@ -1521,49 +1495,49 @@ export class Session {
       carriers,
       async ({ id, collection, object, categories }, keep) => {
         const change = (items: readonly DraftItem[]) => categories.reduce<readonly DraftItem[]>((now, { name, member }) => withCategory(now, name, member) ?? now, items);
-        const outcome = await saveChange(transport, object, change, write, this.#writeOptions(account, collection));
-        changed(collection, outcome);
+        const outcome = await saveChange(transport, object, change, this.#stamp(), this.#writeOptions(account, collection));
+        undoable.changed(collection, outcome);
         if (outcome.status === 'gone') left.set(id, { id, reason: 'missing' });
         await keep(...changedCache(collection, outcome, object));
       },
       progress(0),
     );
     for (const [{ id }, cause] of first.failures) left.set(id, { id, reason: 'refused', cause });
-    const untried = new Set(first.untried.map(({ id }) => id));
-    let { ended } = first;
 
-    if (ended === undefined) {
-      const joining = (who: typeof people) => who.filter(({ id }) => !left.has(id));
-      const second = await this.#several(
-        account,
-        [...cards, ...created].filter(({ who }) => joining(who).length > 0),
-        async (task, keep) => {
-          const who = joining(task.who);
-          if ('name' in task) {
-            const answer = await this.#createGroup(account, task.collection, task.name, who.map(({ uid }) => uid), task.sample);
-            wrote(task.collection, undefined, answer);
-            await keep(answer.status === 'stored' ? [[task.collection, { upserts: [answer.object] }]] : [], answer.status === 'stale');
-            return;
-          }
-          const { collection, card, member } = task;
-          const known = await account.cache.object(collection, card.id);
-          if (known === undefined) throw new DavError('not-found', 'The group card is not in the cache', { url: card.id, method: 'PUT' });
-          const change = (items: readonly DraftItem[], group: Component) =>
-            who.reduce<readonly DraftItem[]>((now, { uid }) => withMember(now, uid, member, cardModels(group)) ?? now, items);
-          const outcome = await saveChange(transport, known, change, write, this.#writeOptions(account, collection));
-          changed(collection, outcome);
-          await keep(...changedCache(collection, outcome, known));
-          if (outcome.status === 'gone' && member) throw new DavError('not-found', 'The group card was deleted meanwhile', { url: known.url, method: 'PUT' });
-        },
-        progress(carriers.length),
-      );
-      for (const [{ who }, cause] of second.failures) for (const { id } of who) if (!left.has(id)) left.set(id, { id, reason: 'refused', cause });
-      for (const { who } of second.untried) for (const { id } of who) untried.add(id);
-      ended = second.ended;
-    } else {
-      for (const { who } of [...cards, ...created]) for (const { id } of who) untried.add(id);
+    // Those who could not be written are left out of the cards.
+    const joining = ({ who }: GroupWrite<(typeof movers)[number]>) => who.filter(({ id }) => !left.has(id));
+    const second =
+      first.ended === undefined
+        ? await this.#several(
+            account,
+            cards.filter((task) => joining(task).length > 0),
+            (task, keep) => this.#writeGroup(account, task, joining(task).map(({ uid }) => uid), undoable, keep),
+            progress(carriers.length),
+          )
+        : { failures: [], untried: cards, ended: first.ended };
+    for (const [{ who }, cause] of second.failures) for (const { id } of who) if (!left.has(id)) left.set(id, { id, reason: 'refused', cause });
+    const untried = new Set([...first.untried, ...second.untried.flatMap(({ who }) => who)].map(({ id }) => id));
+    return this.#report(ids, left, new Set(ids.filter((id) => !untried.has(id))), second.ended, undoable.parts, undoable.incomplete);
+  }
+
+  /** Writes a group card once with all who join it or leave it, or makes it. */
+  async #writeGroup(account: Account, task: GroupWrite<GroupMover>, uids: readonly string[], undoable: Undoable, keep: Keep): Promise<void> {
+    const { collection, card } = task;
+    if (card === undefined) {
+      const answer = await this.#createGroup(account, collection, task.name, uids, task.sample);
+      undoable.wrote(collection, undefined, answer);
+      await keep(answer.status === 'stored' ? [[collection, { upserts: [answer.object] }]] : [], answer.status === 'stale');
+      return;
     }
-    return this.#report(ids, left, new Set(ids.filter((id) => !untried.has(id))), ended, parts, incomplete);
+    const { member } = task;
+    const known = await account.cache.object(collection, card.id);
+    if (known === undefined) throw new DavError('not-found', 'The group card is not in the cache', { url: card.id, method: 'PUT' });
+    const change = (items: readonly DraftItem[], group: Component) =>
+      uids.reduce<readonly DraftItem[]>((now, uid) => withMember(now, uid, member, cardModels(group)) ?? now, items);
+    const outcome = await saveChange(account.transport, known, change, this.#stamp(), this.#writeOptions(account, collection));
+    undoable.changed(collection, outcome);
+    await keep(...changedCache(collection, outcome, known));
+    if (outcome.status === 'gone' && member) throw new DavError('not-found', 'The group card was deleted meanwhile', { url: known.url, method: 'PUT' });
   }
 
   /** The versions in the cache of several contacts, all read before the first is written; or why one of them cannot be changed. */

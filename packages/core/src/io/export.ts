@@ -110,16 +110,16 @@ function withZoneNamed(target: Component, from: string, to: string): Component {
   };
 }
 
-/**
- * One definition for each zone that the file names (RFC 5545 section 3.6.5).
- * Objects written by different clients define the same zone in different
- * words: where they disagree, the platform's definition takes their place,
- * as it does in the views (R-DATA-30); a zone that the platform does not know
- * keeps each of its definitions, under names of their own.
- */
-function joinZones(objects: readonly Exported[], now: Date): Component[] {
-  const names = new ZoneNames();
-  const byName = new Map<string, { earliest: number; users: { object: Exported; text: string | undefined }[] }>();
+/** What the objects say of a zone that they name. */
+interface NamedZone {
+  /** The earliest wall time given in it. */
+  earliest: number;
+  /** The objects that name it, each with its own definition, if it has one. */
+  readonly users: { readonly object: Exported; readonly text: string | undefined }[];
+}
+
+function zonesNamed(objects: readonly Exported[]): Map<string, NamedZone> {
+  const byName = new Map<string, NamedZone>();
   for (const object of objects) {
     for (const [tzid, earliest] of usedZones(object.parts)) {
       const definition = object.zones.get(tzid);
@@ -129,33 +129,48 @@ function joinZones(objects: readonly Exported[], now: Date): Component[] {
       byName.set(tzid, zone);
     }
   }
+  return byName;
+}
+
+/** Each definition of a zone under a name of its own, which the objects that had it take; `taken` are the names of all the zones. */
+function namedApart(tzid: string, texts: ReadonlySet<string | undefined>, users: NamedZone['users'], taken: Set<string>): Component[] {
   const definitions: Component[] = [];
-  const taken = new Set(byName.keys());
-  for (const [tzid, { earliest, users }] of byName) {
-    const texts = new Set(users.map(({ text }) => text));
-    const id = texts.size === 1 && !texts.has(undefined) ? undefined : names.find(tzid)?.id;
-    if (id !== undefined && Number.isFinite(earliest)) {
-      // A day earlier covers every zone.
-      definitions.push(zoneDefinition(tzid, id, earliest - DAY_SECONDS, Math.floor(now.getTime() / 1000)));
+  taken.delete(tzid);
+  let number = 1;
+  for (const text of texts) {
+    if (text === undefined) continue;
+    let name = tzid;
+    while (taken.has(name)) name = `${tzid} (${String(++number)})`;
+    taken.add(name);
+    const definition = parseComponent(text);
+    if (name === tzid) {
+      definitions.push(definition);
       continue;
     }
-    taken.delete(tzid);
-    let number = 1;
-    for (const text of texts) {
-      if (text === undefined) continue;
-      let name = tzid;
-      while (taken.has(name)) name = `${tzid} (${String(++number)})`;
-      taken.add(name);
-      const definition = parseComponent(text);
-      if (name === tzid) {
-        definitions.push(definition);
-        continue;
-      }
-      definitions.push({ ...definition, children: definition.children.map((child) => (child.kind === 'property' && sameName(child.name, 'TZID') ? withValue(child, encodeText(name)) : child)) });
-      for (const user of users) if (user.text === text) user.object.parts = user.object.parts.map((part) => withZoneNamed(part, tzid, name));
-    }
+    definitions.push({ ...definition, children: definition.children.map((child) => (child.kind === 'property' && sameName(child.name, 'TZID') ? withValue(child, encodeText(name)) : child)) });
+    for (const user of users) if (user.text === text) user.object.parts = user.object.parts.map((part) => withZoneNamed(part, tzid, name));
   }
   return definitions;
+}
+
+/**
+ * One definition for each zone that the file names (RFC 5545 section 3.6.5).
+ * Objects written by different clients define the same zone in different
+ * words: where they disagree, the platform's definition takes their place,
+ * as it does in the views (R-DATA-30); a zone that the platform does not know
+ * keeps each of its definitions, under names of their own.
+ */
+function joinZones(objects: readonly Exported[], now: Date): Component[] {
+  const names = new ZoneNames();
+  const byName = zonesNamed(objects);
+  const taken = new Set(byName.keys());
+  return [...byName].flatMap(([tzid, { earliest, users }]) => {
+    const texts = new Set(users.map(({ text }) => text));
+    const id = texts.size === 1 && !texts.has(undefined) ? undefined : names.find(tzid)?.id;
+    if (id === undefined || !Number.isFinite(earliest)) return namedApart(tzid, texts, users, taken);
+    // A day earlier covers every zone.
+    return [zoneDefinition(tzid, id, earliest - DAY_SECONDS, Math.floor(now.getTime() / 1000))];
+  });
 }
 
 /** Joins calendar objects into one file (R-DATA-51). */

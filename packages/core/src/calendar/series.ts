@@ -183,52 +183,55 @@ function readVersion(event: Component, index: number, zones: ObjectZones, issues
   };
 }
 
+/** The values of a list of dates, each with the zone that its property names. */
+function datesIn(event: Component, name: 'RDATE' | 'EXDATE'): { readonly text: string; readonly tzid: string | undefined }[] {
+  return findProperties(event, name).flatMap((property) => {
+    const tzid = parameterValues(property, 'TZID')[0];
+    return property.value.split(',').map((text) => ({ text, tzid }));
+  });
+}
+
+function readRules(event: Component, issues: Set<EventIssue>): RecurrenceRule[] {
+  return findProperties(event, 'RRULE').flatMap(({ value }) => {
+    try {
+      return [parseRule(value)];
+    } catch {
+      issues.add('rule');
+      return [];
+    }
+  });
+}
+
+/** The dates added to a series: times, or periods with a length of their own. */
+function readExtraDates(event: Component, zones: ObjectZones): ExtraDate[] {
+  return datesIn(event, 'RDATE').flatMap(({ text, tzid }) => {
+    const period = readPeriod(text, tzid);
+    const start = period?.start ?? readTime(text, tzid);
+    if (start === undefined) return [];
+    return [{ start, span: period?.duration ?? (period?.end === undefined ? undefined : spanBetween(start, period.end, zones)) }];
+  });
+}
+
 function readSeries(uid: string, events: readonly { readonly event: Component; readonly index: number }[], zones: ObjectZones): EventSeries | undefined {
   const issues = new Set<EventIssue>();
-  let master: EventVersion | undefined;
-  let masterEvent: Component | undefined;
-  const overrides: EventVersion[] = [];
-  for (const { event, index } of events) {
+  const versions = events.flatMap(({ event, index }) => {
     const version = readVersion(event, index, zones, issues);
-    if (version === undefined) continue;
-    if (version.recurrenceId !== undefined) {
-      overrides.push(version);
-    } else if (master === undefined) {
-      master = version;
-      masterEvent = event;
-    }
-  }
-  if (master === undefined && overrides.length === 0) return undefined;
-  const rules: RecurrenceRule[] = [];
-  const dates: ExtraDate[] = [];
-  const excluded: TimeValue[] = [];
-  if (masterEvent !== undefined) {
-    for (const property of findProperties(masterEvent, 'RRULE')) {
-      try {
-        rules.push(parseRule(property.value));
-      } catch {
-        issues.add('rule');
-      }
-    }
-    for (const property of findProperties(masterEvent, 'RDATE')) {
-      const tzid = parameterValues(property, 'TZID')[0];
-      for (const text of property.value.split(',')) {
-        const period = readPeriod(text, tzid);
-        const start = period?.start ?? readTime(text, tzid);
-        if (start === undefined) continue;
-        const span = period?.duration ?? (period?.end === undefined ? undefined : spanBetween(start, period.end, zones));
-        dates.push({ start, span });
-      }
-    }
-    for (const property of findProperties(masterEvent, 'EXDATE')) {
-      const tzid = parameterValues(property, 'TZID')[0];
-      for (const text of property.value.split(',')) {
-        const value = readTime(text, tzid);
-        if (value !== undefined) excluded.push(value);
-      }
-    }
-  }
-  return { uid, master, overrides, rules, dates, excluded, issues, zones };
+    return version === undefined ? [] : [{ event, version }];
+  });
+  const first = versions.find(({ version }) => version.recurrenceId === undefined);
+  const overrides = versions.map(({ version }) => version).filter(({ recurrenceId }) => recurrenceId !== undefined);
+  if (first === undefined) return overrides.length === 0 ? undefined : { uid, master: undefined, overrides, rules: [], dates: [], excluded: [], issues, zones };
+  const { event, version: master } = first;
+  return {
+    uid,
+    master,
+    overrides,
+    rules: readRules(event, issues),
+    dates: readExtraDates(event, zones),
+    excluded: datesIn(event, 'EXDATE').flatMap(({ text, tzid }) => readTime(text, tzid) ?? []),
+    issues,
+    zones,
+  };
 }
 
 /**
@@ -346,6 +349,12 @@ function endOf(start: number, span: Span, zone: Zone): number {
   return (span.days === 0 ? zone.toInstant(start) : zone.toInstant(start + span.days * DAY_SECONDS)) + span.seconds;
 }
 
+/** Whether an event is certainly out of a range, as most are: wall times and instants differ by less than a day. */
+function isFar({ start, span }: EventVersion, repeats: boolean, range: SeriesRange): boolean {
+  const last = start.wall + (span.days + 2) * DAY_SECONDS + span.seconds;
+  return start.wall - 2 * DAY_SECONDS > range.to || (!repeats && last < range.from);
+}
+
 /**
  * The occurrences of a series that overlap a range, in no particular order,
  * and what the user has to be told about them.
@@ -357,12 +366,7 @@ export function occurrencesOf(series: EventSeries, range: SeriesRange): { readon
   const occurrences: SeriesOccurrence[] = [];
   const reference = master ?? overrides[0];
   if (reference === undefined) return { occurrences, issues };
-  if (overrides.length === 0 && series.dates.length === 0) {
-    // Most events are far from the range: wall times and instants differ by less than a day.
-    const { start, span } = reference;
-    const last = start.wall + (span.days + 2) * DAY_SECONDS + span.seconds;
-    if (start.wall - 2 * DAY_SECONDS > range.to || (series.rules.length === 0 && last < range.from)) return { occurrences, issues };
-  }
+  if (overrides.length === 0 && series.dates.length === 0 && isFar(reference, series.rules.length > 0, range)) return { occurrences, issues };
   const dated = reference.start.type === 'date';
   // The wall time of midnight stands for a date.
   const zoneOf = (version: EventVersion): Zone => (version.start.type === 'date' ? UTC : (version.zone ?? display));

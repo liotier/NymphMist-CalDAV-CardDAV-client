@@ -37,17 +37,6 @@ function isDigit(code: number): boolean {
   return code >= 48 && code <= 57;
 }
 
-function digits(text: string, start: number, count: number): number | undefined {
-  if (start + count > text.length) return undefined;
-  let value = 0;
-  for (let i = start; i < start + count; i++) {
-    const code = text.charCodeAt(i);
-    if (!isDigit(code)) return undefined;
-    value = value * 10 + code - 48;
-  }
-  return value;
-}
-
 /**
  * vCard 3.0 has whole dates only. Apple writes this year for one that is
  * not known, and says so in the parameter, which others read too.
@@ -63,6 +52,17 @@ export function isOmittedYear(year: number, declared: readonly string[]): boolea
   return year === OMITTED_YEAR.year || declared.some((value) => Number(value) === year);
 }
 
+/** The forms of a date in ISO 8601 that vCard uses, basic and extended, without the time. */
+const DATE_FORMS: readonly RegExp[] = [
+  /^(?<year>\d{4})(?<month>\d\d)(?<day>\d\d)$/u,
+  /^(?<year>\d{4})-(?<month>\d\d)-(?<day>\d\d)$/u,
+  /^(?<year>\d{4})-(?<month>\d\d)$/u,
+  /^(?<year>\d{4})$/u,
+  /^--(?<month>\d\d)-?(?<day>\d\d)$/u,
+  /^--(?<month>\d\d)$/u,
+  /^---(?<day>\d\d)$/u,
+];
+
 /**
  * Reads a date, date-time or partial date in the basic or extended ISO 8601
  * forms vCard uses: `1867-11-07`, `18671107`, `--0203`, `--02-03`, `---07`,
@@ -70,53 +70,13 @@ export function isOmittedYear(year: number, declared: readonly string[]): boolea
  * `undefined` for anything else, which is then displayed as written.
  */
 export function parsePartialDate(raw: string): PartialDate | undefined {
-  let text = raw.trim();
-  const upper = text.indexOf('T');
-  const lower = text.indexOf('t');
-  const time = upper === -1 ? lower : lower === -1 ? upper : Math.min(upper, lower);
-  if (time !== -1) text = text.slice(0, time);
-  let year: number | undefined;
-  let month: number | undefined;
-  let day: number | undefined;
-  if (text.startsWith('---')) {
-    if (text.length !== 5) return undefined;
-    day = digits(text, 3, 2);
-    if (day === undefined) return undefined;
-  } else if (text.startsWith('--')) {
-    month = digits(text, 2, 2);
-    if (text.length === 4) {
-      // --MM
-    } else if (text.length === 6) {
-      day = digits(text, 4, 2);
-    } else if (text.length === 7 && text.charAt(4) === '-') {
-      day = digits(text, 5, 2);
-    } else {
-      return undefined;
-    }
-    if (month === undefined || (text.length > 4 && day === undefined)) return undefined;
-  } else {
-    year = digits(text, 0, 4);
-    if (year === undefined) return undefined;
-    if (text.length === 4) {
-      // YYYY
-    } else if (text.length === 7 && text.charAt(4) === '-') {
-      month = digits(text, 5, 2);
-      if (month === undefined) return undefined;
-    } else if (text.length === 8) {
-      month = digits(text, 4, 2);
-      day = digits(text, 6, 2);
-      if (month === undefined || day === undefined) return undefined;
-    } else if (text.length === 10 && text.charAt(4) === '-' && text.charAt(7) === '-') {
-      month = digits(text, 5, 2);
-      day = digits(text, 8, 2);
-      if (month === undefined || day === undefined) return undefined;
-    } else {
-      return undefined;
-    }
-  }
-  if (month !== undefined && (month < 1 || month > 12)) return undefined;
-  if (day !== undefined && (day < 1 || day > 31)) return undefined;
-  return { year, month, day };
+  const [date = ''] = raw.trim().split(/t/iu, 1);
+  const parts = DATE_FORMS.map((form) => form.exec(date)?.groups).find((groups) => groups !== undefined);
+  if (parts === undefined) return undefined;
+  const number = (digits: string | undefined): number | undefined => (digits === undefined ? undefined : Number(digits));
+  const [year, month, day] = [number(parts['year']), number(parts['month']), number(parts['day'])];
+  const within = (value: number | undefined, highest: number): boolean => value === undefined || (value >= 1 && value <= highest);
+  return within(month, 12) && within(day, 31) ? { year, month, day } : undefined;
 }
 
 function coordinate(text: string, limit: number): number | undefined {

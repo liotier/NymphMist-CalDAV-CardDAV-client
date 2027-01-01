@@ -284,6 +284,249 @@ function isNameless(items: readonly EditableItem[]): boolean {
   return items.some(({ property, value }) => (property === 'EMAIL' && plain(textOf(value)) === plain(name)) || (property === 'TEL' && samePhone(textOf(value), name)));
 }
 
+const of = (items: readonly EditableItem[], property: string): EditableItem[] => items.filter((item) => item.property === property);
+
+/** What a card offers to another of this version: its items that are not empty, as that version writes them. */
+function offeredTo(version: '3.0' | '4.0', alike: boolean, items: readonly EditableItem[]): readonly EditableItem[] {
+  return items.flatMap((item) => {
+    if (isEmpty(item.value)) return [];
+    if (alike) return [item];
+    const parts = DATES.has(item.property) ? [[dateIn(version, textOf(item.value))]] : item.value.parts;
+    const { property, ...value } = forVersion({ ...item.value, parts, property: item.property, origin: undefined }, version);
+    return [{ ...item, property, value }];
+  });
+}
+
+/** A merge while it is done: property by property, what is changed in the card kept, what comes from the other, what is asked and what is lost. */
+class Merge {
+  readonly #kept: Component;
+  readonly #other: Component;
+  readonly #choices: MergeChoices;
+  /** Whether both cards have the same version: lines then pass as they are. */
+  readonly #alike: boolean;
+  readonly #mine: readonly EditableItem[];
+  /** All the items of the other card, and those that are worth something here. */
+  readonly #offered: readonly EditableItem[];
+  readonly #theirs: readonly EditableItem[];
+  readonly #guests: Guests;
+  readonly #operations: Operation[] = [];
+  readonly #removed = new Set<Property>();
+  readonly #questions: MergeQuestion[] = [];
+  readonly #lost = new Set<string>();
+
+  constructor(kept: Component, other: Component, choices: MergeChoices) {
+    const version = versionOf(kept);
+    this.#kept = kept;
+    this.#other = other;
+    this.#choices = choices;
+    this.#alike = version === versionOf(other);
+    this.#mine = editableItems(kept);
+    this.#offered = editableItems(other);
+    this.#theirs = offeredTo(version, this.#alike, this.#offered);
+    this.#guests = new Guests(kept);
+  }
+
+  done(): MergedCards {
+    this.#mergeNames();
+    for (const property of new Set(this.#theirs.map((item) => item.property))) if (!NAME.has(property)) this.#mergeProperty(property);
+    this.#mergeUnknown();
+    this.#guests.bringLabels(this.#other);
+
+    const replayed = replay(this.#kept, this.#kept, this.#operations);
+    const children = this.#removed.size === 0 ? replayed.card.children : replayed.card.children.filter((child) => child.kind !== 'property' || !this.#removed.has(child));
+    const changed = replayed.changed || this.#guests.taken.length > 0 || children.length !== replayed.card.children.length;
+    return { card: changed ? this.#guests.join({ ...replayed.card, children }) : this.#kept, changed, questions: this.#questions, lost: [...this.#lost] };
+  }
+
+  #change(item: EditableItem, after: ItemValue): void {
+    this.#operations.push({ kind: 'change', property: item.property, ordinal: item.origin, before: item.value, after });
+  }
+
+  #remove(item: EditableItem): void {
+    this.#operations.push({ kind: 'remove', property: item.property, ordinal: item.origin, before: item.value });
+  }
+
+  #add(item: EditableItem, preferred = item.value.preferred && !of(this.#mine, item.property).some(({ value }) => value.preferred)): void {
+    if (this.#alike) this.#guests.take(item.source, preferred);
+    else this.#operations.push({ kind: 'add', property: item.property, after: { ...item.value, preferred } });
+  }
+
+  /** The item of the card kept gives way to the other's. */
+  #replace(item: EditableItem, by: EditableItem): void {
+    if (this.#alike) {
+      this.#remove(item);
+      this.#add(by, item.value.preferred);
+    } else {
+      this.#change(item, { ...by.value, preferred: item.value.preferred });
+    }
+  }
+
+  #ask(question: MergeQuestion): MergeChoice {
+    this.#questions.push(question);
+    const choice = this.#choices.get(question.property) ?? 'kept';
+    return choice === 'both' && !question.several ? 'kept' : choice;
+  }
+
+  // The name, with all that belongs to it.
+
+  #mergeNames(): void {
+    if (isNameless(this.#theirs)) return;
+    if (isNameless(this.#mine)) {
+      this.#takeName();
+      return;
+    }
+    const byName = this.#differentNames('FN');
+    const compared = byName ?? this.#differentNames('N');
+    if (compared === undefined) this.#fillName();
+    else if (this.#ask({ property: 'N', compared: byName === undefined ? 'N' : 'FN', kept: compared[0], other: compared[1], several: false }) === 'other') this.#takeName();
+  }
+
+  /** The names of both cards, as shown or in parts, when both have one and they differ. */
+  #differentNames(property: 'FN' | 'N'): readonly [ItemValue, ItemValue] | undefined {
+    const [kept, other] = [this.#mine, this.#theirs].map((items) => of(items, property)[0]?.value).filter((value) => value !== undefined && (property === 'FN' || !isEmpty(value)));
+    return kept !== undefined && other !== undefined && compare(property, kept, other) === 'different' ? [kept, other] : undefined;
+  }
+
+  #takeName(): void {
+    const parts = of(this.#theirs, 'N')[0]?.value.parts ?? NO_NAME;
+    for (const property of NAME) this.#takeNamePart(property, parts);
+    const edited = new Set([...this.#mine, ...this.#offered].map(({ source }) => source));
+    const made = (card: Component) => properties(card).filter((line) => NAME.has(upper(line.name)) && !edited.has(line));
+    for (const line of made(this.#kept)) this.#removed.add(line);
+    for (const line of made(this.#other)) this.#guests.take(line, true);
+  }
+
+  #takeNamePart(property: string, name: ItemParts): void {
+    const [held] = of(this.#mine, property);
+    const [guest] = of(this.#theirs, property);
+    if (this.#alike && guest !== undefined) {
+      if (held !== undefined) this.#remove(held);
+      this.#guests.take(guest.source, true);
+      return;
+    }
+    // Every card has a name as shown, and one of version 3.0 its parts.
+    let made: ItemParts | undefined;
+    if (property === 'FN') made = [[nameFromParts(name)]];
+    else if (property === 'N' && held !== undefined) made = NO_NAME;
+    const value = guest?.value ?? (made && { parts: made, label: NO_LABEL, preferred: false });
+    if (held === undefined) {
+      if (value !== undefined) this.#operations.push({ kind: 'add', property, after: value });
+    } else if (value === undefined) {
+      this.#remove(held);
+    } else {
+      this.#change(held, value);
+    }
+  }
+
+  #fillName(): void {
+    for (const item of this.#theirs) {
+      if (!NAME.has(item.property)) continue;
+      const [held] = of(this.#mine, item.property);
+      if (held === undefined) this.#add(item);
+      else if (isEmpty(held.value)) this.#replace(held, item);
+    }
+  }
+
+  // Everything else that an editor knows.
+
+  #mergeProperty(property: string): void {
+    const held = of(this.#mine, property).filter(({ value }) => !isEmpty(value));
+    const offered = of(this.#theirs, property);
+    const [first] = held;
+    const [guest] = offered;
+    if (guest === undefined) return;
+    // A second photo, or birthday: a card has one.
+    if (ONE.has(property) && offered.some(({ value }) => compare(property, guest.value, value) === 'different')) this.#lost.add(property);
+    if (first === undefined) this.#mergeIntoNothing(property, offered);
+    else if (LISTS.has(property)) this.#mergeList(first, held, offered);
+    else if (property === 'NOTE') this.#mergeNote(first, held.slice(1), offered);
+    else if (ONE.has(property)) this.#mergeOne(first, guest);
+    else if (FIRST_SHOWN.has(property)) this.#mergeFirstShown(first, held, offered);
+    else this.#mergeSeveral(held, offered);
+  }
+
+  #mergeIntoNothing(property: string, offered: readonly EditableItem[]): void {
+    const empty = of(this.#mine, property)[0];
+    for (const [at, item] of offered.entries()) {
+      if (at === 0 && empty !== undefined) this.#replace(empty, item);
+      else if (at === 0 || !ONE.has(property)) this.#add(item);
+    }
+  }
+
+  #mergeList(first: EditableItem, held: readonly EditableItem[], offered: readonly EditableItem[]): void {
+    const known = new Set(held.flatMap(({ value }) => value.parts.flat().map(plain)));
+    const more = offered.flatMap(({ value }) => value.parts.flat()).filter((text) => plain(text) !== '' && !known.has(plain(text)) && known.add(plain(text)));
+    if (more.length > 0) this.#change(first, { ...first.value, parts: [[...(first.value.parts[0] ?? []), ...more]] });
+  }
+
+  #mergeNote(first: EditableItem, further: readonly EditableItem[], offered: readonly EditableItem[]): void {
+    let note = textOf(first.value);
+    const others = further.map(({ value }) => plain(textOf(value)));
+    for (const { value } of offered) {
+      const text = textOf(value);
+      if ([plain(note), ...others].some((known) => known.includes(plain(text)))) continue;
+      note = plain(text).includes(plain(note)) ? text : `${note.trimEnd()}\n\n${text}`;
+    }
+    if (note !== textOf(first.value)) this.#change(first, { ...first.value, parts: [[note]] });
+  }
+
+  #mergeOne(first: EditableItem, guest: EditableItem): void {
+    const { property } = first;
+    const comparison = compare(property, first.value, guest.value);
+    const replaced =
+      comparison === 'other-says-more' || (comparison === 'different' && this.#ask({ property, compared: property, kept: first.value, other: guest.value, several: false }) === 'other');
+    if (replaced) this.#replace(first, guest);
+  }
+
+  #mergeFirstShown(first: EditableItem, held: readonly EditableItem[], offered: readonly EditableItem[]): void {
+    const { property } = first;
+    const fresh: EditableItem[] = [];
+    for (const item of offered) {
+      const comparisons = held.map(({ value }) => compare(property, value, item.value));
+      const lesser = held[comparisons.indexOf('other-says-more')];
+      if (comparisons.some((comparison) => comparison === 'same' || comparison === 'kept-says-more')) continue;
+      if (lesser === undefined) fresh.push(item);
+      else this.#replace(lesser, item);
+    }
+    const [newcomer] = fresh;
+    if (newcomer === undefined) return;
+    const choice = this.#ask({ property, compared: property, kept: first.value, other: newcomer.value, several: true });
+    const given = choice === 'other' ? held.filter((item) => offered.every(({ value }) => compare(property, item.value, value) === 'different')) : [];
+    for (const item of given) this.#remove(item);
+    if (choice !== 'kept') for (const item of fresh) this.#add(item);
+  }
+
+  #mergeSeveral(held: readonly EditableItem[], offered: readonly EditableItem[]): void {
+    const matched = new Set<EditableItem>();
+    for (const item of offered) {
+      const twin = held.find(({ value }) => compare(item.property, value, item.value) !== 'different');
+      if (twin === undefined) {
+        this.#add(item);
+      } else if (!matched.has(twin)) {
+        matched.add(twin);
+        if (compare(item.property, twin.value, item.value) === 'other-says-more') this.#replace(twin, item);
+        else if (unlabelled(twin.value) && !unlabelled(item.value)) this.#change(twin, { ...twin.value, label: item.value.label });
+      }
+    }
+  }
+
+  /** What no editor knows (R-DATA-1). */
+  #mergeUnknown(): void {
+    const known = new Set(this.#offered.map(({ source }) => source));
+    const own = properties(this.#kept);
+    for (const line of properties(this.#other)) {
+      const name = upper(line.name);
+      if (known.has(line) || line.value.trim() === '' || OF_THE_CARD.has(name) || NAME.has(name) || OF_A_GROUP.has(name)) continue;
+      const namesakes = own.filter((candidate) => upper(candidate.name) === name);
+      if (namesakes.some(({ value }) => value === line.value)) continue;
+      const encoded = parameterValues(line, 'ENCODING').length > 0;
+      if ((!this.#alike && encoded) || (namesakes.length > 0 && !SEVERAL.has(name))) this.#lost.add(name);
+      else this.#guests.take(line, true);
+    }
+    for (const child of this.#other.children) if (child.kind === 'component') this.#lost.add(upper(child.name));
+  }
+}
+
 /**
  * The card kept with what the other one has besides (R-DATA-74). Merging
  * what was merged already changes nothing.
@@ -291,179 +534,7 @@ function isNameless(items: readonly EditableItem[]): boolean {
  * @param kept a vCard 3.0 or 4.0 of a person or a company, as `other`; not a group
  */
 export function mergeCards(kept: Component, other: Component, choices: MergeChoices = new Map()): MergedCards {
-  const version = versionOf(kept);
-  const alike = version === versionOf(other);
-  const mine = editableItems(kept);
-  const offeredItems = editableItems(other);
-  const theirs = offeredItems.flatMap((item) => {
-    if (isEmpty(item.value)) return [];
-    if (alike) return [item];
-    const parts = DATES.has(item.property) ? [[dateIn(version, textOf(item.value))]] : item.value.parts;
-    const { property, ...value } = forVersion({ ...item.value, parts, property: item.property, origin: undefined }, version);
-    return [{ ...item, property, value }];
-  });
-  const guests = new Guests(kept);
-  const operations: Operation[] = [];
-  const removed = new Set<Property>();
-  const questions: MergeQuestion[] = [];
-  const lost = new Set<string>();
-
-  const of = (items: readonly EditableItem[], property: string) => items.filter((item) => item.property === property);
-  const change = (item: EditableItem, after: ItemValue): void => {
-    operations.push({ kind: 'change', property: item.property, ordinal: item.origin, before: item.value, after });
-  };
-  const remove = (item: EditableItem): void => {
-    operations.push({ kind: 'remove', property: item.property, ordinal: item.origin, before: item.value });
-  };
-  const add = (item: EditableItem, preferred = item.value.preferred && !of(mine, item.property).some(({ value }) => value.preferred)): void => {
-    if (alike) guests.take(item.source, preferred);
-    else operations.push({ kind: 'add', property: item.property, after: { ...item.value, preferred } });
-  };
-  /** The item of the card kept gives way to the other's. */
-  const replace = (item: EditableItem, by: EditableItem): void => {
-    if (alike) {
-      remove(item);
-      add(by, item.value.preferred);
-    } else {
-      change(item, { ...by.value, preferred: item.value.preferred });
-    }
-  };
-  const ask = (question: MergeQuestion): MergeChoice => {
-    questions.push(question);
-    const choice = choices.get(question.property) ?? 'kept';
-    return choice === 'both' && !question.several ? 'kept' : choice;
-  };
-
-  // The name, with all that belongs to it.
-  const takeName = (): void => {
-    const parts = of(theirs, 'N')[0]?.value.parts;
-    for (const property of NAME) {
-      const [held] = of(mine, property);
-      const [guest] = of(theirs, property);
-      // Every card has a name as shown, and one of version 3.0 its parts.
-      const made = property === 'FN' ? [[nameFromParts(parts ?? NO_NAME)]] : property === 'N' && held !== undefined ? NO_NAME : undefined;
-      const value = guest?.value ?? (made && { parts: made, label: NO_LABEL, preferred: false });
-      if (alike && guest !== undefined) {
-        if (held !== undefined) remove(held);
-        guests.take(guest.source, true);
-      } else if (held !== undefined) {
-        if (value === undefined) remove(held);
-        else change(held, value);
-      } else if (value !== undefined) {
-        operations.push({ kind: 'add', property, after: value });
-      }
-    }
-    const edited = new Set([...mine, ...offeredItems].map(({ source }) => source));
-    const made = (card: Component) => properties(card).filter((line) => NAME.has(upper(line.name)) && !edited.has(line));
-    for (const line of made(kept)) removed.add(line);
-    for (const line of made(other)) guests.take(line, true);
-  };
-  const fillName = (): void => {
-    for (const item of theirs) {
-      if (!NAME.has(item.property)) continue;
-      const [held] = of(mine, item.property);
-      if (held === undefined) add(item);
-      else if (isEmpty(held.value)) replace(held, item);
-    }
-  };
-  if (!isNameless(theirs)) {
-    if (isNameless(mine)) {
-      takeName();
-    } else {
-      const shown = [mine, theirs].map((items) => of(items, 'FN')[0]?.value).filter((value) => value !== undefined);
-      const parts = [mine, theirs].map((items) => of(items, 'N')[0]?.value).filter((value) => value !== undefined && !isEmpty(value));
-      const differ = (values: readonly (ItemValue | undefined)[], property: string) => {
-        const [a, b] = values;
-        return a !== undefined && b !== undefined && compare(property, a, b) === 'different' ? ([a, b] as const) : undefined;
-      };
-      const [byName, byParts] = [differ(shown, 'FN'), differ(parts, 'N')];
-      const compared = byName ?? byParts;
-      if (compared === undefined) fillName();
-      else if (ask({ property: 'N', compared: byName === undefined ? 'N' : 'FN', kept: compared[0], other: compared[1], several: false }) === 'other') takeName();
-    }
-  }
-
-  // Everything else that an editor knows, property by property.
-  for (const property of new Set(theirs.map((item) => item.property))) {
-    if (NAME.has(property)) continue;
-    const held = of(mine, property).filter(({ value }) => !isEmpty(value));
-    const offered = of(theirs, property);
-    const [first] = held;
-    const [guest] = offered;
-    if (guest === undefined) continue;
-    // A second photo, or birthday: a card has one.
-    if (ONE.has(property) && offered.some(({ value }) => compare(property, guest.value, value) === 'different')) lost.add(property);
-    if (first === undefined) {
-      const empty = of(mine, property)[0];
-      for (const [at, item] of offered.entries()) {
-        if (at === 0 && empty !== undefined) replace(empty, item);
-        else if (at === 0 || !ONE.has(property)) add(item);
-      }
-    } else if (LISTS.has(property)) {
-      const known = new Set(held.flatMap(({ value }) => value.parts.flat().map(plain)));
-      const more = offered.flatMap(({ value }) => value.parts.flat()).filter((text) => plain(text) !== '' && !known.has(plain(text)) && known.add(plain(text)));
-      if (more.length > 0) change(first, { ...first.value, parts: [[...(first.value.parts[0] ?? []), ...more]] });
-    } else if (property === 'NOTE') {
-      let note = textOf(first.value);
-      const others = held.slice(1).map(({ value }) => plain(textOf(value)));
-      for (const { value } of offered) {
-        const text = textOf(value);
-        if ([plain(note), ...others].some((known) => known.includes(plain(text)))) continue;
-        note = plain(text).includes(plain(note)) ? text : `${note.trimEnd()}\n\n${text}`;
-      }
-      if (note !== textOf(first.value)) change(first, { ...first.value, parts: [[note]] });
-    } else if (ONE.has(property)) {
-      const comparison = compare(property, first.value, guest.value);
-      if (comparison === 'other-says-more') replace(first, guest);
-      else if (comparison === 'different' && ask({ property, compared: property, kept: first.value, other: guest.value, several: false }) === 'other') replace(first, guest);
-    } else if (FIRST_SHOWN.has(property)) {
-      const fresh: EditableItem[] = [];
-      for (const item of offered) {
-        const comparisons = held.map(({ value }) => compare(property, value, item.value));
-        const lesser = held[comparisons.indexOf('other-says-more')];
-        if (comparisons.some((comparison) => comparison === 'same' || comparison === 'kept-says-more')) continue;
-        if (lesser === undefined) fresh.push(item);
-        else replace(lesser, item);
-      }
-      const [newcomer] = fresh;
-      if (newcomer === undefined) continue;
-      const choice = ask({ property, compared: property, kept: first.value, other: newcomer.value, several: true });
-      if (choice === 'other') for (const item of held) if (!offered.some(({ value }) => compare(property, item.value, value) !== 'different')) remove(item);
-      if (choice !== 'kept') for (const item of fresh) add(item);
-    } else {
-      const matched = new Set<EditableItem>();
-      for (const item of offered) {
-        const twin = held.find(({ value }) => compare(property, value, item.value) !== 'different');
-        if (twin === undefined) {
-          add(item);
-        } else if (!matched.has(twin)) {
-          matched.add(twin);
-          if (compare(property, twin.value, item.value) === 'other-says-more') replace(twin, item);
-          else if (unlabelled(twin.value) && !unlabelled(item.value)) change(twin, { ...twin.value, label: item.value.label });
-        }
-      }
-    }
-  }
-
-  // What no editor knows (R-DATA-1).
-  const known = new Set(offeredItems.map(({ source }) => source));
-  const own = properties(kept);
-  for (const line of properties(other)) {
-    const name = upper(line.name);
-    if (known.has(line) || line.value.trim() === '' || OF_THE_CARD.has(name) || NAME.has(name) || OF_A_GROUP.has(name)) continue;
-    const namesakes = own.filter((candidate) => upper(candidate.name) === name);
-    if (namesakes.some(({ value }) => value === line.value)) continue;
-    const encoded = parameterValues(line, 'ENCODING').length > 0;
-    if ((!alike && encoded) || (namesakes.length > 0 && !SEVERAL.has(name))) lost.add(name);
-    else guests.take(line, true);
-  }
-  for (const child of other.children) if (child.kind === 'component') lost.add(upper(child.name));
-
-  guests.bringLabels(other);
-  const replayed = replay(kept, kept, operations);
-  const children = removed.size === 0 ? replayed.card.children : replayed.card.children.filter((child) => child.kind !== 'property' || !removed.has(child));
-  const changed = replayed.changed || guests.taken.length > 0 || children.length !== replayed.card.children.length;
-  return { card: changed ? guests.join({ ...replayed.card, children }) : kept, changed, questions, lost: [...lost] };
+  return new Merge(kept, other, choices).done();
 }
 
 /** How much a card holds: of two, the one that holds more is kept (R-DATA-74). */

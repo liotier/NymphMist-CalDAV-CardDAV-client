@@ -56,46 +56,49 @@ function readEnd(rule: RecurrenceRule, start: TimeValue, zone: Zone | undefined)
   return { type: 'until', day: dateOf(dayOfWall(wall) - (early ? 1 : 0)) };
 }
 
+/** The days of the week of a daily or weekly rule; `undefined` when it is a custom one. */
+function readWeekdays({ frequency, interval, byDay, byMonthDay, byMonth }: RecurrenceRule, day: number): Pick<RepeatPattern, 'frequency' | 'weekdays'> | undefined {
+  if (byMonthDay.length > 0 || byMonth.length > 0 || byDay.some(({ ordinal }) => ordinal !== 0)) return undefined;
+  if (frequency === 'DAILY' && byDay.length === 0) return { frequency, weekdays: [] };
+  // "Every day that is a weekday" is "every week, from Monday to Friday".
+  if (frequency === 'DAILY' && interval !== 1) return undefined;
+  const weekdays = byDay.length === 0 ? [weekdayOf(day)] : [...new Set(byDay.map(({ weekday }) => weekday))].sort((a, b) => a - b);
+  return { frequency: 'WEEKLY', weekdays };
+}
+
+/** On which day of its month a monthly or yearly rule falls; `undefined` when it is a custom one. */
+function readDayOfMonth({ byDay, byMonthDay, byMonth }: RecurrenceRule, yearly: boolean, day: number): RepeatPattern['on'] | undefined {
+  const date = civilOf(day);
+  const length = daysInMonth(date.year, date.month);
+  if (byMonth.length > (yearly ? 1 : 0) || byMonth.some((month) => month !== String(date.month))) return undefined;
+  // Without a month, BYMONTHDAY in a yearly rule names a day of every month, and an ordinal counts from the start of the year.
+  if (yearly && byMonth.length === 0 && (byMonthDay.length > 0 || byDay.length > 0)) return undefined;
+  if (byDay.length === 0) {
+    if (byMonthDay.length === 0) return 'date';
+    if (byMonthDay.length > 1) return undefined;
+    if (byMonthDay[0] === date.day) return 'date';
+    return !yearly && byMonthDay[0] === -1 && date.day === length ? 'last-day' : undefined;
+  }
+  const [only] = byDay;
+  if (byMonthDay.length > 0 || byDay.length > 1 || only?.weekday !== weekdayOf(day)) return undefined;
+  if (only.ordinal === ordinalOf(date.day) && only.ordinal < 5) return 'weekday';
+  return only.ordinal === -1 && date.day > length - 7 ? 'last-weekday' : undefined;
+}
+
 /** Reads a rule as a pattern, `undefined` when it is a custom one. */
 export function readPattern(rule: RecurrenceRule, start: TimeValue, zone: Zone | undefined): RepeatPattern | undefined {
   const beyond = [rule.bySecond, rule.byMinute, rule.byHour, rule.byYearDay, rule.byWeekNumber, rule.bySetPosition];
   if (rule.calendar !== undefined || rule.skip !== 'OMIT' || beyond.some((part) => part.length > 0)) return undefined;
-  const { byDay, byMonthDay, byMonth, interval } = rule;
+  const { frequency, interval, weekStart } = rule;
   const day = dayOfWall(start.wall);
-  const date = civilOf(day);
-  const base = { interval, weekdays: [], weekStart: rule.weekStart, on: 'date', end: readEnd(rule, start, zone) } as const;
-  switch (rule.frequency) {
-    case 'DAILY':
-    case 'WEEKLY': {
-      if (byMonthDay.length > 0 || byMonth.length > 0 || byDay.some(({ ordinal }) => ordinal !== 0)) return undefined;
-      if (rule.frequency === 'DAILY' && byDay.length === 0) return { ...base, frequency: 'DAILY' };
-      // "Every day that is a weekday" is "every week, from Monday to Friday".
-      if (rule.frequency === 'DAILY' && interval !== 1) return undefined;
-      const weekdays = byDay.length === 0 ? [weekdayOf(day)] : [...new Set(byDay.map(({ weekday }) => weekday))].sort((a, b) => a - b);
-      return { ...base, frequency: 'WEEKLY', weekdays };
-    }
-    case 'MONTHLY':
-    case 'YEARLY': {
-      const { frequency } = rule;
-      if (frequency === 'MONTHLY' ? byMonth.length > 0 : byMonth.length > 1 || (byMonth[0] !== undefined && byMonth[0] !== String(date.month))) return undefined;
-      const length = daysInMonth(date.year, date.month);
-      if (byDay.length === 0) {
-        if (byMonthDay.length === 0 || (byMonthDay.length === 1 && byMonthDay[0] === date.day)) {
-          // Without a month, BYMONTHDAY in a yearly rule names a day of every month.
-          return frequency === 'YEARLY' && byMonthDay.length > 0 && byMonth.length === 0 ? undefined : { ...base, frequency };
-        }
-        return frequency === 'MONTHLY' && byMonthDay.length === 1 && byMonthDay[0] === -1 && date.day === length ? { ...base, frequency, on: 'last-day' } : undefined;
-      }
-      const [only] = byDay;
-      // Without a month, an ordinal in a yearly rule counts from the start of the year.
-      if (byMonthDay.length > 0 || byDay.length !== 1 || only === undefined || only.weekday !== weekdayOf(day)) return undefined;
-      if (frequency === 'YEARLY' && byMonth.length === 0) return undefined;
-      if (only.ordinal === ordinalOf(date.day) && only.ordinal < 5) return { ...base, frequency, on: 'weekday' };
-      return only.ordinal === -1 && date.day > length - 7 ? { ...base, frequency, on: 'last-weekday' } : undefined;
-    }
-    default:
-      return undefined;
+  const base = { interval, weekdays: [], weekStart, on: 'date', end: readEnd(rule, start, zone) } as const;
+  if (frequency === 'DAILY' || frequency === 'WEEKLY') {
+    const read = readWeekdays(rule, day);
+    return read && { ...base, ...read };
   }
+  if (frequency !== 'MONTHLY' && frequency !== 'YEARLY') return undefined;
+  const on = readDayOfMonth(rule, frequency === 'YEARLY', day);
+  return on && { ...base, frequency, on };
 }
 
 /** The pattern with nothing that the start contradicts: its weekday is among the days, and "the last Friday" is one. */

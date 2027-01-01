@@ -148,7 +148,7 @@ function versionEdit(edit: EventEdit, write: EventWrite): VersionEdit<EventRefus
  * @throws RangeError when the edit makes no event
  */
 export async function saveEvent(transport: DavTransport, edit: EventEdit, write: EventWrite, options: WriteOptions = {}): Promise<EventSaveOutcome> {
-  if (edit.target.scope === 'following') return saveSplit(transport, edit, write, options, false);
+  if (edit.target.scope === 'following') return new SplitSave(transport, edit, write, options, false).run();
   const outcome = await saveVersion(transport, versionEdit(edit, write), options);
   if (outcome.status === 'refused') return { ...outcome.refusal, theirs: outcome.theirs };
   return outcome.status === 'saved' ? { ...outcome, created: undefined } : outcome;
@@ -156,7 +156,7 @@ export async function saveEvent(transport: DavTransport, edit: EventEdit, write:
 
 /** Writes the edit of an object deleted meanwhile at its former address (R-UX-5), or merges it into the version found there. */
 export async function recreateEvent(transport: DavTransport, edit: EventEdit, write: EventWrite, options: WriteOptions = {}): Promise<EventSaveOutcome> {
-  if (edit.target.scope === 'following') return saveSplit(transport, edit, write, options, true);
+  if (edit.target.scope === 'following') return new SplitSave(transport, edit, write, options, true).run();
   const outcome = await recreateVersion(transport, versionEdit(edit, write), options);
   if (outcome.status === 'refused') return { ...outcome.refusal, theirs: outcome.theirs };
   return outcome.status === 'saved' ? { ...outcome, created: undefined } : outcome;
@@ -167,77 +167,122 @@ function wasRefused(error: DavError): boolean {
   return error.status !== undefined && error.status >= 400 && error.status < 500;
 }
 
-async function saveSplit(transport: DavTransport, edit: EventEdit, write: EventWrite, options: WriteOptions, recreate: boolean): Promise<EventSaveOutcome> {
-  const { base, target, splitUid } = edit;
-  const { original } = target;
-  const calendar = new URL('.', transport.resolve(base.url));
-  const url = new URL(`${encodeURIComponent(splitUid)}${EXTENSIONS.icalendar}`, calendar);
-  let created: Written | undefined;
+/** Another version came in between: what is there now. */
+interface Changed {
+  readonly status: 'changed';
+  readonly version: StoredObject | undefined;
+}
 
-  /** Ends without the first half written: the second goes too, or the user is told that it stays. */
-  const withdraw = async (): Promise<EventSaveOutcome | undefined> => {
-    if (created === undefined) return undefined;
-    try {
-      const half = await currentObject(transport, 'icalendar', url.href, options);
-      if (half !== undefined) await deleteObject(transport, half, options.signal === undefined ? {} : { signal: options.signal });
-      return undefined;
-    } catch (error) {
-      if (!(error instanceof DavError)) throw error;
-      return { status: 'partial', created, cause: error };
+/**
+ * The saving of a series that an edit splits in two: the second half is
+ * written first, as an object of its own, then the first is shortened.
+ */
+class SplitSave {
+  readonly #transport: DavTransport;
+  readonly #edit: EventEdit;
+  readonly #write: EventWrite;
+  readonly #options: WriteOptions;
+  readonly #recreate: boolean;
+  readonly #calendar: URL;
+  /** The second half, once it is written. */
+  #created: Written | undefined;
+
+  constructor(transport: DavTransport, edit: EventEdit, write: EventWrite, options: WriteOptions, recreate: boolean) {
+    this.#transport = transport;
+    this.#edit = edit;
+    this.#write = write;
+    this.#options = options;
+    this.#recreate = recreate;
+    this.#calendar = new URL('.', transport.resolve(edit.base.url));
+  }
+
+  async run(): Promise<EventSaveOutcome> {
+    const { url } = this.#edit.base;
+    // Read again first: it is cheaper than taking back a half made from an old version.
+    let version = await currentObject(this.#transport, 'icalendar', url, this.#options);
+    if (version === undefined && !this.#recreate) return { status: 'deleted' };
+    for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
+      const outcome = await this.#attempt(version);
+      if (outcome.status !== 'changed') return outcome;
+      version = outcome.version;
     }
-  };
+    return this.#failWith(keepsChanging(url));
+  }
 
-  // Read again first: it is cheaper than taking back a half made from an old version.
-  let version = await currentObject(transport, 'icalendar', base.url, options);
-  if (version === undefined && !recreate) return { status: 'deleted' };
-  for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
+  async #attempt(version: StoredObject | undefined): Promise<EventSaveOutcome | Changed> {
+    const { base, theirs, splitUid } = this.#edit;
     const from = version ?? base;
     const merged = !sameText(from.text, base.text);
-    const applied = applyEdit(edit, from, write);
-    if (applied.status === 'refused') return (await withdraw()) ?? { ...applied.refusal, theirs: from };
+    const applied = applyEdit(this.#edit, from, this.#write);
+    if (applied.status === 'refused') return this.#endWith({ ...applied.refusal, theirs: from });
     if (applied.status === 'unchanged' || applied.created === undefined) {
-      return (await withdraw()) ?? { status: 'saved', written: { status: 'stored', object: from }, created: undefined, merged: merged && edit.theirs !== undefined };
+      return this.#endWith({ status: 'saved', written: { status: 'stored', object: from }, created: undefined, merged: merged && theirs !== undefined });
     }
     if (version?.etag === '') throw new DavError('precondition-failed', 'The server gives no entity tag to write under', { url: base.url, method: 'PUT' });
-    created = await createVersion(transport, 'icalendar', calendar, splitUid, applied.created, options);
+    const created = await createVersion(this.#transport, 'icalendar', this.#calendar, splitUid, applied.created, this.#options);
+    this.#created = created;
     try {
       const written =
         version === undefined
-          ? await recreateObject(transport, base.url, 'icalendar', applied.text, options)
-          : await updateObject(transport, version, 'icalendar', applied.text, options);
+          ? await recreateObject(this.#transport, base.url, 'icalendar', applied.text, this.#options)
+          : await updateObject(this.#transport, version, 'icalendar', applied.text, this.#options);
       return { status: 'saved', written, created, merged };
     } catch (error) {
       if (!(error instanceof DavError)) throw error;
-      if (wasRefused(error) && !isPreconditionFailed(error)) {
-        const partial = await withdraw();
-        if (partial !== undefined) return partial;
-        throw error;
-      }
-      let current: StoredObject | undefined;
-      try {
-        current = await currentObject(transport, 'icalendar', base.url, options);
-      } catch {
-        // Not known: both halves stay, whatever the first one holds.
-        return { status: 'partial', created, cause: error };
-      }
-      if (!wasRefused(error)) {
-        const done = current !== undefined && original !== undefined && endsBefore(parseComponent(current.text), target.uid, original, write.names);
-        if (current !== undefined && done) return { status: 'saved', written: { status: 'stored', object: current }, created, merged };
-        if (current?.etag === version?.etag) {
-          // Without an answer, the server may yet carry the write out.
-          if (error.status === undefined) return { status: 'partial', created, cause: error };
-          const partial = await withdraw();
-          if (partial !== undefined) return partial;
-          throw error;
-        }
-      }
-      if (current === undefined && !recreate) return (await withdraw()) ?? { status: 'deleted' };
-      version = current;
+      return this.#afterFailure(error, version, created, merged);
     }
   }
-  const partial = await withdraw();
-  if (partial !== undefined) return partial;
-  throw keepsChanging(base.url);
+
+  /** What to do once the first half could not be shortened, or may have been. */
+  async #afterFailure(error: DavError, version: StoredObject | undefined, created: Written, merged: boolean): Promise<EventSaveOutcome | Changed> {
+    const refused = wasRefused(error);
+    if (refused && !isPreconditionFailed(error)) return this.#failWith(error);
+    let current: StoredObject | undefined;
+    try {
+      current = await currentObject(this.#transport, 'icalendar', this.#edit.base.url, this.#options);
+    } catch {
+      // Not known: both halves stay, whatever the first one holds.
+      return { status: 'partial', created, cause: error };
+    }
+    if (!refused) {
+      if (current !== undefined && this.#isShortened(current)) return { status: 'saved', written: { status: 'stored', object: current }, created, merged };
+      if (current?.etag === version?.etag) {
+        // Without an answer, the server may yet carry the write out.
+        return error.status === undefined ? { status: 'partial', created, cause: error } : this.#failWith(error);
+      }
+    }
+    if (current === undefined && !this.#recreate) return this.#endWith({ status: 'deleted' });
+    return { status: 'changed', version: current };
+  }
+
+  #isShortened(current: StoredObject): boolean {
+    const { uid, original } = this.#edit.target;
+    return original !== undefined && endsBefore(parseComponent(current.text), uid, original, this.#write.names);
+  }
+
+  /** Ends without the first half written: the second goes too, or the user is told that it stays. */
+  async #endWith(outcome: EventSaveOutcome): Promise<EventSaveOutcome> {
+    return (await this.#withdraw()) ?? outcome;
+  }
+
+  async #failWith(error: DavError): Promise<EventSaveOutcome> {
+    const partial = await this.#withdraw();
+    if (partial !== undefined) return partial;
+    throw error;
+  }
+
+  async #withdraw(): Promise<EventSaveOutcome | undefined> {
+    if (this.#created === undefined) return undefined;
+    const url = new URL(`${encodeURIComponent(this.#edit.splitUid)}${EXTENSIONS.icalendar}`, this.#calendar);
+    try {
+      const half = await currentObject(this.#transport, 'icalendar', url.href, this.#options);
+      if (half !== undefined) await deleteObject(this.#transport, half, this.#options.signal === undefined ? {} : { signal: this.#options.signal });
+      return undefined;
+    } catch (error) {
+      if (!(error instanceof DavError)) throw error;
+      return { status: 'partial', created: this.#created, cause: error };
+    }
+  }
 }
 
 export interface CreateEventOptions extends WriteOptions {

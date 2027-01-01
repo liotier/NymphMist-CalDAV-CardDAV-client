@@ -188,64 +188,78 @@ interface ParsedLine {
   readonly value: string;
 }
 
-function parseLine(text: string, line: number): ParsedLine {
-  let i = 0;
-  while (i < text.length) {
-    const c = text.charCodeAt(i);
-    if (c === SEMICOLON || c === COLON) break;
-    i++;
-  }
-  if (i === text.length) throw new ContentLineError('Content line without ":"', line);
-  const qualified = text.slice(0, i);
-  const dot = qualified.indexOf('.');
-  const group = dot === -1 ? undefined : qualified.slice(0, dot);
-  const name = dot === -1 ? qualified : qualified.slice(dot + 1);
-  if (name.length === 0 || group?.length === 0) throw new ContentLineError('Content line without a name', line);
+const endsName = (c: number): boolean => c === SEMICOLON || c === COLON;
+const endsParameterName = (c: number): boolean => c === EQUALS || c === SEMICOLON || c === COLON || c === COMMA || c === DQUOTE;
+const endsParameterValue = (c: number): boolean => c === COMMA || c === SEMICOLON || c === COLON;
 
-  const parameters: Parameter[] = [];
-  while (text.charCodeAt(i) === SEMICOLON) {
-    i++;
-    const start = i;
-    while (i < text.length) {
-      const c = text.charCodeAt(i);
-      if (c === EQUALS || c === SEMICOLON || c === COLON || c === COMMA || c === DQUOTE) break;
-      i++;
-    }
-    const parameterName = text.slice(start, i);
-    if (text.charCodeAt(i) === EQUALS) {
-      i++;
-      const values: string[] = [];
-      for (;;) {
-        if (text.charCodeAt(i) === DQUOTE) {
-          const close = text.indexOf('"', i + 1);
-          if (close === -1) throw new ContentLineError('Unterminated quoted parameter value', line);
-          values.push(decodeParameterValue(text.slice(i + 1, close)));
-          i = close + 1;
-        } else {
-          // A double quote inside an unquoted value is invalid but taken
-          // literally: the line is kept as received anyway.
-          const valueStart = i;
-          while (i < text.length) {
-            const c = text.charCodeAt(i);
-            if (c === COMMA || c === SEMICOLON || c === COLON) break;
-            i++;
-          }
-          values.push(decodeParameterValue(text.slice(valueStart, i)));
-        }
-        if (text.charCodeAt(i) !== COMMA) break;
-        i++;
-      }
-      if (parameterName.length === 0) throw new ContentLineError('Parameter without a name', line);
-      parameters.push({ name: parameterName, values, nameless: false, raw: text.slice(start, i) });
-    } else {
-      if (parameterName.length === 0) throw new ContentLineError('Empty parameter', line);
-      parameters.push({ name: 'TYPE', values: [parameterName], nameless: true, raw: parameterName });
-    }
-    const next = text.charCodeAt(i);
-    if (next !== SEMICOLON && next !== COLON) throw new ContentLineError('Malformed parameter', line);
+/** Reads one unfolded line from its start to its end. */
+class LineReader {
+  readonly #text: string;
+  readonly #line: number;
+  #at = 0;
+
+  constructor({ text, line }: LogicalLine) {
+    this.#text = text;
+    this.#line = line;
   }
-  if (text.charCodeAt(i) !== COLON) throw new ContentLineError('Content line without ":"', line);
-  return { group, name, parameters, value: text.slice(i + 1) };
+
+  read(): ParsedLine {
+    const qualified = this.#upTo(endsName);
+    if (this.#at === this.#text.length) throw this.#error('Content line without ":"');
+    const dot = qualified.indexOf('.');
+    const group = dot === -1 ? undefined : qualified.slice(0, dot);
+    const name = dot === -1 ? qualified : qualified.slice(dot + 1);
+    if (name.length === 0 || group?.length === 0) throw this.#error('Content line without a name');
+    const parameters: Parameter[] = [];
+    while (this.#is(SEMICOLON)) {
+      this.#at++;
+      parameters.push(this.#parameter());
+      if (!this.#is(SEMICOLON) && !this.#is(COLON)) throw this.#error('Malformed parameter');
+    }
+    return { group, name, parameters, value: this.#text.slice(this.#at + 1) };
+  }
+
+  #parameter(): Parameter {
+    const start = this.#at;
+    const name = this.#upTo(endsParameterName);
+    if (!this.#is(EQUALS)) {
+      if (name.length === 0) throw this.#error('Empty parameter');
+      return { name: 'TYPE', values: [name], nameless: true, raw: name };
+    }
+    const values: string[] = [];
+    do {
+      this.#at++;
+      values.push(this.#parameterValue());
+    } while (this.#is(COMMA));
+    if (name.length === 0) throw this.#error('Parameter without a name');
+    return { name, values, nameless: false, raw: this.#text.slice(start, this.#at) };
+  }
+
+  #parameterValue(): string {
+    // A double quote inside an unquoted value is invalid but taken
+    // literally: the line is kept as received anyway.
+    if (!this.#is(DQUOTE)) return decodeParameterValue(this.#upTo(endsParameterValue));
+    const start = this.#at + 1;
+    const close = this.#text.indexOf('"', start);
+    if (close === -1) throw this.#error('Unterminated quoted parameter value');
+    this.#at = close + 1;
+    return decodeParameterValue(this.#text.slice(start, close));
+  }
+
+  #is(code: number): boolean {
+    return this.#text.charCodeAt(this.#at) === code;
+  }
+
+  /** What precedes the first character that ends it, or the rest of the line. */
+  #upTo(ends: (code: number) => boolean): string {
+    const start = this.#at;
+    while (this.#at < this.#text.length && !ends(this.#text.charCodeAt(this.#at))) this.#at++;
+    return this.#text.slice(start, this.#at);
+  }
+
+  #error(message: string): ContentLineError {
+    return new ContentLineError(message, this.#line);
+  }
 }
 
 // Objects
@@ -257,42 +271,57 @@ interface Frame {
   readonly line: number;
 }
 
+/** Puts lines into the components that hold them. */
+class Nesting {
+  readonly #maxDepth: number;
+  readonly #roots: Component[] = [];
+  /** The components not closed yet, the outermost first. */
+  readonly #open: Frame[] = [];
+
+  constructor(maxDepth: number) {
+    this.#maxDepth = maxDepth;
+  }
+
+  add(parsed: ParsedLine, { raw, line }: LogicalLine): void {
+    if (parsed.group === undefined && sameName(parsed.name, 'BEGIN')) {
+      if (this.#open.length >= this.#maxDepth) throw new ContentLineError(`Components nested deeper than ${String(this.#maxDepth)}`, line);
+      if (parsed.value.length === 0) throw new ContentLineError('BEGIN without a component name', line);
+      this.#open.push({ name: parsed.value, children: [], begin: raw, line });
+      return;
+    }
+    if (parsed.group === undefined && sameName(parsed.name, 'END')) {
+      this.#close(parsed.value, raw, line);
+      return;
+    }
+    const top = this.#open.at(-1);
+    if (top === undefined) throw new ContentLineError('Property outside any component', line);
+    top.children.push({ kind: 'property', ...parsed, raw });
+  }
+
+  #close(name: string, end: readonly string[], line: number): void {
+    const top = this.#open.pop();
+    if (top === undefined) throw new ContentLineError('END without BEGIN', line);
+    if (!sameName(name, top.name)) throw new ContentLineError(`END:${name} closes BEGIN:${top.name}`, line);
+    const siblings = this.#open.at(-1)?.children ?? this.#roots;
+    siblings.push({ kind: 'component', name: top.name, children: top.children, begin: top.begin, end });
+  }
+
+  finish(): Component[] {
+    const unclosed = this.#open.at(-1);
+    if (unclosed !== undefined) throw new ContentLineError(`BEGIN:${unclosed.name} is never closed`, unclosed.line);
+    return this.#roots;
+  }
+}
+
 /**
  * Parses iCalendar or vCard text into its top-level components (several in
  * a .vcf file or a feed). Throws {@link ContentLineError} on input that is
  * not a sequence of well-nested components.
  */
 export function parseComponents(text: string, options: ParseOptions = {}): Component[] {
-  const maxDepth = options.maxDepth ?? DEFAULT_MAX_DEPTH;
-  const roots: Component[] = [];
-  const stack: Frame[] = [];
-  for (const logical of logicalLines(text)) {
-    const parsed = parseLine(logical.text, logical.line);
-    if (parsed.group === undefined && sameName(parsed.name, 'BEGIN')) {
-      if (stack.length >= maxDepth) throw new ContentLineError(`Components nested deeper than ${String(maxDepth)}`, logical.line);
-      if (parsed.value.length === 0) throw new ContentLineError('BEGIN without a component name', logical.line);
-      stack.push({ name: parsed.value, children: [], begin: logical.raw, line: logical.line });
-      continue;
-    }
-    const top = stack.at(-1);
-    if (parsed.group === undefined && sameName(parsed.name, 'END')) {
-      if (top === undefined) throw new ContentLineError('END without BEGIN', logical.line);
-      if (!sameName(parsed.value, top.name)) {
-        throw new ContentLineError(`END:${parsed.value} closes BEGIN:${top.name}`, logical.line);
-      }
-      stack.pop();
-      const component: Component = { kind: 'component', name: top.name, children: top.children, begin: top.begin, end: logical.raw };
-      const parent = stack.at(-1);
-      if (parent === undefined) roots.push(component);
-      else parent.children.push(component);
-      continue;
-    }
-    if (top === undefined) throw new ContentLineError('Property outside any component', logical.line);
-    top.children.push({ kind: 'property', ...parsed, raw: logical.raw });
-  }
-  const unclosed = stack.at(-1);
-  if (unclosed !== undefined) throw new ContentLineError(`BEGIN:${unclosed.name} is never closed`, unclosed.line);
-  return roots;
+  const nesting = new Nesting(options.maxDepth ?? DEFAULT_MAX_DEPTH);
+  for (const logical of logicalLines(text)) nesting.add(new LineReader(logical).read(), logical);
+  return nesting.finish();
 }
 
 /** Parses an object resource: exactly one top-level component. */

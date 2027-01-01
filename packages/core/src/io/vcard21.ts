@@ -79,49 +79,58 @@ function parametersOf(parts: readonly string[]): { types: string[]; encoding: st
   return { types, encoding, charset, valueType };
 }
 
+const isBase64 = (encoding: string | undefined): boolean => encoding === 'BASE64' || encoding === 'B';
+
+/** Whether a line goes on with the value before it: data until a blank line or another property, text while it is indented. */
+function goesOn(line: string, isData: boolean): boolean {
+  if (isData) return line.trim() !== '' && !(PROPERTY_LINE.test(line) && line.includes(':'));
+  return /^[ \t]/u.test(line);
+}
+
+/** A value with the lines that continue it, from the one at `from` to the one before `end`. */
+function continued(value: string, lines: readonly string[], from: number, encoding: string | undefined): { value: string; end: number } {
+  let whole = value;
+  let end = from;
+  if (encoding === 'QUOTED-PRINTABLE') {
+    // "=" at the end of a line continues it on the next, which is not indented.
+    while (whole.endsWith('=') && end < lines.length) whole = whole.slice(0, -1) + (lines[end++] ?? '');
+    return { value: whole, end };
+  }
+  const isData = isBase64(encoding);
+  for (; end < lines.length && goesOn(lines[end] ?? '', isData); end++) {
+    const line = lines[end] ?? '';
+    // The white space of the fold is that of the value (versit 2.1.3).
+    whole += isData ? line.trim() : line;
+  }
+  return { value: whole, end };
+}
+
 /** The lines of a card, without its BEGIN and END, and without the card that an AGENT holds. */
 export function readLines21(lines: readonly string[]): Line21[] {
   const read: Line21[] = [];
+  const inside = lines.slice(1, -1);
   let depth = 0;
-  for (let i = 1; i < lines.length - 1; i++) {
-    const line = lines[i] ?? '';
+  let next = 0;
+  while (next < inside.length) {
+    const line = inside[next++] ?? '';
     if (/^BEGIN:VCARD$/iu.test(line)) depth++;
     else if (/^END:VCARD$/iu.test(line)) depth--;
-    if (depth > 0 || !PROPERTY_LINE.test(line)) continue;
     const colon = line.indexOf(':');
-    if (colon === -1) continue;
+    if (depth > 0 || colon === -1 || !PROPERTY_LINE.test(line)) continue;
     const [head = '', ...parts] = line.slice(0, colon).split(';');
     const dot = head.indexOf('.');
     const { types, encoding, charset, valueType } = parametersOf(parts);
-    const next = (): string | undefined => (i + 1 < lines.length - 1 ? lines[i + 1] : undefined);
-    let value = line.slice(colon + 1);
-    const binary = encoding === 'BASE64' || encoding === 'B';
-    if (encoding === 'QUOTED-PRINTABLE') {
-      // "=" at the end of a line continues it on the next, which is not indented.
-      while (value.endsWith('=') && next() !== undefined) {
-        value = value.slice(0, -1) + (next() ?? '');
-        i++;
-      }
-      value = quotedPrintable(value.replace(/=$/u, ''), charset);
-    } else if (binary) {
-      for (let more = next(); more !== undefined && more.trim() !== '' && !(PROPERTY_LINE.test(more) && more.includes(':')); more = next()) {
-        value += more.trim();
-        i++;
-      }
-    } else {
-      // The white space of the fold is that of the value (versit 2.1.3).
-      for (let more = next(); more !== undefined && /^[ \t]/u.test(more); more = next()) {
-        value += more;
-        i++;
-      }
-    }
+    const { value, end } = continued(line.slice(colon + 1), inside, next, encoding);
+    next = end;
     read.push({
       group: dot === -1 ? undefined : head.slice(0, dot),
       name: head.slice(dot + 1).toUpperCase(),
       types,
       valueType,
-      binary,
-      value: sanitiseInput(value).replaceAll('\r\n', '\n').replaceAll('\r', '\n'),
+      binary: isBase64(encoding),
+      value: sanitiseInput(encoding === 'QUOTED-PRINTABLE' ? quotedPrintable(value.replace(/=$/u, ''), charset) : value)
+        .replaceAll('\r\n', '\n')
+        .replaceAll('\r', '\n'),
     });
   }
   return read;
@@ -150,12 +159,8 @@ const uri = (value: string): string => plain(value).replaceAll(/\s+/gu, '');
 
 /** The types that vCard 4.0 knows (RFC 6350 sections 5.6 and 6.4.1); the others are of the age of modems. */
 const TYPES_4: ReadonlySet<string> = new Set(['HOME', 'WORK', 'TEXT', 'VOICE', 'FAX', 'CELL', 'VIDEO', 'PAGER', 'TEXTPHONE']);
-const TEXTS: ReadonlySet<string> = new Set(['FN', 'TITLE', 'ROLE', 'NOTE', 'EMAIL', 'TEL', 'TZ']);
-const STRUCTURED: ReadonlyMap<string, number> = new Map([
-  ['N', 5],
-  ['ADR', 7],
-  ['ORG', 1],
-]);
+/** How many parts the structured values have at least. */
+const STRUCTURED = { N: 5, ADR: 7, ORG: 1 } as const;
 /** Properties about the card, not the person: written afresh. */
 const DROPPED: ReadonlySet<string> = new Set(['VERSION', 'PRODID', 'REV', 'AGENT', 'MAILER', 'BEGIN', 'END']);
 /** What Android writes under a name of its own, the kind first and the value next. */
@@ -168,85 +173,164 @@ export interface Converted {
   readonly name: string;
 }
 
-export function convert21(lines: readonly string[], version: '3.0' | '4.0'): Converted {
-  const v4 = version === '4.0';
-  const read = readLines21(lines);
-  const children: Property[] = [property('VERSION', version)];
-  /** The labels of addresses, which vCard 4.0 keeps in a parameter of ADR. */
-  const labels = v4 ? read.filter((line) => line.name === 'LABEL') : [];
+const AS_TEXT: readonly NewParameter[] = [{ name: 'VALUE', values: ['text'] }];
 
-  const parameters = (line: Line21): NewParameter[] => {
+/** A card of version 2.1 while it is written in another one. */
+class Conversion {
+  readonly #version: '3.0' | '4.0';
+  readonly #v4: boolean;
+  readonly #children: Property[];
+  /** The labels of addresses, which vCard 4.0 keeps in a parameter of ADR. */
+  readonly #labels: Line21[];
+
+  constructor(version: '3.0' | '4.0', read: readonly Line21[]) {
+    this.#version = version;
+    this.#v4 = version === '4.0';
+    this.#children = [property('VERSION', version)];
+    this.#labels = this.#v4 ? read.filter((line) => line.name === 'LABEL') : [];
+    for (const line of read) if (!DROPPED.has(line.name) && line.value.trim() !== '') this.#convert(line);
+    for (const label of this.#labels) {
+      this.#children.push(property('ADR', ';;;;;;', { parameters: [...this.#parameters(label), { name: 'LABEL', values: [plain(label.value)] }] }));
+    }
+  }
+
+  get children(): readonly Property[] {
+    return this.#children;
+  }
+
+  #parameters(line: Line21): NewParameter[] {
+    const v4 = this.#v4;
     const types = line.types.filter((type) => type !== 'PREF' && (!v4 || TYPES_4.has(type) || type.startsWith('X-')));
     const preferred = line.types.includes('PREF');
     const values = preferred && !v4 ? [...types, 'PREF'] : types;
     return [...(values.length === 0 ? [] : [{ name: 'TYPE', values }]), ...(preferred && v4 ? [{ name: 'PREF', values: ['1'] }] : [])];
-  };
-  const add = (line: Line21, name: string, value: string, more: readonly NewParameter[] = parameters(line)): void => {
-    children.push(property(name, value, { ...(line.group === undefined ? {} : { group: line.group }), parameters: more }));
-  };
+  }
 
-  for (const line of read) {
+  #add(line: Line21, name: string, value: string, more: readonly NewParameter[] = this.#parameters(line)): void {
+    this.#children.push(property(name, value, { ...(line.group === undefined ? {} : { group: line.group }), parameters: more }));
+  }
+
+  #convert(line: Line21): void {
     const { name, value } = line;
-    if (DROPPED.has(name) || value.trim() === '') continue;
-    const components = STRUCTURED.get(name);
-    if (components !== undefined) {
-      const parts = split21(value).map((part) => encodeText(part.trim()));
-      while (parts.length < components) parts.push('');
-      while (parts.length > components && parts.at(-1) === '') parts.pop();
-      if (parts.every((part) => part === '')) continue;
-      const at = name === 'ADR' ? labels.findIndex((label) => ['HOME', 'WORK'].every((type) => label.types.includes(type) === line.types.includes(type))) : -1;
-      const label = at === -1 ? undefined : labels.splice(at, 1)[0];
-      add(line, name, parts.join(';'), [...parameters(line), ...(label === undefined ? [] : [{ name: 'LABEL', values: [plain(label.value)] }])]);
-    } else if (TEXTS.has(name)) {
-      add(line, name, encodeText(plain(value).trim()), name === 'TZ' ? [] : undefined);
-    } else if (name === 'CATEGORIES' || name === 'NICKNAME') {
-      const list = value.split(name === 'NICKNAME' ? /,/u : /[,;]/u).map((item) => encodeText(plain(item).trim()));
-      add(line, name, list.filter((item) => item !== '').join(','), []);
-    } else if (name === 'LABEL') {
-      if (!v4) add(line, name, encodeText(plain(value)));
-    } else if (name === 'BDAY') {
-      const { year, month, day } = parsePartialDate(value) ?? {};
-      if (year !== undefined && month !== undefined && day !== undefined) add(line, name, dateValue(version, year, month, day), []);
-      else if (month !== undefined && day !== undefined) {
-        if (v4) add(line, name, `--${dateValue(version, 0, month, day).slice(4)}`, []);
-        else add(line, name, dateValue(version, OMITTED_YEAR.year, month, day), [{ name: OMITTED_YEAR.parameter, values: [String(OMITTED_YEAR.year)] }]);
-      } else if (v4) add(line, name, encodeText(value.trim()), [{ name: 'VALUE', values: ['text'] }]);
-      else add(line, 'X-BDAY', encodeText(value.trim()), []);
-    } else if (name === 'GEO') {
-      const [one, other] = value.split(/[;,]/u);
-      const place = parseCoordinates(`${one ?? ''};${other ?? ''}`) ?? parseCoordinates(`${other ?? ''};${one ?? ''}`);
-      if (place !== undefined) {
-        const [latitude, longitude] = [String(place.latitude), String(place.longitude)];
-        add(line, name, v4 ? `geo:${latitude},${longitude}` : `${latitude};${longitude}`, []);
-      }
-    } else if (name === 'URL') {
-      add(line, name, uri(value));
-    } else if (name === 'PHOTO' || name === 'LOGO' || name === 'SOUND' || name === 'KEY') {
-      addBinary(line, v4, children);
-    } else if (name === 'UID') {
-      const uid = plain(value).trim();
-      const urn = v4 && /^urn:/iu.test(uid);
-      add(line, name, urn ? uri(uid) : encodeText(uid), v4 && !urn ? [{ name: 'VALUE', values: ['text'] }] : []);
-    } else if (name === ANDROID) {
-      const [kind = '', first = '', type = ''] = value.split(';');
-      const text = first.trim();
-      const date = parsePartialDate(text);
-      if (kind.endsWith('/nickname') && text !== '') {
-        children.push(property('NICKNAME', encodeText(text)));
-      } else if (kind.endsWith('/contact_event') && type === '1' && date?.year !== undefined && date.month !== undefined && date.day !== undefined) {
-        children.push(property(v4 ? 'ANNIVERSARY' : 'X-ANNIVERSARY', dateValue(version, date.year, date.month, date.day)));
-      } else {
-        add(line, name, value.replaceAll('\n', '\\n'), []);
-      }
-    } else {
-      // An extension: its value is left as it is, on one line; a name that is none is made one.
-      add(line, name.startsWith('X-') || !v4 ? name : `X-${name}`, value.replaceAll('\n', '\\n'));
+    switch (name) {
+      case 'N':
+      case 'ADR':
+      case 'ORG':
+        this.#convertStructured(line, STRUCTURED[name]);
+        break;
+      case 'FN':
+      case 'TITLE':
+      case 'ROLE':
+      case 'NOTE':
+      case 'EMAIL':
+      case 'TEL':
+        this.#add(line, name, encodeText(plain(value).trim()));
+        break;
+      case 'TZ':
+        this.#add(line, name, encodeText(plain(value).trim()), []);
+        break;
+      case 'CATEGORIES':
+        this.#convertList(line, /[,;]/u);
+        break;
+      case 'NICKNAME':
+        this.#convertList(line, /,/u);
+        break;
+      case 'LABEL':
+        if (!this.#v4) this.#add(line, name, encodeText(plain(value)));
+        break;
+      case 'BDAY':
+        this.#convertBirthday(line);
+        break;
+      case 'GEO':
+        this.#convertPlace(line);
+        break;
+      case 'URL':
+        this.#add(line, name, uri(value));
+        break;
+      case 'PHOTO':
+      case 'LOGO':
+      case 'SOUND':
+      case 'KEY':
+        addBinary(line, this.#v4, this.#children);
+        break;
+      case 'UID':
+        this.#convertUid(line);
+        break;
+      case ANDROID:
+        this.#convertAndroid(line);
+        break;
+      default:
+        // An extension: its value is left as it is, on one line; a name that is none is made one.
+        this.#add(line, name.startsWith('X-') || !this.#v4 ? name : `X-${name}`, value.replaceAll('\n', '\\n'));
     }
   }
-  for (const label of labels) {
-    children.push(property('ADR', ';;;;;;', { parameters: [...parameters(label), { name: 'LABEL', values: [plain(label.value)] }] }));
+
+  #convertStructured(line: Line21, components: number): void {
+    const parts = split21(line.value).map((part) => encodeText(part.trim()));
+    while (parts.length < components) parts.push('');
+    while (parts.length > components && parts.at(-1) === '') parts.pop();
+    if (parts.every((part) => part === '')) return;
+    const label = line.name === 'ADR' ? this.#labelOf(line) : undefined;
+    this.#add(line, line.name, parts.join(';'), [...this.#parameters(line), ...(label === undefined ? [] : [{ name: 'LABEL', values: [plain(label.value)] }])]);
   }
-  return { card: component('VCARD', children), name: nameIn(read) };
+
+  /** The label of an address, which serves once. */
+  #labelOf(address: Line21): Line21 | undefined {
+    const at = this.#labels.findIndex((label) => ['HOME', 'WORK'].every((type) => label.types.includes(type) === address.types.includes(type)));
+    return at === -1 ? undefined : this.#labels.splice(at, 1)[0];
+  }
+
+  #convertList(line: Line21, separator: RegExp): void {
+    const list = line.value.split(separator).map((item) => encodeText(plain(item).trim()));
+    this.#add(line, line.name, list.filter((item) => item !== '').join(','), []);
+  }
+
+  #convertBirthday(line: Line21): void {
+    const { name, value } = line;
+    const { year, month, day } = parsePartialDate(value) ?? {};
+    if (month === undefined || day === undefined) {
+      if (this.#v4) this.#add(line, name, encodeText(value.trim()), AS_TEXT);
+      else this.#add(line, 'X-BDAY', encodeText(value.trim()), []);
+    } else if (year !== undefined) {
+      this.#add(line, name, dateValue(this.#version, year, month, day), []);
+    } else if (this.#v4) {
+      this.#add(line, name, `--${dateValue(this.#version, 0, month, day).slice(4)}`, []);
+    } else {
+      this.#add(line, name, dateValue(this.#version, OMITTED_YEAR.year, month, day), [{ name: OMITTED_YEAR.parameter, values: [String(OMITTED_YEAR.year)] }]);
+    }
+  }
+
+  #convertPlace(line: Line21): void {
+    const [one = '', other = ''] = line.value.split(/[;,]/u);
+    const place = parseCoordinates(`${one};${other}`) ?? parseCoordinates(`${other};${one}`);
+    if (place === undefined) return;
+    const [latitude, longitude] = [String(place.latitude), String(place.longitude)];
+    this.#add(line, line.name, this.#v4 ? `geo:${latitude},${longitude}` : `${latitude};${longitude}`, []);
+  }
+
+  #convertUid(line: Line21): void {
+    const uid = plain(line.value).trim();
+    const urn = this.#v4 && /^urn:/iu.test(uid);
+    this.#add(line, line.name, urn ? uri(uid) : encodeText(uid), this.#v4 && !urn ? AS_TEXT : []);
+  }
+
+  #convertAndroid(line: Line21): void {
+    const [kind = '', first = '', type = ''] = line.value.split(';');
+    const text = first.trim();
+    const date = parsePartialDate(text);
+    if (kind.endsWith('/nickname') && text !== '') {
+      this.#children.push(property('NICKNAME', encodeText(text)));
+    } else if (kind.endsWith('/contact_event') && type === '1' && date?.year !== undefined && date.month !== undefined && date.day !== undefined) {
+      this.#children.push(property(this.#v4 ? 'ANNIVERSARY' : 'X-ANNIVERSARY', dateValue(this.#version, date.year, date.month, date.day)));
+    } else {
+      this.#add(line, line.name, line.value.replaceAll('\n', '\\n'), []);
+    }
+  }
+}
+
+export function convert21(lines: readonly string[], version: '3.0' | '4.0'): Converted {
+  const read = readLines21(lines);
+  return { card: component('VCARD', new Conversion(version, read).children), name: nameIn(read) };
 }
 
 /** Inline data, or the address of a file; what a message carried beside the card is out of reach. */

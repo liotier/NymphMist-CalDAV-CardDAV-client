@@ -140,6 +140,120 @@ function notifiedAtCreation(events: readonly Component[], me: readonly string[])
   return undefined;
 }
 
+/** Why an event or another component is left out whatever it says; none for an event to read. */
+function reasonFor(block: Block, head: Component): SkipReason | undefined {
+  if (text(head, 'VERSION') === '1.0') return 'old-format';
+  if (block.name !== 'VEVENT') return REASONS.get(block.name) ?? 'other';
+  return WITH_EVENTS.has(text(head, 'METHOD')?.toUpperCase() ?? '') ? undefined : 'message';
+}
+
+/** An event with its occurrences changed on their own, which share its UID. */
+interface FoundGroup {
+  /** Whether the file gave the UID. */
+  readonly named: boolean;
+  readonly found: Found[];
+}
+
+/** A file of calendars while it is read, one calendar after the other. */
+class CalendarReader {
+  readonly #options: ImportOptions;
+  readonly #limit: number;
+  readonly #newUid: () => string;
+  readonly #names = new ZoneNames();
+  readonly #made: MadeDefinitions;
+  readonly #skipped: SkippedItem[] = [];
+  /** The events by UID, in the order of the file. */
+  readonly #groups = new Map<string, FoundGroup>();
+  #name: string | undefined;
+
+  constructor(options: ImportOptions) {
+    this.#options = options;
+    this.#limit = (options.limits ?? DEFAULT_IMPORT_LIMITS).items;
+    this.#newUid = options.uid ?? (() => crypto.randomUUID());
+    this.#made = new MadeDefinitions(this.#names, options.now);
+  }
+
+  read({ head: lines, blocks }: ReturnType<typeof cutCalendars>[number]): void {
+    const head = headOf(lines);
+    this.#name ??= text(head, 'NAME') ?? text(head, 'X-WR-CALNAME');
+    const [definitions, others] = [blocks.filter(({ name }) => name === 'VTIMEZONE'), blocks.filter(({ name }) => name !== 'VTIMEZONE')];
+    const zones = definitions.flatMap((block) => (block.closed ? (read(block) ?? []) : []));
+    for (const block of others) {
+      const reason = reasonFor(block, head) ?? this.#readEvent(block, zones, firstProperty(head, 'CALSCALE'));
+      if (reason !== undefined) this.#skipped.push({ reason, title: titleOf(block), line: block.line });
+    }
+  }
+
+  /** Keeps an event, or says why not. */
+  #readEvent(block: Block, zones: readonly Component[], scale: Property | undefined): SkipReason | undefined {
+    const event = block.closed ? read(block) : undefined;
+    if (event === undefined) return 'unreadable';
+    if (readStart(event) === undefined) return 'incomplete';
+    const given = firstProperty(event, 'UID')?.value.trim() ?? '';
+    const uid = given === '' ? this.#newUid() : given;
+    this.#keep(this.#groupOf(uid, given !== ''), event, { event: completed(event, uid, this.#options.now), line: block.line, zones, scale });
+    return undefined;
+  }
+
+  #groupOf(uid: string, named: boolean): FoundGroup {
+    const known = this.#groups.get(uid);
+    if (known !== undefined) return known;
+    if (this.#groups.size >= this.#limit) throw new ImportError('too-many', `The file holds more than ${String(this.#limit)} events`);
+    const group: FoundGroup = { named, found: [] };
+    this.#groups.set(uid, group);
+    return group;
+  }
+
+  /** Of two versions of one occurrence, the later one stays; `event` is the candidate as it is in the file. */
+  #keep({ found }: FoundGroup, event: Component, candidate: Found): void {
+    const key = recurrenceKey(event);
+    const at = found.findIndex((other) => recurrenceKey(other.event) === key);
+    const other = found[at];
+    if (other === undefined) {
+      found.push(candidate);
+      return;
+    }
+    const later = compareVersions(event, other.event) >= 0;
+    const dropped = later ? other : candidate;
+    this.#skipped.push({ reason: 'repeated', title: text(dropped.event, 'SUMMARY'), line: dropped.line });
+    if (later) found[at] = candidate;
+  }
+
+  /** An object to create for each UID. */
+  done(): ImportFile {
+    const items = [...this.#groups].flatMap(([uid, group]) => this.#itemOf(uid, group) ?? []);
+    return { kind: 'calendar', name: this.#name, items, skipped: this.#skipped.sort((a, b) => a.line - b.line) };
+  }
+
+  #itemOf(uid: string, { named, found }: FoundGroup): ImportItem | undefined {
+    const events = found.map(({ event }) => event);
+    const scale = found.find((item) => item.scale !== undefined)?.scale;
+    const calendar = component('VCALENDAR', [
+      property('VERSION', '2.0'),
+      property('PRODID', encodeText(this.#options.product)),
+      ...(scale === undefined ? [] : [scale]),
+      ...definitionsFor(found, this.#made),
+      ...events,
+    ]);
+    const [series] = readEvents(calendar, this.#names);
+    const shown = series?.master ?? series?.overrides[0];
+    if (series === undefined || shown === undefined) {
+      this.#skipped.push({ reason: 'incomplete', title: text(events[0], 'SUMMARY'), line: found[0]?.line ?? 1 });
+      return undefined;
+    }
+    const notified = notifiedAtCreation(events, this.#options.me);
+    return {
+      uid,
+      named,
+      text: serialise(calendar),
+      title: shown.summary.summary,
+      time: timeOf(shown, series.rules.length > 0 || series.dates.length > 0),
+      ...(series.issues.size === 0 ? {} : { issues: [...series.issues] }),
+      ...(notified === undefined ? {} : { notified }),
+    };
+  }
+}
+
 /**
  * Reads the text of a .ics file. Nothing in it is refused for the fault of
  * something else: what cannot be imported is listed with the reason.
@@ -149,92 +263,9 @@ function notifiedAtCreation(events: readonly Component[], me: readonly string[])
 export function readCalendarFile(content: string, options: ImportOptions): ImportFile {
   const calendars = cutCalendars(content);
   if (calendars.length === 0) throw new ImportError('nothing', 'The file holds no calendar');
-  const { items: limit } = options.limits ?? DEFAULT_IMPORT_LIMITS;
-  const newUid = options.uid ?? (() => crypto.randomUUID());
-  const names = new ZoneNames();
-  const made = new MadeDefinitions(names, options.now);
-  const skipped: SkippedItem[] = [];
-  const skip = (reason: SkipReason, block: Block): void => {
-    skipped.push({ reason, title: titleOf(block), line: block.line });
-  };
-  let name: string | undefined;
-
-  /** The events by UID, in the order of the file. */
-  const groups = new Map<string, { readonly named: boolean; readonly found: Found[] }>();
-  for (const { head: lines, blocks } of calendars) {
-    const head = headOf(lines);
-    name ??= text(head, 'NAME') ?? text(head, 'X-WR-CALNAME');
-    const old = text(head, 'VERSION') === '1.0';
-    const message = !WITH_EVENTS.has(text(head, 'METHOD')?.toUpperCase() ?? '');
-    const zones = blocks.filter((block) => block.name === 'VTIMEZONE').flatMap((block) => (block.closed ? (read(block) ?? []) : []));
-    for (const block of blocks) {
-      if (block.name === 'VTIMEZONE') continue;
-      if (old) skip('old-format', block);
-      else if (block.name !== 'VEVENT') skip(REASONS.get(block.name) ?? 'other', block);
-      else if (message) skip('message', block);
-      else {
-        const event = block.closed ? read(block) : undefined;
-        if (event === undefined) {
-          skip('unreadable', block);
-          continue;
-        }
-        if (readStart(event) === undefined) {
-          skip('incomplete', block);
-          continue;
-        }
-        const given = firstProperty(event, 'UID')?.value.trim() ?? '';
-        const uid = given === '' ? newUid() : given;
-        let group = groups.get(uid);
-        if (group === undefined) {
-          if (groups.size >= limit) throw new ImportError('too-many', `The file holds more than ${String(limit)} events`);
-          group = { named: given !== '', found: [] };
-          groups.set(uid, group);
-        }
-        const found: Found = { event: completed(event, uid, options.now), line: block.line, zones, scale: firstProperty(head, 'CALSCALE') };
-        const key = recurrenceKey(event);
-        const same = group.found.findIndex((other) => recurrenceKey(other.event) === key);
-        const other = group.found[same];
-        if (other === undefined) {
-          group.found.push(found);
-          continue;
-        }
-        const later = compareVersions(event, other.event) >= 0;
-        const dropped = later ? other : found;
-        skipped.push({ reason: 'repeated', title: text(dropped.event, 'SUMMARY'), line: dropped.line });
-        if (later) group.found[same] = found;
-      }
-    }
-  }
-
-  const items: ImportItem[] = [];
-  for (const [uid, { named, found }] of groups) {
-    const events = found.map(({ event }) => event);
-    const scale = found.find((item) => item.scale !== undefined)?.scale;
-    const calendar = component('VCALENDAR', [
-      property('VERSION', '2.0'),
-      property('PRODID', encodeText(options.product)),
-      ...(scale === undefined ? [] : [scale]),
-      ...definitionsFor(found, made),
-      ...events,
-    ]);
-    const [series] = readEvents(calendar, names);
-    const shown = series?.master ?? series?.overrides[0];
-    if (series === undefined || shown === undefined) {
-      skipped.push({ reason: 'incomplete', title: text(events[0], 'SUMMARY'), line: found[0]?.line ?? 1 });
-      continue;
-    }
-    const notified = notifiedAtCreation(events, options.me);
-    items.push({
-      uid,
-      named,
-      text: serialise(calendar),
-      title: shown.summary.summary,
-      time: timeOf(shown, series.rules.length > 0 || series.dates.length > 0),
-      ...(series.issues.size === 0 ? {} : { issues: [...series.issues] }),
-      ...(notified === undefined ? {} : { notified }),
-    });
-  }
-  return { kind: 'calendar', name, items, skipped: skipped.sort((a, b) => a.line - b.line) };
+  const reader = new CalendarReader(options);
+  for (const calendar of calendars) reader.read(calendar);
+  return reader.done();
 }
 
 /** Tells an occurrence of the event from the others; the same for every master. */

@@ -403,176 +403,197 @@ export function appleLabels(card: Component): Map<string, string> {
   return labels;
 }
 
+/** A contact while its card is read, line after line. */
+interface Gathered {
+  readonly card: Component;
+  /** Apple's labels, by property group. */
+  readonly labels: ReadonlyMap<string, string>;
+  version?: string;
+  uid?: string;
+  formattedName?: string;
+  name?: StructuredName;
+  organization?: Organization;
+  gender?: Gender;
+  readonly phonetic: { given?: string; middle?: string; family?: string; organization?: string };
+  readonly nicknames: string[];
+  readonly titles: string[];
+  readonly roles: string[];
+  readonly photos: ContactImage[];
+  readonly logos: ContactImage[];
+  readonly categories: string[];
+  readonly members: string[];
+  readonly fields: ContactField[];
+}
+
+type Reader = (into: Gathered, property: Property) => void;
+
+const NO_LABEL: Label = { types: [], custom: undefined };
+const KINDS: readonly string[] = ['individual', 'group', 'org', 'location'];
+
+const hasInlineData = (property: Property): boolean => isBinary(property) || property.value.trim().toLowerCase().startsWith('data:');
+
+/** Adds a field under the label of its line, whose property may imply one. */
+function addField(into: Gathered, property: Property, kind: FieldKind, value: string, implied?: string, extra?: Parameters<typeof field>[4]): void {
+  into.fields.push(field(property, kind, labelOf(property, into.labels, implied), value, extra));
+}
+
+const addText: Reader = (into, property) => {
+  addField(into, property, 'text', text(property.value));
+};
+
+const addMember: Reader = ({ members }, { value }) => {
+  members.push(decodeUriValue(value).trim());
+};
+
+/**
+ * What each property says of a contact. Of those that a contact has once, the
+ * first counts, and the next ones are shown as they are.
+ */
+const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
+  ['VERSION', (into, { value }) => void (into.version ??= value.trim())],
+  ['UID', (into, { value }) => void (into.uid ??= decodeUriValue(value).trim())],
+  [
+    'KIND',
+    ({ fields }, property) => {
+      const value = text(property.value);
+      if (!KINDS.includes(value.trim().toLowerCase())) fields.push(field(property, 'text', NO_LABEL, value));
+    },
+  ],
+  ['MEMBER', addMember],
+  ['X-ADDRESSBOOKSERVER-MEMBER', addMember],
+  [
+    'FN',
+    (into, property) => {
+      if (into.formattedName === undefined) into.formattedName = text(property.value).trim();
+      else addText(into, property);
+    },
+  ],
+  [
+    'N',
+    (into, property) => {
+      if (into.name === undefined) into.name = nameOf(property.value);
+      else into.fields.push(field(property, 'text', NO_LABEL, components(property.value).flat().join(' ')));
+    },
+  ],
+  ['NICKNAME', ({ nicknames }, { value }) => void nicknames.push(...list(value))],
+  [
+    'ORG',
+    (into, property) => {
+      const [first = [], ...units] = components(property.value);
+      const org = { name: first.join(', '), units: units.map((unit) => unit.join(', ')).filter((unit) => unit !== '') };
+      if (into.organization === undefined) into.organization = org;
+      else addField(into, property, 'text', [org.name, ...org.units].join(', '));
+    },
+  ],
+  ['TITLE', ({ titles }, { value }) => void titles.push(text(value))],
+  ['ROLE', ({ roles }, { value }) => void roles.push(text(value))],
+  [
+    'GENDER',
+    (into, { value }) => {
+      const [sex = '', identity = ''] = splitValue(value, ';').map((part) => text(part).trim());
+      into.gender ??= { sex: sex === '' ? undefined : sex.toUpperCase(), identity: identity === '' ? undefined : identity };
+    },
+  ],
+  ['X-PHONETIC-FIRST-NAME', ({ phonetic }, { value }) => void (phonetic.given ??= text(value))],
+  ['X-PHONETIC-MIDDLE-NAME', ({ phonetic }, { value }) => void (phonetic.middle ??= text(value))],
+  ['X-PHONETIC-LAST-NAME', ({ phonetic }, { value }) => void (phonetic.family ??= text(value))],
+  ['X-PHONETIC-ORG', ({ phonetic }, { value }) => void (phonetic.organization ??= text(value))],
+  ['PHOTO', ({ photos }, property) => void photos.push(imageOf(property))],
+  ['LOGO', ({ logos }, property) => void logos.push(imageOf(property))],
+  [
+    'CATEGORIES',
+    ({ categories }, { value }) => {
+      for (const category of list(value)) if (!categories.includes(category)) categories.push(category);
+    },
+  ],
+  [
+    'TEL',
+    (into, property) => {
+      addField(into, property, 'phone', decodeUriValue(text(property.value)).trim());
+    },
+  ],
+  [
+    'EMAIL',
+    (into, property) => {
+      addField(into, property, 'email', text(property.value).trim());
+    },
+  ],
+  [
+    'ADR',
+    (into, property) => {
+      const formatted = parameterValues(property, 'LABEL')[0];
+      const address = addressOf(property.value);
+      const lines = [address.street, address.extended, address.poBox, address.postalCode, address.locality, address.region, address.country];
+      addField(into, property, 'address', lines.flat().join(', '), undefined, { address, formatted });
+    },
+  ],
+  [
+    'GEO',
+    (into, property) => {
+      const place = decodeUriValue(property.value);
+      const coordinates = parseCoordinates(place);
+      addField(into, property, coordinates === undefined ? 'text' : 'geo', place.trim(), undefined, { coordinates });
+    },
+  ],
+  [
+    'NOTE',
+    (into, property) => {
+      addField(into, property, 'note', text(property.value));
+    },
+  ],
+  ['LABEL', addText],
+  [
+    'KEY',
+    (into, property) => {
+      if (hasInlineData(property)) addField(into, property, 'binary', '', 'key');
+      else addField(into, property, 'url', decodeUriValue(property.value).trim(), 'key');
+    },
+  ],
+  [
+    ANDROID,
+    (into, property) => {
+      const data = androidData(property.value);
+      if (data.kind === 'nickname' && data.value !== '') into.nicknames.push(data.value);
+      else into.fields.push(androidField(property, data) ?? field(property, 'text', labelOf(property, into.labels, undefined), text(property.value)));
+    },
+  ],
+]);
+
+/** The families of properties whose name implies a label, and whatever has no name of ours. */
+const readOther: Reader = (into, property) => {
+  const key = upper(property.name);
+  if (TECHNICAL_PROPERTIES.has(key) || (isAddressCopy(property) && addressesOf(into.card.children).length > 0)) return;
+  if (MESSAGING.has(key)) {
+    addField(into, property, 'messaging', decodeUriValue(text(property.value)).trim(), MESSAGING.get(key));
+  } else if (LINKS.has(key)) {
+    addField(into, property, 'url', decodeUriValue(property.value).trim(), LINKS.get(key));
+  } else if (RELATED.has(key)) {
+    addField(into, property, 'related', text(property.value).trim(), RELATED.get(key));
+  } else if (DATES.has(key)) {
+    const value = text(property.value).trim();
+    addField(into, property, 'date', value, DATES.get(key), { date: dateOf(property, value) });
+  } else if (hasInlineData(property)) {
+    addField(into, property, 'binary', '');
+  } else {
+    addText(into, property);
+  }
+};
+
 /** Reads a VCARD component. Throws a TypeError if the component is not a VCARD. */
 export function readContact(card: Component): Contact {
   if (!sameName(card.name, 'VCARD')) {
     throw new TypeError(`Expected a VCARD, found ${card.name}`);
   }
-  const labels = appleLabels(card);
-
-  let version: string | undefined;
-  let uid: string | undefined;
-  let formattedName: string | undefined;
-  let name: StructuredName | undefined;
-  let organization: Organization | undefined;
-  let gender: Gender | undefined;
-  const phonetic: { given?: string; middle?: string; family?: string; organization?: string } = {};
-  const nicknames: string[] = [];
-  const titles: string[] = [];
-  const roles: string[] = [];
-  const photos: ContactImage[] = [];
-  const logos: ContactImage[] = [];
-  const categories: string[] = [];
-  const members: string[] = [];
-  const fields: ContactField[] = [];
-  const kind = kindOf(card);
-
+  const into: Gathered = { card, labels: appleLabels(card), phonetic: {}, nicknames: [], titles: [], roles: [], photos: [], logos: [], categories: [], members: [], fields: [] };
   for (const child of card.children) {
-    if (child.kind !== 'property') continue;
-    const property = child;
-    const key = upper(property.name);
-    const none: Label = { types: [], custom: undefined };
-
-    switch (key) {
-      case 'VERSION':
-        version ??= property.value.trim();
-        continue;
-      case 'UID':
-        uid ??= decodeUriValue(property.value).trim();
-        continue;
-      case 'KIND': {
-        const value = text(property.value).trim().toLowerCase();
-        if (!['individual', 'group', 'org', 'location'].includes(value)) fields.push(field(property, 'text', none, text(property.value)));
-        continue;
-      }
-      case 'MEMBER':
-      case 'X-ADDRESSBOOKSERVER-MEMBER':
-        members.push(decodeUriValue(property.value).trim());
-        continue;
-      case 'FN':
-        if (formattedName === undefined) formattedName = text(property.value).trim();
-        else fields.push(field(property, 'text', labelOf(property, labels, undefined), text(property.value)));
-        continue;
-      case 'N':
-        if (name === undefined) name = nameOf(property.value);
-        else fields.push(field(property, 'text', none, components(property.value).flat().join(' ')));
-        continue;
-      case 'NICKNAME':
-        nicknames.push(...list(property.value));
-        continue;
-      case 'ORG': {
-        const [first = [], ...units] = components(property.value);
-        const org = { name: first.join(', '), units: units.map((unit) => unit.join(', ')).filter((unit) => unit !== '') };
-        if (organization === undefined) organization = org;
-        else fields.push(field(property, 'text', labelOf(property, labels, undefined), [org.name, ...org.units].join(', ')));
-        continue;
-      }
-      case 'TITLE':
-        titles.push(text(property.value));
-        continue;
-      case 'ROLE':
-        roles.push(text(property.value));
-        continue;
-      case 'GENDER': {
-        const [sex = '', identity = ''] = splitValue(property.value, ';').map((part) => text(part).trim());
-        gender ??= { sex: sex === '' ? undefined : sex.toUpperCase(), identity: identity === '' ? undefined : identity };
-        continue;
-      }
-      case 'X-PHONETIC-FIRST-NAME':
-        phonetic.given ??= text(property.value);
-        continue;
-      case 'X-PHONETIC-MIDDLE-NAME':
-        phonetic.middle ??= text(property.value);
-        continue;
-      case 'X-PHONETIC-LAST-NAME':
-        phonetic.family ??= text(property.value);
-        continue;
-      case 'X-PHONETIC-ORG':
-        phonetic.organization ??= text(property.value);
-        continue;
-      case 'PHOTO':
-        photos.push(imageOf(property));
-        continue;
-      case 'LOGO':
-        logos.push(imageOf(property));
-        continue;
-      case 'CATEGORIES':
-        for (const category of list(property.value)) {
-          if (!categories.includes(category)) categories.push(category);
-        }
-        continue;
-      case 'TEL':
-        fields.push(field(property, 'phone', labelOf(property, labels, undefined), decodeUriValue(text(property.value)).trim()));
-        continue;
-      case 'EMAIL':
-        fields.push(field(property, 'email', labelOf(property, labels, undefined), text(property.value).trim()));
-        continue;
-      case 'ADR': {
-        const formatted = parameterValues(property, 'LABEL')[0];
-        const address = addressOf(property.value);
-        const lines = [address.street, address.extended, address.poBox, address.postalCode, address.locality, address.region, address.country];
-        fields.push(
-          field(property, 'address', labelOf(property, labels, undefined), lines.flat().join(', '), {
-            address,
-            ...(formatted === undefined ? {} : { formatted }),
-          }),
-        );
-        continue;
-      }
-      case 'GEO': {
-        const coordinates = parseCoordinates(decodeUriValue(property.value));
-        fields.push(
-          field(property, coordinates === undefined ? 'text' : 'geo', labelOf(property, labels, undefined), decodeUriValue(property.value).trim(), {
-            ...(coordinates === undefined ? {} : { coordinates }),
-          }),
-        );
-        continue;
-      }
-      case 'NOTE':
-        fields.push(field(property, 'note', labelOf(property, labels, undefined), text(property.value)));
-        continue;
-      case 'LABEL':
-        fields.push(field(property, 'text', labelOf(property, labels, undefined), text(property.value)));
-        continue;
-      case 'KEY':
-        fields.push(
-          isBinary(property) || property.value.trim().toLowerCase().startsWith('data:')
-            ? field(property, 'binary', labelOf(property, labels, 'key'), '')
-            : field(property, 'url', labelOf(property, labels, 'key'), decodeUriValue(property.value).trim()),
-        );
-        continue;
-      default:
-        break;
-    }
-
-    if (TECHNICAL_PROPERTIES.has(key) || (isAddressCopy(property) && addressesOf(card.children).length > 0)) continue;
-    if (key === ANDROID) {
-      const data = androidData(property.value);
-      if (data.kind === 'nickname' && data.value !== '') nicknames.push(data.value);
-      else fields.push(androidField(property, data) ?? field(property, 'text', labelOf(property, labels, undefined), text(property.value)));
-      continue;
-    }
-    if (MESSAGING.has(key)) {
-      fields.push(field(property, 'messaging', labelOf(property, labels, MESSAGING.get(key)), decodeUriValue(text(property.value)).trim()));
-    } else if (LINKS.has(key)) {
-      fields.push(field(property, 'url', labelOf(property, labels, LINKS.get(key)), decodeUriValue(property.value).trim()));
-    } else if (RELATED.has(key)) {
-      fields.push(field(property, 'related', labelOf(property, labels, RELATED.get(key)), text(property.value).trim()));
-    } else if (DATES.has(key)) {
-      const value = text(property.value).trim();
-      const date = dateOf(property, value);
-      fields.push(field(property, 'date', labelOf(property, labels, DATES.get(key)), value, date === undefined ? {} : { date }));
-    } else if (isBinary(property) || property.value.trim().toLowerCase().startsWith('data:')) {
-      fields.push(field(property, 'binary', labelOf(property, labels, undefined), ''));
-    } else {
-      fields.push(field(property, 'text', labelOf(property, labels, undefined), text(property.value)));
-    }
+    if (child.kind === 'property') (READERS.get(upper(child.name)) ?? readOther)(into, child);
   }
 
+  const { version, uid, formattedName, name, phonetic, nicknames, organization, titles, roles, gender, photos, logos, categories, members, fields } = into;
   const hasPhonetic = Object.keys(phonetic).length > 0;
   return {
     version,
-    kind,
+    kind: kindOf(card),
     uid,
     formattedName: formattedName === '' ? undefined : formattedName,
     name,
