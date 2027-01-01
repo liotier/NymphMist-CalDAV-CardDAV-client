@@ -91,11 +91,17 @@ async function slide(layout: string, heard: keyof typeof HEARD, rest: number): P
   if (!results.at(-1)?.includes('AFTER') || /AFTER .*made nothing/u.test(results.at(-1) ?? '')) await firefox.picture(`${OUT}/heard-${String(results.length)}.png`);
 }
 
-const RESTS = [420, 700, 1000, 1500, 2500];
+const RESTS = [500, 1000];
 const asOnAComputer = (on: boolean) =>
   firefox.inFirefox(
     `const window = Services.wm.getMostRecentWindow('navigator:geckoview');
     (window.browser ?? window.document.querySelector('browser')).browsingContext.top.forceDesktopViewport = ${String(on)};`,
+  );
+/** As the setting of Firefox for the size of pages. */
+const zoomed = (by: number) =>
+  firefox.inFirefox(
+    `const window = Services.wm.getMostRecentWindow('navigator:geckoview');
+    (window.browser ?? window.document.querySelector('browser')).browsingContext.top.fullZoom = ${String(by)};`,
   );
 
 it.each(['as on a phone', 'as on a computer'])('tells what a finger does after each rest, on a page %s', async (layout) => {
@@ -103,9 +109,14 @@ it.each(['as on a phone', 'as on a computer'])('tells what a finger does after e
   await asOnAComputer(layout === 'as on a computer');
   try {
     for (let round = 0; round < 2; round++) {
-      for (const rest of RESTS) for (const heard of ['nothing', 'everything'] as const) await slide(layout, heard, rest);
+      for (const rest of RESTS) for (const zoom of [1.095, 1.3]) {
+        await zoomed(zoom);
+        await slide(`${layout}, zoom ${String(zoom)}`, 'nothing', rest);
+      }
     }
   } finally {
+    console.log(await firefox.run(`return [innerWidth, innerHeight, visualViewport.width, visualViewport.height, visualViewport.scale, devicePixelRatio].join(' ');`));
+    await zoomed(1);
     await asOnAComputer(false);
     console.log(results.slice(first).join('\n'));
   }
