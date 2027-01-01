@@ -32,7 +32,7 @@ const CHOSEN: Preferences = {
     birthdays: true,
   },
   contacts: { nameOrder: 'family-first', sortBy: 'given', groupByCompany: true, distinct: [['7b1c', 'https://dav.example.org/a, b.vcf'], ['a', 'b']] },
-  application: { language: 'pt-BR', refreshMinutes: 15, reminders: 'system', address: 'Alice <alice@example.org>' },
+  application: { language: 'pt-BR', refreshMinutes: 15, reminders: 'system', address: 'Alice <alice@example.org>', shortcuts: false },
   shown: new Set([hrefKey('https://dav.example.org/dav/alice/work/'), hrefKey('https://dav.example.org/dav/alice/été 2026/')]),
 };
 
@@ -55,6 +55,7 @@ describe('Preferences as text (R-PROTO-50)', () => {
       language: 'pt-BR',
       'refresh-interval': '15',
       reminders: 'system',
+      'keyboard-shortcuts': 'false',
       'own-address': 'Alice <alice@example.org>',
       'shown-collections': '%C3%A9t%C3%A9%202026/ work/',
     });
@@ -121,7 +122,7 @@ describe('Preferences as text (R-PROTO-50)', () => {
   it.each([[undefined], [null], [{ refreshMinutes: 1.5 }], [{ refreshMinutes: -1 }], [{ refreshMinutes: '5' }], [{ refreshMinutes: 100_000 }]])(
     'refreshes every 2 minutes unless told otherwise: %o (R-PROTO-20)',
     (value) => {
-      expect(readApplicationPreferences(value)).toEqual({ language: undefined, refreshMinutes: 2, reminders: 'page', address: undefined });
+      expect(readApplicationPreferences(value)).toEqual({ language: undefined, refreshMinutes: 2, reminders: 'page', address: undefined, shortcuts: true });
     },
   );
 });

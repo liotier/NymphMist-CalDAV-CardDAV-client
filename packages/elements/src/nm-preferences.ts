@@ -87,6 +87,7 @@ export class NmPreferences extends LitElement {
     return html`<dialog aria-labelledby="heading">
       <h2 id="heading">${t.format('preferences.heading')}</h2>
       ${this.#renderLanguage(t, state)} ${this.#renderRefresh(t, state)} ${this.#renderReminders(t, state)} ${this.#renderAddress(t, state)}
+      ${this.#renderShortcuts(t, state)}
       ${telling(t.format(`preferences.kept.${state.preferencesKept}`), { name: 'kept' })}
       <form method="dialog"><button>${t.format('preferences.close')}</button></form>
     </dialog>`;
@@ -160,6 +161,19 @@ export class NmPreferences extends LitElement {
         />
       </label>
       <p id="address-hint" class=${this.address === undefined ? 'hint' : 'problem'}>${t.format(this.address === undefined ? 'preferences.address.hint' : 'preferences.address.invalid')}</p>`;
+  }
+
+  /** A single key that acts is a trap for whoever dictates to the computer (R-UX-16). */
+  #renderShortcuts(t: Messages, state: SignedIn) {
+    return html`<label class="check shortcuts"
+        ><input
+          type="checkbox"
+          aria-describedby="shortcuts-hint"
+          .checked=${live(state.applicationPreferences.shortcuts)}
+          @change=${(event: Event) => void this.session?.setApplicationPreferences({ shortcuts: (event.target as HTMLInputElement).checked })}
+        />${t.format('preferences.shortcuts')}</label
+      >
+      <p id="shortcuts-hint" class="hint">${t.format('preferences.shortcuts.hint')}</p>`;
   }
 
   #addressGiven(event: Event): void {

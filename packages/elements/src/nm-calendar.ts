@@ -52,14 +52,26 @@ import { icon } from './icons.js';
 import { defineLater } from './later.js';
 import { Messages } from './i18n/messages.js';
 import { telling } from './live-region.js';
+import { focusedElement } from './modal-dialogs.js';
 import type { EventSavedDetail, EventTask, NmEventEditor } from './nm-event-editor.js';
 import type { CardRequestDetail, NmEventView } from './nm-event-view.js';
 import { NOT_FETCHED, type Notice, noticePanel, noticeStyles, operate, type Operating, UndoController } from './operation.js';
 import { requestContact } from './requests.js';
 import { SessionController } from './session-controller.js';
+import { type Command, enter, keyOf, press, tipOf } from './shortcuts.js';
 import { zonesByArea } from './time-zones.js';
 
 const VIEWS: readonly CalendarViewName[] = ['month', 'weeks', 'week', 'day', 'agenda'];
+
+/** The button of each command (R-UX-16); those of an event are in its dialog. */
+const BUTTONS: Readonly<Partial<Record<Command, string>>> = {
+  new: '.new-event',
+  today: '.today',
+  later: '.later',
+  earlier: '.earlier',
+  ...Object.fromEntries(VIEWS.map((view) => [view, `.view-${view}`])),
+};
+const OF_AN_EVENT: Readonly<Partial<Record<Command, string>>> = { edit: '.about:not([hidden]) .edit', delete: '.about:not([hidden]) .delete' };
 
 /** How many days the agenda lists. */
 const AGENDA_DAYS = 28;
@@ -168,6 +180,7 @@ export class NmCalendar extends LitElement implements Operating {
     narrow: { state: true },
     mapLinks: { attribute: false },
     withContacts: { type: Boolean, attribute: 'with-contacts' },
+    shortcuts: { type: Boolean },
     opened: { state: true },
     celebrated: { state: true },
     card: { state: true },
@@ -499,6 +512,8 @@ export class NmCalendar extends LitElement implements Operating {
   declare mapLinks: MapLinks | undefined;
   /** The host shows the contacts too, and answers `nm-contact-request`. */
   declare withContacts: boolean;
+  /** The host has the keys of the commands (`SHORTCUTS`): the buttons name theirs. The element takes none by itself. */
+  declare shortcuts: boolean;
   /** The event shown in the dialog. */
   declare opened: Occurrence | undefined;
   /** The birthday opened. */
@@ -552,6 +567,7 @@ export class NmCalendar extends LitElement implements Operating {
     this.day = undefined;
     this.mapLinks = undefined;
     this.withContacts = false;
+    this.shortcuts = false;
     this.chosen = undefined;
     this.narrow = false;
     this.opened = undefined;
@@ -765,6 +781,8 @@ export class NmCalendar extends LitElement implements Operating {
             type="search"
             aria-label=${t.format('calendar.search')}
             placeholder=${t.format('calendar.search')}
+            title=${tipOf(t, this.shortcuts, 'search')}
+            aria-keyshortcuts=${keyOf(this.shortcuts, 'search')}
             .value=${this.search}
             @input=${this.#searched}
             @keydown=${this.#searchKey}
@@ -772,13 +790,13 @@ export class NmCalendar extends LitElement implements Operating {
         </search>
         <div class="main">
           <div class="toolbar" part="toolbar">
-            ${writable.length === 0 ? nothing : html`<button type="button" class="primary new-event" @click=${() => { void this.#new(usualTime(day, display, preferences)); }}>${icon('plus')}${t.format('event.new')}</button>`}
+            ${writable.length === 0 ? nothing : html`<button type="button" class="primary new-event" title=${tipOf(t, this.shortcuts, 'new')} aria-keyshortcuts=${keyOf(this.shortcuts, 'new')} @click=${() => { void this.#new(usualTime(day, display, preferences)); }}>${icon('plus')}${t.format('event.new')}</button>`}
             ${found === undefined ? html`<div class="buttons move" role="group" aria-label=${t.format('calendar.move')}>
-              <button type="button" class="today" @click=${() => { this.#go(Temporal.Now.plainDateISO(timeZone)); }}>${t.format('calendar.today')}</button>
-              <button type="button" class="quiet only-icon earlier" aria-label=${t.format('calendar.earlier')} title=${t.format('calendar.earlier')} @click=${() => { this.#page(view, day, -1); }}>
+              <button type="button" class="today" title=${tipOf(t, this.shortcuts, 'today')} aria-keyshortcuts=${keyOf(this.shortcuts, 'today')} @click=${() => { this.#go(Temporal.Now.plainDateISO(timeZone)); }}>${t.format('calendar.today')}</button>
+              <button type="button" class="quiet only-icon earlier" aria-label=${t.format('calendar.earlier')} title=${tipOf(t, this.shortcuts, 'earlier', t.format('calendar.earlier'))} aria-keyshortcuts=${keyOf(this.shortcuts, 'earlier')} @click=${() => { this.#page(view, day, -1); }}>
                 ${icon('previous')}
               </button>
-              <button type="button" class="quiet only-icon later" aria-label=${t.format('calendar.later')} title=${t.format('calendar.later')} @click=${() => { this.#page(view, day, 1); }}>
+              <button type="button" class="quiet only-icon later" aria-label=${t.format('calendar.later')} title=${tipOf(t, this.shortcuts, 'later', t.format('calendar.later'))} aria-keyshortcuts=${keyOf(this.shortcuts, 'later')} @click=${() => { this.#page(view, day, 1); }}>
                 ${icon('next')}
               </button>
               <button type="button" class="quiet only-icon choose-date" popovertarget="picker" @focusout=${closeBehindFocus} aria-label=${t.format('calendar.picker')} title=${t.format('calendar.picker')}>
@@ -792,7 +810,7 @@ export class NmCalendar extends LitElement implements Operating {
             ${found === undefined ? html`<div class="segments" role="group" aria-label=${t.format('calendar.view')}>
               ${VIEWS.map(
                 (name) =>
-                  html`<button type="button" class=${`quiet view-${name}`} aria-pressed=${name === view} @click=${() => { this.#choose(name); }}>
+                  html`<button type="button" class=${`quiet view-${name}`} aria-pressed=${name === view} title=${tipOf(t, this.shortcuts, name)} aria-keyshortcuts=${keyOf(this.shortcuts, name)} @click=${() => { this.#choose(name); }}>
                     ${t.format(`calendar.view.${name}`)}
                   </button>`,
               )}
@@ -1039,7 +1057,7 @@ export class NmCalendar extends LitElement implements Operating {
     // Of a time when someone else is busy, there is nothing to copy or to keep (R-DATA-71).
     const known = state.collections.find(({ url }) => hrefKey(url) === occurrence.collection)?.busyOnly !== true;
     const movable = writable && (this.session?.moveTargets(occurrence.collection).length ?? 0) > 0;
-    const button = (kind: Action, label: string, rank = 'quiet', hint?: string) => html`<button type="button" class=${`${rank} ${kind}`} title=${hint ?? nothing} @click=${() => { void this.#ask(kind); }}>${label}</button>`;
+    const button = (kind: Action, label: string, rank = 'quiet', hint?: string) => html`<button type="button" class=${`${rank} ${kind}`} title=${kind === 'edit' || kind === 'delete' ? tipOf(t, this.shortcuts, kind) : (hint ?? nothing)} aria-keyshortcuts=${kind === 'edit' || kind === 'delete' ? keyOf(this.shortcuts, kind) : nothing} @click=${() => { void this.#ask(kind); }}>${label}</button>`;
     return html`<div class="event-actions" role="group" aria-label=${t.format('event.actions')}>
       ${this.search.trim() === '' ? nothing : html`<button type="button" class="quiet show" @click=${() => { void this.#showInCalendar(occurrence); }}>${t.format('calendar.search.show')}</button>`}
       ${writable ? button('edit', t.format('event.edit'), 'primary') : nothing}
@@ -1619,6 +1637,25 @@ export class NmCalendar extends LitElement implements Operating {
   #left(): void {
     this.editing = undefined;
     void this.#focusView(this.#returnTo);
+  }
+
+  /** Does what the button of a command does, for a host that has keys for them (R-UX-16); false when that button is not there to be pressed. */
+  command(command: Command): boolean {
+    const dialog = this.renderRoot.querySelector('dialog');
+    if (command === 'search') return dialog === null && enter(this.renderRoot.querySelector('.search input'));
+    const button = (dialog === null ? BUTTONS : OF_AN_EVENT)[command];
+    const pressed = button !== undefined && press((dialog ?? this.renderRoot).querySelector<HTMLElement>(button));
+    // Another view takes the place of the one that had the focus.
+    if (pressed && dialog === null) void this.#refocusView();
+    return pressed;
+  }
+
+  async #refocusView(): Promise<void> {
+    const view = this.#viewElement();
+    if (view?.matches(':focus-within') !== true) return;
+    await this.updateComplete;
+    await this.#viewElement()?.updateComplete;
+    if (focusedElement() === null) await this.#viewElement()?.focusDay();
   }
 
   /** Gives the focus to an entry, else to what a new event is made with, else to the view. */

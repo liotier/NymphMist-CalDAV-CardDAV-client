@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import { DEFAULT_APPLICATION_PREFERENCES, hrefKey, indexedDbCacheProvider, isSelectable, Session, webTabs } from '@nymphmist/core';
-import { alerting, alertStyles, closeBehindFocus, controlStyles, chooseLanguage, type DayChangeDetail, defineLater, defineRest, directionOf, domXmlParser, focusedElement, icon, type Language, loadMessages, type MapLinks, Messages, type NmAvailability, type NmCalendar, type NmContacts, type NmImportDialog, type NmPreferences, type NmSignIn, type ReminderOpenDetail, type ContactChangeDetail, type ContactRequestDetail, type EventRequestDetail, SessionController, telling } from '@nymphmist/elements';
+import { alerting, alertStyles, closeBehindFocus, controlStyles, chooseLanguage, type DayChangeDetail, defineLater, defineRest, directionOf, domXmlParser, focusedElement, icon, keyOf, type Language, loadMessages, type MapLinks, Messages, type NmAvailability, type NmCalendar, type NmContacts, type NmImportDialog, type NmPreferences, type NmSignIn, type ReminderOpenDetail, type NmShortcuts, type NmSyncStatus, type Command, type ContactChangeDetail, type ContactRequestDetail, type EventRequestDetail, SessionController, telling, tipOf } from '@nymphmist/elements';
 import { css, html, LitElement, nothing } from 'lit';
 import { type AppConfig, type ConfigLoad, DEFAULT_TITLE, loadConfig } from './config.js';
 import { tabCredentialStore } from './credential-store.js';
@@ -10,6 +10,7 @@ import { FileDropController } from './file-drop.js';
 import { workerReader, workerStarter } from './import-reader.js';
 import importWorkerUrl from './import-worker.ts?worker&url';
 import { startRefreshTriggers } from './refresh-triggers.js';
+import { ShortcutsController } from './shortcuts.js';
 
 /** The channel on which the tabs of this origin speak (R-ARCH-8). */
 const TABS_CHANNEL = 'nymphmist';
@@ -380,6 +381,7 @@ export class NmShell extends LitElement {
 
   constructor() {
     super();
+    new ShortcutsController(this, () => this.#hasShortcuts(), (command, over) => this.#command(command, over));
     this.state = { kind: 'starting' };
     this.forgetting = undefined;
     this.dismissed = false;
@@ -622,6 +624,7 @@ export class NmShell extends LitElement {
                 .locale=${this.state.config.defaults.locale ?? undefined}
                 .timeZone=${this.state.config.defaults.timeZone ?? undefined}
               ></nm-availability>
+              <nm-shortcuts .session=${this.session} .messages=${t}></nm-shortcuts>
               <nm-preferences .session=${this.session} .messages=${t} .defaultLanguage=${this.#defaultLanguage(this.state.config)}></nm-preferences>
             `
           : html`
@@ -649,6 +652,7 @@ export class NmShell extends LitElement {
       .day=${this.#day}
       .mapLinks=${this.#mapLinks(config)}
       .withContacts=${true}
+      .shortcuts=${this.#hasShortcuts()}
       @nm-day-change=${(event: CustomEvent<DayChangeDetail>) => {
         this.#day = event.detail.day;
       }}
@@ -685,6 +689,7 @@ export class NmShell extends LitElement {
         .locale=${config.defaults.locale ?? undefined}
         .timeZone=${config.defaults.timeZone ?? undefined}
         .withCalendar=${true}
+        .shortcuts=${this.#hasShortcuts()}
         .contact=${this.#contact}
         @nm-contact-change=${(event: CustomEvent<ContactChangeDetail>) => {
           this.#contact = event.detail.contact;
@@ -744,15 +749,51 @@ export class NmShell extends LitElement {
   }
 
   async #showPreferences(): Promise<void> {
-    this.unfetched = false;
-    try {
-      await defineLater('nm-preferences');
-    } catch {
-      this.unfetched = true;
-      return;
-    }
+    if (!(await this.#defined('nm-preferences'))) return;
     this.#closeAccount();
     await this.renderRoot.querySelector<NmPreferences>('nm-preferences')?.show();
+  }
+
+  /** The user has the shortcuts, unless a preference says otherwise (R-UX-16). */
+  #hasShortcuts(): boolean {
+    const state = this.#session.state;
+    return state?.status === 'signed-in' && state.applicationPreferences.shortcuts;
+  }
+
+  /** Does what a shortcut says, which is what its button does. In the dialog of an event there are those of its own buttons only, and none in any other, nor in a menu. */
+  #command(command: Command, over: HTMLElement | undefined): boolean {
+    const part = this.renderRoot.querySelector<NmCalendar | NmContacts>('nm-calendar:defined, nm-contacts:defined');
+    if (over !== undefined) return over instanceof HTMLDialogElement && over.getRootNode() === part?.shadowRoot && part.command(command);
+    switch (command) {
+      case 'switch':
+        void this.#goTo(this.section === 'calendar' ? 'contacts' : 'calendar');
+        return true;
+      case 'help':
+        void this.#showShortcuts();
+        return true;
+      case 'refresh':
+        return this.renderRoot.querySelector<NmSyncStatus>('nm-sync-status')?.command(command) === true;
+      default:
+        return part?.command(command) === true;
+    }
+  }
+
+  async #showShortcuts(fromMenu = false): Promise<void> {
+    if (!(await this.#defined('nm-shortcuts'))) return;
+    if (fromMenu) this.#closeAccount();
+    await this.renderRoot.querySelector<NmShortcuts>('nm-shortcuts')?.show();
+  }
+
+  /** Fetches what a menu opens; false when it cannot be, which the menu says. */
+  async #defined(name: 'nm-preferences' | 'nm-shortcuts'): Promise<boolean> {
+    this.unfetched = false;
+    try {
+      await defineLater(name);
+      return true;
+    } catch {
+      this.unfetched = true;
+      return false;
+    }
   }
 
   #showAvailability(): void {
@@ -780,7 +821,12 @@ export class NmShell extends LitElement {
     return html`<nav aria-label=${t.format('shell.sections')}>
       ${SECTIONS.map(
         (section) =>
-          html`<a href=${`#${section}`} aria-current=${section === this.section ? 'page' : nothing}>${t.format(`shell.section.${section}`)}</a>`,
+          html`<a
+            href=${`#${section}`}
+            aria-current=${section === this.section ? 'page' : nothing}
+            title=${section === this.section ? nothing : tipOf(t, this.#hasShortcuts(), 'switch')}
+            aria-keyshortcuts=${section === this.section ? nothing : keyOf(this.#hasShortcuts(), 'switch')}
+            >${t.format(`shell.section.${section}`)}</a>`,
       )}
     </nav>`;
   }
@@ -814,7 +860,7 @@ export class NmShell extends LitElement {
   #renderStatus(config: AppConfig | undefined) {
     if (config === undefined || !this.#workspace()) return nothing;
     const { locale, timeZone } = config.defaults;
-    return html`<nm-sync-status .session=${this.session} .messages=${this.messages} .locale=${locale ?? undefined} .timeZone=${timeZone ?? undefined}></nm-sync-status>`;
+    return html`<nm-sync-status .shortcuts=${this.#hasShortcuts()} .session=${this.session} .messages=${this.messages} .locale=${locale ?? undefined} .timeZone=${timeZone ?? undefined}></nm-sync-status>`;
   }
 
   #renderAccount() {
@@ -838,6 +884,15 @@ export class NmShell extends LitElement {
         <div id="account" class="dropdown" popover role="group" aria-label=${who} @focusout=${closeBehindFocus}>
           <p>${who}</p>
           <button type="button" class="quiet preferences" @click=${this.#showPreferences}>${t.format('shell.preferences')}</button>
+          <button
+            type="button"
+            class="quiet shortcuts"
+            title=${tipOf(t, this.#hasShortcuts(), 'help')}
+            aria-keyshortcuts=${keyOf(this.#hasShortcuts(), 'help')}
+            @click=${() => this.#showShortcuts(true)}
+          >
+            ${t.format('shell.shortcuts')}
+          </button>
           <button type="button" class="quiet sign-out" @click=${this.#signOut}>${t.format('shell.sign-out')}</button>
           ${alerting(this.unfetched ? t.format('editor.not-fetched') : undefined)}
         </div>

@@ -31,12 +31,14 @@ export interface ApplicationPreferences {
    * the server does not know it (R-DATA-29).
    */
   readonly address: string | undefined;
+  /** One key does what a button does (R-UX-16); whoever dictates to the computer turns that off. */
+  readonly shortcuts: boolean;
 }
 
 /** The local preference that holds the application preferences. */
 export const APPLICATION_PREFERENCES = 'application-preferences';
 
-export const DEFAULT_APPLICATION_PREFERENCES: ApplicationPreferences = Object.freeze({ language: undefined, refreshMinutes: 2, reminders: 'page', address: undefined });
+export const DEFAULT_APPLICATION_PREFERENCES: ApplicationPreferences = Object.freeze({ language: undefined, refreshMinutes: 2, reminders: 'page', address: undefined, shortcuts: true });
 
 const MOST_MINUTES = 24 * 60;
 
@@ -52,7 +54,7 @@ function languageTag(value: unknown): string | undefined {
 /** Reads stored preferences, falling back to the default for anything missing or impossible. */
 export function readApplicationPreferences(value: unknown): ApplicationPreferences {
   if (typeof value !== 'object' || value === null) return DEFAULT_APPLICATION_PREFERENCES;
-  const { language, refreshMinutes, reminders, address } = value as Record<string, unknown>;
+  const { language, refreshMinutes, reminders, address, shortcuts } = value as Record<string, unknown>;
   const person = typeof address === 'string' ? readPerson(address) : undefined;
   return {
     language: languageTag(language),
@@ -62,6 +64,7 @@ export function readApplicationPreferences(value: unknown): ApplicationPreferenc
         : DEFAULT_APPLICATION_PREFERENCES.refreshMinutes,
     reminders: reminders === 'system' || reminders === 'none' ? reminders : DEFAULT_APPLICATION_PREFERENCES.reminders,
     address: person && writePerson(person),
+    shortcuts: shortcuts !== false,
   };
 }
 
@@ -151,6 +154,7 @@ const SETTINGS = {
     values: (text) => ({ application: { refreshMinutes: whole(text) } }),
   },
   reminders: { text: ({ application }) => application.reminders, values: (text) => ({ application: { reminders: text } }) },
+  'keyboard-shortcuts': { text: ({ application }) => String(application.shortcuts), values: (text) => ({ application: { shortcuts: text !== 'false' } }) },
   'own-address': { text: ({ application }) => application.address, values: (text) => ({ application: { address: text } }) },
   'shown-collections': {
     text: ({ shown }, principal) => (shown === undefined ? undefined : shown.size === 0 ? NONE : references([...shown], principal)),

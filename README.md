@@ -45,12 +45,12 @@ Then add one site to the web server: [this one for Caddy](deploy/caddy/README.md
 ## Features
 
 - **Calendar**: month, several weeks, week, day and agenda; events drawn and moved by mouse, finger or keyboard; recurrences and their exceptions, time zones, reminders, birthdays; search; printing.
-- **Contacts**: vCard 3.0 and 4.0, photos, groups, several address books; what Apple, Android and Evolution add is shown and preserved; duplicates found, and merged one pair at a time once you have seen the result.
-- **People**: invited from the address book, by a group or by an address, and told by a server that schedules, otherwise by you, with a message and an invitation to attach to it; the busy times of those who share them, and one's own free times as text for a message.
+- **Contacts**: vCard 3.0 and 4.0, photos, groups, several address books; what Apple, Android and Evolution add is shown and preserved; several contacts moved, grouped or deleted at once; duplicates found, and merged one pair at a time once you have seen the result.
+- **People**: invited from the address book, by a group or by an address, and told by a server that schedules, otherwise by you, with a message and an invitation to attach to it; the busy times of those who share them, and one's own free times as text for a message. The card of whoever is in an event is two clicks away, and so are the events that you share with a contact.
 - **Files**: import and export of `.ics` and `.vcf`, single items or whole collections.
 - **Signing in** with a user name and a password: calendars and address books are discovered.
 - **Several people, several programs**: when someone else changed an item first, you see both versions and choose. An edit can be undone.
-- **Everywhere**: wide or narrow screens, seventeen languages, the keyboard alone if you like; what was loaded stays readable without the network.
+- **Everywhere**: wide or narrow screens, seventeen languages, the keyboard alone if you like, with one key for each common action; what was loaded stays readable without the network.
 
 Tasks are deliberately out of scope - but never damaged.
 

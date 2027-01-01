@@ -62,11 +62,13 @@ Each milestone is a vertical slice sized for one implementation session, two at 
 - Implicit scheduling warnings (R-PROTO-38); conflict handling extended to events (5.5).
 - Calendar creation, renaming, recolouring, deletion with the task warning (R-PROTO-43, R-PROTO-40).
 - **Accepted when** the corpus shows every untouched line unchanged after edits (R-DATA-3); resources containing VTODO are never written (R-DATA-22); generated VTIMEZONEs match the reference definitions for the sample of zones ([ADR 0009](../decisions/0009-time-zone-data.md)); all conflict scenarios in the test plan resolve without silent overwrite (R-UX-6).
+- **Accepted on 2027-01-01**, but for one gesture in Firefox on a phone ([section 5.5](../acceptance/m6.md#55-results)): evidence in [the acceptance record](../acceptance/m6.md).
 
 ## M7 - Import and export
 
 - R-DATA-40 to R-DATA-52: single items and whole collections, previews, duplicate policy, scheduling on import (R-DATA-47), Windows and legacy TZIDs, vCard 2.1, Web Worker for large files.
 - **Accepted when** the fixture invitations from Outlook, Google and Apple import with correct times, and a calendar and an address book exported then imported into an empty collection are equivalent to the originals.
+- **Accepted on 2027-01-01**: evidence in [the acceptance record](../acceptance/m7.md).
 
 ## M8 - Daily-use polish
 
@@ -74,20 +76,24 @@ Each milestone is a vertical slice sized for one implementation session, two at 
 - **Accepted when** the core scenarios can be completed by the keyboard alone, with their outcomes said (R-UX-14, R-UX-15), and preferences survive a browser whose storage is wiped.
 - The first criterion asked for "a manual screen-reader pass" until the milestone was reviewed. Nobody on the project uses a screen reader, and one who does not cannot judge what it says; the criterion is now what the project can establish: the standards, followed to the letter and checked by machine (9.3). The judgement of people who depend on it is wanted, and will come when it can. (Decided by the owner in M8.)
 - After it, at the owner's request, the frame of the application was drawn again to the standard of the calendar in it: one grid, one height of control, three sizes of text, a rank for every button (R-UX-40 to R-UX-43).
+- **Accepted on 2027-01-01**: evidence in [the acceptance record](../acceptance/m8.md).
 
 ## M9 - Free/busy
 
 - Own availability and server free/busy (4.9).
 - Subscriptions to published calendars, with the feed fetcher that they need, were written here too, and withdrawn at the owner's decision ([ADR 0020](../decisions/0020-feed-fetcher.md)).
+- **Accepted on 2027-01-01**: evidence in [the acceptance record](../acceptance/m9.md).
 
 ## M10 - Attendees
 
 - Attendee picker over the address books; scheduling through servers advertising `calendar-auto-schedule`; `.ics` export for the others (R-DATA-29); when those invited are busy, where the server knows (R-DATA-71).
+- **Accepted on 2027-01-01**: evidence in [the acceptance record](../acceptance/m10.md).
 
 ## M11 - Embedding
 
 - Documented element API and theming tokens (2.4); an example host page; optionally a proof of concept inside a mail client such as Roundcube.
 - The proof of concept waits for someone who runs such a client. The example stands for one in what matters here: a page of another look, which writes messages, and a server that knows the user's password and passes the requests on, as a web mail does.
+- **Accepted on 2027-01-01**: evidence in [the acceptance record](../acceptance/m11.md).
 
 ## M12 - Beyond the plan
 
@@ -100,12 +106,14 @@ What the end of the plan left worth doing, each part in a commit of its own, so 
 - A new event drawn on free time in the views that have a grid (5.1).
 - A file dropped on the page to import it (5.3), and the application installed in a window of its own (8.1).
 - Words for a server that refuses to delete a shared calendar (3.8); a search of people to invite that stays quick among 10,000 contacts.
+- **Accepted on 2027-01-01**: evidence in [the acceptance record](../acceptance/m12.md).
 
 ## M13 - Duplicate contacts
 
 - Finding the contacts that may be the same person (R-DATA-73), and remembering those who are not (R-DATA-75).
 - Merging a pair, with the user's choices, its groups, and its undo (R-DATA-74, R-PROTO-44, R-UX-8).
 - **Accepted when** no property of either card is lost without having been named to the user, for every pair of the fixture corpus; every failure between two writes leaves both contacts, and merging again ends with one; a merged contact is right in DAVx5 and in CardBook, its groups included; pairs are found among 10,000 contacts without the page being held up (9.4).
+- **Accepted on 2027-01-01**: evidence in [the acceptance record](../acceptance/m13.md).
 
 ## M14 - Contacts and calendar together
 
@@ -124,11 +132,13 @@ Planned at the owner's request (1 January 2027). In this order, each part in a c
 - Moving them, deleting them, putting them into groups or taking them out, exporting them (R-PROTO-45, R-DATA-50).
 - Undo of the whole (R-UX-8).
 - **Accepted when** 500 of 10,000 contacts are moved, deleted, and brought back, on Radicale and Baïkal, each ending where it was with every line unchanged (R-DATA-3); a contact changed elsewhere meanwhile is left alone and named; an interruption at any point, by the user, the network or the server, loses nothing and says what was done; adding 200 contacts to a group that is a card writes that one card once; what was chosen can be told without seeing colours, and by a screen reader; other clients show the same address books and groups afterwards.
+- **Done on 1 January 2027**: evidence in [the acceptance record](../acceptance/m15.md).
 
 ## M16 - Keyboard shortcuts
 
 - The shortcuts of R-UX-16, their list behind "?" and in the account menu, their names in the tooltips, and the preference that turns them off.
-- **Accepted when** each does what its button does, in both browsers, and on French, Ukrainian and Persian keyboards as on an American one; none acts while the user types, in a dialog, or when NymphMist is a component in somebody else's page; none writes anything by itself; with the preference off, none acts; no command of the browser or of a screen reader is taken away.
+- **Accepted when** each does what its button does, in both browsers, and on French, Ukrainian and Persian keyboards as on an American one; none acts while the user types, in a dialog, or when NymphMist is a component in somebody else's page; none writes anything by itself; with the preference off, none acts; no command of the browser or of a screen reader is taken away, but for the `/` of Firefox (R-UX-16).
+- **Done on 1 January 2027**: evidence in [the acceptance record](../acceptance/m16.md).
 
 ## Packaging, before the announcement
 

@@ -13,6 +13,14 @@ export function focusedElement(): HTMLElement | null {
   return active instanceof HTMLElement && active !== document.body ? active : null;
 }
 
+/** The dialogs and the menus that are open over the page, also within elements: the user is there, and not in what is behind. */
+export function openOver(root: ParentNode): HTMLElement[] {
+  return [
+    ...root.querySelectorAll<HTMLElement>('dialog[open], :is([popover=""], [popover="auto"]):popover-open'),
+    ...[...root.querySelectorAll('*')].flatMap(({ shadowRoot }) => (shadowRoot === null ? [] : openOver(shadowRoot))),
+  ];
+}
+
 /**
  * Opens the dialogs of its host, which are modal (5.4), as soon as they are
  * rendered, and gives the focus back once they are gone (R-UX-10): a browser

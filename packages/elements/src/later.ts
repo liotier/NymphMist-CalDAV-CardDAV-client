@@ -16,6 +16,7 @@ const LATER = {
   'nm-duplicates': async (registry) => { defineAll(registry, { 'nm-duplicates': (await import('./nm-duplicates.js')).NmDuplicates }); },
   'nm-event-editor': async (registry) => { defineAll(registry, { 'nm-event-editor': (await import('./nm-event-editor.js')).NmEventEditor }); },
   'nm-import-dialog': async (registry) => { defineAll(registry, { 'nm-import-dialog': (await import('./nm-import-dialog.js')).NmImportDialog }); },
+  'nm-shortcuts': async (registry) => { defineAll(registry, { 'nm-shortcuts': (await import('./nm-shortcuts.js')).NmShortcuts }); },
   'nm-preferences': async (registry) => { defineAll(registry, { 'nm-preferences': (await import('./nm-preferences.js')).NmPreferences }); },
 } satisfies Readonly<Record<string, (registry: CustomElementRegistry) => Promise<void>>>;
 

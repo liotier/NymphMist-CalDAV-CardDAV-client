@@ -66,26 +66,27 @@ Properties that many have in common:
 | `locale` | `locale` | The region that decides how dates and times are written, as a BCP 47 tag; the browser's otherwise |
 | `timeZone` | `time-zone` | The time zone of the display, as an IANA name; the browser's otherwise. The user's own choice, in the preferences, comes first |
 | `hourCycle` | `hour-cycle` | `h12` or `h23`; that of the locale otherwise |
+| `shortcuts` | `shortcuts` | The host has the keys of the commands ([below](#keyboard-shortcuts)): the buttons name theirs |
 
 ### `nm-calendar`
 
 Everything about events: views by month, weeks, week, day and as an agenda, a small month, the search, the event chosen, its creation, its edition and its deletion.
 
-- Properties: `session`, `messages`, `locale`, `timeZone`; `day`, the day shown (`Temporal.PlainDate`), today otherwise; `mapLinks`, as for the contacts, for the card of somebody in an event; `withContacts` (attribute `with-contacts`), for a host that shows the contacts too (below).
+- Properties: `session`, `messages`, `locale`, `timeZone`, `shortcuts`; `day`, the day shown (`Temporal.PlainDate`), today otherwise; `mapLinks`, as for the contacts, for the card of somebody in an event; `withContacts` (attribute `with-contacts`), for a host that shows the contacts too (below).
 - Events: `nm-day-change`, `nm-contact-request`, `nm-open-url`, `nm-compose-mail`.
 - Slots: `toolbar`, at the end of the toolbar; `side`, under the small month.
 - Parts: `toolbar`, `view`, `editor`.
 - Styles: `--nm-calendar-size`.
-- Methods: `requestLeave()`; `showEvent(occurrence)` goes to an event and opens it; `searchFor(text)` searches; `newEvent(people)` opens the editor of a new event with people invited, each with an address and maybe a name.
+- Methods: `requestLeave()`; `showEvent(occurrence)` goes to an event and opens it; `searchFor(text)` searches; `newEvent(people)` opens the editor of a new event with people invited, each with an address and maybe a name; `command(name)` does what a button does ([below](#keyboard-shortcuts)).
 
 ### `nm-contacts`
 
 Everything about contacts: the search, the groups, the list, the contact chosen, its creation, its edition and its deletion, the merge of those that are the same person, and what is done with several at once.
 
-- Properties: `session`, `messages`, `locale`; `mapLinks`, the addresses of the maps to which postal addresses and coordinates link: none otherwise; `contact`, the key of the one shown at first; `timeZone` and `withCalendar` (attribute `with-calendar`), for a host that shows the calendar too (below).
+- Properties: `session`, `messages`, `locale`, `shortcuts`; `mapLinks`, the addresses of the maps to which postal addresses and coordinates link: none otherwise; `contact`, the key of the one shown at first; `timeZone` and `withCalendar` (attribute `with-calendar`), for a host that shows the calendar too (below).
 - Events: `nm-contact-change`, `nm-event-request`, `nm-open-url`, `nm-compose-mail`.
 - Parts: `toolbar`.
-- Methods: `requestLeave()`; `showContact(id)` shows a contact; `newContact(person)` opens the form of a new one, filled with a name and an e-mail address.
+- Methods: `requestLeave()`; `showContact(id)` shows a contact; `newContact(person)` opens the form of a new one, filled with a name and an e-mail address; `command(name)` does what a button does ([below](#keyboard-shortcuts)).
 
 ### `nm-collection-list`
 
@@ -101,7 +102,7 @@ The list alone, for a host that shows contacts its own way.
 
 - Properties: `session`, `messages`; `search`, the words to look for; `group`, the key of a group; `selected`, the key of the contact chosen; `several` (Boolean): the user may choose more than one; `chosen`, the set of their keys then, absent while one is chosen at a time.
 - Events: `nm-contact-select`, `nm-contact-open`, `nm-contacts-choose`.
-- Methods: `chooseAll()` chooses all those listed, or none when they all are, where the user may choose several.
+- Methods: `chooseAll()` chooses all those listed, or none when they all are, where the user may choose several; `step(by)` goes to the next contact (1) or to the one before (-1).
 - Slots: `actions`, beside the number of contacts, for what the host does with the list.
 - Parts: `list`, `swatch`.
 - Styles: `--nm-contact-row-height`.
@@ -158,8 +159,9 @@ The alarms that have rung, until the user dismisses them.
 
 The button that refreshes, and what is wrong when the server does not answer.
 
-- Properties: `session`, `messages`, `locale`, `timeZone`.
+- Properties: `session`, `messages`, `locale`, `timeZone`, `shortcuts`.
 - Parts: `refresh`, `news`.
+- Methods: `command(name)`, for the refresh alone ([below](#keyboard-shortcuts)).
 
 ### `nm-sign-in`
 
@@ -172,6 +174,13 @@ The button that refreshes, and what is wrong when the server does not answer.
 The preferences of the application, in a dialog. It comes later (below).
 
 - Properties: `session`, `messages`; `defaultLanguage`, that of the host for whoever chose none.
+- Methods: `show()`.
+
+### `nm-shortcuts`
+
+The list of the keyboard shortcuts of the application, in a dialog. It is for a host that has them as `SHORTCUTS` says, and it comes later (below).
+
+- Properties: `session`, `messages`.
 - Methods: `show()`.
 
 ### `nm-import-dialog`
@@ -272,6 +281,10 @@ Give `nm-calendar`, `nm-contacts` and `nm-contact-list` a height: their content 
 ## Undo
 
 `nm-calendar` and `nm-contacts` offer to take back the last change, beside the message that reports it, and by Ctrl+Z or Cmd+Z while the focus is in the element, outside its fields (R-UX-8). They leave the keys alone when there is nothing to take back.
+
+## Keyboard shortcuts
+
+The elements take no single key of the page that holds them (R-EMB-4, R-UX-16): in the application of NymphMist, the application listens. A host that wants such keys listens itself, and calls `command(name)` of `nm-calendar`, `nm-contacts` or `nm-sync-status`. It presses the button of that name and returns `true`, or returns `false` when that button is not there to be pressed: nothing that a button asks first is skipped. `SHORTCUTS` holds the names of the commands and the keys of NymphMist; with `shortcuts` set, the buttons name these keys in their tooltips and to assistive technologies. Such keys need a way to turn them off ([WCAG 2.2, 2.1.4](https://www.w3.org/WAI/WCAG22/Understanding/character-key-shortcuts.html)), and must not act while the user types.
 
 ## Printing
 

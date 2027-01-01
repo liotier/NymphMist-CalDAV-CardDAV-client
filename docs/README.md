@@ -30,6 +30,9 @@ For each milestone whose criteria need more than CI: the evidence for each crite
 - [M11 - Embedding](acceptance/m11.md): the elements in the page of another application, their documentation held against the code.
 - [M12 - Beyond the plan](acceptance/m12.md): birthdays, printing, undo, events drawn on free time, files dropped on the page.
 - [M13 - Duplicate contacts](acceptance/m13.md): what a merge writes, and in what order; for every pair of the fixture corpus.
+- [M14 - Contacts and calendar together](acceptance/m14.md): who is recognised in an invitation, the events of a contact, and what it costs.
+- [M15 - Actions on several contacts](acceptance/m15.md): 500 of 10,000 moved, deleted and brought back; what is left alone, and how it is said.
+- [M16 - Keyboard shortcuts](acceptance/m16.md): what each key presses, where none acts, and on which keyboards.
 
 ## Reviews (`reviews/`)
 

@@ -540,6 +540,16 @@ export class NmContactList extends LitElement {
     return true;
   }
 
+  /** Goes to the next contact, or to the one before, as the arrows do; false at the end of the list. */
+  step(by: 1 | -1): boolean {
+    const current = this.#activeIndex();
+    const target = this.#contactFrom(current === -1 ? 0 : current + by, by);
+    if (target === -1) return false;
+    if (this.chosen === undefined) this.#choose(target);
+    else this.#go(target);
+    return true;
+  }
+
   /** Chooses all the contacts that the list shows, with `several`; none when they all are. */
   chooseAll(): void {
     const ids = this.#rows.flatMap((row) => (row.kind === 'contact' ? [row.entry.id] : []));

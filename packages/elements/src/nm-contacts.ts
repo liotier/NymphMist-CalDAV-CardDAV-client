@@ -37,6 +37,7 @@ import type { NmDuplicates } from './nm-duplicates.js';
 import { NOT_FETCHED, noticePanel, noticeStyles, operate, stoppable, UndoController, type Notice, type Progress } from './operation.js';
 import { requestEvent, type NewContact } from './requests.js';
 import { SessionController } from './session-controller.js';
+import { type Command, enter, keyOf, press, tipOf } from './shortcuts.js';
 
 const NAME_ORDERS: readonly NameOrder[] = ['formatted', 'given-first', 'family-first'];
 
@@ -98,6 +99,7 @@ export class NmContacts extends LitElement {
     locale: {},
     timeZone: { attribute: 'time-zone' },
     withCalendar: { type: Boolean, attribute: 'with-calendar' },
+    shortcuts: { type: Boolean },
     contact: {},
     search: { state: true },
     group: { state: true },
@@ -284,6 +286,8 @@ export class NmContacts extends LitElement {
   declare timeZone: string | undefined;
   /** The host shows the calendar too, and answers `nm-event-request`. */
   declare withCalendar: boolean;
+  /** The host has the keys of the commands (`SHORTCUTS`): the buttons name theirs. The element takes none by itself. */
+  declare shortcuts: boolean;
   /** The contact to show at first, by its key. */
   declare contact: string | undefined;
   declare search: string;
@@ -316,6 +320,7 @@ export class NmContacts extends LitElement {
     new ModalDialogs(this, 'nm-contact-list');
     this.mapLinks = undefined;
     this.withCalendar = false;
+    this.shortcuts = false;
     this.contact = undefined;
     this.search = '';
     this.group = undefined;
@@ -398,11 +403,11 @@ export class NmContacts extends LitElement {
           <div class="toolbar" part="toolbar">
             <div class="search">
               ${icon('search')}
-              <input type="search" aria-label=${t.format('contacts.search')} placeholder=${t.format('contacts.search')} .value=${this.search} @input=${this.#searched} />
+              <input type="search" aria-label=${t.format('contacts.search')} placeholder=${t.format('contacts.search')} .value=${this.search} title=${tipOf(t, this.shortcuts, 'search')} aria-keyshortcuts=${keyOf(this.shortcuts, 'search')} @input=${this.#searched} />
             </div>
             ${this.#newCollection() === undefined || this.mode.kind !== 'view'
               ? nothing
-              : html`<button type="button" class="primary new" @click=${() => { this.#create(); }}>${icon('plus')}${t.format('contacts.new')}</button>`}
+              : html`<button type="button" class="primary new" title=${tipOf(t, this.shortcuts, 'new')} aria-keyshortcuts=${keyOf(this.shortcuts, 'new')} @click=${() => { this.#create(); }}>${icon('plus')}${t.format('contacts.new')}</button>`}
             ${groups.length === 0
               ? nothing
               : html`<label
@@ -525,7 +530,7 @@ export class NmContacts extends LitElement {
       : nothing;
     return html`${writable
         ? html`<div class="contact-actions">
-            <button type="button" class="edit" @click=${this.#edit}>${t.format('contacts.edit')}</button>
+            <button type="button" class="edit" title=${tipOf(t, this.shortcuts, 'edit')} aria-keyshortcuts=${keyOf(this.shortcuts, 'edit')} @click=${this.#edit}>${t.format('contacts.edit')}</button>
             ${meeting}
             <button type="button" class="quiet groups" title=${t.format('contacts.groups.hint')} aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#askGroups}>${t.format('contacts.groups')}</button>
             ${removable
@@ -537,7 +542,7 @@ export class NmContacts extends LitElement {
               ? html`<button type="button" class="quiet move" title=${t.format('contacts.move.hint')} aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#askMove}>${t.format('contacts.move')}</button>`
               : nothing}
             ${exported}
-            <button type="button" class="quiet danger delete" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#askDelete}>${t.format('contacts.delete')}</button>
+            <button type="button" class="quiet danger delete" title=${tipOf(t, this.shortcuts, 'delete')} aria-keyshortcuts=${keyOf(this.shortcuts, 'delete')} aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#askDelete}>${t.format('contacts.delete')}</button>
           </div>`
         : entry === undefined || entry.unreadable
           ? nothing
@@ -568,7 +573,7 @@ export class NmContacts extends LitElement {
               <button type="button" class="quiet export" aria-disabled=${busy} @click=${this.#exportChosen}>${t.format('contacts.export')}</button>
               ${writable.length === 0
                 ? nothing
-                : html`<button type="button" class="quiet danger delete" aria-disabled=${busy} @click=${this.#askDelete}>${t.format('contacts.delete')}</button>`}
+                : html`<button type="button" class="quiet danger delete" title=${tipOf(t, this.shortcuts, 'delete')} aria-keyshortcuts=${keyOf(this.shortcuts, 'delete')} aria-disabled=${busy} @click=${this.#askDelete}>${t.format('contacts.delete')}</button>`}
             </div>`}
       ${this.deleting ? this.#deleteSeveral(t, writable) : nothing}
       ${this.moving === undefined ? nothing : this.#moveSeveral(t, writable, this.moving)}
@@ -914,6 +919,25 @@ export class NmContacts extends LitElement {
           ? { message: 'contacts.groups.saved', args: { name }, alert: false, undo: session.lastChange }
           : { message: failure.reason === 'read-only' || failure.reason === 'stale' ? `editor.refused.${failure.reason}` : 'contacts.gone', alert: true };
     });
+  }
+
+  /** Does what the button of a command does, for a host that has keys for them (R-UX-16); false when there is nothing of it to do. */
+  command(command: Command): boolean {
+    if (this.renderRoot.querySelector('dialog') !== null) return false;
+    switch (command) {
+      case 'search':
+        return enter(this.renderRoot.querySelector('.search input'));
+      case 'new':
+        return press(this.renderRoot.querySelector<HTMLElement>('.toolbar .new'));
+      case 'edit':
+      case 'delete':
+        return press(this.renderRoot.querySelector<HTMLElement>(`.contact-actions .${command}`));
+      case 'later':
+      case 'earlier':
+        return this.mode.kind === 'view' && this.#list()?.step(command === 'later' ? 1 : -1) === true;
+      default:
+        return false;
+    }
   }
 
   // ----- Several contacts (R-PROTO-45) -----

@@ -12,6 +12,7 @@ import { Messages } from './i18n/messages.js';
 import { telling } from './live-region.js';
 import { PROGRESS_DELAY_MS } from './nm-sign-in.js';
 import { SessionController } from './session-controller.js';
+import { type Command, keyOf, press, tipOf } from './shortcuts.js';
 
 /**
  * The refresh of a signed-in session (R-PROTO-20, 5.4): a button that
@@ -38,6 +39,7 @@ export class NmSyncStatus extends LitElement {
     messages: { attribute: false },
     locale: {},
     timeZone: { attribute: 'time-zone' },
+    shortcuts: { type: Boolean },
     slow: { state: true },
     asked: { state: true },
     offlineSince: { state: true },
@@ -116,6 +118,8 @@ export class NmSyncStatus extends LitElement {
   declare locale: string | undefined;
   /** The zone of the display when the user chose none; the browser's by default. */
   declare timeZone: string | undefined;
+  /** The host has the keys of the commands (`SHORTCUTS`): the buttons name theirs. The element takes none by itself. */
+  declare shortcuts: boolean;
   declare slow: boolean;
   /** The refresh that runs is one that the user asked for. */
   declare asked: boolean;
@@ -128,6 +132,7 @@ export class NmSyncStatus extends LitElement {
 
   constructor() {
     super();
+    this.shortcuts = false;
     this.slow = false;
     this.asked = false;
     this.offlineSince = undefined;
@@ -169,6 +174,11 @@ export class NmSyncStatus extends LitElement {
     }
   }
 
+  /** Refreshes when the command is that one, for a host that has keys for the commands (R-UX-16); false when a refresh runs already. */
+  command(command: Command): boolean {
+    return command === 'refresh' && press(this.renderRoot.querySelector<HTMLElement>('.bar button'));
+  }
+
   override render() {
     const t = this.messages ?? (this.#english ??= new Messages());
     const state = this.#state.state;
@@ -202,7 +212,7 @@ export class NmSyncStatus extends LitElement {
           </div>`;
     return html`
       <div class="bar">
-        <button type="button" part="refresh" class=${running && this.slow ? 'quiet slow' : 'quiet'} title=${t.format('sync.refresh.hint')} aria-disabled=${running ? 'true' : 'false'} @click=${this.#refresh}>
+        <button type="button" part="refresh" class=${running && this.slow ? 'quiet slow' : 'quiet'} title=${tipOf(t, this.shortcuts, 'refresh', t.format('sync.refresh.hint'))} aria-keyshortcuts=${keyOf(this.shortcuts, 'refresh')} aria-disabled=${running ? 'true' : 'false'} @click=${this.#refresh}>
           ${icon('refresh')}<span class="label">${t.format('sync.refresh')}</span>
         </button>
         ${telling(running && this.slow ? t.format('sync.progress') : nothing)}

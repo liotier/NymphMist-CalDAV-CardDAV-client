@@ -252,7 +252,7 @@ A conflict occurs when a PUT or DELETE with `If-Match` receives 412: someone els
 - **R-UX-13** Colour is never the only carrier of information (calendar identity is also given by name, pattern or icon on request).
 - **R-UX-14** What happens is said, also to those who do not see it ([4.1.3](https://www.w3.org/TR/WCAG22/#status-messages)): the outcome of an action, a failure, the progress of what lasts, the number of things found, a reminder. The words go into a live region that is in the page before them, stays there, and is read whole (`aria-live`, `aria-atomic`): at once for a failure and a reminder, in its turn for the rest. The regions have no role: with Firefox, Orca 46 does not read what changes in an `alert` that is there already, and reads the last paragraph alone of a `status`. The page behind a modal dialog does not exist for a screen reader: what follows from the answer to a dialog is said once the page is back. A required field that is still empty is not announced as wrong. (Decided in M8, after listening.)
 - **R-UX-15** The focus is never lost. A dialog gives it back to what opened it. When that is gone, or when the action leads elsewhere, it goes where the user will want to continue: to the event or the contact just written, to the list after a deletion, to the field to fill in after a refusal. A button whose action is under way keeps it, being marked `aria-disabled` and not `disabled`. What signs out, deletes or gives up never receives it by default. (Decided in M8.)
-- **R-UX-16 Shortcuts** (planned, M16). One key does what the buttons of every hour do. Most of them are those of [Google Calendar](https://support.google.com/calendar/answer/37034?hl=en), for whoever comes from there (but for `g`, which leads to a date there), and they are the same in all languages.
+- **R-UX-16 Shortcuts** (M16). One key does what the buttons of every hour do. Most of them are those of [Google Calendar](https://support.google.com/calendar/answer/37034?hl=en), for whoever comes from there (but for `g`, which leads to a date there), and they are the same in all languages.
 
   | Key | In the calendar | In the contacts |
   |---|---|---|
@@ -265,11 +265,13 @@ A conflict occurs when a PUT or DELETE with `If-Match` receives 412: someone els
   | `d`, `w`, `m`, `x`, `a` | Day, week, month, several weeks, agenda | |
   | `g` | To the contacts | To the calendar |
   | `r` | Refresh | The same |
-  | `?` | The list of the shortcuts | The same |
-  | Ctrl+Enter | Save the form that is open | The same |
+  | `?` | The list of the shortcuts, which the menu of the account opens too | The same |
+  | Ctrl+Enter | Save the form in which the user is | The same |
 
   - They belong to the application, never to the elements, which take no key of the page that holds them (R-EMB-4). Ctrl+Z stays as it is (R-UX-8).
-  - None acts in a field, in a dialog or a menu, except Ctrl+Enter in a form; none with Alt, Ctrl or Cmd, which belong to the browser; none writes anything by itself.
+  - Each presses the button that does the same, and nothing is done where that button is not there, not seen or not ready. What the button asks first is therefore asked: none writes anything by itself. The button takes the focus only when nothing has it (R-UX-15).
+  - None acts in a field or in a form, except Ctrl+Enter there; nor while a menu or a dialog is open, except `e` and Delete in the dialog of the event that is open, whose buttons they press. None acts with Alt, Ctrl or Cmd, which belong to the browser.
+  - One key of Firefox is taken, as most sites that have shortcuts do: `/` opens its [quick find](https://support.mozilla.org/en-US/kb/search-contents-current-page-text-or-links), which searches the page as Ctrl+F does. A screen reader that reads the page keeps its own single keys for itself, which the page never receives; ours act when it hands the keys over.
   - A key is known by the character that it gives, or by its place where that character is no Latin letter, so that Ukrainian and Persian keyboards have them too.
   - They are there from the start, and a preference turns them off, as [WCAG 2.2, criterion 2.1.4](https://www.w3.org/WAI/WCAG22/Understanding/character-key-shortcuts.html) requires: whoever dictates to the computer would set them off without wanting to. The tooltip of each button names its key, and `aria-keyshortcuts` tells it to assistive technologies.
 

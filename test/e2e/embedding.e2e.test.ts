@@ -132,6 +132,19 @@ describe.each(targets)('the elements in the page of another application (M11), i
     expect(errors).toEqual([]);
   });
 
+  it('takes no key of it: the shortcuts belong to the application alone (R-UX-16, R-EMB-4)', async () => {
+    const { page, errors } = await open();
+    const before = await page.$eval('nm-calendar >>> .toolbar', (bar) => bar.textContent);
+    const taken = await page.$eval('nm-calendar >>> .today', (button) =>
+      ['c', 'd', 'a', 'j', 't', 'g', 'r', '/', '?', 'Delete'].filter((key) => !button.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, composed: true, cancelable: true }))),
+    );
+    expect(taken).toEqual([]);
+    expect(await page.$eval('nm-calendar >>> .toolbar', (bar) => bar.textContent)).toBe(before);
+    // Nor do its buttons promise any.
+    expect(await page.$$('nm-calendar >>> [aria-keyshortcuts]')).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
   it('is of no use to the pages of other sites', async () => {
     const asked = (headers: Readonly<Record<string, string>>): Promise<number> => fetch(`${origin}/dav/`, { method: 'PROPFIND', headers: { Depth: '0', ...headers } }).then(({ status }) => status);
     expect(await asked({ 'Sec-Fetch-Site': 'same-origin' })).toBe(207);
