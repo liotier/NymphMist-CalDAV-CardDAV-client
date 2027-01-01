@@ -935,6 +935,8 @@ export class NmContacts extends LitElement {
       case 'later':
       case 'earlier':
         return this.mode.kind === 'view' && this.#list()?.step(command === 'later' ? 1 : -1) === true;
+      case 'cancel':
+        return press(this.renderRoot.querySelector<HTMLElement>('.end-several')) || this.renderRoot.querySelector<NmContactEditor>('nm-contact-editor:defined')?.cancel() === true;
       default:
         return false;
     }

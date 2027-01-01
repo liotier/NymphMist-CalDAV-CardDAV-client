@@ -27,12 +27,16 @@ export const SHORTCUTS = {
   switch: 'g',
   refresh: 'r',
   help: '?',
+  cancel: 'Escape',
 } as const;
 
 export type Command = keyof typeof SHORTCUTS;
 
 /** The key as it is written on the keyboard, or near enough. */
-export const keyName = (t: Messages, command: Command): string => (command === 'delete' ? t.format('shortcuts.key.delete') : SHORTCUTS[command]);
+export function keyName(t: Messages, command: Command): string {
+  if (command === 'delete') return t.format('shortcuts.key.delete');
+  return command === 'cancel' ? t.format('shortcuts.key.escape') : SHORTCUTS[command];
+}
 
 /** The key for assistive technologies (`aria-keyshortcuts`), where the host has the shortcuts. */
 export const keyOf = (shown: boolean, command: Command) => (shown ? SHORTCUTS[command] : nothing);

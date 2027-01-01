@@ -122,7 +122,7 @@ The form of a contact. It comes later (below).
 
 - Properties: `session`, `messages`, `locale`; `contact`, the key of the one to edit, or `collection`, that of the address book in which to create one; `person`, the name and the e-mail address that the host knows of a new one.
 - Events: `nm-contact-saved`, `nm-contact-closed`.
-- Methods: `requestLeave()`.
+- Methods: `requestLeave()`; `cancel()`, which presses "Cancel".
 
 ### `nm-duplicates`
 
@@ -146,7 +146,7 @@ The form of an event. It comes later (below).
 
 - Properties: `session`, `messages`, `locale`, `hourCycle`, `timeZone`; `firstDay` (attribute `first-day`), the first day of the week from 1, Monday, to 7; `task`, what to create or to edit (`EventTask`).
 - Events: `nm-event-saved`, `nm-event-closed`.
-- Methods: `requestLeave()`.
+- Methods: `requestLeave()`; `cancel()`, which presses "Cancel".
 
 ### `nm-reminders`
 
@@ -284,7 +284,7 @@ Give `nm-calendar`, `nm-contacts` and `nm-contact-list` a height: their content 
 
 ## Keyboard shortcuts
 
-The elements take no single key of the page that holds them (R-EMB-4, R-UX-16): in the application of NymphMist, the application listens. A host that wants such keys listens itself, and calls `command(name)` of `nm-calendar`, `nm-contacts` or `nm-sync-status`. It presses the button of that name and returns `true`, or returns `false` when that button is not there to be pressed: nothing that a button asks first is skipped. `SHORTCUTS` holds the names of the commands and the keys of NymphMist; with `shortcuts` set, the buttons name these keys in their tooltips and to assistive technologies. Such keys need a way to turn them off ([WCAG 2.2, 2.1.4](https://www.w3.org/WAI/WCAG22/Understanding/character-key-shortcuts.html)), and must not act while the user types.
+The elements take no single key of the page that holds them (R-EMB-4, R-UX-16): in the application of NymphMist, the application listens. A host that wants such keys listens itself, and calls `command(name)` of `nm-calendar`, `nm-contacts` or `nm-sync-status`. It presses the button of that name and returns `true`, or returns `false` when that button is not there to be pressed: nothing that a button asks first is skipped. `SHORTCUTS` holds the names of the commands and the keys of NymphMist; with `shortcuts` set, the buttons name these keys in their tooltips and to assistive technologies. Such keys need a way to turn them off ([WCAG 2.2, 2.1.4](https://www.w3.org/WAI/WCAG22/Understanding/character-key-shortcuts.html)), and must not act while the user types. `cancel`, on Escape, is the exception: it is no character, it is for the form in which the user is, and it asks before anything is lost. It is called only when no dialog, menu or unfolded list is there for Escape to close.
 
 ## Printing
 

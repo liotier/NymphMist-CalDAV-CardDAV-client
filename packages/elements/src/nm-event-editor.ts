@@ -86,6 +86,7 @@ import { type Notice, noticePanel, operate, type Operating, withoutChoicesOn } f
 import { busyPeopleTexts, type BusyQuestion, PeopleBusy } from './people-busy.js';
 import { ANSWERS, invited, PeopleField } from './people-field.js';
 import { SessionController } from './session-controller.js';
+import { press } from './shortcuts.js';
 import { zonesByArea } from './time-zones.js';
 
 /**
@@ -424,6 +425,11 @@ export class NmEventEditor extends LitElement implements Operating {
     return this.#guard.request();
   }
 
+  /** Presses "Cancel", which asks first when something was changed; false when that button is not there to be pressed, or when a question is open. */
+  cancel(): boolean {
+    return this.renderRoot.querySelector('dialog') === null && press(this.renderRoot.querySelector<HTMLElement>('.actions .cancel'));
+  }
+
   #messages(): Messages {
     return this.messages ?? (this.#english ??= new Messages());
   }
@@ -574,7 +580,7 @@ export class NmEventEditor extends LitElement implements Operating {
     if (task === undefined) return nothing;
     if (draft === undefined) {
       return html`${noticePanel(t, this)}
-        <div class="actions"><button type="button" @click=${this.#close}>${t.format('editor.cancel')}</button></div>`;
+        <div class="actions"><button type="button" class="cancel" @click=${this.#close}>${t.format('editor.cancel')}</button></div>`;
     }
     const formats = new Formats(this.locale ?? displayLocale(t.locale, browserRegion()), this.hourCycle ?? hourCycleOf(browserRegion()));
     const busy = this.working !== 'no';
@@ -587,7 +593,7 @@ export class NmEventEditor extends LitElement implements Operating {
         ${noticePanel(t, { notice: this.notice, working: 'no' })}
         <div class="actions">
           <button type="submit" aria-disabled=${busy ? 'true' : 'false'}>${t.format('editor.save')}</button>
-          <button type="button" aria-disabled=${busy ? 'true' : 'false'} @click=${this.#cancelled}>${t.format('editor.cancel')}</button>
+          <button type="button" class="cancel" aria-disabled=${busy ? 'true' : 'false'} @click=${this.#cancelled}>${t.format('editor.cancel')}</button>
           ${telling(this.working === 'shown' ? t.format('editor.saving') : nothing)}
         </div>
       </form>

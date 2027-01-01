@@ -28,8 +28,9 @@ describe('the command of a key (R-UX-16)', () => {
     expect(pressed(slash[0], slash[1], { shiftKey: slash[2] })).toBe('search');
     expect(pressed(question[0], question[1], { shiftKey: question[2] })).toBe('help');
     expect(pressed('Delete', 'Delete')).toBe('delete');
+    expect(pressed('Escape', 'Escape')).toBe('cancel');
     // Nothing is left out of this test.
-    expect(new Set<Command>([...WANTED, 'search', 'help', 'delete'])).toEqual(new Set(Object.keys(SHORTCUTS)));
+    expect(new Set<Command>([...WANTED, 'search', 'help', 'delete', 'cancel'])).toEqual(new Set(Object.keys(SHORTCUTS)));
   });
 
   it('follows the character, not the place, of a Latin letter', () => {
@@ -45,9 +46,11 @@ describe('the command of a key (R-UX-16)', () => {
     }
     expect(pressed('C', 'KeyC')).toBe('new');
     expect(pressed('Delete', 'Delete', { ctrlKey: true })).toBeUndefined();
+    // Shift+Escape opens the task manager of Chromium.
+    for (const held of ['ctrlKey', 'altKey', 'metaKey', 'shiftKey'] as const) expect(pressed('Escape', 'Escape', { [held]: true })).toBeUndefined();
   });
 
   it('is none of the other keys', () => {
-    for (const key of ['ArrowDown', 'Backspace', 'Escape', 'Process', 'Dead', 'Unidentified', ' ', '1', 'b', 'constructor']) expect(pressed(key, '')).toBeUndefined();
+    for (const key of ['ArrowDown', 'Backspace', 'Process', 'Dead', 'Unidentified', ' ', '1', 'b', 'constructor']) expect(pressed(key, '')).toBeUndefined();
   });
 });

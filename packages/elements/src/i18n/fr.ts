@@ -380,6 +380,7 @@ one {{Exporté dans {$file}, sans {$count} élément illisible.}}
   'shortcuts.key.delete': 'Suppr',
   'shortcuts.key.ctrl': 'Ctrl',
   'shortcuts.key.enter': 'Entrée',
+  'shortcuts.key.escape': 'Échap',
   'shortcuts.next': 'Contact suivant',
   'shortcuts.previous': 'Contact précédent',
   'shortcuts.on': "Une seule touche fait ce que fait le bouton de ce nom, tant que vous n'écrivez pas dans un champ ou un formulaire. Les préférences désactivent ces raccourcis.",

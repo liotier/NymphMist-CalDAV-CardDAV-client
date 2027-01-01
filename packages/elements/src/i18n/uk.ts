@@ -408,6 +408,7 @@ few {{Кожні {$minutes} хвилини}}
   'shortcuts.key.delete': 'Delete',
   'shortcuts.key.ctrl': 'Ctrl',
   'shortcuts.key.enter': 'Enter',
+  'shortcuts.key.escape': 'Esc',
   'shortcuts.next': 'Наступний контакт',
   'shortcuts.previous': 'Попередній контакт',
   'shortcuts.on': 'Одна клавіша робить те саме, що й кнопка з такою назвою, якщо ви не пишете в полі чи формі. Вимкнути це можна в налаштуваннях.',

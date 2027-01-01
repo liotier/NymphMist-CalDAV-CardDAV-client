@@ -379,6 +379,7 @@ one {{Var {$minutes}:e minut}}
   'shortcuts.key.delete': 'Delete',
   'shortcuts.key.ctrl': 'Ctrl',
   'shortcuts.key.enter': 'Enter',
+  'shortcuts.key.escape': 'Esc',
   'shortcuts.next': 'Nästa kontakt',
   'shortcuts.previous': 'Föregående kontakt',
   'shortcuts.on': 'En enda tangent gör det som knappen med det namnet gör, så länge du inte skriver i ett fält eller formulär. Kortkommandona kan stängas av i inställningarna.',

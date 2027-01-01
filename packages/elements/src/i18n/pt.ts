@@ -379,6 +379,7 @@ one {{Exportado para {$file}, sem {$count} item que não pode ser lido.}}
   'shortcuts.key.delete': 'Delete',
   'shortcuts.key.ctrl': 'Ctrl',
   'shortcuts.key.enter': 'Enter',
+  'shortcuts.key.escape': 'Esc',
   'shortcuts.next': 'Próximo contato',
   'shortcuts.previous': 'Contato anterior',
   'shortcuts.on': 'Uma única tecla faz o que faz o botão com esse nome, enquanto você não estiver escrevendo em um campo ou formulário. As preferências desativam esses atalhos.',

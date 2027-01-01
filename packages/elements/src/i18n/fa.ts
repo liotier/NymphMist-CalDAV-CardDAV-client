@@ -382,6 +382,7 @@ one {{هر {$minutes} دقیقه}}
   'shortcuts.key.delete': 'Delete',
   'shortcuts.key.ctrl': 'Ctrl',
   'shortcuts.key.enter': 'Enter',
+  'shortcuts.key.escape': 'Esc',
   'shortcuts.next': 'مخاطب بعدی',
   'shortcuts.previous': 'مخاطب قبلی',
   'shortcuts.on': 'تا وقتی در کادر یا فرمی نمی‌نویسید، یک کلید همان کاری را می‌کند که دکمهٔ هم‌نامش می‌کند. این میان‌برها در ترجیحات خاموش می‌شوند.',

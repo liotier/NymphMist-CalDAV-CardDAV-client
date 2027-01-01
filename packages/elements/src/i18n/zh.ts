@@ -348,6 +348,7 @@ export const zh: Translation = {
   'shortcuts.key.delete': 'Delete',
   'shortcuts.key.ctrl': 'Ctrl',
   'shortcuts.key.enter': 'Enter',
+  'shortcuts.key.escape': 'Esc',
   'shortcuts.next': '下一个联系人',
   'shortcuts.previous': '上一个联系人',
   'shortcuts.on': '只要您没有在字段或表单中输入，按一个键即可执行同名按钮的操作。可在偏好设置中关闭这些快捷键。',

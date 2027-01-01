@@ -115,7 +115,8 @@ export class NmShortcuts extends LitElement {
         </thead>
         <tbody>
           ${ROWS.map(([command, calendar, contacts]) => row(keycap(keyName(t, command)), calendar, contacts))}
-          ${row(control(t.format('shortcuts.key.enter')), 'editor.save', 'editor.save')} ${row(control('Z'), 'common.undo', 'common.undo')}
+          ${row(control(t.format('shortcuts.key.enter')), 'editor.save', 'editor.save')} ${row(keycap(keyName(t, 'cancel')), 'editor.cancel', 'editor.cancel')}
+          ${row(control('Z'), 'common.undo', 'common.undo')}
         </tbody>
       </table>
       <form method="dialog"><button>${t.format('preferences.close')}</button></form>

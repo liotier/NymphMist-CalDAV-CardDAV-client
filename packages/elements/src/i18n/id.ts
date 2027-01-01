@@ -358,6 +358,7 @@ export const id: Translation = {
   'shortcuts.key.delete': 'Delete',
   'shortcuts.key.ctrl': 'Ctrl',
   'shortcuts.key.enter': 'Enter',
+  'shortcuts.key.escape': 'Esc',
   'shortcuts.next': 'Kontak berikutnya',
   'shortcuts.previous': 'Kontak sebelumnya',
   'shortcuts.on': 'Satu tombol melakukan hal yang sama dengan tombol bernama itu di layar, selama Anda tidak mengetik di kolom atau formulir. Pintasan ini dapat dimatikan di preferensi.',

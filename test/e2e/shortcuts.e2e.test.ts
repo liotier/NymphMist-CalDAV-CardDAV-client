@@ -182,7 +182,6 @@ describe.each(targets)('The keyboard shortcuts, in $label', (target) => {
     await key(page, 'e');
     await page.waitForSelector(`${CONTACTS}nm-contact-editor >>> form`);
     await key(page, 'Escape');
-    await page.click(`${CONTACTS}nm-contact-editor >>> .actions button[type="button"]`);
     await page.waitForSelector(`${CONTACTS}nm-contact-view >>> h2`);
     await key(page, 'Delete');
     await page.waitForSelector(`${CONTACTS}dialog[open] .confirm-delete`);
@@ -205,6 +204,74 @@ describe.each(targets)('The keyboard shortcuts, in $label', (target) => {
     await unharmed();
   });
 
+  it('are joined by Escape, which does what "Cancel" does, and loses nothing unasked', async () => {
+    const { page, written, unharmed } = await signedIn();
+    const EDITOR = `${CALENDAR}nm-event-editor >>> `;
+    const titled = () => page.$eval(`${EDITOR}[data-field="summary"]`, (input) => (input as HTMLInputElement).value);
+    await key(page, 'c');
+    await editorOpen(page, true);
+    await key(page, 'Escape');
+    await editorOpen(page, false);
+    await vi.waitFor(async () => { expect(await focused(page)).not.toBe(''); });
+    await key(page, 'c');
+    await editorOpen(page, true);
+    await page.type(`${EDITOR}[data-field="summary"]`, 'Cadmium');
+    // The question is asked, and the key that asks it does not answer it.
+    await key(page, 'Escape');
+    await page.waitForSelector(`${EDITOR}dialog[open] #discard-question`);
+    await new Promise((resolve) => { setTimeout(resolve, 300); });
+    expect(await page.$(`${EDITOR}dialog[open]`)).not.toBeNull();
+    // Escape is "Keep editing" there; the focus is back in the field.
+    await key(page, 'Escape');
+    await page.waitForSelector(`${EDITOR}dialog`, { hidden: true });
+    await page.keyboard.type('!');
+    expect(await titled()).toBe('Cadmium!');
+    // In another field, the key is for what is typed there.
+    await page.type(`${CALENDAR}.search input`, 'tea');
+    await key(page, 'Escape');
+    await key(page, 'Escape');
+    expect(await page.$(`${EDITOR}dialog`)).toBeNull();
+    expect(await titled()).toBe('Cadmium!');
+    // With the focus nowhere, it is for the editor.
+    await page.$eval(`${CALENDAR}.search input`, (input) => { input.blur(); });
+    await key(page, 'Escape');
+    await (await page.waitForSelector(`${EDITOR}dialog[open] .actions button`))?.click();
+    await editorOpen(page, false);
+    expect(written()).toEqual([]);
+    // Among the contacts, it ends the choice of several too, wherever the focus is.
+    await key(page, 'g');
+    await (await page.waitForSelector(`${CONTACTS}.select-several`))?.click();
+    await (await page.waitForSelector(`${CONTACTS}.select-all`))?.click();
+    await page.waitForSelector(`${CONTACTS}.several .names`);
+    await key(page, 'Escape');
+    await page.waitForSelector(`${CONTACTS}.several`, { hidden: true });
+    await unharmed();
+  });
+
+  it('leave Escape to the choices of a field while they are unfolded', async () => {
+    const { page, unharmed } = await signedIn();
+    for (const field of ['select[data-field="zone"]', 'input[data-field="start-date"]']) {
+      const selector = `${CALENDAR}nm-event-editor >>> ${field}`;
+      const unfolded = () => page.$eval(selector, (element) => element.matches(':open'));
+      await key(page, 'c');
+      await editorOpen(page, true);
+      await page.$eval(selector, (element) => {
+        (element as HTMLInputElement).focus();
+        (element as HTMLInputElement).showPicker();
+      });
+      await vi.waitFor(async () => { expect(await unfolded()).toBe(true); });
+      await key(page, 'Escape');
+      await new Promise((resolve) => { setTimeout(resolve, 300); });
+      await editorOpen(page, true);
+      // A key that a program presses does not reach the list that Firefox draws for a select.
+      if (field.startsWith('select')) await page.$eval(selector, (element) => { (element as HTMLSelectElement).blur(); });
+      await vi.waitFor(async () => { expect(await unfolded()).toBe(false); });
+      await key(page, 'Escape');
+      await editorOpen(page, false);
+    }
+    await unharmed();
+  });
+
   it('go from one part to the other, refresh, and show their list, which names every key', async () => {
     const { page, unharmed } = await signedIn();
     await key(page, 'g');
@@ -220,7 +287,7 @@ describe.each(targets)('The keyboard shortcuts, in $label', (target) => {
     await key(page, '?');
     await page.waitForSelector(`${LIST}[open]`);
     const keys = await page.$$eval(`${LIST} tbody th`, (cells) => cells.map((cell) => cell.textContent)).then((all) => all.map(clean));
-    expect(keys).toEqual(['c', 'e', 'Delete', '/', 'j', 'k', 't', 'd', 'w', 'm', 'x', 'a', 'g', 'r', '?', 'Ctrl + Enter', 'Ctrl + Z']);
+    expect(keys).toEqual(['c', 'e', 'Delete', '/', 'j', 'k', 't', 'd', 'w', 'm', 'x', 'a', 'g', 'r', '?', 'Ctrl + Enter', 'Esc', 'Ctrl + Z']);
     expect(await screenProblems(page)).toEqual([]);
     await key(page, 'g');
     await key(page, 'Escape');
@@ -279,6 +346,11 @@ describe.each(targets)('The keyboard shortcuts, in $label', (target) => {
     expect([await view(page), await section(page), await page.$(`${LIST}[open]`)]).toEqual([before, 'Calendar', null]);
     await editorOpen(page, false);
     await vi.waitFor(() => { expect(methods).toContain(PREFERENCES); });
+    // Escape is no letter: nobody says it by mistake, and every dialog has it.
+    await page.click(`${CALENDAR}.new-event`);
+    await editorOpen(page, true);
+    await key(page, 'Escape');
+    await editorOpen(page, false);
     // The list is still in the menu, and says so.
     await page.click(`${SHELL}.open-account`);
     await (await page.waitForSelector(`${SHELL}#account .shortcuts`, { visible: true }))?.click();

@@ -375,6 +375,7 @@ one {{Exportado a {$file}, sin {$count} elemento que no se puede leer.}}
   'shortcuts.key.delete': 'Supr',
   'shortcuts.key.ctrl': 'Ctrl',
   'shortcuts.key.enter': 'Intro',
+  'shortcuts.key.escape': 'Esc',
   'shortcuts.next': 'Contacto siguiente',
   'shortcuts.previous': 'Contacto anterior',
   'shortcuts.on': 'Una sola tecla hace lo que hace el botón de ese nombre, mientras no escriba en un campo o en un formulario. Las preferencias desactivan estos atajos.',

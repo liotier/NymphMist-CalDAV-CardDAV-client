@@ -138,7 +138,7 @@ Planned at the owner's request (1 January 2027). In this order, each part in a c
 
 - The shortcuts of R-UX-16, their list behind "?" and in the account menu, their names in the tooltips, and the preference that turns them off.
 - **Accepted when** each does what its button does, in both browsers, and on French, Ukrainian and Persian keyboards as on an American one; none acts while the user types, in a dialog, or when NymphMist is a component in somebody else's page; none writes anything by itself; with the preference off, none acts; no command of the browser or of a screen reader is taken away, but for the `/` of Firefox (R-UX-16).
-- **Done on 1 January 2027**: evidence in [the acceptance record](../acceptance/m16.md).
+- **Done on 1 January 2027**: evidence in [the acceptance record](../acceptance/m16.md). Escape was added the same day, after the owner had tried the keys: it is "Cancel", hence acts in the fields of a form, and whatever the preference says.
 
 ## Packaging, before the announcement
 

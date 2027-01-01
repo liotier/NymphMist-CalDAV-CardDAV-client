@@ -404,6 +404,7 @@ few {{Každé {$minutes} minuty}}
   'shortcuts.key.delete': 'Delete',
   'shortcuts.key.ctrl': 'Ctrl',
   'shortcuts.key.enter': 'Enter',
+  'shortcuts.key.escape': 'Esc',
   'shortcuts.next': 'Další kontakt',
   'shortcuts.previous': 'Předchozí kontakt',
   'shortcuts.on': 'Jediná klávesa udělá totéž co tlačítko tohoto názvu, pokud nepíšete do pole nebo formuláře. Zkratky lze vypnout v předvolbách.',

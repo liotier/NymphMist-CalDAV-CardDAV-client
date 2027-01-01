@@ -1643,6 +1643,7 @@ export class NmCalendar extends LitElement implements Operating {
   command(command: Command): boolean {
     const dialog = this.renderRoot.querySelector('dialog');
     if (command === 'search') return dialog === null && enter(this.renderRoot.querySelector('.search input'));
+    if (command === 'cancel') return dialog === null && this.renderRoot.querySelector<NmEventEditor>('nm-event-editor:defined')?.cancel() === true;
     const button = (dialog === null ? BUTTONS : OF_AN_EVENT)[command];
     const pressed = button !== undefined && press((dialog ?? this.renderRoot).querySelector<HTMLElement>(button));
     // Another view takes the place of the one that had the focus.

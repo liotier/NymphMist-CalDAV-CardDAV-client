@@ -406,6 +406,7 @@ few {{Co {$minutes} minuty}}
   'shortcuts.key.delete': 'Delete',
   'shortcuts.key.ctrl': 'Ctrl',
   'shortcuts.key.enter': 'Enter',
+  'shortcuts.key.escape': 'Esc',
   'shortcuts.next': 'Następny kontakt',
   'shortcuts.previous': 'Poprzedni kontakt',
   'shortcuts.on': 'Jeden klawisz robi to, co przycisk o tej nazwie, o ile nie piszesz w polu lub formularzu. Skróty można wyłączyć w preferencjach.',

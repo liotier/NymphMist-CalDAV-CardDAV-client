@@ -372,6 +372,7 @@ one {{Every {$minutes} minute}}
   'shortcuts.key.delete': 'Delete',
   'shortcuts.key.ctrl': 'Ctrl',
   'shortcuts.key.enter': 'Enter',
+  'shortcuts.key.escape': 'Esc',
   'shortcuts.next': 'Next contact',
   'shortcuts.previous': 'Previous contact',
   'shortcuts.on': 'A single key does what the button of that name does, as long as you are not typing in a field or a form. The preferences turn these shortcuts off.',

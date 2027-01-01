@@ -381,6 +381,7 @@ one {{Her {$minutes} dakikada bir}}
   'shortcuts.key.delete': 'Delete',
   'shortcuts.key.ctrl': 'Ctrl',
   'shortcuts.key.enter': 'Enter',
+  'shortcuts.key.escape': 'Esc',
   'shortcuts.next': 'Sonraki kişi',
   'shortcuts.previous': 'Önceki kişi',
   'shortcuts.on': 'Bir alana veya forma yazmadığınız sürece tek bir tuş, o adı taşıyan düğmenin yaptığını yapar. Bu kısayollar tercihlerden kapatılır.',

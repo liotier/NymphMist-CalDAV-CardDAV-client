@@ -383,6 +383,7 @@ one {{{$minutes} minuutin välein}}
   'shortcuts.key.delete': 'Delete',
   'shortcuts.key.ctrl': 'Ctrl',
   'shortcuts.key.enter': 'Enter',
+  'shortcuts.key.escape': 'Esc',
   'shortcuts.next': 'Seuraava yhteystieto',
   'shortcuts.previous': 'Edellinen yhteystieto',
   'shortcuts.on': 'Yksi näppäin tekee saman kuin samanniminen painike, kun et kirjoita kenttään tai lomakkeeseen. Pikanäppäimet voi poistaa käytöstä asetuksissa.',

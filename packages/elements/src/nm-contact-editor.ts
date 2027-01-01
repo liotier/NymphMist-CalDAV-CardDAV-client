@@ -63,6 +63,7 @@ import { withoutChoicesOn } from './operation.js';
 import { drawRegion, encodePhoto, initialCrop, loadPicture, MAX_ZOOM, moved, workingCopy, zoomed, zoomOf, type Crop, type Size } from './photo-editing.js';
 import type { NewContact } from './requests.js';
 import { SessionController } from './session-controller.js';
+import { press } from './shortcuts.js';
 
 /** The detail of `nm-contact-saved`. */
 export interface ContactSavedDetail {
@@ -324,6 +325,11 @@ export class NmContactEditor extends LitElement {
     return this.#guard.request();
   }
 
+  /** Presses "Cancel", which asks first when something was changed; false when that button is not there to be pressed, or when a question is open. */
+  cancel(): boolean {
+    return this.renderRoot.querySelector('dialog') === null && press(this.renderRoot.querySelector<HTMLElement>('.actions .cancel'));
+  }
+
   #messages(): Messages {
     return this.messages ?? (this.#english ??= new Messages());
   }
@@ -510,7 +516,7 @@ export class NmContactEditor extends LitElement {
       case 'refused': {
         const refused = phase.kind === 'refused';
         return html`${telling(refused ? nothing : t.format('editor.loading'))} ${alerting(refused ? t.format(`editor.refused.${phase.reason}`) : undefined)}
-          ${refused ? html`<div class="actions"><button type="button" @click=${this.#close}>${t.format('editor.cancel')}</button></div>` : nothing}`;
+          ${refused ? html`<div class="actions"><button type="button" class="cancel" @click=${this.#close}>${t.format('editor.cancel')}</button></div>` : nothing}`;
       }
       default:
         return this.#form(t);
@@ -531,7 +537,7 @@ export class NmContactEditor extends LitElement {
       ${LISTS.map(([section, legend, add, value]) => this.#listSection(t, section, legend, add, value))} ${this.#noteSection(t)}
       <div class="actions">
         <button type="submit" aria-disabled=${busy ? 'true' : 'false'}>${t.format('editor.save')}</button>
-        <button type="button" aria-disabled=${busy ? 'true' : 'false'} @click=${this.#cancelled}>${t.format('editor.cancel')}</button>
+        <button type="button" class="cancel" aria-disabled=${busy ? 'true' : 'false'} @click=${this.#cancelled}>${t.format('editor.cancel')}</button>
         ${telling(busy && this.slow ? t.format('editor.saving') : nothing)}
       </div>
       ${this.#dialogs(t)}

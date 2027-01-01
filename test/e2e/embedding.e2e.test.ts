@@ -136,7 +136,7 @@ describe.each(targets)('the elements in the page of another application (M11), i
     const { page, errors } = await open();
     const before = await page.$eval('nm-calendar >>> .toolbar', (bar) => bar.textContent);
     const taken = await page.$eval('nm-calendar >>> .today', (button) =>
-      ['c', 'd', 'a', 'j', 't', 'g', 'r', '/', '?', 'Delete'].filter((key) => !button.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, composed: true, cancelable: true }))),
+      ['c', 'd', 'a', 'j', 't', 'g', 'r', '/', '?', 'Delete', 'Escape'].filter((key) => !button.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, composed: true, cancelable: true }))),
     );
     expect(taken).toEqual([]);
     expect(await page.$eval('nm-calendar >>> .toolbar', (bar) => bar.textContent)).toBe(before);

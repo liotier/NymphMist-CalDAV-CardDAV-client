@@ -383,6 +383,7 @@ one {{Elke {$minutes} minuut}}
   'shortcuts.key.delete': 'Delete',
   'shortcuts.key.ctrl': 'Ctrl',
   'shortcuts.key.enter': 'Enter',
+  'shortcuts.key.escape': 'Esc',
   'shortcuts.next': 'Volgende contact',
   'shortcuts.previous': 'Vorige contact',
   'shortcuts.on': 'Eén toets doet wat de knop met die naam doet, zolang u niet in een veld of formulier schrijft. In de voorkeuren kunt u deze sneltoetsen uitzetten.',

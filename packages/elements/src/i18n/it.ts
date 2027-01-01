@@ -378,6 +378,7 @@ one {{Esportato in {$file}, senza {$count} elemento che non è leggibile.}}
   'shortcuts.key.delete': 'Canc',
   'shortcuts.key.ctrl': 'Ctrl',
   'shortcuts.key.enter': 'Invio',
+  'shortcuts.key.escape': 'Esc',
   'shortcuts.next': 'Contatto successivo',
   'shortcuts.previous': 'Contatto precedente',
   'shortcuts.on': 'Un solo tasto fa ciò che fa il pulsante con quel nome, finché non si scrive in un campo o in un modulo. Le preferenze disattivano queste scorciatoie.',

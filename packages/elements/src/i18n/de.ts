@@ -383,6 +383,7 @@ one {{Nach {$file} exportiert, ohne {$count} nicht lesbaren Eintrag.}}
   'shortcuts.key.delete': 'Entf',
   'shortcuts.key.ctrl': 'Strg',
   'shortcuts.key.enter': 'Eingabe',
+  'shortcuts.key.escape': 'Esc',
   'shortcuts.next': 'Nächster Kontakt',
   'shortcuts.previous': 'Vorheriger Kontakt',
   'shortcuts.on': 'Eine einzelne Taste tut, was die Schaltfläche dieses Namens tut, solange Sie nicht in einem Feld oder Formular schreiben. In den Einstellungen lassen sich diese Tastenkürzel ausschalten.',

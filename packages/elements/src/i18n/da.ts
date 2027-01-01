@@ -381,6 +381,7 @@ one {{Hvert {$minutes}. minut}}
   'shortcuts.key.delete': 'Delete',
   'shortcuts.key.ctrl': 'Ctrl',
   'shortcuts.key.enter': 'Enter',
+  'shortcuts.key.escape': 'Esc',
   'shortcuts.next': 'Næste kontakt',
   'shortcuts.previous': 'Forrige kontakt',
   'shortcuts.on': 'En enkelt tast gør det samme som knappen med det navn, så længe du ikke skriver i et felt eller en formular. Genvejene kan slås fra i indstillingerne.',

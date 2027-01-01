@@ -267,10 +267,12 @@ A conflict occurs when a PUT or DELETE with `If-Match` receives 412: someone els
   | `r` | Refresh | The same |
   | `?` | The list of the shortcuts, which the menu of the account opens too | The same |
   | Ctrl+Enter | Save the form in which the user is | The same |
+  | Escape | Cancel the form that is open | The same, and end the choice of several contacts |
 
   - They belong to the application, never to the elements, which take no key of the page that holds them (R-EMB-4). Ctrl+Z stays as it is (R-UX-8).
   - Each presses the button that does the same, and nothing is done where that button is not there, not seen or not ready. What the button asks first is therefore asked: none writes anything by itself. The button takes the focus only when nothing has it (R-UX-15).
-  - None acts in a field or in a form, except Ctrl+Enter there; nor while a menu or a dialog is open, except `e` and Delete in the dialog of the event that is open, whose buttons they press. None acts with Alt, Ctrl or Cmd, which belong to the browser.
+  - None acts in a field or in a form, except Ctrl+Enter and Escape there; nor while a menu or a dialog is open, except `e` and Delete in the dialog of the event that is open, whose buttons they press. None acts with Alt, Ctrl or Cmd, which belong to the browser.
+  - Escape does what "Cancel" does (by the owner's wish of 1 January 2027), also from within a field of the form: it asks first when something was changed or typed, and in that question, as in every dialog, it is the button that changes nothing. Whatever is nearer goes before the form: a dialog, a menu, the unfolded choices of a field, an event that is being moved, the text of a search. It is no character key, and every dialog of a browser has it: the preference below does not turn it off.
   - One key of Firefox is taken, as most sites that have shortcuts do: `/` opens its [quick find](https://support.mozilla.org/en-US/kb/search-contents-current-page-text-or-links), which searches the page as Ctrl+F does. A screen reader that reads the page keeps its own single keys for itself, which the page never receives; ours act when it hands the keys over.
   - A key is known by the character that it gives, or by its place where that character is no Latin letter, so that Ukrainian and Persian keyboards have them too.
   - They are there from the start, and a preference turns them off, as [WCAG 2.2, criterion 2.1.4](https://www.w3.org/WAI/WCAG22/Understanding/character-key-shortcuts.html) requires: whoever dictates to the computer would set them off without wanting to. The tooltip of each button names its key, and `aria-keyshortcuts` tells it to assistive technologies.
