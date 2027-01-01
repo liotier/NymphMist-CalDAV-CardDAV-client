@@ -7,9 +7,9 @@
 # and runs. ../guide.sh calls it when its turn comes.
 #
 #   finger.sh watch [N]    wait for N touches, three by default, on the
-#                          calendar of https://ADDRESS:8445/, which is the
-#                          NymphMist of https://ADDRESS:8444/ with a witness
-#                          in its page (witness.ts), and print what it saw
+#                          calendar of https://ADDRESS:8444/, in whose page
+#                          stands a witness (witness.ts) for as long as this
+#                          runs, and print what it saw
 #
 # The password of alice, which every command of the stack asks for, comes
 # from M4_PASSWORD, or is asked for; this one makes no use of it.

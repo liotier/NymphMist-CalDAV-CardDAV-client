@@ -35,9 +35,8 @@
 #
 # The password of alice comes from M4_PASSWORD, or is asked for; it is
 # written nowhere but hashed, in deploy/compose/radicale/users.
-# M4_APP_PORT, M4_DAV_PORT, M4_HTTPS_PORT, M4_APP_HTTPS_PORT and
-# M4_FINGER_PORT (../finger/finger.sh) replace 8080, 8081, 8443, 8444 and 8445
-# where those are taken; set them for every command.
+# M4_APP_PORT, M4_DAV_PORT, M4_HTTPS_PORT and M4_APP_HTTPS_PORT replace 8080,
+# 8081, 8443 and 8444 where those are taken; set them for every command.
 
 set -euo pipefail
 
@@ -55,7 +54,6 @@ app_port=${M4_APP_PORT:-8080}
 dav_port=${M4_DAV_PORT:-8081}
 https_port=${M4_HTTPS_PORT:-8443}
 app_https_port=${M4_APP_HTTPS_PORT:-8444}
-finger_port=${M4_FINGER_PORT:-8445}
 
 # The stack's settings, whatever deploy/compose/.env says of another one.
 # The HTTPS port, unused here, is any free one.
@@ -172,11 +170,10 @@ write_override() {
 		for address in "$@"; do
 			echo "      - '$address:$https_port:8443'"
 			echo "      - '$address:$app_https_port:8444'"
-			echo "      - '$address:$finger_port:8445'"
 		done
 		cat <<-YAML
 			    environment:
-			      NYMPHMIST_ADDRESS: 'http://localhost, https://:8444'
+			      NYMPHMIST_ADDRESS: 'http://localhost, http://:8446'
 			    command: [caddy, run, --config, /m4/Caddyfile, --adapter, caddyfile]
 			    volumes:
 			      - '$state/tls:/m4:ro'
@@ -241,10 +238,17 @@ write_tls() {
 				header_up -X-Script-Name
 			}
 		}
-		# What ../finger/finger.sh starts, in the same network, while it runs.
-		https://:8445 {
+		# NymphMist, for a phone. Its page comes from the witness that
+		# ../finger/finger.sh starts in the same network, while it runs.
+		https://:8444 {
 			tls /m4/cert.pem /m4/key.pem
-			reverse_proxy 127.0.0.1:8090
+			@page path / /witness /witness.js
+			reverse_proxy @page 127.0.0.1:8090 127.0.0.1:8446 {
+				lb_policy first
+				lb_retries 1
+				fail_duration 1s
+			}
+			reverse_proxy 127.0.0.1:8446
 		}
 	CADDY
 }

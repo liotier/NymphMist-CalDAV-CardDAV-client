@@ -75,7 +75,7 @@ jobs:
           curl -fsS -o firefox.apk "https://archive.mozilla.org/pub/fenix/releases/$version/android/fenix-$version-android-x86_64/fenix-$version.multi.android-x86_64.apk"
           adb install firefox.apk
           geckodriver --version
-      - run: adb logcat -G 16M && npm run test:android heard
+      - run: adb logcat -G 16M && npm run test:android
         timeout-minutes: 10
       - name: What the phone said
         if: always()

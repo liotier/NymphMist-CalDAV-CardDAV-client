@@ -4,12 +4,14 @@
 // What the browser of a phone does while a finger rests on the calendar, then
 // slides: the gesture works wherever a test can hold it, and not in the hand
 // of the owner (docs/acceptance/m6.md, section 5.5). This stands in front of
-// the NymphMist of the test stack, lets everything through, and adds one
-// script to its page, which tells what it saw of each touch. Nothing of it is
-// in NymphMist.
+// the NymphMist of the test stack, at its usual address, lets everything
+// through, and adds one script to its page, which tells what it saw of each
+// touch. It also says when a browser asks for the page: one that never does
+// shows a copy that it kept. Nothing of it is in NymphMist.
 //
 // Usage: node witness.ts [TOUCHES], which ends after that many, three by
-// default, or after twenty minutes.
+// default, or after twenty minutes; or after five, if nobody has asked for the
+// page.
 // Environment: M4_ORIGIN, the NymphMist to stand in front of
 // (http://localhost by default); WITNESS_PORT (8090).
 
@@ -20,6 +22,13 @@ import { pathToFileURL } from 'node:url';
 const SCRIPT = '/witness.js';
 const REPORT = '/witness';
 const PATIENCE = 20 * 60_000;
+/** The time in which somebody must have asked for the page. */
+const COMING = 5 * 60_000;
+/** A finger that goes further than this, before the view gives it an hour, scrolls: what mover.ts calls HOLD_SLIP and HOLD_DELAY. */
+const SLIP = 10;
+const HOLD = 350;
+/** Of the fingers that only scroll, as many are told. */
+const SCROLLS = 10;
 
 /** What the page tells of one touch; times in milliseconds since the finger came, lengths in pixels of the page. */
 export interface Touch {
@@ -30,6 +39,10 @@ export interface Touch {
   readonly program: string;
   /** What happened, in order. */
   readonly events: readonly string[];
+  /** Whether the calendar lets the user draw on free time. */
+  readonly drawable: boolean;
+  /** When the finger had gone further than one that rests. */
+  readonly left?: number;
   /** When the hour appeared, or the event was taken, and what was under the finger at the end. */
   readonly drawn?: number;
   readonly last?: string;
@@ -45,7 +58,7 @@ export interface Touch {
 }
 
 /** Runs in the page: its text is sent there, so that it knows nothing of this file. */
-function watch(): void {
+function watch(slip: number): void {
   type Seen = { -readonly [K in keyof Touch]: Touch[K] };
   const round = Math.round;
   let seen: Seen | undefined;
@@ -99,7 +112,7 @@ function watch(): void {
       scrollers = around.filter((element) => element === document.scrollingElement || element.scrollHeight > element.clientHeight).map((element) => [`${element.localName}${element.className === '' ? '' : `.${element.className.split(' ')[0] ?? ''}`}`, element, element.scrollTop]);
       before = places();
       const program = document.querySelector<HTMLScriptElement>('script[type="module"]')?.src ?? '';
-      seen = { browser: navigator.userAgent, screen: size(), program: program.slice(program.lastIndexOf('/') + 1), events: [], scrolled: {}, lasted: 0, went: 0, late: 0 };
+      seen = { browser: navigator.userAgent, screen: size(), program: program.slice(program.lastIndexOf('/') + 1), drawable: grid.classList.contains('creatable'), events: [], scrolled: {}, lasted: 0, went: 0, late: 0 };
       look(grid);
     }
     const now = seen;
@@ -109,7 +122,11 @@ function watch(): void {
     const at = since();
     const ends = /up$|end$|cancel$/u.test(event.type);
     if (event.type === 'pointercancel') now.lost = at;
-    if (point !== undefined && !ends) now.went = Math.max(now.went, round(Math.hypot(point.clientX - from[0], point.clientY - from[1])));
+    if (point !== undefined && !ends) {
+      const went = Math.hypot(point.clientX - from[0], point.clientY - from[1]);
+      if (went >= slip) now.left ??= at;
+      now.went = Math.max(now.went, round(went));
+    }
     now.lasted = at;
     const place = now.events.length;
     now.events = [...now.events, `${String(at)} ${event.type}${point === undefined ? '' : ` ${String(round(point.clientX - from[0]))},${String(round(point.clientY - from[1]))}`}${event.cancelable ? '' : ' final'}${late > 50 ? ` late ${String(late)}` : ''}`];
@@ -131,6 +148,7 @@ export function told(touch: Touch, number: number): string {
   const scrolled = Object.entries(touch.scrolled).filter(([, by]) => by !== 0);
   return [
     `Touch ${String(number)}: ${String(touch.lasted)} ms, ${String(touch.went)} pixels.`,
+    ...(touch.drawable ? [] : ['  THE CALENDAR IS SHOWN AS ONE THAT TAKES NO NEW EVENT.']),
     touch.drawn === undefined ? '  No hour appeared, and no event was taken.' : `  After ${String(touch.drawn)} ms an hour appeared, or an event was taken; at the end: ${touch.last ?? ''}`,
     scrolled.length === 0 ? '  Nothing scrolled.' : `  SCROLLED: ${scrolled.map(([name, by]) => `${name} by ${String(by)}`).join(', ')}`,
     ...(touch.lost === undefined ? [] : [`  THE BROWSER TOOK THE FINGER BACK after ${String(touch.lost)} ms.`]),
@@ -141,12 +159,18 @@ export function told(touch: Touch, number: number): string {
     .join('\n');
 }
 
-/** Stands in front of a NymphMist, and says what its page tells of each touch. */
-export function witness(origin: string, tell: (touch: Touch) => void): Server {
-  const script = `(${watch.toString()})();\n`;
+/** Whether the finger slid before the view could give it an hour: it scrolls, as it must. */
+export function slidAtOnce(touch: Touch): boolean {
+  return touch.drawn === undefined && touch.left !== undefined && touch.left < HOLD;
+}
+
+/** Stands in front of a NymphMist, and says who asks for its page, and what the page tells of each touch. */
+export function witness(origin: string, tell: (touch: Touch) => void, asked: (browser: string, kept: boolean) => void = () => undefined): Server {
+  const script = `(${watch.toString()})(${String(SLIP)});\n`;
   const pass = (from: IncomingMessage, to: ServerResponse): void => {
     const page = from.method === 'GET' && from.url === '/';
     const headers = { ...from.headers, host: new URL(origin).host };
+    if (page) asked(from.headers['user-agent'] ?? 'unknown', from.headers['if-none-match'] !== undefined || from.headers['if-modified-since'] !== undefined);
     if (page) for (const name of ['accept-encoding', 'if-none-match', 'if-modified-since']) Reflect.deleteProperty(headers, name);
     const onwards = request(new URL(from.url ?? '/', origin), { method: from.method ?? 'GET', headers }, (answer) => {
       const { ...kept } = answer.headers;
@@ -178,19 +202,40 @@ export function witness(origin: string, tell: (touch: Touch) => void): Server {
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const wanted = Number(process.argv[2] ?? 3);
   let count = 0;
-  const server = witness(process.env['M4_ORIGIN'] ?? 'http://localhost', (touch) => {
-    // A tap, or a finger that scrolls at once, is no part of it.
-    if (touch.lasted < 300) return;
-    count += 1;
-    if (count === 1) console.log(touch.browser.replace(/\p{Cc}/gu, ' '));
-    console.log(told(touch, count));
-    if (count < wanted) return;
+  let scrolls = 0;
+  let came = false;
+  const end = (): never => {
     console.log('That is all: thank you.');
     process.exit();
-  });
+  };
+  const server = witness(
+    process.env['M4_ORIGIN'] ?? 'http://localhost',
+    (touch) => {
+      // A tap is no part of it.
+      if (touch.lasted < 100 || (touch.left === undefined && touch.lasted < HOLD)) return;
+      if (slidAtOnce(touch)) {
+        scrolls += 1;
+        console.log(`A finger slid after ${String(touch.left)} ms, before the ${String(HOLD)} that draw an hour: it scrolls, as it must, and is not counted.`);
+        if (scrolls === SCROLLS) end();
+        return;
+      }
+      count += 1;
+      console.log(told(touch, count));
+      if (count === wanted) end();
+    },
+    (browser, kept) => {
+      came = true;
+      console.log(`A browser asks for the page, ${kept ? 'of which it has a copy' : 'of which it has no copy'}: ${browser.replace(/\p{Cc}/gu, ' ')}`);
+    },
+  );
   server.listen(Number(process.env['WITNESS_PORT'] ?? 8090), '127.0.0.1', () => {
-    console.log(`Waiting for ${String(wanted)} touches of the phone. It ends by itself.`);
+    console.log(`Waiting for a browser to ask for the page, then for ${String(wanted)} touches. It ends by itself.`);
   });
+  setTimeout(() => {
+    if (came) return;
+    console.log('Nobody asked for the page in five minutes: a phone that shows it shows a copy that it has kept.');
+    process.exit(1);
+  }, COMING);
   setTimeout(() => {
     console.log(`Nothing more came in twenty minutes, and ${String(count)} of ${String(wanted)} touches were seen.`);
     process.exit(1);

@@ -1,6 +1,6 @@
 # What awaits the owner
 
-As of 1 January 2027. The owner went through five rounds of steps; their results are in the records named [below](#where-the-answers-go), what they found wrong is corrected, and M6 to M13 are accepted. This page holds what is left: three short looks at what the fifth round has changed.
+As of 1 January 2027. The owner went through six rounds of steps; their results are in the records named [below](#where-the-answers-go), what they found wrong is corrected, and M6 to M13 are accepted. One thing is left: the finger that draws and moves events works in every browser but one, the Firefox of the owner's phone, and there at one address of two.
 
 **One command leads through it.** On the machine that runs the test bed, from the root of the repository:
 
@@ -22,9 +22,9 @@ Your former answers are kept, and do not get in the way. At the end, or whenever
 
 The steps are below, for whoever prefers to read them here; the guide reads them from this page. NymphMist is opened in Firefox at `http://localhost:8080/`, as `alice`. "The phone" is the one with DAVx5, whose accounts are still there.
 
-## Part 1 - Three short looks
+## Part 1 - The finger in Firefox
 
-### 1. Fetch the last version
+### 1. Bring the test bed up to date
 
 It keeps the data, the accounts and the addresses, and takes some minutes.
 
@@ -32,31 +32,30 @@ It keeps the data, the accounts and the addresses, and takes some minutes.
 ./test/manual/m6/m6.sh up
 ```
 
-A tab left open goes on with the program that it had. On the computer, reload NymphMist; on the phone, close its tab in Firefox.
+Then, on the phone, close every tab of NymphMist in Firefox.
 
-### 2. The finger in Firefox, at the usual address
+### 2. The witness, at the usual address this time
 
-The witness saw your finger move an event as it should, and saw two touches slide before the hour was drawn: those scroll, as they must. What remains to be known is whether the usual address does the same.
+The same page works at the address of the witness and not at the usual one. The witness now stands at the usual one. Have the phone at hand, and read this first, since the next key starts it:
 
-On the phone, in **Firefox**, in a new tab:
+1. Wait here for the line "Waiting for a browser".
+2. On the phone, in **Firefox**, in a new tab, open `https://VPN_ADDRESS:8444/`. The line "A browser asks for the page" should appear here. **If it does not, that is the answer**: the phone shows an old copy. Nothing more is needed, and this ends by itself after five minutes.
+3. "Calendar", "Day", Thursday 14 January 2027.
+4. Three times: rest a finger on a free hour until the hour is drawn, or for two seconds if nothing is drawn; then slide, and lift the finger. Cancel the editor if it opens.
 
-1. Open `https://VPN_ADDRESS:8444/`, then "Calendar", "Day", Thursday 14 January 2027.
-2. Rest a finger on a free hour **until the hour is drawn under it**, then slide down, and lift the finger. Cancel the editor.
+A finger that slides at once only scrolls. It is told so here, and not counted.
 
-> Did the event grow with the finger ?
+```bash
+./test/manual/finger/finger.sh watch 3
+```
 
-### 3. The address of the phone's contact
+> Did the browser ask for the page, and did the event grow with the finger ?
 
-In "Contacts", with "Imports" ticked, open the contact that you exported from the phone. The line `X-SAMSUNGADR` should be gone. Then "Edit", change something in its address, and save.
+### 3. The same address, without the witness
 
-> Is there any line left that looks like a machine wrote it ?
+The witness has gone. On the phone, close the tab, open `https://VPN_ADDRESS:8444/` in a new one, and do the same once: "Calendar", "Day", Thursday 14 January 2027, a finger that rests until the hour is drawn, then slides.
 
-### 4. Escape
-
-1. Press `c`, for a new event, then Escape: the form is gone.
-2. Press `c` again, type a title, then Escape: you are asked whether to discard it. Escape once more returns to the form.
-
-> Does Escape do what you expect, here and wherever else you press it ?
+> And now: does the event grow with the finger, or does the page scroll ?
 
 ## What can be left out
 
@@ -64,21 +63,21 @@ The browser tests do the same at every change, in two versions of Firefox and in
 
 ## What only the owner can decide
 
-- **Whether M14 to M16 are accepted**: [contacts and calendar together](m14.md), [several contacts at once](m15.md), [keyboard shortcuts](m16.md). Their criteria are met by tests, and the steps about them were answered by "All good" for M14 and M15, and by one wish for M16, Escape, which is granted.
+- **Whether M14 to M16 are accepted**: [contacts and calendar together](m14.md), [several contacts at once](m15.md), [keyboard shortcuts](m16.md). Their criteria are met by tests, and the steps about them were answered by "All good" for M14 and M15, and by one wish for M16, Escape, which is granted and "works".
 - **When NymphMist is announced.** The branch is merged into `main` then, not before; so wait Dependabot, which [works on the default branch](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference), the page that documents the preferences ([`docs/ns`](../ns/index.md)), to be published from there, and the [packaging](../spec/10-milestones.md#packaging-before-the-announcement).
 - **What comes after**: ["Later"](../spec/10-milestones.md#later) gives an opinion on each candidate, for the owner to contradict.
 
 ## Where the answers go
 
-| Steps of 28 December | Of 31 December | Of 1 January | The same day | Above | Record |
-|---|---|---|---|---|---|
-| 6 to 9 | | | | | [M12](m12.md) B2 |
-| 10 to 18 | 7 to 9 | | | | [M10](m10.md), section 4 |
-| 19 to 22, 33 | | | | | [M13](m13.md), section 4 |
-| 23, 28, 29 | 3, 6 | 4 | 2 | 2 | [M6](m6.md), 5.5 |
-| 24, 27 | 2 | | | | [M8](m8.md), section 4 |
-| 25, 26 | 3, 5 | 3 | | | M12 U1, P1 |
-| 31, 32, 34 | 4 | 2 | 3 | 3 | [M7](m7.md), section 6 |
-| | | | 4 | | [M14](m14.md) |
-| | | | 5 | | [M15](m15.md) |
-| | | | 6 | 4 | [M16](m16.md), section 5 |
+| Steps of 28 December | Of 31 December | Of 1 January | The same day | That evening | Above | Record |
+|---|---|---|---|---|---|---|
+| 6 to 9 | | | | | | [M12](m12.md) B2 |
+| 10 to 18 | 7 to 9 | | | | | [M10](m10.md), section 4 |
+| 19 to 22, 33 | | | | | | [M13](m13.md), section 4 |
+| 23, 28, 29 | 3, 6 | 4 | 2 | 2 | 2, 3 | [M6](m6.md), 5.5 |
+| 24, 27 | 2 | | | | | [M8](m8.md), section 4 |
+| 25, 26 | 3, 5 | 3 | | | | M12 U1, P1 |
+| 31, 32, 34 | 4 | 2 | 3 | 3 | | [M7](m7.md), section 6 |
+| | | | 4 | | | [M14](m14.md) |
+| | | | 5 | | | [M15](m15.md) |
+| | | | 6 | 4 | | [M16](m16.md), section 5 |

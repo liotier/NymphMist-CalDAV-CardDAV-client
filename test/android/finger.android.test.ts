@@ -2,7 +2,9 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 // The gestures of a finger in the grids (5.1), in Firefox for Android: in the
-// demonstration page of the views, and in the application.
+// demonstration page of the views, and in the application. There they are also
+// tried while nobody listens to the finger but the application, since whoever
+// watches might change what happens, and on a page shown as on a computer.
 
 import { mkdirSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
@@ -59,15 +61,28 @@ interface Slide {
   readonly after: State;
 }
 
+/** How many fingers Firefox has had from the glass: an emulated phone loses one in thirty ("Received unexpected event", says its reader). */
+const fingers = async () => Number(await adb('shell', `logcat -d | grep -c 'started new touch block' || true`));
+
+/** As the setting of Firefox for sites that are to take the phone for a computer. */
+const asOnAComputer = (on: boolean) =>
+  firefox.inFirefox(
+    `const window = Services.wm.getMostRecentWindow('navigator:geckoview');
+    (window.browser ?? window.document.querySelector('browser')).browsingContext.top.forceDesktopViewport = ${String(on)};`,
+  );
+
 /**
  * A finger on the page that `open` opens. Firefox learns where its first page
  * is on the glass a moment after it shows it: until then, a finger falls as
  * high above its aim as a toolbar. That one has tested nothing, and another follows.
  */
-async function slide(open: () => Promise<void>, name: string, rest: number): Promise<Slide> {
+async function slide(open: () => Promise<void>, name: string, rest: number, watched = true): Promise<Slide> {
   for (let attempt = 1; ; attempt++) {
     await open();
-    const { aim, ...made } = await slideOnce(name, rest);
+    const earlier = await fingers();
+    const { aim, ...made } = await slideOnce(name, rest, watched);
+    // Nothing in the page tells where this one fell: what it did will.
+    if (!watched && (await fingers()) > earlier) return made;
     const [, x, y] = /^pointerdown \d+ ms, (-?\d+),(-?\d+)/u.exec(made.after.events[0] ?? '') ?? [];
     if (x !== undefined && Math.hypot(Number(x) - aim[0], Number(y) - aim[1]) < 5) return made;
     if (attempt === 3) throw new Error(`The finger aimed at ${aim.map(Math.round).join()}, and did ${made.after.events[0] ?? 'nothing'}.`);
@@ -76,7 +91,7 @@ async function slide(open: () => Promise<void>, name: string, rest: number): Pro
 }
 
 /** Three o'clock in the middle of the grid, and the grid on the screen; then a finger that rests there, goes down to half past four, and leaves. */
-async function slideOnce(name: string, rest: number): Promise<Slide & { readonly aim: readonly [number, number] }> {
+async function slideOnce(name: string, rest: number, watched: boolean): Promise<Slide & { readonly aim: readonly [number, number] }> {
   await firefox.run(`const view = ${VIEW}, grid = view.shadowRoot.querySelector('.grid'); view.scrollIntoView({ block: 'center' }); grid.scrollTop = (grid.scrollHeight * 15) / 24 - grid.clientHeight / 2;`);
   await new Promise((resolve) => setTimeout(resolve, 1500));
   await firefox.run(
@@ -86,7 +101,7 @@ async function slideOnce(name: string, rest: number): Promise<Slide & { readonly
       const line = window.seen.push(type + ' ' + Math.round(performance.now() - began) + ' ms, ' + Math.round(at?.clientX ?? 0) + ',' + Math.round(at?.clientY ?? 0) + (event.cancelable ? '' : ', final'));
       setTimeout(() => { if (event.defaultPrevented) window.seen[line - 1] += ', refused'; });
     }, { capture: true, passive: true });`,
-    EVENTS,
+    watched ? EVENTS : [],
   );
   const at = (hour: number) =>
     firefox.run<[number, number]>(
@@ -149,10 +164,27 @@ describe('a finger on the calendar, in Firefox for Android, in the application',
     await until(`${VIEW}?.shadowRoot?.querySelectorAll('.hours [data-cell]').length === 1`);
   };
 
-  it.each([400, 1200])('draws an event after a rest of %i ms, and scrolls nothing', async (rest) => {
-    const { before, after } = await slide(open, 'application', rest);
+  it.each([
+    [400, 'watched'],
+    [1200, 'watched'],
+    [400, 'unwatched'],
+    [1200, 'unwatched'],
+  ])('draws an event after a rest of %i ms, %s, and scrolls nothing', async (rest, by) => {
+    const { before, after } = await slide(open, `application-${by}`, rest, by === 'watched');
     expect(after.did).toBe('15:00 16:30');
     expect(after.scrolled[0]).toBe(before.scrolled[0]);
+  });
+
+  it('does so on a page shown as on a computer', async () => {
+    await asOnAComputer(true);
+    try {
+      const { before, after } = await slide(open, 'application-as-on-a-computer', 1200, false);
+      expect(after.size[0]).toBeGreaterThan(900);
+      expect(after.did).toBe('15:00 16:30');
+      expect(after.scrolled[0]).toBe(before.scrolled[0]);
+    } finally {
+      await asOnAComputer(false);
+    }
   });
 });
 

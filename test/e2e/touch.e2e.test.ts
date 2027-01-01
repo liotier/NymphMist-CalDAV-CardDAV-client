@@ -9,7 +9,7 @@
 
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { told, type Touch, witness } from '../manual/finger/witness.js';
+import { slidAtOnce, told, type Touch, witness } from '../manual/finger/witness.js';
 import { dav } from '../servers/dav.js';
 import { seedAccount } from '../servers/seed.js';
 import { type Demo, serveDemo } from './demo.js';
@@ -186,6 +186,8 @@ describe.each(targets.flatMap((target) => [false, true].map((witnessed) => ({ ..
     const [scrolling, drawing] = touches.map((touch, i) => told(touch, i + 1));
     expect(scrolling).toMatch(/No hour appeared.*\n {2}SCROLLED: div\.grid by \d+/u);
     expect(scrolling).toContain('pointercancel');
+    expect(touches.map(slidAtOnce)).toEqual([true, false]);
+    expect(touches.map(({ drawable }) => drawable)).toEqual([true, true]);
     expect(drawing).toMatch(/After 3\d\d ms an hour appeared.*3:30 PM$/mu);
     expect(drawing).toContain('Nothing scrolled.');
     expect(drawing).toMatch(/touchmove [^|]* refused/u);
