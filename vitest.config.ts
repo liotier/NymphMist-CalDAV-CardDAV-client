@@ -51,6 +51,7 @@ export default defineConfig({
           include: ['test/android/**/*.android.test.ts'],
           environment: 'node',
           setupFiles: [TEMPORAL],
+          globalSetup: [SERVER_STACK],
           testTimeout: 120_000,
           hookTimeout: 240_000,
         },

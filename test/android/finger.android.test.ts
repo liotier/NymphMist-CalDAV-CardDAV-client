@@ -1,66 +1,143 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-// The gestures of a finger in the grids (5.1), in Firefox for Android.
+// The gestures of a finger in the grids (5.1), in Firefox for Android: in the
+// demonstration page of the views, and in the application.
 
 import { mkdirSync } from 'node:fs';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { type Demo, serveDemo } from '../e2e/demo.js';
 import { adb, type Phone, phone } from './phone.js';
 
 const DAY = '2027-03-04';
 const OUT = 'test/android/out';
+/** The view, in the demonstration page or in the application. */
+const VIEW = `(document.querySelector('.view') ?? document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot?.querySelector('.view'))`;
+const EVENTS = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'touchstart', 'touchmove', 'touchend', 'touchcancel', 'contextmenu'];
 
-describe('a finger on the calendar, in Firefox for Android', () => {
-  let demo: Demo;
-  let firefox: Phone;
+interface State {
+  /** How far each thing that scrolls is, from the view to the page. */
+  readonly scrolled: readonly number[];
+  /** The page is as wide and as high as what is seen of it. */
+  readonly size: readonly number[];
+  /** What the page says that the finger did. */
+  readonly did: string;
+  readonly events: readonly string[];
+}
+
+let demo: Demo;
+let firefox: Phone;
+
+beforeAll(async () => {
+  mkdirSync(OUT, { recursive: true });
+  demo = await serveDemo();
+  for (const { port } of [new URL(demo.origin), new URL(application().origin)]) await adb('reverse', `tcp:${port}`, `tcp:${port}`);
+  firefox = await phone('apz.inputqueue:4,apz.inputstate:4,apz.eventstate:4,apz.gesture:4');
+});
+afterAll(async () => {
+  await demo.close();
+  await (firefox as Phone | undefined)?.close();
+});
+
+function application() {
+  const server = inject('stack').servers.find(({ name }) => name === 'radicale');
+  if (server === undefined) throw new Error('The server stack has no Radicale.');
+  return server;
+}
+
+const until = (script: string) => expect.poll(() => firefox.run<boolean>(`return ${script};`), { timeout: 30_000 }).toBe(true);
+const state = () =>
+  firefox.run<State>(`
+    const scrolled = [];
+    for (let at = ${VIEW}?.shadowRoot.querySelector('.grid'); at; at = at.assignedSlot ?? at.parentElement ?? at.getRootNode().host) scrolled.push(Math.round(at.scrollTop));
+    const editor = document.querySelector('nm-shell')?.shadowRoot.querySelector('nm-calendar')?.shadowRoot?.querySelector('nm-event-editor')?.shadowRoot;
+    const did = document.querySelector('output.moved')?.textContent ?? [...(editor?.querySelectorAll('[data-field="start-time"], [data-field="end-time"]') ?? [])].map(({ value }) => value).join(' ');
+    return { scrolled, size: [innerWidth, innerHeight, visualViewport.width, visualViewport.height].map(Math.round), did, events: window.seen ?? [] };`);
+
+/** Three o'clock in the middle of the grid, and the grid on the screen; then a finger that rests there, goes down to half past four, and leaves. */
+async function slide(name: string, rest: number): Promise<{ readonly before: State; readonly after: State }> {
+  await firefox.run(`const view = ${VIEW}, grid = view.shadowRoot.querySelector('.grid'); view.scrollIntoView({ block: 'center' }); grid.scrollTop = (grid.scrollHeight * 15) / 24 - grid.clientHeight / 2;`);
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  await firefox.run(
+    `window.seen = []; const began = performance.now();
+    for (const type of arguments[0]) window.addEventListener(type, (event) => {
+      const at = event.touches ? event.touches[0] : event;
+      const line = window.seen.push(type + ' ' + Math.round(performance.now() - began) + ' ms, ' + Math.round(at?.clientX ?? 0) + ',' + Math.round(at?.clientY ?? 0) + (event.cancelable ? '' : ', final'));
+      setTimeout(() => { if (event.defaultPrevented) window.seen[line - 1] += ', refused'; });
+    }, { capture: true, passive: true });`,
+    EVENTS,
+  );
   const at = (hour: number) =>
     firefox.run<[number, number]>(
-      `const { left, top, width, height } = document.querySelector('.view').shadowRoot.querySelector('.hours [data-cell="${DAY}"]').getBoundingClientRect();
+      `const { left, top, width, height } = ${VIEW}.shadowRoot.querySelector('.hours [data-cell]').getBoundingClientRect();
       return [left + width * 0.7, top + (height * arguments[0]) / 24];`,
       hour,
     );
-  const state = () =>
-    firefox.run<string>(`return JSON.stringify({ grid: document.querySelector('.view').shadowRoot.querySelector('.grid').scrollTop, page: scrollY, visual: [visualViewport.scale, visualViewport.offsetTop, visualViewport.height], inner: [innerWidth, innerHeight], said: document.querySelector('output.moved')?.textContent ?? '', seen: window.seen ?? [] });`);
+  const [from, to] = [await at(15.1), await at(16.5)];
+  const before = await state();
+  await adb('shell', `log -t NymphMist "== ${name}, ${String(rest)} ms"`);
+  await firefox.slide(await firefox.onGlass(...from), await firefox.onGlass(...to), rest);
+  await firefox.picture(`${OUT}/${name}-${String(rest)}.png`);
+  const after = await state();
+  console.log(`== ${name}, ${String(rest)} ms: from ${from.map(Math.round).join()} to ${to.map(Math.round).join()}`, JSON.stringify(before), JSON.stringify(after));
+  return { before, after };
+}
 
-  beforeAll(async () => {
-    mkdirSync(OUT, { recursive: true });
-    demo = await serveDemo();
-    const { port } = new URL(demo.origin);
-    await adb('reverse', `tcp:${port}`, `tcp:${port}`);
-    firefox = await phone('apz.inputqueue:4,apz.inputstate:4,apz.eventstate:4,apz.gesture:4');
-  });
-  afterAll(async () => {
-    await demo.close();
-    await (firefox as Phone | undefined)?.close();
+describe.each([
+  ['a page that scrolls little', 0],
+  ['a page that scrolls much', 3000],
+])('a finger on the calendar, in Firefox for Android, on %s', (name, padding) => {
+  const open = async (): Promise<void> => {
+    await firefox.goTo(`${demo.origin}/?view=day&day=${DAY}`);
+    await firefox.run(`document.body.style.paddingBottom = '${String(padding)}px';`);
+    await until(`${VIEW}?.shadowRoot?.querySelector('[data-entry="lunch"]') != null`);
+  };
+
+  it.each([400, 1200])('draws an event after a rest of %i ms, and scrolls nothing', async (rest) => {
+    await open();
+    const { before, after } = await slide(name.replaceAll(' ', '-'), rest);
+    expect(after.did).toContain(`${DAY}T15:00/${DAY}T16:30`);
+    expect(after.scrolled[0]).toBe(before.scrolled[0]);
   });
 
-  for (const padding of [0, 3000])
-    for (const rest of [0, 450, 1200])
-      it(`slides after ${String(rest)} ms, with ${String(padding)} pixels under the grid`, async () => {
-        await firefox.goTo(`${demo.origin}/?view=day&day=${DAY}`);
-        await firefox.run(`document.body.style.paddingBottom = '${String(padding)}px';`);
-        await expect.poll(() => firefox.run<boolean>(`return document.querySelector('.view')?.shadowRoot?.querySelector('[data-entry="lunch"]') != null;`), { timeout: 20_000 }).toBe(true);
-        // Three o'clock in the middle of the grid, and the grid on the screen.
-        await firefox.run(`const view = document.querySelector('.view'), grid = view.shadowRoot.querySelector('.grid'); view.scrollIntoView({ block: 'center' }); grid.scrollTop = (grid.scrollHeight * 15) / 24 - grid.clientHeight / 2;`);
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-        await firefox.run(
-          `window.seen = []; const began = performance.now();
-          for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'touchstart', 'touchmove', 'touchend', 'touchcancel', 'contextmenu'])
-            window.addEventListener(type, (event) => { window.seen.push([type, Math.round(performance.now() - began), Math.round(event.clientX ?? event.touches[0]?.clientX ?? 0), Math.round(event.clientY ?? event.touches[0]?.clientY ?? 0), event.cancelable]); setTimeout(() => { window.seen.push([type + ' refused', event.defaultPrevented]); }); }, true);`,
-        );
-        const [x, y] = await at(15.1);
-        const [, to] = await at(16.5);
-        console.log(`== rest ${String(rest)}, padding ${String(padding)}`, x, y, to, await state());
-        const [from, until] = [await firefox.onGlass(x, y), await firefox.onGlass(x, to)];
-        console.log('on the glass', from, until);
-        await adb('shell', `log -t NymphMist "== rest ${String(rest)} padding ${String(padding)}"`);
-        await firefox.slide(from, until, rest);
-        console.log('after', await state());
-        await firefox.picture(`${OUT}/rest-${String(rest)}-${String(padding)}.png`);
-      });
-
-  it('has the preferences of a phone', async () => {
-    console.log(await firefox.inFirefox(`return ['apz.content_response_timeout', 'apz.touch_start_tolerance', 'ui.click_hold_context_menus.delay', 'ui.click_hold_context_menus', 'apz.allow_zooming'].map((name) => name + ' ' + (Services.prefs.getPrefType(name) === 64 ? Services.prefs.getIntPref(name) : Services.prefs.getPrefType(name) === 128 ? Services.prefs.getBoolPref(name) : Services.prefs.getStringPref(name, 'none'))).join(', ');`));
+  it('scrolls without a rest, and draws nothing', async () => {
+    await open();
+    const { before, after } = await slide(name.replaceAll(' ', '-'), 0);
+    expect(after.did).toBe('');
+    expect(after.scrolled).not.toEqual(before.scrolled);
   });
+});
+
+describe('a finger on the calendar, in Firefox for Android, in the application', () => {
+  const open = async (): Promise<void> => {
+    const server = application();
+    const [account] = server.accounts;
+    if (account === undefined) throw new Error('No account.');
+    await firefox.goTo('about:blank');
+    await firefox.goTo(`${server.origin}/#calendar`);
+    await until(`document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-sign-in')?.shadowRoot?.querySelector('form') != null || ${VIEW} != null`);
+    await firefox.run(
+      `const form = document.querySelector('nm-shell').shadowRoot.querySelector('nm-sign-in')?.shadowRoot?.querySelector('form');
+      if (!form) return;
+      form.querySelector('[name="username"]').value = arguments[0];
+      form.querySelector('[name="password"]').value = arguments[1];
+      form.requestSubmit();`,
+      account.user,
+      account.password,
+    );
+    await until(`${VIEW} != null`);
+    await firefox.run(`document.querySelector('nm-shell').shadowRoot.querySelector('nm-calendar').shadowRoot.querySelector('.view-day').click();`);
+    await until(`${VIEW}?.shadowRoot?.querySelectorAll('.hours [data-cell]').length === 1`);
+  };
+
+  it.each([400, 1200])('draws an event after a rest of %i ms, and scrolls nothing', async (rest) => {
+    await open();
+    const { before, after } = await slide('application', rest);
+    expect(after.did).toBe('15:00 16:30');
+    expect(after.scrolled[0]).toBe(before.scrolled[0]);
+  });
+});
+
+it('has the preferences of a phone', async () => {
+  console.log(await firefox.inFirefox(`return ['apz.content_response_timeout', 'apz.touch_start_tolerance', 'ui.click_hold_context_menus.delay', 'ui.click_hold_context_menus', 'apz.allow_zooming'].map((name) => name + ' ' + (Services.prefs.getPrefType(name) === 64 ? Services.prefs.getIntPref(name) : Services.prefs.getPrefType(name) === 128 ? Services.prefs.getBoolPref(name) : Services.prefs.getStringPref(name, 'none'))).join(', ');`));
 });

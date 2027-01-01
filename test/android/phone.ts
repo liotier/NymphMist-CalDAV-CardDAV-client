@@ -10,6 +10,10 @@ import { writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 
 const execute = promisify(execFile);
+/** Between two reports of the glass, in milliseconds, when the finger goes and when it rests. */
+const FRAME = 16;
+const TREMBLE = 60;
+
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const PORT = 4488;
 
@@ -45,13 +49,22 @@ export interface Phone {
  * What the glass of a phone tells the kernel, of a finger and of where it is.
  * https://docs.kernel.org/input/multi-touch-protocol.html
  */
-const EV_ABS = '3';
-const ABS_MT_SLOT = '47';
-const ABS_MT_POSITION_X = '53';
-const ABS_MT_POSITION_Y = '54';
-const ABS_MT_TRACKING_ID = '57';
-const ABS_MT_PRESSURE = '58';
-const SYN_REPORT = '0 0 0';
+const ABS_MT_SLOT = 47;
+const ABS_MT_POSITION_X = 53;
+const ABS_MT_POSITION_Y = 54;
+const ABS_MT_TRACKING_ID = 57;
+const ABS_MT_PRESSURE = 58;
+
+/** What the glass says at once: axes and their values, then the end of the report; as the kernel reads it, a `struct input_event` of 64 bits each. */
+function report(...axes: readonly (readonly [code: number, value: number])[]): string {
+  const bytes = Buffer.alloc((axes.length + 1) * 24);
+  axes.forEach(([code, value], i) => {
+    bytes.writeUInt16LE(3, i * 24 + 16); // EV_ABS
+    bytes.writeUInt16LE(code, i * 24 + 18);
+    bytes.writeInt32LE(value, i * 24 + 20);
+  });
+  return bytes.toString('base64');
+}
 
 /** The glass of the first screen, the size of that screen, and how far its coordinates go. */
 async function glassOf(): Promise<{ readonly path: string; readonly max: number; readonly width: number; readonly height: number }> {
@@ -103,10 +116,10 @@ export async function phone(log = ''): Promise<Phone> {
   const run = async <T>(script: string, ...args: readonly unknown[]) => (await ask('POST', `${session}/execute/sync`, { script, args })) as T;
   const glass = await glassOf();
   /** A point of the screen, as the glass tells it. */
-  const at = ([x, y]: Point): string[] => [`${EV_ABS} ${ABS_MT_POSITION_X} ${String(Math.round((x * glass.max) / glass.width))}`, `${EV_ABS} ${ABS_MT_POSITION_Y} ${String(Math.round((y * glass.max) / glass.height))}`];
-  /** Events of the glass, and milliseconds to wait for. */
-  const send = (steps: readonly (readonly string[] | number)[]) =>
-    adb('shell', steps.flatMap((step) => (typeof step === 'number' ? [`sleep ${String(step / 1000)}`] : step.map((event) => `sendevent ${glass.path} ${event}`))).join('; '));
+  const at = ([x, y]: Point): [number, number][] => [[ABS_MT_POSITION_X, Math.round((x * glass.max) / glass.width)], [ABS_MT_POSITION_Y, Math.round((y * glass.max) / glass.height)]];
+  /** Reports of the glass, and milliseconds to wait for. */
+  const send = (steps: readonly (string | number)[]) =>
+    adb('shell', [`exec 3>${glass.path}`, ...steps.map((step) => (typeof step === 'number' ? `sleep ${String(step / 1000)}` : `echo ${step} | base64 -d >&3`))].join('; '));
   let finger = 0;
   return {
     goTo: async (url) => {
@@ -126,13 +139,11 @@ export async function phone(log = ''): Promise<Phone> {
       return [Math.round((left + x) * ratio), Math.round((top + y) * ratio)];
     },
     slide: async (from, to, rest) => {
-      const steps = Array.from({ length: 12 }, (_, i) => [...at([from[0] + ((to[0] - from[0]) * (i + 1)) / 12, from[1] + ((to[1] - from[1]) * (i + 1)) / 12]), SYN_REPORT]);
-      await send([
-        [`${EV_ABS} ${ABS_MT_SLOT} 0`, `${EV_ABS} ${ABS_MT_TRACKING_ID} ${String((finger += 1))}`, `${EV_ABS} ${ABS_MT_PRESSURE} 1024`, ...at(from), SYN_REPORT],
-        rest,
-        ...steps,
-        [`${EV_ABS} ${ABS_MT_TRACKING_ID} -1`, SYN_REPORT],
-      ]);
+      const STEPS = 30;
+      // No hand is still: a pixel or two of the screen, which are less than one of the page.
+      const tremble = Array.from({ length: Math.floor(rest / TREMBLE) }, (_, i) => [TREMBLE, report(...at([from[0] + (i % 3) - 1, from[1] + (i % 2) * 2]))]).flat();
+      const way = Array.from({ length: STEPS }, (_, i) => [FRAME, report(...at([from[0] + ((to[0] - from[0]) * (i + 1)) / STEPS, from[1] + ((to[1] - from[1]) * (i + 1)) / STEPS]))]).flat();
+      await send([report([ABS_MT_SLOT, 0], [ABS_MT_TRACKING_ID, (finger += 1)], [ABS_MT_PRESSURE, 1024], ...at(from)), ...tremble, ...way, FRAME, report([ABS_MT_TRACKING_ID, -1])]);
       await pause(500);
     },
     picture: async (file) => {
