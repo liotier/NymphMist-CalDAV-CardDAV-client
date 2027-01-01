@@ -20,7 +20,7 @@ clients             +-------------------------------------------------+      +--
 
 The principles are those of the [deployment guide](../README.md#principles): one origin for the application and the DAV server, the security headers on every response, no browser password dialog, nothing kept on the server but the address books and calendars.
 
-> **Until the first release**, no image is published: get this repository, and build the image from it by adding a file to the commands of this page, `-f compose.yaml -f compose-source.yaml` after `docker compose` ([from the source](#from-the-source)).
+> **Until 0.1.0 is released**, the addresses of this page, which are those of the latest version, lead nowhere. Take the file of the stack from the page of a [candidate](https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/releases) instead, and write its number in a file named `.env` beside it, such as `NYMPHMIST_VERSION=0.1.0-rc.1`; or build the image [from the source](#from-the-source).
 
 You need Docker Engine 25 or later, with the Compose plugin (`docker compose version` answers).
 

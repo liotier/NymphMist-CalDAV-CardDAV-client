@@ -24,7 +24,7 @@ sed 's/example\.org/YOUR.DOMAIN/' caddy/Caddyfile | sudo tee -a /etc/caddy/Caddy
 sudo systemctl reload caddy
 ```
 
-Until the first release, there is no archive to download: the [Quickstart](../../README.md#quickstart) builds the application first.
+Until 0.1.0 is released, that address leads nowhere: take the archive from the page of a [candidate](https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/releases), or build the application, as the [Quickstart](../../README.md#quickstart) does.
 
 ### Step by step
 

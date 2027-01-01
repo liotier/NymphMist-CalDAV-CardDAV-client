@@ -23,4 +23,4 @@ Made on 2027-01-01; nothing is published yet, which takes the owner's word. [The
 
 1. **The owner's word** to publish a first candidate, `v0.1.0-rc.1`, as [CONTRIBUTING.md](../../CONTRIBUTING.md#releasing) says. It makes public a release on GitHub, and an image in its registry.
 2. **The visibility of the image**: GitHub may create the package private, whatever the repository is. The job "Use what was published" says so; only the owner can change it, once.
-3. **The front page**, which builds from the source until then, turns to what is published in the commit that follows; so do the three remarks "Until the first release" of the guides.
+3. **The front page** builds from the source until 0.1.0, a candidate being no "latest", and turns to what is published in the commit that follows it; the three remarks "Until 0.1.0 is released" of the guides go in the commit of that release, since the archive holds them.

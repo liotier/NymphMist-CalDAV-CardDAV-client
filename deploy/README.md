@@ -43,7 +43,7 @@ nymphmist.example.org | /          -> static files (NymphMist)           |  brow
 
 ## Step 1 - Get the application
 
-> **Until the first release**, there is no archive to download: [build the application](#building-it-yourself) instead.
+> **Until 0.1.0 is released**, the addresses below, which are those of the latest version, lead nowhere: take the archive from the page of a [candidate](https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/releases), or [build the application](#building-it-yourself).
 
 On the server, in an empty folder:
 

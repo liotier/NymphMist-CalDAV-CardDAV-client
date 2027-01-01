@@ -1,6 +1,6 @@
 {
   "name": "nymphmist",
-  "version": "0.1.0-dev",
+  "version": "0.1.0-rc.1",
   "private": true,
   "description": "A standards-first CalDAV and CardDAV web client",
   "license": "AGPL-3.0-or-later",

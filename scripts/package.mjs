@@ -70,13 +70,18 @@ function rehomed(here, there, beside = CONTENT) {
   });
 }
 
-/** What the change log says of this version, without the title; a candidate is described by the version it prepares. */
+/**
+ * What the change log says of this version, without the title. A candidate is
+ * described by the version it prepares; the guides lead to the latest one,
+ * which it is not, hence how to try it.
+ */
 function notes() {
   const [wanted = ''] = version.split('-');
   const parts = rehomed('CHANGELOG.md', '', []).split(/^## /mu).slice(1);
   const part = parts.find((text) => text.startsWith(`${wanted} `) || text.startsWith(`${wanted}\n`));
   if (part === undefined) throw new Error(`CHANGELOG.md says nothing of ${wanted}.`);
-  return `${part.slice(part.indexOf('\n')).trim()}\n`;
+  const trial = `**This is a candidate, offered for trial.** The addresses in the guides lead to the latest version, which it is not: take the files from this page instead. With a stack, save its file as \`compose.yaml\`, write \`NYMPHMIST_VERSION=${version}\` in a file named \`.env\` beside it, and begin with \`docker compose up --detach --wait\` ([guide](${REPOSITORY}/blob/${source}/deploy/compose/README.md)). Without a container, take \`nymphmist.tar.gz\` ([guide](${REPOSITORY}/blob/${source}/deploy/README.md)).\n\n`;
+  return `${version === wanted ? '' : trial}${part.slice(part.indexOf('\n')).trim()}\n`;
 }
 
 /** The runtime dependencies; without what npm draws at random, or reads from a clock or the name of a folder. */
