@@ -5,7 +5,7 @@
 // progress after a while, how it ended (5.4, 7.4), and what takes it back
 // (R-UX-8).
 
-import { DavError, type Session, type UndoableChange } from '@nymphmist/core';
+import { DavError, type SeveralOptions, type SeveralProgress, type Session, type UndoableChange } from '@nymphmist/core';
 import { css, html, nothing, type ReactiveController, type TemplateResult } from 'lit';
 import { controlStyles } from './control-styles.js';
 import { diagnose, technicalDetail } from './diagnosis.js';
@@ -26,6 +26,13 @@ export interface Notice {
   readonly advice?: boolean;
   /** The change it reports, when it can be taken back (R-UX-8). */
   readonly undo?: UndoableChange | undefined;
+  /** Of an action on several contacts: what was not done, and why (R-PROTO-45). */
+  readonly left?: readonly string[];
+}
+
+/** How far an operation of many writes is, which can be stopped between two of them. */
+export interface Progress extends SeveralProgress {
+  readonly stop: AbortController;
 }
 
 /** The code of an element that comes later could not be fetched (`defineLater`). */
@@ -36,6 +43,19 @@ export interface Operating extends DialogHost {
   notice: Notice | undefined;
   /** An operation runs; it is shown once it has lasted (5.4). */
   working: 'no' | 'quiet' | 'shown';
+  /** That of an operation which tells it. */
+  progress?: Progress | undefined;
+}
+
+/** What an action on several contacts needs to tell how far it is, and to be stopped. */
+export function stoppable(host: Operating): SeveralOptions {
+  const stop = new AbortController();
+  return {
+    signal: stop.signal,
+    onProgress: (progress) => {
+      host.progress = { ...progress, stop };
+    },
+  };
 }
 
 export function asDavError(error: unknown): DavError {
@@ -62,6 +82,7 @@ export async function operate(host: Operating, task: () => Promise<void>, failed
   } finally {
     clearTimeout(timer);
     host.working = 'no';
+    host.progress = undefined;
   }
 }
 
@@ -112,7 +133,7 @@ export class UndoController implements ReactiveController {
     await operate(
       host,
       async () => {
-        const outcome = await session.undo(undo);
+        const outcome = await session.undo(undo, stoppable(host));
         undone = outcome !== 'changed';
         host.notice = outcome === 'undone' ? { message: 'common.undone', alert: false } : { message: `common.undo.${outcome}`, alert: true };
       },
@@ -158,6 +179,21 @@ export const noticeStyles = css`
   .notice .outcome:has(.undo) > div {
     padding-block-start: calc((var(--_control) - 1lh) / 2);
   }
+  .notice ul {
+    margin-block: 0 0.5rem;
+    padding-inline-start: 1.25rem;
+  }
+  .notice .progress {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-block-end: 0.5rem;
+  }
+  .notice progress {
+    flex: 1 1 8rem;
+    max-inline-size: 20rem;
+  }
   .notice .undo {
     flex: none;
     margin-block-end: 0.5rem;
@@ -165,13 +201,20 @@ export const noticeStyles = css`
 `;
 
 /** The notice and the progress of the operation, both read out (R-UX-14), what takes it back, and the details of a failure. */
-export function noticePanel(t: Messages, { notice, working }: Pick<Operating, 'notice' | 'working'>, undo?: UndoController): TemplateResult {
-  const { error, alert = false, advice = true } = notice ?? {};
+export function noticePanel(t: Messages, host: Pick<Operating, 'notice' | 'working' | 'progress'>, undo?: UndoController): TemplateResult {
+  const { notice, working, progress } = host;
+  const { error, alert = false, advice = true, left = [] } = notice ?? {};
   const text =
     notice === undefined
       ? undefined
       : html`<p>${t.format(notice.message, notice.args ?? {})}</p>
-          ${error === undefined || !advice ? nothing : html`<p>${t.format(diagnose(error).advice)}</p>`}`;
+          ${error === undefined || !advice ? nothing : html`<p>${t.format(diagnose(error).advice)}</p>`}
+          ${left.length === 0
+            ? nothing
+            : html`<p>${t.format('contacts.several.left')}</p>
+                <ul>
+                  ${left.map((line) => html`<li>${line}</li>`)}
+                </ul>`}`;
   return html`<div class="notice" ?data-said=${text !== undefined || working === 'shown'} ?data-alert=${alert}>
     <div class="outcome">
       <div>
@@ -184,6 +227,23 @@ export function noticePanel(t: Messages, { notice, working }: Pick<Operating, 'n
             ${icon('undo')}${t.format('common.undo')}
           </button>`}
     </div>
+    ${progress === undefined || working !== 'shown'
+      ? nothing
+      : html`<div class="progress">
+          <progress max=${progress.total} value=${progress.done} aria-label=${t.format('common.working')}></progress>
+          <span>${t.format('common.progress', { done: progress.done, total: progress.total })}</span>
+          <button
+            type="button"
+            class="stop"
+            aria-disabled=${progress.stop.signal.aborted ? 'true' : 'false'}
+            @click=${() => {
+              progress.stop.abort();
+              host.progress = { ...progress };
+            }}
+          >
+            ${t.format(progress.stop.signal.aborted ? 'common.stopping' : 'common.stop')}
+          </button>
+        </div>`}
     ${error === undefined
       ? nothing
       : html`<details>

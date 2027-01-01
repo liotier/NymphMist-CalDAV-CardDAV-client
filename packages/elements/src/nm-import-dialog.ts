@@ -637,9 +637,9 @@ export class NmImportDialog extends LitElement {
   #writing(t: Messages, { target, done, total, stopping }: Extract<Stage, { step: 'writing' }>) {
     return html`<h2 id="heading" tabindex="-1">${t.format('import.writing', { name: this.#nameOf(target) })}</h2>
       <progress max=${total} value=${done} aria-labelledby="heading"></progress>
-      <p>${t.format('import.progress', { done, total })}</p>
+      <p>${t.format('common.progress', { done, total })}</p>
       <div class="actions">
-        <button type="button" class="stop" aria-disabled=${stopping ? 'true' : 'false'} @click=${this.#stop}>${t.format(stopping ? 'import.stopping' : 'import.stop')}</button>
+        <button type="button" class="stop" aria-disabled=${stopping ? 'true' : 'false'} @click=${this.#stop}>${t.format(stopping ? 'common.stopping' : 'common.stop')}</button>
       </div>`;
   }
 

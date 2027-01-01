@@ -7,13 +7,20 @@ import { collectionName, safeColor } from './collection-format.js';
 import { themeStyles } from './control-styles.js';
 import { cssProperty } from './directives/css-property.js';
 import { Messages } from './i18n/messages.js';
+import { icon } from './icons.js';
 import { spokenOnlyStyles, telling } from './live-region.js';
 import { SessionController } from './session-controller.js';
 
 /** Rows rendered beyond each edge of the visible part of the list. */
 const OVERSCAN = 8;
+/** How long, in milliseconds, a finger rests on a contact before it begins to choose several: the long press of Android. */
+const HOLD_MS = 500;
+/** How far a resting finger may slip, in pixels. */
+const HOLD_SLIP = 10;
 
 interface ListingFacts {
+  /** The contacts listed. */
+  readonly ids: ReadonlySet<string>;
   /** The position of each row among contacts, headings aside (aria-posinset). */
   readonly positions: Int32Array;
   /** Whether the rows come from more than one address book, which their swatch tells apart. */
@@ -29,6 +36,12 @@ export interface ContactSelectDetail {
 export interface ContactOpenDetail extends ContactSelectDetail {
   /** Opened with the keyboard: the focus is to follow. */
   readonly keyboard: boolean;
+}
+
+/** The detail of `nm-contacts-choose`. */
+export interface ContactsChooseDetail {
+  /** The keys of the contacts chosen; `undefined` when the user no longer chooses several. */
+  readonly contacts: ReadonlySet<string> | undefined;
 }
 
 /**
@@ -47,8 +60,15 @@ export interface ContactOpenDetail extends ContactSelectDetail {
  * Enter, or a click, also opens the chosen contact, for a host that shows
  * the list and the contact one at a time.
  *
+ * With `several`, the user may choose more than one (R-PROTO-45): a click
+ * with Ctrl or Shift, a finger that rests, Shift and an arrow or Ctrl+A give
+ * each contact a box to tick. From then on a click or the space bar ticks,
+ * the arrows move without ticking, and Escape ends it. What is chosen is
+ * always in the list: a contact that leaves it is no longer chosen.
+ *
  * @fires nm-contact-select - a contact was chosen; detail `{ id }`
  * @fires nm-contact-open - the chosen contact was opened, by Enter or a click; detail `{ id, keyboard }`
+ * @fires nm-contacts-choose - with `several`, other contacts are chosen, or the choice has ended; detail `{ contacts }`, a `Set` of keys, or `undefined`
  * @slot actions - what can be done with the list, beside the number of its contacts
  * @cssprop --nm-contact-row-height - the height of a row, 3.25rem by default
  * @csspart list - the scrolling listbox
@@ -63,6 +83,9 @@ export class NmContactList extends LitElement {
     search: {},
     group: {},
     selected: {},
+    several: { type: Boolean },
+    chosen: { attribute: false },
+    active: { state: true },
     first: { state: true },
     visible: { state: true },
   };
@@ -140,6 +163,31 @@ export class NmContactList extends LitElement {
       outline: 2px solid var(--_accent);
       outline-offset: -2px;
     }
+    /* Who is chosen is told by a mark in a box, and not by a colour alone. */
+    .box {
+      position: absolute;
+      inset-inline-start: 0.75rem;
+      inset-block-start: calc(50% - 0.5625rem);
+      box-sizing: border-box;
+      inline-size: 1.125rem;
+      block-size: 1.125rem;
+      display: grid;
+      place-content: center;
+      border: 1px solid currentColor;
+      border-radius: 0.1875rem;
+    }
+    .box .icon {
+      inline-size: 1rem;
+      block-size: 1rem;
+      stroke-width: 2;
+      visibility: hidden;
+    }
+    .row[aria-selected='true'] .box .icon {
+      visibility: visible;
+    }
+    .row:has(.box) {
+      padding-inline-start: 2.5rem;
+    }
     .heading {
       font-weight: 600;
       align-content: end;
@@ -153,7 +201,7 @@ export class NmContactList extends LitElement {
       text-overflow: ellipsis;
     }
     /* The colour is there when several address books are shown. */
-    .row:not(:has(.swatch)) > * {
+    .row:not(:has(.swatch)) > :not(.box) {
       grid-column: 1 / -1;
     }
     .name {
@@ -191,6 +239,12 @@ export class NmContactList extends LitElement {
   declare group: string | undefined;
   /** The `id` of the chosen contact. */
   declare selected: string | undefined;
+  /** The user may choose several contacts. */
+  declare several: boolean;
+  /** The `id`s of the contacts chosen, each then with a box to tick; `undefined` while one is chosen at a time. */
+  declare chosen: ReadonlySet<string> | undefined;
+  /** Where the keyboard is while several are chosen. */
+  declare active: string | undefined;
   declare first: number;
   declare visible: number;
 
@@ -202,6 +256,8 @@ export class NmContactList extends LitElement {
   /** The listbox the resize observer watches. */
   #observed: HTMLElement | null = null;
   #rows: readonly ContactRow[] = [];
+  /** A finger on a contact, which begins to choose several if it rests there. */
+  #touch: { readonly x: number; readonly y: number; readonly timer: ReturnType<typeof setTimeout>; held: boolean } | undefined;
   readonly #facts = new WeakMap<ContactListing, ListingFacts>();
 
   constructor() {
@@ -209,6 +265,9 @@ export class NmContactList extends LitElement {
     this.search = '';
     this.group = undefined;
     this.selected = undefined;
+    this.several = false;
+    this.chosen = undefined;
+    this.active = undefined;
     this.first = 0;
     this.visible = 20;
   }
@@ -229,10 +288,13 @@ export class NmContactList extends LitElement {
     this.#observed = null;
     if (this.#frame !== undefined) cancelAnimationFrame(this.#frame);
     this.#frame = undefined;
+    this.#letGo();
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
     super.willUpdate(changed);
+    if (changed.has('chosen') && changed.get('chosen') === undefined) this.active ??= this.selected;
+    if (this.chosen === undefined) this.active = undefined;
     // Another query: back to its first contacts.
     if (changed.has('search') || changed.has('group')) this.first = 0;
   }
@@ -247,6 +309,19 @@ export class NmContactList extends LitElement {
       this.#observed = list;
     }
     if (this.#rowHeight === 0) this.#measure();
+    this.#keepListed();
+  }
+
+  /** Nobody is chosen who is not seen: what leaves the list leaves the choice. */
+  #keepListed(): void {
+    const state = this.#state.state;
+    const { chosen } = this;
+    if (chosen === undefined || chosen.size === 0 || state?.status !== 'signed-in' || !state.contactsLoaded) return;
+    const listing = this.#listing();
+    if (listing === undefined) return;
+    const { ids } = this.#factsOf(listing);
+    const kept = new Set([...chosen].filter((id) => ids.has(id)));
+    if (kept.size < chosen.size) this.#pick(kept);
   }
 
   /** The listing of the current query, `undefined` while the directory is not loaded. */
@@ -274,6 +349,7 @@ export class NmContactList extends LitElement {
   }
 
   #count(t: Messages, { count, total }: ContactListing): string {
+    if (this.chosen !== undefined) return t.format('contacts.several.count', { count: this.chosen.size });
     return count === total ? t.format('contact-list.count', { count: total }) : t.format('contact-list.filtered', { count, total });
   }
 
@@ -298,10 +374,17 @@ export class NmContactList extends LitElement {
         tabindex="0"
         aria-label=${t.format('contact-list.label')}
         aria-describedby=${empty ? 'empty' : nothing}
+        aria-multiselectable=${this.chosen === undefined ? nothing : 'true'}
         aria-activedescendant=${active === -1 ? nothing : `row-${String(active)}`}
         @scroll=${this.#scrolled}
         @keydown=${this.#keydown}
         @click=${this.#clicked}
+        @mousedown=${this.#pressed}
+        @pointerdown=${this.#touched}
+        @pointermove=${this.#slipped}
+        @pointerup=${this.#letGo}
+        @pointercancel=${this.#letGo}
+        @contextmenu=${this.#longPressed}
       >
         <div class="probe" aria-hidden="true"></div>
         <div class="content" role="presentation" ${cssProperty('--_rows', String(listing.rows.length))}>
@@ -322,11 +405,12 @@ export class NmContactList extends LitElement {
               id="row-${String(index)}"
               role="option"
               data-index=${String(index)}
-              aria-selected=${entry.id === this.selected ? 'true' : 'false'}
+              aria-selected=${(this.chosen?.has(entry.id) ?? entry.id === this.selected) ? 'true' : 'false'}
               aria-setsize=${String(listing.count)}
               aria-posinset=${String((positions[index] ?? 0) + 1)}
               ${cssProperty('--_index', String(index))}
             >
+              ${this.chosen === undefined ? nothing : html`<span class="box" aria-hidden="true">${icon('check')}</span>`}
               ${several && book !== undefined
                 ? html`<span
                     class="swatch"
@@ -352,22 +436,25 @@ export class NmContactList extends LitElement {
     if (known !== undefined) return known;
     const positions = new Int32Array(listing.rows.length);
     const books = new Set<string>();
+    const ids = new Set<string>();
     let position = 0;
     listing.rows.forEach((row, index) => {
       positions[index] = position;
       if (row.kind === 'contact') {
         position += 1;
         books.add(row.entry.collection);
+        ids.add(row.entry.id);
       }
     });
-    const facts = { positions, several: books.size > 1 };
+    const facts = { ids, positions, several: books.size > 1 };
     this.#facts.set(listing, facts);
     return facts;
   }
 
   #activeIndex(): number {
-    if (this.selected === undefined) return -1;
-    return this.#rows.findIndex((row) => row.kind === 'contact' && row.entry.id === this.selected);
+    const active = this.chosen === undefined ? this.selected : this.active;
+    if (active === undefined) return -1;
+    return this.#rows.findIndex((row) => row.kind === 'contact' && row.entry.id === active);
   }
 
   #list(): HTMLElement | null {
@@ -400,6 +487,11 @@ export class NmContactList extends LitElement {
     const current = this.#activeIndex();
     const page = Math.max(1, this.visible - 1);
     let target: number;
+    if (this.several && this.#severalKey(event, current)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     switch (event.key) {
       case 'ArrowDown':
         target = this.#contactFrom(current === -1 ? 0 : current + 1, 1);
@@ -427,7 +519,59 @@ export class NmContactList extends LitElement {
         return;
     }
     event.preventDefault();
-    if (target !== -1) this.#choose(target);
+    if (target === -1) return;
+    if (this.several && event.shiftKey) this.#tick(target, true);
+    else if (this.chosen === undefined) this.#choose(target);
+    else this.#go(target);
+  }
+
+  /** The keys that choose several contacts; true when it was one. */
+  #severalKey({ key, ctrlKey, metaKey, altKey }: KeyboardEvent, current: number): boolean {
+    if (altKey) return false;
+    if (ctrlKey || metaKey) {
+      if (key.toLowerCase() !== 'a') return false;
+      this.chooseAll();
+      return true;
+    }
+    if (this.chosen === undefined) return false;
+    if (key === 'Escape') this.#pick(undefined);
+    else if (key === ' ' || key === 'Enter') this.#tick(current === -1 ? this.#contactFrom(0, 1) : current);
+    else return false;
+    return true;
+  }
+
+  /** Chooses all the contacts that the list shows, with `several`; none when they all are. */
+  chooseAll(): void {
+    const ids = this.#rows.flatMap((row) => (row.kind === 'contact' ? [row.entry.id] : []));
+    if (this.several && ids.length > 0) this.#pick(new Set(this.chosen?.size === ids.length ? [] : ids));
+  }
+
+  /** Ticks a contact, or no longer; to `extend` ticks all those from the one where the keyboard or the last click was. */
+  #tick(index: number, extend = false): void {
+    const row = this.#rows[index];
+    if (row?.kind !== 'contact') return;
+    const { id } = row.entry;
+    const from = this.#activeIndex();
+    // The contact that was open is the first of them.
+    const chosen = new Set(this.chosen ?? (from === -1 ? [] : [this.selected ?? id]));
+    if (extend && from !== -1) {
+      for (const between of this.#rows.slice(Math.min(from, index), Math.max(from, index) + 1)) if (between.kind === 'contact') chosen.add(between.entry.id);
+    } else if (this.chosen === undefined || !chosen.delete(id)) chosen.add(id);
+    this.#pick(chosen);
+    this.#go(index);
+  }
+
+  /** The keyboard goes to a contact, and chooses nothing. */
+  #go(index: number): void {
+    const row = this.#rows[index];
+    if (row?.kind !== 'contact') return;
+    this.active = row.entry.id;
+    this.#reveal(index);
+  }
+
+  #pick(contacts: ReadonlySet<string> | undefined): void {
+    this.chosen = contacts;
+    this.dispatchEvent(new CustomEvent<ContactsChooseDetail>('nm-contacts-choose', { detail: { contacts }, bubbles: true, composed: true }));
   }
 
   /** The first contact row from `index`, going in `direction`; -1 if none. */
@@ -443,11 +587,59 @@ export class NmContactList extends LitElement {
   }
 
   #clicked(event: MouseEvent): void {
-    const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[role="option"]') : null;
-    const index = Number(target?.dataset['index']);
-    if (target === null || !Number.isInteger(index)) return;
+    const index = this.#indexAt(event);
+    if (index === undefined) return;
     this.#list()?.focus();
-    this.#open(index, false);
+    // The finger that has just begun to choose several leaves.
+    const held = this.#touch?.held === true;
+    this.#touch = undefined;
+    if (held) return;
+    if (this.several && (this.chosen !== undefined || event.ctrlKey || event.metaKey || event.shiftKey)) this.#tick(index, event.shiftKey);
+    else this.#open(index, false);
+  }
+
+  /** The row under the pointer. */
+  #indexAt(event: Event): number | undefined {
+    const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[role="option"]') : null;
+    const index = Number(row?.dataset['index']);
+    return row === null || !Number.isInteger(index) ? undefined : index;
+  }
+
+  /** A click with Shift selects contacts, and not their text. */
+  #pressed(event: MouseEvent): void {
+    if (this.several && event.shiftKey) event.preventDefault();
+  }
+
+  #touched(event: PointerEvent): void {
+    this.#letGo();
+    this.#touch = undefined;
+    const index = this.#indexAt(event);
+    if (!this.several || event.pointerType !== 'touch' || !event.isPrimary || index === undefined) return;
+    const touch = {
+      x: event.clientX,
+      y: event.clientY,
+      held: false,
+      timer: setTimeout(() => {
+        touch.held = true;
+        this.#tick(index);
+      }, HOLD_MS),
+    };
+    this.#touch = touch;
+  }
+
+  #slipped(event: PointerEvent): void {
+    const touch = this.#touch;
+    if (touch !== undefined && Math.hypot(event.clientX - touch.x, event.clientY - touch.y) > HOLD_SLIP) this.#letGo();
+  }
+
+  /** The finger leaves, slips or scrolls: what it held stays so until the click that may follow. */
+  #letGo(): void {
+    clearTimeout(this.#touch?.timer);
+  }
+
+  /** A long press chooses, and opens no menu. */
+  #longPressed(event: Event): void {
+    if (this.#touch !== undefined) event.preventDefault();
   }
 
   #open(index: number, keyboard: boolean): void {

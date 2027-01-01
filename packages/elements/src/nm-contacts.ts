@@ -10,26 +10,31 @@ import {
   writtenUrl,
   type ContactEntry,
   type ContactPreferences,
+  type LeftReason,
   type NameOrder,
   type Session,
+  type SeveralReport,
   type SortOrder,
   type UndoableChange,
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
+import { live } from 'lit/directives/live.js';
 import { collectionName } from './collection-format.js';
 import type { MapLinks } from './contact-format.js';
 import { paneStyles } from './control-styles.js';
 import { saveExport } from './exporting.js';
 import { closeBehindFocus } from './dropdown.js';
+import { diagnose } from './diagnosis.js';
 import { icon } from './icons.js';
+import type { MessageKey } from './i18n/en.js';
 import { defineLater } from './later.js';
-import { Messages } from './i18n/messages.js';
+import { Messages, type MessageArguments } from './i18n/messages.js';
 import { focusedElement, ModalDialogs } from './modal-dialogs.js';
 import type { ContactSavedDetail, NmContactEditor } from './nm-contact-editor.js';
-import type { ContactOpenDetail, ContactSelectDetail } from './nm-contact-list.js';
+import type { ContactOpenDetail, ContactsChooseDetail, ContactSelectDetail, NmContactList } from './nm-contact-list.js';
 import type { NmContactView } from './nm-contact-view.js';
 import type { NmDuplicates } from './nm-duplicates.js';
-import { NOT_FETCHED, noticePanel, noticeStyles, operate, UndoController, type Notice } from './operation.js';
+import { NOT_FETCHED, noticePanel, noticeStyles, operate, stoppable, UndoController, type Notice, type Progress } from './operation.js';
 import { requestEvent, type NewContact } from './requests.js';
 import { SessionController } from './session-controller.js';
 
@@ -46,6 +51,12 @@ type Mode = { readonly kind: 'view' } | { readonly kind: 'edit'; readonly id: st
 
 const SORT_ORDERS: readonly SortOrder[] = ['family', 'given', 'display'];
 
+/** How many of the contacts chosen are named; the others are counted. */
+const NAMED = 5;
+
+/** Why contacts were left alone, in the order in which it is said. */
+const LEFT_REASONS: readonly LeftReason[] = ['changed', 'missing', 'read-only', 'stale', 'copied', 'refused'];
+
 /**
  * The contacts of a session (5.2): a search, a choice of group, the
  * display options, the list and the chosen contact. Wide, it shows the list
@@ -60,6 +71,9 @@ const SORT_ORDERS: readonly SortOrder[] = ['family', 'given', 'display'];
  * file (R-DATA-50), read-only address books included.
  * Those that may be the same person are shown, and merged, by
  * `nm-duplicates` in the place of the contact (R-DATA-73, R-DATA-74).
+ * Several can be chosen in the list, then moved, deleted, put into groups,
+ * taken out of them or exported together (R-PROTO-45): what was not done is
+ * said, and stays chosen.
  * Choosing another contact while editing asks first; so does
  * `requestLeave()`, for a host about to remove it (signing out).
  *
@@ -95,6 +109,8 @@ export class NmContacts extends LitElement {
     moving: { state: true },
     grouping: { state: true },
     working: { state: true },
+    chosen: { state: true },
+    progress: { state: true },
   };
 
   static override styles = [noticeStyles, paneStyles, css`
@@ -197,6 +213,13 @@ export class NmContacts extends LitElement {
       gap: 0.5rem;
       margin-block: 1rem 0;
     }
+    .several h2 {
+      margin-block: 0 0.5rem;
+      font-size: 1.125rem;
+    }
+    .several > p {
+      margin-block: 0 0.75rem;
+    }
     .group-choices {
       display: grid;
       gap: 0.25rem;
@@ -213,8 +236,16 @@ export class NmContacts extends LitElement {
         margin: auto;
         position-area: none;
       }
-      .panes[data-pane='list'] .contact,
-      .panes[data-pane='contact'] .browse {
+      .panes:not([data-several])[data-pane='list'] .contact,
+      .panes:not([data-several])[data-pane='contact'] .browse {
+        display: none;
+      }
+      /* What is done with several is under the list that they are chosen in. */
+      .panes[data-several] {
+        grid-template-rows: minmax(8rem, 1fr) auto;
+        gap: 0.5rem;
+      }
+      .panes[data-several] .back {
         display: none;
       }
       .back {
@@ -266,10 +297,13 @@ export class NmContacts extends LitElement {
   declare deleting: boolean;
   /** The confirmation of a move is open, with the address book chosen as its target. */
   declare moving: string | undefined;
-  /** The groups dialog is open: the groups ticked (by `id`) and the name of a new one. */
-  declare grouping: { readonly chosen: ReadonlySet<string>; readonly added: string } | undefined;
+  /** The groups dialog is open: the boxes that the user touched, by the `id` of the group, and the name of a new one. */
+  declare grouping: { readonly changes: ReadonlyMap<string, boolean>; readonly added: string } | undefined;
   /** A deletion, a move or a change of groups runs; shown after a while (5.4). */
   declare working: 'no' | 'quiet' | 'shown';
+  /** The contacts chosen, when the user chooses several. */
+  declare chosen: ReadonlySet<string> | undefined;
+  declare progress: Progress | undefined;
 
   readonly #state = new SessionController(this);
   #english: Messages | undefined;
@@ -290,6 +324,8 @@ export class NmContacts extends LitElement {
     this.mode = { kind: 'view' };
     this.notice = undefined;
     this.deleting = false;
+    this.chosen = undefined;
+    this.progress = undefined;
     this.moving = undefined;
     this.grouping = undefined;
     this.working = 'no';
@@ -322,7 +358,10 @@ export class NmContacts extends LitElement {
       this.pane = 'contact';
     }
     // What was said, and can be taken back, is the business of the account that has left.
-    if (this.#state.state?.status !== 'signed-in') this.notice = undefined;
+    if (this.#state.state?.status !== 'signed-in') {
+      this.notice = undefined;
+      this.chosen = undefined;
+    }
     // A group that no longer exists: every contact again.
     const group = this.group;
     const directory = this.session?.contacts;
@@ -354,7 +393,7 @@ export class NmContacts extends LitElement {
     const groups = session?.contacts?.groups(t.locale) ?? [];
     const busy = this.working === 'no' ? 'false' : 'true';
     return html`<div class="layout">
-      <div class="panes" data-pane=${this.pane}>
+      <div class="panes" data-pane=${this.pane} ?data-several=${this.chosen !== undefined}>
         <div class="browse">
           <div class="toolbar" part="toolbar">
             <div class="search">
@@ -385,27 +424,36 @@ export class NmContacts extends LitElement {
             .search=${this.search}
             .group=${this.group}
             .selected=${this.selected}
+            .chosen=${this.chosen}
+            several
+            @nm-contacts-choose=${this.#severalChosen}
             @nm-contact-select=${this.#chosen}
             @nm-contact-open=${this.#opened}
           >
             <div slot="actions" class="list-actions">
-              ${(session?.contacts?.collections().length ?? 0) === 0
-                ? nothing
-                : html`<button type="button" class="quiet export-list" aria-disabled=${busy} aria-label=${t.format('contacts.export-list')} title=${t.format('contacts.export-list.hint')} @click=${this.#exportList}>${t.format('contacts.export')}</button>`}
-              ${this.#firstWritable() === undefined
-                ? nothing
-                : html`<button type="button" class="quiet duplicates" aria-disabled=${busy} title=${t.format('contacts.duplicates.hint')} @click=${this.#findDuplicates}>${t.format('contacts.duplicates')}</button>`}
-              <button type="button" class="quiet only-icon show-options" popovertarget="display-options" @focusout=${closeBehindFocus} aria-label=${t.format('contacts.options')} title=${t.format('contacts.options')}>
-                ${icon('options')}
-              </button>
-              ${this.#options(t, preferences)}
+              ${this.chosen === undefined
+                ? html`${(session?.contacts?.collections().length ?? 0) === 0
+                      ? nothing
+                      : html`<button type="button" class="quiet export-list" aria-disabled=${busy} aria-label=${t.format('contacts.export-list')} title=${t.format('contacts.export-list.hint')} @click=${this.#exportList}>${t.format('contacts.export')}</button>`}
+                    ${this.#firstWritable() === undefined
+                      ? nothing
+                      : html`<button type="button" class="quiet duplicates" aria-disabled=${busy} title=${t.format('contacts.duplicates.hint')} @click=${this.#findDuplicates}>${t.format('contacts.duplicates')}</button>`}
+                    ${(session?.contacts?.collections().length ?? 0) === 0
+                      ? nothing
+                      : html`<button type="button" class="quiet only-icon select-several" aria-label=${t.format('contacts.several')} title=${t.format('contacts.several')} @click=${this.#startChoosing}>${icon('several')}</button>`}
+                    <button type="button" class="quiet only-icon show-options" popovertarget="display-options" @focusout=${closeBehindFocus} aria-label=${t.format('contacts.options')} title=${t.format('contacts.options')}>
+                      ${icon('options')}
+                    </button>
+                    ${this.#options(t, preferences)}`
+                : html`<button type="button" class="quiet select-all" @click=${this.#chooseAll}>${t.format('contacts.several.all')}</button>
+                    <button type="button" class="quiet end-several" @click=${this.#stopChoosing}>${t.format('contacts.several.end')}</button>`}
             </div>
           </nm-contact-list>
         </div>
         <div class="contact pane">
           <div>
             <button type="button" class="quiet back" @click=${this.#back}>${icon('previous')}${t.format('contacts.back')}</button>
-            ${this.mode.kind === 'view' ? this.#viewPane(t) : this.mode.kind === 'duplicates' ? this.#duplicatesPane(t) : this.#editorPane(t)}
+            ${this.chosen !== undefined ? this.#severalPane(t, this.chosen) : this.mode.kind === 'view' ? this.#viewPane(t) : this.mode.kind === 'duplicates' ? this.#duplicatesPane(t) : this.#editorPane(t)}
           </div>
         </div>
       </div>
@@ -497,7 +545,58 @@ export class NmContacts extends LitElement {
       <nm-contact-view .session=${this.session} .messages=${t} .mapLinks=${this.mapLinks} .locale=${this.locale} .timeZone=${this.timeZone} .withCalendar=${this.withCalendar} .contact=${this.selected}></nm-contact-view>
       ${this.deleting && entry !== undefined ? this.#deleteDialog(t, entry.collection) : nothing}
       ${this.moving !== undefined && entry !== undefined ? this.#moveDialog(t, entry.collection, this.moving) : nothing}
-      ${this.grouping !== undefined && entry !== undefined ? this.#groupsDialog(t, this.grouping) : nothing}`;
+      ${this.grouping !== undefined && entry !== undefined ? this.#groupsDialog(t, [entry.id], this.grouping) : nothing}`;
+  }
+
+  /** What can be done with the contacts chosen, in the place of one (5.2, R-PROTO-45). */
+  #severalPane(t: Messages, chosen: ReadonlySet<string>) {
+    const ids = [...chosen];
+    const writable = this.#writable(ids);
+    const busy = this.working === 'no' ? 'false' : 'true';
+    const movable = writable.length > 0 && this.#targetsOf(writable).length > 0;
+    return html`<section class="several" aria-labelledby="several-heading">
+      <h2 id="several-heading" tabindex="-1">${t.format('contacts.several.count', { count: ids.length })}</h2>
+      ${ids.length === 0
+        ? html`<p>${t.format('contacts.several.none')}</p>`
+        : html`<p class="names">${this.#namesOf(ids)}</p>
+            ${writable.length === ids.length ? nothing : html`<p class="only-read">${t.format('contacts.several.read-only', { count: ids.length - writable.length })}</p>`}
+            <div class="contact-actions">
+              ${writable.length === 0
+                ? nothing
+                : html`<button type="button" class="quiet groups" aria-disabled=${busy} @click=${this.#askGroups}>${t.format('contacts.groups')}</button>`}
+              ${movable ? html`<button type="button" class="quiet move" aria-disabled=${busy} @click=${this.#askMove}>${t.format('contacts.move')}</button>` : nothing}
+              <button type="button" class="quiet export" aria-disabled=${busy} @click=${this.#exportChosen}>${t.format('contacts.export')}</button>
+              ${writable.length === 0
+                ? nothing
+                : html`<button type="button" class="quiet danger delete" aria-disabled=${busy} @click=${this.#askDelete}>${t.format('contacts.delete')}</button>`}
+            </div>`}
+      ${this.deleting ? this.#deleteSeveral(t, writable) : nothing}
+      ${this.moving === undefined ? nothing : this.#moveSeveral(t, writable, this.moving)}
+      ${this.grouping === undefined ? nothing : this.#groupsDialog(t, writable, this.grouping)}
+    </section>`;
+  }
+
+  /** Those of the contacts that the account may change. */
+  #writable(ids: readonly string[]): readonly string[] {
+    const { session } = this;
+    return ids.filter((id) => {
+      const entry = session?.contacts?.get(id);
+      return entry !== undefined && session?.canWrite(entry.collection) === true;
+    });
+  }
+
+  /** The address books that some of the contacts can be moved to. */
+  #targetsOf(ids: readonly string[]) {
+    const { session } = this;
+    const sources = new Set(ids.flatMap((id) => session?.contacts?.get(id)?.collection ?? []));
+    return [...new Map([...sources].flatMap((source) => (session?.moveTargets(source) ?? []).map((book) => [hrefKey(book.url), book] as const))).values()];
+  }
+
+  /** The first names, and that there are others; their number is always told beside. */
+  #namesOf(ids: readonly string[]): string {
+    const names = ids.slice(0, NAMED).map((id) => this.#nameOf(id));
+    const more = ids.length > NAMED;
+    return new Intl.ListFormat(this.#messages().locale, { type: more ? 'unit' : 'conjunction' }).format(more ? [...names, '…'] : names);
   }
 
   /** Whether the contact can be invited to a new event (5.2): by an address, where a calendar can be written. */
@@ -549,6 +648,37 @@ export class NmContacts extends LitElement {
     return book === undefined ? '' : collectionName(book);
   }
 
+  #deleteSeveral(t: Messages, ids: readonly string[]) {
+    return html`<dialog aria-labelledby="delete-question" aria-describedby="delete-names" @cancel=${this.#keep}>
+      <p id="delete-question">${t.format('contacts.several.delete', { count: ids.length })}</p>
+      <p id="delete-names">${this.#namesOf(ids)}</p>
+      <div class="contact-actions">
+        <button type="button" class="primary confirm-delete" @click=${() => this.#deleteAll(ids)}>${t.format('contacts.delete.confirm')}</button>
+        <button type="button" autofocus @click=${this.#keep}>${t.format('contacts.delete.cancel')}</button>
+      </div>
+    </dialog>`;
+  }
+
+  #moveSeveral(t: Messages, ids: readonly string[], target: string) {
+    const directory = this.session?.contacts;
+    const moved = ids.filter((id) => directory?.get(id)?.collection !== target);
+    const groups = [...new Set(moved.flatMap((id) => (directory?.cardGroupsOf(id, t.locale) ?? []).map(({ name }) => name)))];
+    return html`<dialog aria-labelledby="move-question" @cancel=${this.#keepHere}>
+      <p id="move-question">${t.format('contacts.several.move', { count: moved.length })}</p>
+      <label
+        >${t.format('contacts.move.target')}
+        <select class="move-target" autofocus @change=${this.#targetChosen}>
+          ${this.#targetsOf(ids).map((c) => html`<option value=${hrefKey(c.url)} ?selected=${hrefKey(c.url) === target}>${collectionName(c)}</option>`)}
+        </select>
+      </label>
+      ${groups.length === 0 ? nothing : html`<p>${t.format('contacts.several.move.groups', { groups: new Intl.ListFormat(t.locale, { type: 'conjunction' }).format(groups) })}</p>`}
+      <div class="contact-actions">
+        <button type="button" class="primary confirm-move" @click=${() => this.#moveAll(moved, target)}>${t.format('contacts.move.confirm')}</button>
+        <button type="button" @click=${this.#keepHere}>${t.format('contacts.move.cancel')}</button>
+      </div>
+    </dialog>`;
+  }
+
   #deleteDialog(t: Messages, collection: string) {
     const id = this.selected ?? '';
     return html`<dialog aria-labelledby="delete-question" @cancel=${this.#keep}>
@@ -595,17 +725,30 @@ export class NmContacts extends LitElement {
     </dialog>`;
   }
 
-  /** The groups of the contact (R-DATA-12): one box for each group of the list, and a field for a new one. */
-  #groupsDialog(t: Messages, grouping: { readonly chosen: ReadonlySet<string>; readonly added: string }) {
+  /** Whether the contacts are in a group: all of them, none, or some (`undefined`). */
+  #memberOf(ids: readonly string[], group: string): boolean | undefined {
+    const members = this.session?.contacts?.members(group, this.#messages().locale);
+    const count = ids.filter((id) => members?.has(id) === true).length;
+    return count === ids.length ? true : count === 0 ? false : undefined;
+  }
+
+  /**
+   * The groups of one contact, or of several (R-DATA-12): one box for each
+   * group of the list, and a field for a new one. The box of a group that
+   * holds some of them has a third state, which leaves it so.
+   */
+  #groupsDialog(t: Messages, ids: readonly string[], grouping: { readonly changes: ReadonlyMap<string, boolean>; readonly added: string }) {
     const groups = this.session?.contacts?.groups(t.locale) ?? [];
-    const toggle = (id: string, on: boolean) => {
-      const chosen = new Set(grouping.chosen);
-      if (on) chosen.add(id);
-      else chosen.delete(id);
-      this.grouping = { ...grouping, chosen };
+    const stateOf = (id: string) => grouping.changes.get(id) ?? this.#memberOf(ids, id);
+    const toggle = (id: string) => {
+      const changes = new Map(grouping.changes);
+      // From some to all, to none, and back to some.
+      if (stateOf(id) === false && this.#memberOf(ids, id) === undefined) changes.delete(id);
+      else changes.set(id, stateOf(id) !== true);
+      this.grouping = { ...grouping, changes };
     };
     return html`<dialog aria-labelledby="groups-heading" aria-describedby=${groups.length === 0 ? 'no-groups' : nothing} @cancel=${this.#closeGroups}>
-      <p id="groups-heading">${t.format('contacts.groups.heading', { name: this.#nameOf(this.selected ?? '') })}</p>
+      <p id="groups-heading">${this.chosen === undefined ? t.format('contacts.groups.heading', { name: this.#nameOf(ids[0] ?? '') }) : t.format('contacts.several.groups', { count: ids.length })}</p>
       <form role="none" @submit=${this.#saveGroups}>
         ${groups.length === 0
           ? html`<p id="no-groups">${t.format('contacts.groups.none')}</p>`
@@ -615,9 +758,10 @@ export class NmContacts extends LitElement {
                   html`<label class="check"
                     ><input
                       type="checkbox"
-                      .checked=${grouping.chosen.has(group.id)}
-                      @change=${(event: Event) => {
-                        toggle(group.id, (event.target as HTMLInputElement).checked);
+                      .checked=${live(stateOf(group.id) === true)}
+                      .indeterminate=${live(stateOf(group.id) === undefined)}
+                      @change=${() => {
+                        toggle(group.id);
                       }}
                     />${group.name}</label
                   >`,
@@ -672,6 +816,7 @@ export class NmContacts extends LitElement {
     const collection = this.#newCollection();
     if (collection === undefined) return;
     this.notice = undefined;
+    this.chosen = undefined;
     this.mode = { kind: 'new', collection, ...(person === undefined ? {} : { person }) };
     this.pane = 'contact';
   }
@@ -682,6 +827,7 @@ export class NmContacts extends LitElement {
    */
   async showContact(id: string): Promise<void> {
     this.notice = undefined;
+    this.chosen = undefined;
     this.mode = { kind: 'view' };
     this.selected = id;
     this.pane = 'contact';
@@ -727,13 +873,9 @@ export class NmContacts extends LitElement {
   }
 
   #askGroups(): void {
-    const id = this.selected;
-    const directory = this.session?.contacts;
-    if (id === undefined || directory === undefined || this.working !== 'no') return;
-    const locale = this.#messages().locale;
-    const chosen = new Set(directory.groups(locale).filter((group) => directory.members(group.id, locale)?.has(id) === true).map((group) => group.id));
+    if ((this.selected === undefined && this.chosen === undefined) || this.working !== 'no') return;
     this.notice = undefined;
-    this.grouping = { chosen, added: '' };
+    this.grouping = { changes: new Map(), added: '' };
   }
 
   #closeGroups(event?: Event): void {
@@ -741,39 +883,132 @@ export class NmContacts extends LitElement {
     this.grouping = undefined;
   }
 
-  /** Joins the groups ticked and leaves those unticked (R-DATA-12), one after the other; a new group is joined last. */
+  /** Joins the groups ticked and leaves those unticked (R-DATA-12), a new one included. */
   async #saveGroups(event: Event): Promise<void> {
     event.preventDefault();
-    const session = this.session;
-    const id = this.selected;
-    const grouping = this.grouping;
+    const { session, selected, chosen, grouping } = this;
     this.grouping = undefined;
     const directory = session?.contacts;
-    if (session === undefined || directory === undefined || id === undefined || grouping === undefined) return;
-    const locale = this.#messages().locale;
-    const name = this.#nameOf(id);
-    const groups = directory.groups(locale);
-    const chosen = new Set(grouping.chosen);
-    let added = grouping.added.trim();
+    const ids = chosen === undefined ? (selected === undefined ? [] : [selected]) : this.#writable([...chosen]);
+    if (session === undefined || directory === undefined || ids.length === 0 || grouping === undefined) return;
+    const groups = directory.groups(this.#messages().locale);
+    const changes = new Map(groups.flatMap(({ id, name }) => {
+      const member = grouping.changes.get(id);
+      return member === undefined || member === this.#memberOf(ids, id) ? [] : [[id, { name, member }] as const];
+    }));
     // A "new" group that exists already is that group, ticked.
-    if (added !== '' && groups.some((group) => group.id === groupKey(added))) {
-      chosen.add(groupKey(added));
-      added = '';
+    const added = grouping.added.trim();
+    if (added !== '') changes.set(groupKey(added), { name: groups.find(({ id }) => id === groupKey(added))?.name ?? added, member: true });
+    if (chosen !== undefined) {
+      await this.#actOnSeveral(ids, 'contacts.several.saved', (options) => session.changeGroups(ids, [...changes.values()], options));
+      return;
     }
-    const changes: { readonly group: string; readonly member: boolean }[] = [];
-    for (const group of groups) {
-      const member = directory.members(group.id, locale)?.has(id) === true;
-      if (chosen.has(group.id) !== member) changes.push({ group: group.name, member: !member });
-    }
-    if (added !== '') changes.push({ group: added, member: true });
+    const name = this.#nameOf(ids[0] ?? '');
     await operate(this, async () => {
-      for (const change of changes) {
-        if ((await session.setMembership(id, change.group, change.member)).status === 'gone') {
-          this.notice = { message: 'contacts.gone', alert: true };
-          return;
-        }
+      const { left, ended } = await session.changeGroups(ids, [...changes.values()]);
+      const [failure] = left;
+      const cause = ended ?? failure?.cause;
+      if (cause !== undefined) throw cause;
+      this.notice =
+        failure === undefined
+          ? { message: 'contacts.groups.saved', args: { name }, alert: false, undo: session.lastChange }
+          : { message: failure.reason === 'read-only' || failure.reason === 'stale' ? `editor.refused.${failure.reason}` : 'contacts.gone', alert: true };
+    });
+  }
+
+  // ----- Several contacts (R-PROTO-45) -----
+
+  async #startChoosing(): Promise<void> {
+    if (this.working !== 'no' || !(await this.#mayLeave())) return;
+    this.notice = undefined;
+    this.chosen = new Set();
+    this.pane = 'list';
+    await this.updateComplete;
+    this.#list()?.focus();
+  }
+
+  #stopChoosing(): void {
+    this.chosen = undefined;
+    this.#focusOn = '.select-several';
+  }
+
+  #chooseAll(): void {
+    this.#list()?.chooseAll();
+  }
+
+  #list(): NmContactList | null {
+    return this.renderRoot.querySelector<NmContactList>('nm-contact-list');
+  }
+
+  /** The list has begun already: an editor that the user does not leave takes the choice back. */
+  async #severalChosen({ detail: { contacts } }: CustomEvent<ContactsChooseDetail>): Promise<void> {
+    if (contacts !== undefined && this.chosen === undefined) {
+      if (!(await this.#mayLeave())) {
+        const list = this.#list();
+        if (list !== null) list.chosen = undefined;
+        return;
       }
-      this.notice = { message: 'contacts.groups.saved', args: { name }, alert: false };
+      this.notice = undefined;
+      this.pane = 'list';
+    }
+    this.chosen = contacts;
+  }
+
+  /** Runs an action on several contacts, then says what was done, what was not and why; those of whom it was not stay chosen. */
+  async #actOnSeveral(ids: readonly string[], done: MessageKey, action: (options: ReturnType<typeof stoppable>) => Promise<SeveralReport>, args: MessageArguments = {}): Promise<void> {
+    const { session } = this;
+    const t = this.#messages();
+    const names = new Map(ids.map((id) => [id, this.#nameOf(id)]));
+    await operate(this, async () => {
+      const report = await action(stoppable(this));
+      const rest = new Set([...report.left.map(({ id }) => id), ...report.untried]);
+      const left = LEFT_REASONS.flatMap((reason) => {
+        const who = report.left.filter((one) => one.reason === reason).map(({ id }) => names.get(id) ?? '');
+        if (who.length === 0) return [];
+        const shown = who.length > NAMED ? [...who.slice(0, NAMED), `… (${new Intl.NumberFormat(t.locale).format(who.length)})`] : who;
+        return [t.format(`contacts.several.left.${reason}`, { names: new Intl.ListFormat(t.locale, { type: 'unit' }).format(shown) })];
+      });
+      if (report.untried.length > 0) left.push(t.format('contacts.several.untried', { count: report.untried.length }));
+      const error = report.ended?.kind === 'aborted' ? undefined : (report.ended ?? report.left.find(({ cause }) => cause !== undefined)?.cause);
+      const nothingDone = report.done.length === 0 && report.ended !== undefined && error !== undefined;
+      this.notice = {
+        message: nothingDone ? diagnose(error).message : done,
+        args: nothingDone ? {} : { ...args, count: report.done.length },
+        alert: left.length > 0,
+        ...(error === undefined ? {} : { error, advice: report.ended !== undefined }),
+        undo: session?.lastChange,
+        left,
+      };
+      const listed = session?.contacts;
+      const kept = [...rest].filter((id) => listed?.get(id) !== undefined);
+      this.chosen = kept.length === 0 ? undefined : new Set(kept);
+      if (kept.length === 0) {
+        // The contact that was open may have gone with them.
+        if (this.selected !== undefined && listed?.get(this.selected) === undefined) this.selected = undefined;
+        this.#focusOn = 'nm-contact-list';
+      }
+    });
+  }
+
+  async #deleteAll(ids: readonly string[]): Promise<void> {
+    const { session } = this;
+    this.deleting = false;
+    if (session !== undefined) await this.#actOnSeveral(ids, 'contacts.several.deleted', (options) => session.deleteContacts(ids, options));
+  }
+
+  async #moveAll(ids: readonly string[], target: string): Promise<void> {
+    const { session } = this;
+    this.moving = undefined;
+    if (session !== undefined) await this.#actOnSeveral(ids, 'contacts.several.moved', (options) => session.moveContacts(ids, target, options), { book: this.#bookName(target) });
+  }
+
+  async #exportChosen(): Promise<void> {
+    const { session, chosen } = this;
+    const entries = [...(chosen ?? [])].flatMap((id) => session?.contacts?.get(id) ?? []);
+    if (session === undefined || entries.length === 0 || this.working !== 'no') return;
+    this.notice = undefined;
+    await operate(this, async () => {
+      this.notice = saveExport(await session.exportItems('addressbook', entries), 'addressbook', this.#messages().format('shell.section.contacts'));
     });
   }
 
@@ -788,13 +1023,12 @@ export class NmContacts extends LitElement {
       const outcome = await session.setMembership(id, group, false);
       // The button that had the focus is there only for a member.
       this.#focusOn = '.contact-actions button';
-      this.notice = outcome.status === 'gone' ? { message: 'contacts.gone', alert: true } : { message: 'contacts.groups.removed', args: { name, group }, alert: false };
+      this.notice = outcome.status === 'gone' ? { message: 'contacts.gone', alert: true } : { message: 'contacts.groups.removed', args: { name, group }, alert: false, undo: session.lastChange };
     });
   }
 
   #askMove(): void {
-    const entry = this.selected === undefined ? undefined : this.session?.contacts?.get(this.selected);
-    const first = entry === undefined ? undefined : this.session?.moveTargets(entry.collection)[0];
+    const [first] = this.#targetsOf(this.chosen === undefined ? (this.selected === undefined ? [] : [this.selected]) : this.#writable([...this.chosen]));
     if (first === undefined || this.working !== 'no') return;
     this.notice = undefined;
     this.moving = hrefKey(first.url);
@@ -863,7 +1097,7 @@ export class NmContacts extends LitElement {
           case 'moved': {
             const moved = hrefKey(writtenUrl(outcome.written));
             const listed = session.contacts?.get(moved) !== undefined;
-            this.notice = { message: listed ? 'contacts.moved' : 'contacts.moved.hidden', args: { name, book: targetName }, alert: false };
+            this.notice = { message: listed ? 'contacts.moved' : 'contacts.moved.hidden', args: { name, book: targetName }, alert: false, undo: session.lastChange };
             if (!listed) this.#gone(id);
             else if (this.selected === id) {
               this.selected = moved;
@@ -896,13 +1130,13 @@ export class NmContacts extends LitElement {
     this.notice = { message: stale ? 'contacts.saved.stale' : merged ? 'contacts.saved.merged' : 'contacts.saved', alert: false, undo: this.session?.lastChange };
   }
 
-  /** The contact is back as it was, and shown; one that had been created is gone. */
-  #undone({ before }: UndoableChange, undone: boolean): void {
-    if (undone) {
+  /** The contact is back as it was, and shown; one that had been created is gone. Of several, none is shown in the place of another. */
+  #undone({ before, several }: UndoableChange, undone: boolean): void {
+    if (undone && several === undefined) {
       this.selected = before && hrefKey(before.url);
       this.pane = before === undefined ? 'list' : 'contact';
     }
-    this.#focusOn = this.selected === undefined ? 'nm-contact-list' : '.contact-actions button';
+    this.#focusOn = this.pane === 'list' || this.selected === undefined ? 'nm-contact-list' : '.contact-actions button';
     this.requestUpdate();
   }
 

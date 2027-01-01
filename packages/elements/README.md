@@ -80,7 +80,7 @@ Everything about events: views by month, weeks, week, day and as an agenda, a sm
 
 ### `nm-contacts`
 
-Everything about contacts: the search, the groups, the list, the contact chosen, its creation, its edition and its deletion, and the merge of those that are the same person.
+Everything about contacts: the search, the groups, the list, the contact chosen, its creation, its edition and its deletion, the merge of those that are the same person, and what is done with several at once.
 
 - Properties: `session`, `messages`, `locale`; `mapLinks`, the addresses of the maps to which postal addresses and coordinates link: none otherwise; `contact`, the key of the one shown at first; `timeZone` and `withCalendar` (attribute `with-calendar`), for a host that shows the calendar too (below).
 - Events: `nm-contact-change`, `nm-event-request`, `nm-open-url`, `nm-compose-mail`.
@@ -99,8 +99,9 @@ The calendars and the address books: which are shown, their names and colours.
 
 The list alone, for a host that shows contacts its own way.
 
-- Properties: `session`, `messages`; `search`, the words to look for; `group`, the key of a group; `selected`, the key of the contact chosen.
-- Events: `nm-contact-select`, `nm-contact-open`.
+- Properties: `session`, `messages`; `search`, the words to look for; `group`, the key of a group; `selected`, the key of the contact chosen; `several` (Boolean): the user may choose more than one; `chosen`, the set of their keys then, absent while one is chosen at a time.
+- Events: `nm-contact-select`, `nm-contact-open`, `nm-contacts-choose`.
+- Methods: `chooseAll()` chooses all those listed, or none when they all are, where the user may choose several.
 - Slots: `actions`, beside the number of contacts, for what the host does with the list.
 - Parts: `list`, `swatch`.
 - Styles: `--nm-contact-row-height`.
@@ -229,6 +230,7 @@ They bubble and cross shadow roots, so that a host may listen on `document`; `nm
 | `nm-day-change` | `{ day }` | The user moved to another day |
 | `nm-contact-select` | `{ id }` | A contact was chosen in the list, or none |
 | `nm-contact-open` | `{ id, keyboard }` | The chosen contact was opened, by Enter or a click |
+| `nm-contacts-choose` | `{ contacts }` | Other contacts are chosen, among several: a `Set` of keys; `undefined` once the user ends the choice |
 | `nm-contact-saved` | `{ id, merged, stale }` | A contact was written |
 | `nm-contact-closed` | | The form was left without saving |
 | `nm-event-saved` | `EventSavedDetail` | An event was written |

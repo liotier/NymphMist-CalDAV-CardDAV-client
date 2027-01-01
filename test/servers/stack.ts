@@ -37,8 +37,8 @@ const BAIKAL_FILES = join(REPOSITORY, 'test', 'servers', 'baikal');
 // write to its account. The tests of the calendar give "erin" hers, those
 // of the event editor "fiona", those of imports and exports "gina", those
 // of accessibility "hedy", those of busy times "jane" and "karl", those of
-// attendees "lena": what one file leaves in an account must not reach another.
-const USERS = ['alice', 'bob', 'carol', 'many', 'dave', 'erin', 'fiona', 'gina', 'hedy', 'jane', 'karl', 'lena', 'mona', 'nora', 'olga', 'paula', 'ruth', 'busy'] as const;
+// attendees "lena", and so on: what one file leaves in an account must not reach another.
+const USERS = ['alice', 'bob', 'carol', 'many', 'dave', 'erin', 'fiona', 'gina', 'hedy', 'jane', 'karl', 'lena', 'mona', 'nora', 'olga', 'paula', 'ruth', 'vera', 'busy'] as const;
 /**
  * The calendar that one account shares with another for its busy times, once
  * a test has made it: its name in the home of its owner, and in that of the
