@@ -71,7 +71,7 @@ async function baikalRelease() {
 async function installBaikal() {
   const release = await baikalRelease();
   const marker = join(BAIKAL, '.nymphmist-version');
-  if (existsSync(marker) && (await readFile(marker, 'utf8')).trim() === release.version) {
+  if ((await readFile(marker, 'utf8').catch(() => '')).trim() === release.version) {
     console.log(`Baïkal ${release.version} already in ${BAIKAL}`);
     return;
   }

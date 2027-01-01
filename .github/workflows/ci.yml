@@ -25,7 +25,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
@@ -53,7 +53,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - name: Tools of the server matrix
         run: |
           sudo apt-get update
@@ -83,7 +83,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - name: Allow the Chromium sandbox (Ubuntu restricts unprivileged user namespaces)
         if: startsWith(matrix.browser, 'chrome')
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0

@@ -64,7 +64,7 @@ The [InfCloud study](../research/infcloud-study.md) found, among others: event t
 
 ### Supply chain
 
-- **R-SEC-50** Few runtime dependencies, each justified in a decision record or in the dependency list of the milestone that introduces it. Lockfile committed; automated update pull requests; `npm audit` or OSV scanning and CodeQL in continuous integration; licences checked for AGPL compatibility.
+- **R-SEC-50** Few runtime dependencies, each justified in a decision record or in the dependency list of the milestone that introduces it. Lockfile committed; no dependency runs a program of its own while it is installed (`ignore-scripts`); automated update pull requests; `npm audit` or OSV scanning and CodeQL in continuous integration; licences checked for AGPL compatibility.
 - **R-SEC-51** Release builds are reproducible from the tagged source and published with a software bill of materials.
 
 ### Embedding

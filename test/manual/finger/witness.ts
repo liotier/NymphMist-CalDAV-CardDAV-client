@@ -181,7 +181,9 @@ export function witness(origin: string, tell: (touch: Touch) => void, asked: (br
     const headers = { ...from.headers, host: new URL(origin).host };
     if (page) asked(from.headers['user-agent'] ?? 'unknown', from.headers['if-none-match'] !== undefined || from.headers['if-modified-since'] !== undefined);
     if (page) for (const name of ['accept-encoding', 'if-none-match', 'if-modified-since']) Reflect.deleteProperty(headers, name);
-    const onwards = request(new URL(from.url ?? '/', origin), { method: from.method ?? 'GET', headers }, (answer) => {
+    // What was asked is a path of the application, never an address: as one,
+    // "//another.host/" would be fetched from that host.
+    const onwards = request(new URL(origin), { path: from.url ?? '/', method: from.method ?? 'GET', headers }, (answer) => {
       const { ...kept } = answer.headers;
       if (!page) {
         to.writeHead(answer.statusCode ?? 502, kept);

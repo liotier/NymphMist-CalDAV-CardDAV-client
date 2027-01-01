@@ -17,7 +17,7 @@ umask 077
 export TZ=Pacific/Auckland
 git clone --quiet . "$work/elsewhere"
 cd "$work/elsewhere"
-npm ci --no-audit --no-fund
+npm ci --ignore-scripts --no-audit --no-fund
 npm run build
 npm run package
 diff "$here/dist/SHA256SUMS" dist/SHA256SUMS
