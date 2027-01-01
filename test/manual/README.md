@@ -9,6 +9,8 @@ Data for the tests that a person runs by hand, with clients that CI cannot drive
 | `clients/` | The results are in the records of [M10](../../docs/acceptance/m10.md), [M12](../../docs/acceptance/m12.md) and [M13](../../docs/acceptance/m13.md) | `clients.sh`, on the same stack: birthdays without a year, events with guests, two contacts to merge, as NymphMist writes them (`nymphmist.ts`), and what the server holds once another client has edited them (`clients.ts`) |
 | `finger/` | [M6](../../docs/acceptance/m6.md), 5.5 | `finger.sh`, on the same stack, at the address of NymphMist for a phone: a witness in its page while it runs (`witness.ts`), which tells whether the browser asks for the page, and what it does with a finger on the calendar |
 
+**Begin with fresh tabs.** Close every tab of NymphMist, on every device of the test, then open a new one: a tab that stayed open runs the program of the day it was opened, whatever the server has since, and a telephone keeps its tabs for weeks. The version stands at the bottom of the page, beside "Source code", but it only changes with a release: between two of them, closing the tabs is the only way to be sure. A gesture that had been corrected thus most likely went on failing, for a day and through several rounds of questions ([M6, 5.5](../../docs/acceptance/m6.md#55-results)).
+
 After each `git pull`, run `m4.sh up` or `m6.sh up` again: the stack is otherwise still made of the former version, and the other commands refuse to run on it. `guide.sh` does so by itself. When a client cannot connect, `status` says what answers, at which addresses, and who reached Radicale.
 
 A unit test reads each address book and checks the group it starts with (`packages/core/test/contacts/directory.test.ts`).

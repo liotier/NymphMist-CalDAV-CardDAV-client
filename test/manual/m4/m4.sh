@@ -284,7 +284,8 @@ answers() {
 }
 
 up() {
-	local address before
+	local address before known=''
+	[ ! -f "$override" ] || known=yes
 	mapfile -t before < <(addresses)
 	if [ $# -eq 0 ] && [ ${#before[@]} -gt 0 ]; then
 		set -- "${before[@]}"
@@ -321,6 +322,7 @@ up() {
 	echo "  NymphMist at http://localhost:$app_port/, on this machine"
 	for address in "$@"; do echo "  NymphMist at https://$address:$app_https_port/, for a phone: its browser warns of the certificate above"; done
 	[ $# -gt 0 ] || alone
+	[ -z "$known" ] || echo 'Close every tab of NymphMist, on every device, and open new ones: a tab that stayed open still runs the former version.'
 	# ../guide.sh says by itself what comes next.
 	[ -z "${M4_GUIDED:-}" ] || return 0
 	# Each check keeps what it saw: a review is under way.

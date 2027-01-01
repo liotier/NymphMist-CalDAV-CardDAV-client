@@ -109,33 +109,37 @@ A program that would have fetched published calendars for the browser. It was wr
 - **Storage wiped on exit**: preferences live on the server (R-PROTO-50), as properties of the user's principal; the cache is rebuilt at sign-in. A proxy or a server that refuses `PROPPATCH` on the principal leaves them on the browser, to be lost with its storage: the "Preferences" dialog says which.
 - **Notifications blocked by policy**: reminders of events are shown in the page (5.1), and the "Preferences" dialog says that the browser does not let the site show notifications. The application uses no service worker.
 
-## 8.6 Compose stack
+## 8.6 The image and its stacks
 
-`deploy/compose/` runs the reference deployment with Docker Compose, for those who start from nothing (moved forward after M3, at the owner's request):
+`deploy/compose/` holds one image and two stacks, for Docker Compose and for Portainer. (A stack that built the image on the spot was moved forward after M3, at the owner's request; the published image and the second stack came with the packaging, 8.7.)
 
-- **Two containers.** `web` is built from the repository: the application, served by Caddy with a Caddyfile derived at build time from the reference one (8.2) - only the two host names, which become environment variables, and Radicale's address change, and the build fails if the reference no longer contains what it replaces. `radicale` is the image the Radicale project publishes, at the version of the test stack. No NymphMist image is published yet (8.7): an image built from the source in hand is one less artefact to trust and to keep current.
-- **A trial without settings.** By default the application is served at `http://localhost:8080/` (a secure context) and Radicale's host for native clients at `http://localhost:8081/`, both on the loopback interface only; four variables give the public host names and ports, and Caddy obtains the certificates.
-- **No default account.** The operator creates the htpasswd file (bcrypt) with the `htpasswd` of the Radicale image; Radicale publishes no port (R-SEC-30).
-- **Least privilege.** Both containers run as unprivileged users, with a read-only file system, no capability and `no-new-privileges`.
-- **Tested.** CI builds the stack, starts it as its guide says, and checks it from outside (`test/deploy/smoke.sh`): the headers of R-SEC-4 and R-SEC-5, discovery, `/dav/` without `WWW-Authenticate`, a contact written through `/dav/` and read back on the native host, then again after a restart.
+- **One image**, `ghcr.io/liotier/nymphmist`: the application, served by Caddy with a Caddyfile derived at build time from the reference one (8.2). Only the two host names and Radicale's address change, which become environment variables, and the build fails if the reference no longer contains what it replaces. No image of Radicale is ours: NymphMist bundles no DAV server (N1).
+- **With Radicale** (`compose.yaml`): beside ours, the image that the Radicale project publishes, at the version of the test stack. Without any setting, the application is served at `http://localhost:8080/` (a secure context) and Radicale's host for native clients at `http://localhost:8081/`, both on the loopback interface only; four variables give the public host names and ports, and Caddy obtains the certificates.
+- **Alone** (`compose-alone.yaml`): for a Radicale that runs in a container already, whose network it joins, behind the web server that is there. It speaks plain HTTP, under any host name. Radicale only: Baïkal is mounted differently (3.8), and only the nginx configuration is tested with it.
+- **Each stack is one file.** Portainer takes one that is pasted, and mounts files by a relative path in its [Business Edition](https://docs.portainer.io/user/docker/stacks/add#relative-path-volumes) only. Radicale therefore takes its settings from its command line and keeps its accounts in its volume. ([Inline configurations](https://docs.docker.com/reference/compose-file/configs/), planned first, would have asked for a recent Compose and brought nothing more.)
+- **No default account.** The operator creates the accounts with the `htpasswd` of the Radicale image, hashed with bcrypt; Radicale takes them into account at once, and publishes no port (R-SEC-30).
+- **Least privilege.** The containers run as unprivileged users, with a read-only file system, no capability and `no-new-privileges`.
+- **From the source**: `compose-source.yaml`, added to either, builds the image from the checkout.
 
 Radicale 3.9 logs that its built-in server is meant for testing; its 3.9.3 image contains no other. Behind Caddy, which alone faces the network, this is accepted until an image ships the `cheroot` server.
 
-## 8.7 Later
+## 8.7 Releases
 
-**Packaging**, planned on 2026-12-24 with the owner, to be done before NymphMist is announced ([milestones](10-milestones.md#packaging-before-the-announcement)). Until then, the only deployment is built from the source. Four audiences, three artefacts:
+Planned on 2026-12-24 with the owner, made on 2027-01-01, to be published before NymphMist is announced ([milestones](10-milestones.md#packaging-before-the-announcement)). Four audiences, three artefacts:
 
 | Audience | What is offered |
 |---|---|
-| Someone who tries NymphMist, or starts from nothing, with Portainer as well | A stack of two images: ours, and the one the Radicale project publishes |
-| A DAV server exists, and everything runs in containers | A stack of our image alone, with the address of the DAV server as a setting |
-| A DAV server and a web server exist | A release archive of the built application, with its checksum, and the reference configurations for Caddy and nginx (8.2): no Node.js, no container, no second proxy behind the first |
-| Development | The present build from the source |
+| Someone who tries NymphMist, or starts from nothing, with Portainer as well | The stack with Radicale (8.6) |
+| A DAV server exists, and everything runs in containers | The stack of our image alone (8.6) |
+| A DAV server and a web server exist | The archive: the built application and the reference configurations for Caddy and nginx (8.2); no Node.js, no container, no second proxy behind the first |
+| Development | The build from the source |
 
-- **One image**, the present `web`, published in GitHub's registry for amd64 and arm64. No image of Radicale is ours: NymphMist bundles no DAV server (N1).
-- **Stacks in one file.** The present one mounts `./radicale` by a relative path, which Portainer supports in its [Business Edition](https://docs.portainer.io/user/docker/stacks/add#relative-path-volumes) only. Radicale's configuration goes [inline](https://docs.docker.com/reference/compose-file/configs/) in the stack (Docker Compose 2.23.1 or later), and the accounts into a volume.
-- **The stack without a DAV server** supports Radicale first: Baïkal is mounted differently (3.8), and only the nginx configuration is tested with it.
-- **Keeping the image current.** Dependabot suffices, on conditions. The images we build on are official ones, rebuilt under the same tag when their own base changes ([library definition files](https://github.com/docker-library/official-images#library-definition-files)): a tag alone would hide those updates. Pinned by digest, a tag that is rebuilt [gets a pull request](https://github.com/dependabot/dependabot-core/blob/main/docker/lib/dependabot/docker/update_checker.rb); its merge publishes a new image. Dependabot must follow the `docker` and `docker-compose` ecosystems, and it reads its configuration on the [default branch](https://docs.github.com/en/code-security/dependabot/dependabot-version-updates/configuring-dependabot-version-updates).
-- **Versions.** The first release brings version numbers and a change log.
+- **The archive**, `nymphmist.tar.gz`, holds the folder to serve, the configurations and guides that go with it, the licence, the change log and a bill of materials in CycloneDX format (R-SEC-51). In the folder to serve, `licences.txt` gives the notices of everything that is in the application, for whoever passes it on. The name of the file says no version, so that one address always leads to the latest; the folder inside says it, and so does the application, beside the link to its source (R-SIGN-21).
+- **The same commit gives the same archive**, byte for byte: CI makes it twice, in different folders, time zones and permissions (R-SEC-51). The image is not held to that, for its layers carry dates; but CI verifies that it serves the very files of the archive.
+- **What is published is what was tested.** At every push, CI plays the commands of each guide, from nothing to a sign-in in a browser: both stacks, the first one also pasted into Portainer Community Edition through its programming interface, and the archive behind the Caddy of the distribution; the image on amd64 and on arm64, each on a machine of its kind. On a tag, the files and images that passed are published, not built again. They are then fetched as anyone would fetch them, and the guides played once more; only then do they become the latest.
+- **Versions** follow [Semantic Versioning](https://semver.org/) from the administrator's side: before 1.0.0, a new second number says that something may have to be done by hand, and the [change log](../../CHANGELOG.md) says what. A version is never published twice, and a candidate (`-rc.1`) never becomes the latest.
+- **Keeping the image current.** The images we build on are official ones, rebuilt under the same tag when their own base changes ([library definition files](https://github.com/docker-library/official-images#library-definition-files)): a tag alone would hide those updates. Pinned by digest, a tag that is rebuilt [gets a pull request](https://github.com/dependabot/dependabot-core/blob/main/docker/lib/dependabot/docker/update_checker.rb) from Dependabot, which CI tests; a release follows its merge, with a new third number. (The plan had the merge itself publish an image. Two images would then have borne one version, and nobody could have said which one runs.) Dependabot reads its configuration on the [default branch](https://docs.github.com/en/code-security/dependabot/dependabot-version-updates/configuring-dependabot-version-updates), hence only once the work is merged there.
 
-Also later: a configuration for Traefik. (Changed in M3: the Caddy configuration and the Compose stack were moved forward, at the owner's request.)
+How a version is released: [CONTRIBUTING.md](../../CONTRIBUTING.md#releasing).
+
+Later: a configuration for Traefik; signed [attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations) of where the files and the image were built.

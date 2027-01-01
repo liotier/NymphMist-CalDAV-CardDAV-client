@@ -33,6 +33,7 @@ For each milestone whose criteria need more than CI: the evidence for each crite
 - [M14 - Contacts and calendar together](acceptance/m14.md): who is recognised in an invitation, the events of a contact, and what it costs.
 - [M15 - Actions on several contacts](acceptance/m15.md): 500 of 10,000 moved, deleted and brought back; what is left alone, and how it is said.
 - [M16 - Keyboard shortcuts](acceptance/m16.md): what each key presses, where none acts, and on which keyboards.
+- [Packaging](acceptance/packaging.md): each guide played from nothing to a sign-in, and what waits for the first release.
 
 ## Reviews (`reviews/`)
 

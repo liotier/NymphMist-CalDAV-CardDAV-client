@@ -28,8 +28,9 @@ The browser tests do the same at every change, in two versions of Firefox and in
 
 ## What only the owner can decide
 
-- **When NymphMist is announced.** The branch is merged into `main` then, not before; so wait Dependabot, which [works on the default branch](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference), the page that documents the preferences ([`docs/ns`](../ns/index.md)), to be published from there, and the [packaging](../spec/10-milestones.md#packaging-before-the-announcement).
+- **When NymphMist is announced.** The branch is merged into `main` then, not before; so wait Dependabot, which [works on the default branch](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference), the page that documents the preferences ([`docs/ns`](../ns/index.md)), to be published from there, and the updates of the images by pull requests.
 - **What comes after**: ["Later"](../spec/10-milestones.md#later) gives an opinion on each candidate, for the owner to contradict.
+- **When something is published.** The [packaging](packaging.md) is ready: a tag makes a release on GitHub and an image in its registry, both public. A first candidate would show what no rehearsal can.
 
 ## Where the answers go
 
