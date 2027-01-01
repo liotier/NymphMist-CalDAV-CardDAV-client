@@ -20,7 +20,7 @@ type = owner_only
 filesystem_folder = /var/lib/radicale/collections
 
 [web]
-# Radicale's own web interface, at /.web/ on the native clients' host,
-# creates address books and calendars and imports files, which NymphMist
-# cannot do yet. "type = none" turns it off.
+# Radicale's own web interface, at /.web/ on the native clients' host.
+# NymphMist creates address books and calendars and imports files by itself:
+# "type = none" turns this one off.
 type = internal

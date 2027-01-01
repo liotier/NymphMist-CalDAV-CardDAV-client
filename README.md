@@ -10,7 +10,7 @@ Static files on any web server, ideally on the same origin as the DAV server: a 
 
 ### Try it, with Docker
 
-NymphMist and [Radicale](https://radicale.org/), on your own machine and for it alone:
+NymphMist behind [Caddy](https://caddyserver.com/), and [Radicale](https://radicale.org/), on your own machine and for it alone:
 
 ```bash
 git clone https://github.com/liotier/NymphMist-CalDAV-CardDAV-client.git
@@ -23,14 +23,20 @@ Open `http://localhost:8080/` and sign in as `alice`, with the password `wonderl
 
 ### Add it to the DAV server you have
 
-Build the folder (with Node.js 22.13 or later, on any machine, until releases are published), and copy it to your web server:
+With Caddy for a web server, one file says everything, and the certificates come by themselves. For a Radicale on the same machine, at its usual address, with your domain in place of `YOUR.DOMAIN`, and its names `nymphmist` and `dav` pointing at that machine:
 
 ```bash
+git clone https://github.com/liotier/NymphMist-CalDAV-CardDAV-client.git
+cd NymphMist-CalDAV-CardDAV-client
 npm ci && npm run build
-sudo cp -r apps/web/dist /srv/nymphmist
+sudo mkdir -p /srv/nymphmist && sudo cp -r apps/web/dist/. /srv/nymphmist/
+sed 's/example\.org/YOUR.DOMAIN/' deploy/caddy/Caddyfile | sudo tee -a /etc/caddy/Caddyfile > /dev/null
+sudo systemctl reload caddy
 ```
 
-Then add one site to the web server: [this one for Caddy](deploy/caddy/README.md), or [this one for nginx](deploy/nginx/README.md), with your host names in it. That is all: people sign in with the accounts of the DAV server, which notices nothing, and your telephones and desktop programs go on as before. To update, copy the folder again.
+`https://nymphmist.YOUR.DOMAIN/` is then the application, and `https://dav.YOUR.DOMAIN/` the same Radicale for telephones and desktop programs: take that second site out of the file if they reach it already. People sign in with the accounts that they have there. The build needs Node.js 22.13 or later, until releases are published, and can be done on another machine.
+
+Where nginx holds ports 80 and 443 already, leave Caddy out and [give nginx the site](deploy/nginx/README.md). For a server other than Radicale, see [what differs](deploy/nginx/README.md#other-dav-servers). [Updating](deploy/README.md#updating) is building and copying again.
 
 ### From there
 

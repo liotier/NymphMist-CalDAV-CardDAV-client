@@ -29,6 +29,8 @@ DAV responses contain absolute paths, so the DAV server must know it is mounted 
 
 The reference configuration is in [`deploy/nginx/`](../../deploy/nginx/), tested since M0b (`test/integration/`): the test runs include these files unchanged. An equivalent Caddy configuration, in one file, is in [`deploy/caddy/`](../../deploy/caddy/) and passes the same tests in front of Radicale (since M3); [`deploy/README.md`](../../deploy/README.md) is the step-by-step setup guide for both.
 
+The front page shows Caddy alone, in both its recipes, since those who host a DAV server for a household or an association gain from one file, and from certificates that need no care, more than from what nginx does under heavy load (owner's decision, 1 January 2027). CI runs the two recipes as the front page gives them: the Compose stack (8.6), and the Caddy of Ubuntu as its package leaves it, in front of a Radicale that is there already (`test/deploy/caddy.sh`). nginx remains the reference of the tests: Baïkal and the browsers are tested behind it, and it is the more demanding of the two, since it decodes `%2F` in a path. The integration tests run behind both.
+
 | File | Context | Content |
 |---|---|---|
 | `nymphmist-http.conf` | http | `map` of `Cache-Control`: hashed assets immutable, other application files revalidated, DAV responses untouched |
@@ -115,7 +117,7 @@ A program that would have fetched published calendars for the browser. It was wr
 - **A trial without settings.** By default the application is served at `http://localhost:8080/` (a secure context) and Radicale's host for native clients at `http://localhost:8081/`, both on the loopback interface only; four variables give the public host names and ports, and Caddy obtains the certificates.
 - **No default account.** The operator creates the htpasswd file (bcrypt) with the `htpasswd` of the Radicale image; Radicale publishes no port (R-SEC-30).
 - **Least privilege.** Both containers run as unprivileged users, with a read-only file system, no capability and `no-new-privileges`.
-- **Tested.** CI builds the stack, starts it as its guide says, and checks it from outside (`test/compose/smoke.sh`): the headers of R-SEC-4 and R-SEC-5, discovery, `/dav/` without `WWW-Authenticate`, a contact written through `/dav/` and read back on the native host, then again after a restart.
+- **Tested.** CI builds the stack, starts it as its guide says, and checks it from outside (`test/deploy/smoke.sh`): the headers of R-SEC-4 and R-SEC-5, discovery, `/dav/` without `WWW-Authenticate`, a contact written through `/dav/` and read back on the native host, then again after a restart.
 
 Radicale 3.9 logs that its built-in server is meant for testing; its 3.9.3 image contains no other. Behind Caddy, which alone faces the network, this is accepted until an image ships the `cheroot` server.
 

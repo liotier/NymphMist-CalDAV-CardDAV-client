@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 NymphMist contributors
 #
-# Checks a running Compose stack (deploy/compose/) from outside, as CI does
-# after starting it (specification 8.6): the application and its headers,
+# Checks a deployment that runs from outside, as CI does with the Compose
+# stack (deploy/compose/, specification 8.6) and with the recipe for a server
+# that is there already (caddy.sh): the application and its headers,
 # discovery, Radicale under /dav/ without a browser dialog and on the native
 # clients' host with one, and a contact written through /dav/ then read back
 # on the native host. It leaves that contact in an address book of its own,
@@ -12,7 +13,7 @@
 # checks that the contact is still there, then deletes that address book,
 # unless something else was put in it since.
 #
-# Usage: NM_USER=name NM_PASSWORD=password sh test/compose/smoke.sh [persisted]
+# Usage: NM_USER=name NM_PASSWORD=password sh test/deploy/smoke.sh [persisted]
 # NM_APP and NM_DAV override http://localhost:8080 and http://localhost:8081.
 
 set -eu
@@ -26,7 +27,9 @@ trap 'rm -rf "$work"' EXIT
 
 # The credentials reach curl in a file, never on its command line.
 umask 077
-printf 'machine localhost login %s password %s\n' "$user" "$NM_PASSWORD" >"$work/netrc"
+for host in "$app" "$dav"; do
+	printf 'machine %s login %s password %s\n' "$(printf '%s' "$host" | sed -e 's|^[a-z]*://||' -e 's|[:/].*$||')" "$user" "$NM_PASSWORD"
+done >"$work/netrc"
 
 fail() {
 	echo "not ok - $*" >&2

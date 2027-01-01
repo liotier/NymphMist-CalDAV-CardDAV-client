@@ -8,7 +8,7 @@ NymphMist is a folder of static files. Deploying it means putting that folder on
 | [`nginx/`](nginx/README.md) | [nginx](https://nginx.org/): three snippets and an example site | nginx 1.24 (Ubuntu 24.04) in front of Radicale and Baïkal |
 | [`compose/`](compose/README.md) | [Docker Compose](https://docs.docker.com/compose/): Caddy and Radicale in two containers, from nothing | Caddy 2.11.9 and Radicale 3.9.3 images, Docker Engine 28 and 29 |
 
-The Caddy and nginx configurations pass the same tests (`test/integration/proxy.integration.test.ts`) at every change of the repository, and the tests use their files unchanged, so what you copy is what was tested. The Compose stack derives its Caddyfile from the Caddy one; CI builds it, starts it and checks it from outside. The reasoning behind them is in the specification, [chapter 8](../docs/spec/08-deployment.md).
+The Caddy and nginx configurations pass the same tests (`test/integration/proxy.integration.test.ts`) at every change of the repository, and the tests use their files unchanged, so what you copy is what was tested. The Compose stack derives its Caddyfile from the Caddy one; CI builds it, starts it and checks it from outside, and does the same with the [Quickstart](../README.md#quickstart) for a server that is there already. The reasoning behind them is in the specification, [chapter 8](../docs/spec/08-deployment.md).
 
 With Docker, [`compose/`](compose/README.md) starts NymphMist and Radicale from nothing and replaces the steps below; its guide follows them in its own terms.
 
@@ -138,6 +138,8 @@ Build the new version, copy it over the old one and keep your `config.json`:
 ```bash
 rsync -a --delete --exclude config.json apps/web/dist/ server.example.org:/srv/nymphmist/
 ```
+
+On the server itself, leave `server.example.org:` out.
 
 Browsers revalidate `index.html` and `config.json` at each load, and the other files have names that change with their content, so nobody keeps running an old version for long. The data cached in browsers is rebuilt from the DAV server whenever needed.
 

@@ -19,7 +19,7 @@ clients             +--------------------------------------------+      +-------
 | [`radicale/config`](radicale/config) | Radicale's configuration: accounts in an htpasswd file, each person reaching only their own collections |
 | `radicale/users` | The accounts, which you create; never in the repository |
 
-The stack is tested at every change of the repository: CI builds it and starts it by the commands of the [Quickstart](../../README.md#quickstart), then checks it from outside with [`test/compose/smoke.sh`](../../test/compose/smoke.sh) - the headers, discovery, `/dav/` without a browser dialog, an address book and a contact written through `/dav/` and read back on the native clients' host - and checks again that the contact is still there after the stack was taken down and started again. By hand, on your own stack, run it twice, the second time with `persisted`: the first run leaves an address book, "Compose smoke test", which the second one deletes.
+The stack is tested at every change of the repository: CI builds it and starts it by the commands of the [Quickstart](../../README.md#quickstart), then checks it from outside with [`test/deploy/smoke.sh`](../../test/deploy/smoke.sh) - the headers, discovery, `/dav/` without a browser dialog, an address book and a contact written through `/dav/` and read back on the native clients' host - and checks again that the contact is still there after the stack was taken down and started again. By hand, on your own stack, run it twice, the second time with `persisted`: the first run leaves an address book, "Compose smoke test", which the second one deletes.
 
 ## Before you start
 

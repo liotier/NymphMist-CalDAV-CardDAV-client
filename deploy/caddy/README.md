@@ -12,6 +12,8 @@ The [`Caddyfile`](Caddyfile) is tested unchanged, but for its host names, folder
 
 ## Installation
 
+The [Quickstart](../../README.md#quickstart) has these steps as commands, for a Radicale on the same machine.
+
 1. Install Caddy. Distributions may ship old versions (Ubuntu 24.04 and Debian 12 ship 2.6.2); the Caddy project publishes current ones for most systems ([installation](https://caddyserver.com/docs/install)), which carry its latest security fixes.
 2. Build and configure the application as described in [`../README.md`](../README.md) (steps 1 and 2), into `/srv/nymphmist/`.
 3. Copy the content of [`Caddyfile`](Caddyfile) into `/etc/caddy/Caddyfile`, or next to your other sites in it. Replace `nymphmist.example.org` and `dav.example.org` with your host names, `/srv/nymphmist` with the application's folder, and `127.0.0.1:5232`, twice, with Radicale's address. Drop the `dav.example.org` site if native clients already reach Radicale another way.

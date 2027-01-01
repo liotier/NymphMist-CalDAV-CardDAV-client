@@ -115,17 +115,43 @@ jobs:
           docker version --format 'Docker Engine {{.Server.Version}}'
           docker compose version
       - name: The recipe of the front page (README.md, Quickstart)
-        run: sh ../../test/compose/quickstart.sh
+        run: sh ../../test/deploy/quickstart.sh 'Try it, with Docker'
       - name: Once it is ready
         run: docker compose up --detach --wait
       - name: Check from outside
-        run: sh ../../test/compose/smoke.sh
+        run: sh ../../test/deploy/smoke.sh
       - name: Take down and start again
         run: |
           docker compose down
           docker compose up --detach --wait
       - name: Check that the data survived
-        run: sh ../../test/compose/smoke.sh persisted
+        run: sh ../../test/deploy/smoke.sh persisted
       - name: Logs
         if: failure()
         run: docker compose logs
+
+  caddy:
+    # The other recipe of the front page (8.2): a Radicale that is there
+    # already, and the distribution's Caddy, as its package leaves it.
+    name: Quickstart with Caddy
+    runs-on: ubuntu-24.04
+    env:
+      NM_USER: alice
+      NM_PASSWORD: wonderland
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - name: Caddy and Radicale
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y caddy
+          caddy version
+          node scripts/install-servers.mjs radicale
+      - name: The recipe, and a look from outside
+        run: sh test/deploy/caddy.sh
+      - name: Logs
+        if: failure()
+        run: sudo journalctl --unit caddy --no-pager | tail -50

@@ -32,6 +32,6 @@ NymphMist is a standards-first CalDAV/CardDAV web client. Read `README.md`, `CON
 
 ## Writing style for documentation
 
-`README.md` is for whoever hosts NymphMist: what it does and how to run it. What concerns development stands in `CONTRIBUTING.md` and `docs/`. CI runs the commands of its first recipe.
+`README.md` is for whoever hosts NymphMist: what it does and how to run it. What concerns development stands in `CONTRIBUTING.md` and `docs/`. CI runs the commands of both its recipes.
 
 The owner's conventions: English prose; a space before "?" and "!" and none before ":"; plain "-" instead of em dashes; straight quotes; no emoji; metric units; sources as links.
