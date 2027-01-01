@@ -42,6 +42,30 @@ export interface Phone {
 }
 
 /**
+ * What the glass of a phone tells the kernel, of a finger and of where it is.
+ * https://docs.kernel.org/input/multi-touch-protocol.html
+ */
+const EV_ABS = '3';
+const ABS_MT_SLOT = '47';
+const ABS_MT_POSITION_X = '53';
+const ABS_MT_POSITION_Y = '54';
+const ABS_MT_TRACKING_ID = '57';
+const ABS_MT_PRESSURE = '58';
+const SYN_REPORT = '0 0 0';
+
+/** The glass of the first screen, the size of that screen, and how far its coordinates go. */
+async function glassOf(): Promise<{ readonly path: string; readonly max: number; readonly width: number; readonly height: number }> {
+  const devices = await adb('shell', 'getevent -p');
+  const size = /(\d{1,5})x(\d{1,5})/u.exec(await adb('shell', 'wm size'));
+  const found = devices.split(/^add device \d+: /mu).filter((device) => /\b0035\s.*max \d+/u.test(device));
+  const first = found.find((device) => device.includes('multi_touch_1"')) ?? found[0];
+  const path = first?.split('\n')[0]?.trim();
+  const max = /\b0035\s.*?max (\d+)/u.exec(first ?? '')?.[1];
+  if (path === undefined || max === undefined || size === null) throw new Error(`No glass among ${devices}`);
+  return { path, max: Number(max), width: Number(size[1]), height: Number(size[2]) };
+}
+
+/**
  * A new Firefox begins with its welcome, which hides the page until somebody
  * agrees to its terms of use. A test agrees to nothing: the page is opened in
  * the tab that Firefox itself opens during its welcome, to show those terms.
@@ -77,6 +101,13 @@ export async function phone(log = ''): Promise<Phone> {
   })) as { readonly sessionId: string };
   const session = `/session/${sessionId}`;
   const run = async <T>(script: string, ...args: readonly unknown[]) => (await ask('POST', `${session}/execute/sync`, { script, args })) as T;
+  const glass = await glassOf();
+  /** A point of the screen, as the glass tells it. */
+  const at = ([x, y]: Point): string[] => [`${EV_ABS} ${ABS_MT_POSITION_X} ${String(Math.round((x * glass.max) / glass.width))}`, `${EV_ABS} ${ABS_MT_POSITION_Y} ${String(Math.round((y * glass.max) / glass.height))}`];
+  /** Events of the glass, and milliseconds to wait for. */
+  const send = (steps: readonly (readonly string[] | number)[]) =>
+    adb('shell', steps.flatMap((step) => (typeof step === 'number' ? [`sleep ${String(step / 1000)}`] : step.map((event) => `sendevent ${glass.path} ${event}`))).join('; '));
+  let finger = 0;
   return {
     goTo: async (url) => {
       await ask('POST', `${session}/url`, { url });
@@ -94,9 +125,14 @@ export async function phone(log = ''): Promise<Phone> {
       const [left, top, ratio] = await run<[number, number, number]>('return [mozInnerScreenX, mozInnerScreenY, devicePixelRatio];');
       return [Math.round((left + x) * ratio), Math.round((top + y) * ratio)];
     },
-    slide: async ([x, y], [toX, toY], rest) => {
-      const steps = Array.from({ length: 12 }, (_, i) => `input touchscreen motionevent MOVE ${String(Math.round(x + ((toX - x) * (i + 1)) / 12))} ${String(Math.round(y + ((toY - y) * (i + 1)) / 12))}`);
-      await adb('shell', [`input touchscreen motionevent DOWN ${String(x)} ${String(y)}`, ...(rest > 0 ? [`sleep ${String(rest / 1000)}`] : []), ...steps, `input touchscreen motionevent UP ${String(toX)} ${String(toY)}`].join('; '));
+    slide: async (from, to, rest) => {
+      const steps = Array.from({ length: 12 }, (_, i) => [...at([from[0] + ((to[0] - from[0]) * (i + 1)) / 12, from[1] + ((to[1] - from[1]) * (i + 1)) / 12]), SYN_REPORT]);
+      await send([
+        [`${EV_ABS} ${ABS_MT_SLOT} 0`, `${EV_ABS} ${ABS_MT_TRACKING_ID} ${String((finger += 1))}`, `${EV_ABS} ${ABS_MT_PRESSURE} 1024`, ...at(from), SYN_REPORT],
+        rest,
+        ...steps,
+        [`${EV_ABS} ${ABS_MT_TRACKING_ID} -1`, SYN_REPORT],
+      ]);
       await pause(500);
     },
     picture: async (file) => {
