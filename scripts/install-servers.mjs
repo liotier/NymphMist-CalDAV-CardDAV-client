@@ -79,10 +79,7 @@ async function installBaikal() {
   if (!response.ok) throw new Error(`${release.url}: HTTP ${String(response.status)}`);
   const archive = Buffer.from(await response.arrayBuffer());
   const digest = createHash('sha256').update(archive).digest('hex');
-  if (release.sha256 === '') {
-    // Trust on first use: the digest is printed so that it can be pinned.
-    console.warn(`Baïkal ${release.version} is not pinned; its archive has SHA-256 ${digest}. Pin it in test/servers/baikal/release.json.`);
-  } else if (digest !== release.sha256) {
+  if (digest !== release.sha256) {
     throw new Error(`Baïkal ${release.version}: SHA-256 ${digest} differs from the pinned ${release.sha256}.`);
   }
   await mkdir(SERVERS, { recursive: true });

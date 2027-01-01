@@ -32,6 +32,8 @@ Node.js 22.13 or later. The integration and end-to-end tests also need nginx and
 | `npm run package` | Make the files of a release in `dist/`, from the application built before: the archive, the stacks, their checksums |
 | `npm run demo` | Serve the demonstration page of the calendar views, a library of its own ([`packages/calendar-views`](packages/calendar-views/README.md)) |
 | `npm run example` | Build and serve a mail client in one page that uses the elements ([`examples/mail`](examples/mail/README.md)); `NM_DAV`, `NM_USER` and `NM_PASSWORD` say whose account |
+| `npm run website:test` | Build the landing page and the documentation into `website/dist` ([ADR 0021](docs/decisions/0021-website.md)), and test them; needs Python 3.13 or later (`NM_PYTHON` names it) |
+| `npm run website:pictures` | Take the pictures of the website and of the guide again, after a change of the interface that they show |
 | `npm run licences` | Check that runtime dependencies carry licences compatible with the AGPL |
 | `npm run dev --workspace apps/web` | Development server (without the security headers, whose policy its injected scripts would break) |
 
@@ -50,8 +52,8 @@ Names, addresses and appointments of real people do not belong in a report that 
 Publishing is for the owner to decide. `package.json` holds the version in the making, with `-dev`. To release it, here as `0.1.0`:
 
 1. In `CHANGELOG.md`, replace "not released yet" with the date, and say under "To do when updating" what an administrator has to do by hand. The notes of the release are taken from there.
-2. `npm version 0.1.0 --no-git-tag-version`, then commit and push. For a candidate, `0.1.0-rc.1`: its notes are those of `0.1.0`.
-3. Once CI has passed for that commit, give it the tag `v0.1.0`: with `git tag v0.1.0` and `git push origin v0.1.0`, or in the browser, by publishing a [new release](https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/releases/new) whose tag is `v0.1.0`, whose target is the branch, and which is "a pre-release". Leave its text empty: the workflow writes it, and adds the files.
+2. `npm version 0.1.0 --no-git-tag-version`, then commit, and merge into `main`: the guides clone it, and the published files link to it. Read [`ACCESSIBILITY.md`](ACCESSIBILITY.md) again: it names the version that it describes. For a candidate, `0.1.0-rc.1`: its notes are those of `0.1.0`.
+3. Once CI has passed for that commit, give it the tag `v0.1.0`: with `git tag v0.1.0` and `git push origin v0.1.0`, or in the browser, by publishing a [new release](https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/releases/new) whose tag is `v0.1.0`, whose target is `main`, and which is "a pre-release". Leave its text empty: the workflow writes it, and adds the files.
 4. The workflow ["Packages"](.github/workflows/packages.yml) does the rest: it publishes the files and images that passed, fetches them as anyone would, plays the guides with them, then makes them the latest, unless the version is a candidate. If it fails after publishing, the version stays a candidate; correct, and release another: a version never changes.
 5. `npm version 0.2.0-dev --no-git-tag-version`, with a new title in the change log.
 
