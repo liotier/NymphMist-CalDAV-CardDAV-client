@@ -45,6 +45,17 @@ export default defineConfig({
         },
       },
       {
+        // On an Android phone or emulator that adb reaches (9.2).
+        test: {
+          name: 'android',
+          include: ['test/android/**/*.android.test.ts'],
+          environment: 'node',
+          setupFiles: [TEMPORAL],
+          testTimeout: 120_000,
+          hookTimeout: 240_000,
+        },
+      },
+      {
         test: {
           name: 'e2e',
           include: ['test/e2e/**/*.e2e.test.ts'],

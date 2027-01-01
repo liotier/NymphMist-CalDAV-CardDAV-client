@@ -21,6 +21,7 @@
     "test": "vitest run --project unit",
     "test:integration": "npm run build && vitest run --project integration",
     "test:e2e": "npm run build && vitest run --project e2e --silent=false",
+    "test:android": "vitest run --project android --silent=false",
     "demo": "vite packages/calendar-views/demo",
     "example": "vite build examples/mail && node examples/mail/server.mjs",
     "browsers": "node scripts/install-browsers.mjs",

@@ -1,0 +1,321 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 NymphMist contributors
+/**
+ * The transport (R-PROTO-1): every request to a DAV server goes through it,
+ * with an injected `fetch`, a timeout, cancellation and a size limit on the
+ * response (R-SEC-20). Credentials go pre-emptively to the DAV origin and
+ * nowhere else (R-PROTO-6, R-SEC-12); no custom header is sent (R-PROTO-7).
+ *
+ * The transport returns every HTTP status to its caller: what a status means
+ * depends on the operation (a 404 during discovery moves to the next
+ * candidate; a 403 on a sync token means "forgotten"). Network failures,
+ * timeouts, cancellations and oversized responses throw a `DavError`.
+ */
+import { DavError, kindForStatus } from './errors.js';
+import { readMultiStatus } from './multistatus.js';
+import { propfindBody } from './requests.js';
+import { parseXml, serialiseXml, XmlError } from './xml.js';
+/** 30 seconds: a multiget of 100 objects on a slow server stays well within it. */
+export const DEFAULT_TIMEOUT_MS = 30_000;
+/** 50 MB, the default import limit of R-DATA-46. */
+export const DEFAULT_MAX_RESPONSE_BYTES = 50 * 1000 * 1000;
+export class DavTransport {
+    /** The DAV base, with a trailing slash. */
+    base;
+    #options;
+    #authorization;
+    constructor(options) {
+        const base = new URL(options.base);
+        if (!base.pathname.endsWith('/')) {
+            base.pathname += '/';
+        }
+        base.hash = '';
+        base.search = '';
+        if (!isSecureOrigin(base)) {
+            throw new DavError('refused', 'The DAV base must use HTTPS (plain HTTP is allowed on loopback only)', {
+                url: base.href,
+            });
+        }
+        if (base.username !== '' || base.password !== '') {
+            throw new DavError('refused', 'The DAV base must not carry credentials', { url: base.origin });
+        }
+        this.base = base;
+        this.#options = options;
+        this.#authorization = options.credentials === undefined ? undefined : basicAuthorization(options.credentials);
+    }
+    /** Resolves a URL against the DAV base and checks that it stays on its origin. */
+    resolve(url) {
+        const resolved = new URL(url, this.base);
+        resolved.hash = '';
+        if (resolved.origin !== this.base.origin) {
+            throw new DavError('refused', 'Requests may only target the DAV origin', { url: resolved.href });
+        }
+        return resolved;
+    }
+    /** Sends a request and returns the response, whatever its status. */
+    async request(request) {
+        const url = this.resolve(request.url);
+        const headers = new Headers();
+        if (this.#authorization !== undefined) {
+            headers.set('Authorization', this.#authorization);
+        }
+        if (request.depth !== undefined) {
+            headers.set('Depth', request.depth);
+        }
+        if (request.body !== undefined) {
+            headers.set('Content-Type', request.contentType ?? 'application/xml; charset=utf-8');
+        }
+        for (const [name, value] of Object.entries(request.headers ?? {})) {
+            if (typeof value === 'string') {
+                headers.set(name, value);
+            }
+        }
+        const destination = request.headers?.Destination;
+        if (destination !== undefined) {
+            // Checked like the request URL, then sent as an absolute path, which
+            // RFC 4918 section 8.3 allows: a server behind a proxy may compare the
+            // host of a full URL with an address of its own, and refuse it (R-PROTO-34).
+            const target = this.resolve(destination);
+            headers.set('Destination', `${target.pathname}${target.search}`);
+        }
+        const timeout = AbortSignal.timeout(request.timeoutMs ?? this.#options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+        const signal = request.signal === undefined ? timeout : AbortSignal.any([request.signal, timeout]);
+        const detail = { url: url.href, method: request.method };
+        let response;
+        try {
+            response = await this.#options.fetch(url, {
+                method: request.method,
+                headers,
+                body: request.body ?? null,
+                signal,
+                // Cookies of the DAV origin are sent (an authenticating proxy may use
+                // them); credentials never go elsewhere. A cross-origin request in
+                // this mode cannot raise the browser's authentication dialog
+                // (https://fetch.spec.whatwg.org/#http-network-or-cache-fetch, 401).
+                credentials: 'same-origin',
+                cache: 'no-store',
+                redirect: 'follow',
+                referrerPolicy: 'no-referrer',
+            });
+        }
+        catch (error) {
+            throw await this.#failure(error, request.signal, timeout, url, detail);
+        }
+        // Browsers follow a redirect to another origin, without the credentials
+        // (https://fetch.spec.whatwg.org/#http-redirect-fetch): what answers there
+        // is not the server that was asked, and is not used (R-SEC-12).
+        const answered = URL.parse(response.url) ?? url;
+        if (answered.origin !== url.origin) {
+            await response.body?.cancel();
+            throw new DavError('moved', 'The server redirected the request to another origin', { ...detail, url: answered.href, status: response.status });
+        }
+        const contentType = response.headers.get('Content-Type');
+        let text;
+        try {
+            text = await readBody(response, this.#options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES, contentType, signal);
+        }
+        catch (error) {
+            if (error instanceof DavError) {
+                throw new DavError(error.kind, error.message, { ...detail, status: response.status, contentType });
+            }
+            throw await this.#failure(error, request.signal, timeout, undefined, detail);
+        }
+        return {
+            method: request.method,
+            requestUrl: url,
+            url: answered,
+            redirected: response.redirected,
+            status: response.status,
+            headers: response.headers,
+            contentType,
+            text,
+        };
+    }
+    /**
+     * `PROPFIND` for the given properties. Returns the multistatus, or throws a
+     * `DavError` classified from the status if the server did not answer 207.
+     */
+    async propfind(url, depth, properties, options = {}) {
+        const response = await this.request({
+            method: 'PROPFIND',
+            url,
+            depth,
+            body: serialiseXml(propfindBody(properties)),
+            ...(options.signal === undefined ? {} : { signal: options.signal }),
+        });
+        return this.multiStatus(response);
+    }
+    /** `REPORT` with an XML body. Returns the response, whatever its status. */
+    report(url, depth, body, options = {}) {
+        return this.request({
+            method: 'REPORT',
+            url,
+            depth,
+            body: serialiseXml(body),
+            ...(options.signal === undefined ? {} : { signal: options.signal }),
+        });
+    }
+    /**
+     * Reads a 207 response as a multistatus. Any other status throws a
+     * `DavError` of the matching kind; a body that is not a multistatus throws
+     * `unexpected-response` (7.4).
+     */
+    multiStatus(response) {
+        return this.readXml(response, 207, (root) => readMultiStatus(root, response.url));
+    }
+    /** Reads an XML answer from its root; any other status than `expected`, or a body that is no such document, throws a `DavError`. */
+    readXml(response, expected, read) {
+        const { url, method, status, contentType, text } = response;
+        const detail = { url: url.href, method, status, contentType };
+        if (status !== expected)
+            throw new DavError(kindForStatus(status), `${method} answered ${String(status)}`, detail);
+        try {
+            return read(parseXml(this.#options.xml, text));
+        }
+        catch (error) {
+            if (error instanceof XmlError)
+                throw new DavError('unexpected-response', error.message, { ...detail, cause: error });
+            throw error;
+        }
+    }
+    async #failure(error, callerSignal, timeout, probeUrl, detail) {
+        if (callerSignal?.aborted === true) {
+            return new DavError('aborted', 'The request was cancelled', { ...detail, cause: error });
+        }
+        if (timeout.aborted) {
+            return new DavError('timeout', 'The server did not answer in time', { ...detail, cause: error });
+        }
+        if (probeUrl !== undefined && error instanceof TypeError && this.#options.diagnoseCors !== false) {
+            if (await this.#reachableWithoutCors(probeUrl)) {
+                return new DavError('cors', 'The server refuses requests from this application (CORS)', {
+                    ...detail,
+                    cause: error,
+                });
+            }
+        }
+        return new DavError('network', 'The server could not be reached', { ...detail, cause: error });
+    }
+    /**
+     * A `no-cors` GET resolves with an opaque response when the server is
+     * reachable with a valid certificate; a CORS refusal is then the only
+     * remaining cause of the failure (7.4). No credentials are sent.
+     */
+    async #reachableWithoutCors(url) {
+        try {
+            await this.#options.fetch(url, {
+                method: 'GET',
+                mode: 'no-cors',
+                credentials: 'omit',
+                cache: 'no-store',
+                referrerPolicy: 'no-referrer',
+                signal: AbortSignal.timeout(this.#options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+            });
+            return true;
+        }
+        catch {
+            return false;
+        }
+    }
+}
+/**
+ * Whether an origin may receive credentials: HTTPS, or plain HTTP to a
+ * loopback host, which browsers also treat as potentially trustworthy
+ * (https://w3c.github.io/webappsec-secure-contexts/#is-origin-trustworthy).
+ */
+export function isSecureOrigin(url) {
+    if (url.protocol === 'https:') {
+        return true;
+    }
+    if (url.protocol !== 'http:') {
+        return false;
+    }
+    const host = url.hostname;
+    return (host === 'localhost' ||
+        host.endsWith('.localhost') ||
+        host === '[::1]' ||
+        /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/u.test(host));
+}
+/**
+ * `Basic` credentials, UTF-8 encoded (RFC 7617 section 2.1). A user name
+ * cannot contain a colon (RFC 7617 section 2).
+ */
+export function basicAuthorization(credentials) {
+    if (credentials.username.includes(':')) {
+        throw new DavError('refused', 'A user name cannot contain ":" (RFC 7617)');
+    }
+    const bytes = new TextEncoder().encode(`${credentials.username}:${credentials.password}`);
+    let binary = '';
+    for (const byte of bytes) {
+        binary += String.fromCharCode(byte);
+    }
+    return `Basic ${btoa(binary)}`;
+}
+/**
+ * Reads a body as text, refusing it once it exceeds `limit` bytes (R-SEC-20).
+ * The signal is watched here as well as by `fetch`, so that a timeout also
+ * ends a body that stalls, whatever the injected `fetch` does with it.
+ */
+async function readBody(response, limit, contentType, signal) {
+    const declared = Number(response.headers.get('Content-Length') ?? Number.NaN);
+    if (declared > limit) {
+        await response.body?.cancel();
+        throw new DavError('too-large', `The response exceeds ${String(limit)} bytes`);
+    }
+    if (response.body === null) {
+        return '';
+    }
+    const decoder = textDecoder(contentType);
+    const reader = response.body.getReader();
+    let onAbort;
+    const aborted = new Promise((_resolve, reject) => {
+        onAbort = () => {
+            reject(signal.reason instanceof Error ? signal.reason : new Error('aborted'));
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+    });
+    const parts = [];
+    let total = 0;
+    try {
+        signal.throwIfAborted();
+        for (;;) {
+            const { done, value } = await Promise.race([reader.read(), aborted]);
+            if (done) {
+                break;
+            }
+            total += value.byteLength;
+            if (total > limit) {
+                throw new DavError('too-large', `The response exceeds ${String(limit)} bytes`);
+            }
+            parts.push(decoder.decode(value, { stream: true }));
+        }
+    }
+    catch (error) {
+        reader.cancel().catch(() => undefined);
+        throw error;
+    }
+    finally {
+        if (onAbort !== undefined) {
+            signal.removeEventListener('abort', onAbort);
+        }
+    }
+    parts.push(decoder.decode());
+    return parts.join('');
+}
+/** A decoder for the charset of a `Content-Type`, UTF-8 when absent or unknown. */
+function textDecoder(contentType) {
+    const charset = contentType
+        ?.split(';')
+        .map((part) => part.trim())
+        .find((part) => part.toLowerCase().startsWith('charset='))
+        ?.slice('charset='.length)
+        .replaceAll('"', '');
+    if (charset !== undefined && charset !== '') {
+        try {
+            return new TextDecoder(charset);
+        }
+        catch {
+            // An unknown label: fall back to UTF-8.
+        }
+    }
+    return new TextDecoder('utf-8');
+}
