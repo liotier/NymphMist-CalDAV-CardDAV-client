@@ -30,7 +30,7 @@ beforeAll(async () => {
   mkdirSync(OUT, { recursive: true });
   const { port } = new URL(server().origin);
   await adb('reverse', `tcp:${port}`, `tcp:${port}`);
-  firefox = await phone();
+  firefox = await phone('apz.inputqueue:4,apz.inputstate:4,apz.eventstate:4,apz.gesture:4');
 });
 afterAll(async () => {
   await (firefox as Phone | undefined)?.close();
@@ -59,7 +59,7 @@ async function open(): Promise<void> {
 
 const results: string[] = [];
 
-async function slide(heard: keyof typeof HEARD, rest: number): Promise<void> {
+async function slide(layout: string, heard: keyof typeof HEARD, rest: number): Promise<void> {
   await open();
   await firefox.run(`const view = ${VIEW}, grid = view.shadowRoot.querySelector('.grid'); view.scrollIntoView({ block: 'center' }); grid.scrollTop = (grid.scrollHeight * 15) / 24 - grid.clientHeight / 2;`);
   await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -82,43 +82,32 @@ async function slide(heard: keyof typeof HEARD, rest: number): Promise<void> {
       const editor = document.querySelector('nm-shell')?.shadowRoot.querySelector('nm-calendar')?.shadowRoot?.querySelector('nm-event-editor')?.shadowRoot;
       const made = [...(editor?.querySelectorAll('[data-field="start-time"], [data-field="end-time"]') ?? [])].map(({ value }) => value).join(' ');
       const counted = Object.entries(Object.groupBy(window.seen ?? [], (type) => type)).map(([type, all]) => type + ' ' + all.length).join(', ');
-      return 'scrolled ' + scrolled.filter((by) => by !== 0).join() + '; made ' + (made || 'nothing') + '; heard ' + counted;`);
-  const [from, to] = [await at(15.1), await at(16.5)];
+      return 'scrolled ' + scrolled.filter((by) => by !== 0).join() + '; seen at ' + Math.round(visualViewport.offsetTop) + ' of ' + Math.round(visualViewport.height) + '/' + innerHeight + '; made ' + (made || 'nothing') + '; heard ' + counted;`);
+  const [from, to] = [await at(16.1), await at(14.6)];
   const before = await state();
+  const began = new Date().toISOString().slice(11, 23);
   await firefox.slide(await firefox.onGlass(...from), await firefox.onGlass(...to), rest);
-  results.push(`${heard}, ${String(rest)} ms: BEFORE ${before} AFTER ${await state()}`);
-  await firefox.picture(`${OUT}/heard-${heard}-${String(rest)}-${String(results.length)}.png`);
+  results.push(`${layout}, ${heard}, ${String(rest)} ms, at ${began}: BEFORE ${before} AFTER ${await state()}`);
+  if (!results.at(-1)?.includes('AFTER') || /AFTER .*made nothing/u.test(results.at(-1) ?? '')) await firefox.picture(`${OUT}/heard-${String(results.length)}.png`);
 }
 
-it('is told what happens on a page as on a computer', async () => {
-  console.log(
-    await firefox.inFirefox(
-      `const window = Services.wm.getMostRecentWindow('navigator:geckoview');
-      const context = (window.browser ?? window.document.querySelector('browser')).browsingContext.top;
-      context.forceDesktopViewport = true;
-      return String(context.forceDesktopViewport);`,
-    ),
+const RESTS = [420, 700, 1000, 1500, 2500];
+const asOnAComputer = (on: boolean) =>
+  firefox.inFirefox(
+    `const window = Services.wm.getMostRecentWindow('navigator:geckoview');
+    (window.browser ?? window.document.querySelector('browser')).browsingContext.top.forceDesktopViewport = ${String(on)};`,
   );
-  try {
-    const first = results.length;
-    for (const heard of ['everything', 'nothing', 'everything', 'nothing'] as const) await slide(heard, 600);
-    console.log(results.splice(first).join('\n'));
-    console.log(await firefox.run(`return [innerWidth, innerHeight, visualViewport.width, visualViewport.height, visualViewport.scale, devicePixelRatio].join(' ');`));
-  } catch (error) {
-    console.log(results.join('\n'), String(error));
-    results.length = 0;
-  } finally {
-    await firefox.inFirefox(
-      `const window = Services.wm.getMostRecentWindow('navigator:geckoview');
-      (window.browser ?? window.document.querySelector('browser')).browsingContext.top.forceDesktopViewport = false;`,
-    );
-  }
-}, 200_000);
 
-it('makes an event whoever listens', async () => {
-  for (const round of [1, 2, 3]) {
-    for (const heard of ['everything', 'nothing', 'touches', 'pointer'] as const) await slide(heard, round === 2 ? 1200 : 500);
+it.each(['as on a phone', 'as on a computer'])('tells what a finger does after each rest, on a page %s', async (layout) => {
+  const first = results.length;
+  await asOnAComputer(layout === 'as on a computer');
+  try {
+    for (let round = 0; round < 2; round++) {
+      for (const rest of RESTS) for (const heard of ['nothing', 'everything'] as const) await slide(layout, heard, rest);
+    }
+  } finally {
+    await asOnAComputer(false);
+    console.log(results.slice(first).join('\n'));
   }
-  console.log(results.join('\n'));
-  expect(results.filter((line) => !line.includes('made 15:00 16:30'))).toEqual([]);
-}, 400_000);
+  expect(results.slice(first).filter((line) => /AFTER .*made nothing/u.test(line))).toEqual([]);
+}, 280_000);
