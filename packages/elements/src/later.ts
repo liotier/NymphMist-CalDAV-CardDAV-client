@@ -6,6 +6,7 @@
 // (9.4). One that is not there yet stands empty in its place, and takes the
 // properties that it was given meanwhile.
 
+import { fetchRest } from '@nymphmist/core';
 import { defineAll } from './define-parts.js';
 
 const LATER = {
@@ -31,7 +32,7 @@ export async function defineLater(name: LaterElement, registry: CustomElementReg
   if (registry.get(name) === undefined) await LATER[name](registry);
 }
 
-/** Registers all of them: for a host whose first screen is there, so that they are at hand when they are needed, the network or not. */
+/** Registers all of them, and fetches what the session needs later: for a host whose first screen is there, so that they are at hand when they are needed, the network or not. */
 export async function defineRest(registry: CustomElementRegistry = customElements): Promise<void> {
-  await Promise.all((Object.keys(LATER) as LaterElement[]).map((name) => defineLater(name, registry)));
+  await Promise.all([fetchRest(), ...(Object.keys(LATER) as LaterElement[]).map((name) => defineLater(name, registry))]);
 }

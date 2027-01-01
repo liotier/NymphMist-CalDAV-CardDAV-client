@@ -25,7 +25,7 @@ import { ContactDirectory, type ContactEntry } from '../contacts/directory.js';
 import { distinctPair, type DuplicatePair } from '../contacts/duplicates.js';
 import { draftItems, stamp, type DraftItem } from '../contacts/edit.js';
 import { cardModels, groupKey, newGroupCard, withCategory, withMember, withMemberReplaced, type GroupModel } from '../contacts/groups.js';
-import { mergeCards, type MergeChoices } from '../contacts/merge.js';
+import type { MergeChoices } from '../contacts/merge.js';
 import { CALENDAR_PREFERENCES, readCalendarPreferences, type CalendarPreferences } from '../calendar/preferences.js';
 import { CONTACT_PREFERENCES, readContactPreferences, type ContactPreferences } from '../contacts/names.js';
 import {
@@ -58,13 +58,14 @@ import { type AllowedServers, readServer } from '../dav/server.js';
 import { DavTransport, type Credentials } from '../dav/transport.js';
 import type { XmlParser } from '../dav/xml.js';
 import { deleteObject, recreateObject, updateObject, writtenUrl, type Written } from '../dav/objects.js';
+import { files, merging } from './later.js';
 import { type LeftAlone, severalAtOnce, type SeveralOptions, type SeveralOutcome, type SeveralReport } from './several.js';
 import { createVersion, currentObject, deleteVersion, moveBack, onVersion, sameText, withLineEnds, type DeleteOutcome, type MoveOutcome } from '../dav/writes.js';
 import { ContentLineError } from '../model/content-line.js';
-import { exportCalendar, exportContacts, exportInvitation, type ExportedFile } from '../io/export.js';
+import type { ExportedFile } from '../io/export.js';
 import { DEFAULT_IMPORT_LIMITS, type ImportFile, type ImportLimits, type ImportOptions } from '../io/item.js';
-import { chosenItems, importSteps, planImport, type ImportChoices, type ImportPlan } from '../io/plan.js';
-import { writeImport, type ImportProgress, type ImportReport } from '../io/write.js';
+import type { ImportChoices, ImportPlan } from '../io/plan.js';
+import type { ImportProgress, ImportReport } from '../io/write.js';
 import { findComponents, firstProperty } from '../model/edit.js';
 import { parseComponent, serialise, type Component } from '../model/content-line.js';
 import { sanitiseInput } from '../model/text.js';
@@ -1664,6 +1665,7 @@ export class Session {
   async mergeContacts(kept: ContactEditing, other: ContactEditing, choices: MergeChoices = new Map()): Promise<MergeOutcome> {
     const account = this.#signedInAccount();
     const { transport, directory } = account;
+    const { mergeCards } = await merging();
     const [{ card }, guest] = [kept, other].map(({ object }) => ({ card: parseComponent(object.text) })) as [{ card: Component }, { card: Component }];
     const changed = async (collection: string, object: StoredObject, current: StoredObject | undefined): Promise<MergeOutcome> => {
       await this.#applyWrite(account, collection, current === undefined ? { removals: [hrefKey(object.url)] } : { upserts: [current] });
@@ -1778,6 +1780,7 @@ export class Session {
    */
   async planImport(file: ImportFile, collection: string, signal?: AbortSignal): Promise<ImportPlan> {
     const account = this.#signedInAccount();
+    const { planImport } = await files();
     await this.refresh();
     const objects = await account.cache.objects(collection);
     return planImport(file, objects.values(), { collection, version: this.newContactVersion(collection) }, signal);
@@ -1798,6 +1801,7 @@ export class Session {
     const account = this.#signedInAccount();
     const { collection } = plan;
     const { kind, url } = this.#listed(collection);
+    const { chosenItems, importSteps, writeImport } = await files();
     const steps = importSteps(file, plan, choices, { me: this.#eventWrite().me });
     const ended = account.ended.signal;
     const report = await writeImport(account.transport, url, kind === 'calendar' ? 'icalendar' : 'vcard', steps, {
@@ -1817,6 +1821,7 @@ export class Session {
   async exportCollection(collection: string, signal?: AbortSignal): Promise<ExportedFile> {
     const account = this.#signedInAccount();
     const { kind, displayName } = this.#listed(collection);
+    const { exportCalendar, exportContacts } = await files();
     const texts = [...(await account.cache.objects(collection)).values()].map(({ text }) => text);
     if (kind === 'addressbook') return exportContacts(texts);
     return exportCalendar(texts, { ...this.#stamp(), ...(displayName === undefined ? {} : { name: displayName }), whole: true, ...(signal === undefined ? {} : { signal }) });
@@ -1825,6 +1830,7 @@ export class Session {
   /** Some contacts, or some events with all their occurrences, as one file (R-DATA-50); those of a kind only. */
   async exportItems(kind: CollectionKind, items: readonly { readonly collection: string; readonly id: string }[]): Promise<ExportedFile> {
     const account = this.#signedInAccount();
+    const { exportCalendar, exportContacts } = await files();
     const objects = await Promise.all(items.map(({ collection, id }) => account.cache.object(collection, id)));
     const texts = objects.flatMap((object) => object?.text ?? []);
     const file = kind === 'addressbook' ? exportContacts(texts) : await exportCalendar(texts, { ...this.#stamp(), whole: false });
@@ -1834,7 +1840,7 @@ export class Session {
   /** The invitation to an event of the user's, as a file to send where the server sends none (R-DATA-29); `undefined` once the event is gone. */
   async exportInvitation(collection: string, id: string): Promise<ExportedFile | undefined> {
     const object = await this.#signedInAccount().cache.object(collection, id);
-    return object && exportInvitation(object.text, this.#stamp());
+    return object && (await files()).exportInvitation(object.text, this.#stamp());
   }
 
   #signedInAccount(): Account {

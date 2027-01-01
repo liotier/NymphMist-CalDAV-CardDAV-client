@@ -204,7 +204,7 @@ The link to the source code that the licence asks for.
 - Properties: `messages`; `sourceUrl` (attribute `source-url`), the address of the source of the version served.
 - Parts: `link`.
 
-**Later.** Six elements are in no first screen: the two editors, the import dialog, the free times, the duplicates and the preferences. Their code is fetched when it is needed. `defineElements()` leaves them out; those that need one ask for it. A host that wants them at hand, the network or not, calls `defineRest()` once its first screen is there; `defineLater(name)` registers a single one.
+**Later.** Six elements are in no first screen: the two editors, the import dialog, the free times, the duplicates and the preferences. Their code is fetched when it is needed. `defineElements()` leaves them out; those that need one ask for it. A host that wants them at hand, the network or not, calls `defineRest()` once its first screen is there; `defineLater(name)` registers a single one. The session fetches in the same way what it needs to import, to export and to merge contacts, and `defineRest()` has that too.
 
 A host that shows the calendar or the contacts, and seldom both, can have these two come later as well: `defineFrame()`, from `@nymphmist/elements/define-frame.js`, takes the place of `defineElements()` and registers what is around them (signing in, the collections, the refresh, the reminders); `defineLater('nm-calendar')` or `defineLater('nm-contacts')` then brings either, with the elements that it is made of.
 

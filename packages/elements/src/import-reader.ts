@@ -5,7 +5,7 @@
 // that uses a Web Worker: how a worker's script is built and found depends on
 // the bundler, which the elements know nothing of.
 
-import { DEFAULT_IMPORT_LIMITS, ImportError, type ImportOptions, type ReadFile, readImportFile } from '@nymphmist/core';
+import { DEFAULT_IMPORT_LIMITS, fileReader, ImportError, type ImportOptions, type ReadFile } from '@nymphmist/core';
 
 /**
  * Reads a file to import.
@@ -23,6 +23,7 @@ export function checkSize(file: Blob, { limits = DEFAULT_IMPORT_LIMITS }: Import
 /** Reads the file on the page itself, which a large one freezes for a second or more. */
 export const readOnPage: ImportReader = async (file, options, signal) => {
   checkSize(file, options);
+  const readImportFile = await fileReader();
   const bytes = new Uint8Array(await file.arrayBuffer());
   signal.throwIfAborted();
   return readImportFile(bytes, options);

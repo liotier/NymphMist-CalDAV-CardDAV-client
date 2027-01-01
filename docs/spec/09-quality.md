@@ -89,6 +89,8 @@
 
 **Measured with seventeen languages.** The first screen loads 192 KB when it is the calendar and 171 KB when it is the contacts, with the largest catalogue, the Ukrainian one, 21 KB: its letters take two bytes each. With the others, 14 to 18 KB, it loads less. The test counts the larger of the two. The dialog of the preferences, and the part that is not on the screen, come later, which was needed to stay within the budget: with both parts it was 199 KB (M14).
 
+**Measured at M16.** The actions on several contacts and the shortcuts brought the calendar back to 200 KB, 143 bytes over the budget in CI. What the session does with files, and the merge of two contacts, were still in the first script, though no first screen uses them: they now come later too (R-EMB-8), and the first screen loads 190 KB with the largest catalogue, of which 38 KB are the calendar; 171 KB when it is the contacts.
+
 ## 9.5 Definition of done for a slice
 
 Requirements cited by identifier in tests; unit, integration and end-to-end tests green in Firefox and Chromium; no CSP violation; accessibility checks green; documentation and decision records updated; no new runtime dependency without justification.

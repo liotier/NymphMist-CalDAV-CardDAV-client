@@ -15,7 +15,7 @@ import { Messages } from './i18n/messages.js';
 import { icon } from './icons.js';
 import { type ComposeMailDetail, linkTo } from './links.js';
 import { telling } from './live-region.js';
-import type { Notice } from './operation.js';
+import { NOT_FETCHED, type Notice } from './operation.js';
 import { requestContact } from './requests.js';
 import { SessionController } from './session-controller.js';
 
@@ -321,8 +321,13 @@ export class NmEventView extends LitElement {
   }
 
   async #saveInvitation({ occurrence }: EventRecord, t: Messages): Promise<void> {
-    const file = await this.session?.exportInvitation(occurrence.collection, occurrence.resource);
-    this.saved = file === undefined ? { message: 'event-view.missing', alert: true } : saveExport(file, 'calendar', occurrence.summary || t.format('calendar.untitled'));
+    try {
+      const file = await this.session?.exportInvitation(occurrence.collection, occurrence.resource);
+      this.saved = file === undefined ? { message: 'event-view.missing', alert: true } : saveExport(file, 'calendar', occurrence.summary || t.format('calendar.untitled'));
+    } catch {
+      // What makes the file is fetched later than the rest.
+      this.saved = NOT_FETCHED;
+    }
   }
 
   /** A caption and its values, one a line; nothing without values. */
