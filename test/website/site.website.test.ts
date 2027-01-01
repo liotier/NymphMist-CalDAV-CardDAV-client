@@ -43,7 +43,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await new Promise((resolve) => { server.close(resolve); }); });
 
-describe.each(await browserTargets())('the website, in $browser $version', (target) => {
+describe.each(await browserTargets())('the website, in $label', (target) => {
   let browser: Browser;
   beforeAll(async () => { browser = await launch(target); });
   afterAll(async () => { await browser.close(); });
