@@ -6,6 +6,7 @@
 // stands between the glass and the page has its say.
 
 import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 
@@ -87,6 +88,19 @@ async function glassOf(): Promise<{ readonly path: string; readonly max: number;
 const WITHOUT_WELCOME = ['-a', 'android.intent.action.VIEW', '-d', 'about:blank', '--esn', 'android.support.customtabs.extra.SESSION', '--ez', 'org.mozilla.fenix.customtabs.EXTRA_IS_SANDBOX_CUSTOM_TAB', 'true'];
 
 export async function phone(log = ''): Promise<Phone> {
+  // An emulated phone that has just started may be too busy for Firefox to answer its driver: nothing has been tested yet.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await connect(log);
+    } catch (error) {
+      if (attempt === 3) throw error;
+      console.log(`Firefox did not begin (${String(error)}): once more.`);
+      await pause(10_000);
+    }
+  }
+}
+
+async function connect(log: string): Promise<Phone> {
   const driver = spawn('geckodriver', ['--port', String(PORT), '--allow-system-access'], { stdio: 'inherit' });
   const ask = async (method: string, path: string, body?: object): Promise<unknown> => {
     const response = await fetch(`http://127.0.0.1:${String(PORT)}${path}`, { method, signal: AbortSignal.timeout(60_000), ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
@@ -108,8 +122,11 @@ export async function phone(log = ''): Promise<Phone> {
     capabilities: {
       alwaysMatch: { 'moz:firefoxOptions': { androidPackage: 'org.mozilla.firefox', androidIntentArguments: WITHOUT_WELCOME, prefs: AS_ON_A_PHONE, ...(log === '' ? {} : { env: { MOZ_LOG: log } }) } },
     },
-  }).catch((error: unknown) => {
+  }).catch(async (error: unknown) => {
+    // Another one takes its place, at the same port.
+    const gone = once(driver, 'exit');
     driver.kill();
+    await gone;
     throw error;
   })) as { readonly sessionId: string };
   const session = `/session/${sessionId}`;

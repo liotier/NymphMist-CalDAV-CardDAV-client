@@ -188,7 +188,8 @@ describe.each(servers.map((server) => [server.name, server] as const))('several 
     expect(report).toMatchObject({ left: [], untried: [], ended: undefined });
     expect(writes).toHaveLength(1);
     expect(groupWrites()).toHaveLength(1);
-    expect(((await textOf('group.vcf')) ?? '').match(/^MEMBER/gmu)).toHaveLength(MANY_GROUP.size + 200);
+    // Baïkal serves it in vCard 3.0 to whom asks for no version, with the members under Apple's name.
+    expect(((await textOf('group.vcf')) ?? '').match(/^(?:X-ADDRESSBOOKSERVER-)?MEMBER/gmu)).toHaveLength(MANY_GROUP.size + 200);
     await undone();
     await unchanged();
   });

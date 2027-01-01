@@ -80,7 +80,7 @@ jobs:
       - name: What the phone said
         if: always()
         run: tail -20 test/android/out/emulator.log; timeout 60 adb logcat -d > test/android/out/logcat.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: phone
