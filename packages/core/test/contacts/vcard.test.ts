@@ -191,21 +191,17 @@ describe('readContact (R-DATA-10, R-DATA-13)', () => {
     }
   });
 
-  it('shows an address once that Samsung writes twice, and what differs from it (R-DATA-13)', () => {
-    const shown = (address: string, samsung: string) =>
-      readContact(parseComponent(`BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Lise Meitner\r\nADR;TYPE=HOME:${address}\r\nX-SAMSUNGADR;TYPE=HOME:${samsung}\r\nEND:VCARD\r\n`)).fields.map(({ property }) => property);
-    expect(shown(';;12 Example Street;Exampleton;;00000;France', ';;12 Example Street;Exampleton;;00000;France;12 Example Street, 00000 Exampleton, France')).toEqual(['ADR']);
-    // A comma that one escapes and the other does not.
-    expect(shown(';;12\\, Example Street;Exampleton;;00000;France', ';;12, Example Street;Exampleton;;00000;France;12, Example Street 00000 Exampleton France')).toEqual(['ADR']);
+  it("shows Samsung's copy of an address only when the contact has none (R-DATA-15)", () => {
+    const shown = (samsung: string, ...address: readonly string[]) =>
+      readContact(parseComponent(['BEGIN:VCARD', 'VERSION:3.0', 'FN:Lise Meitner', ...address, `X-SAMSUNGADR;TYPE=HOME:${samsung}`, 'END:VCARD', ''].join('\r\n'))).fields.map(({ property }) => property);
+    const copy = ';;12 Example Street;Exampleton;;00000;France;12 Example Street, 00000 Exampleton, France';
+    expect(shown(copy, 'ADR;TYPE=HOME:;;12 Example Street;Exampleton;;00000;France')).toEqual(['ADR']);
     // Radicale escapes the semicolons of a property that it does not know.
-    const escaped = ';;12 Example Street;Exampleton;;00000;France;12 Example Street 00000 Exampleton France'.replaceAll(';', '\\;');
-    expect(shown(';;12 Example Street;Exampleton;;00000;France', escaped)).toEqual(['ADR']);
-    expect(shown(';;14 Example Street;Exampleton;;00000;France', escaped)).toEqual(['ADR', 'X-SAMSUNGADR']);
-    // The whole address typed in the field of the street, on two lines.
-    const lines = '12 Example Street\\n00000 Exampleton';
-    expect(shown(`;;${lines};;;;`, `\\;\\;${lines}\\;\\;\\;\\;\\;${lines}`)).toEqual(['ADR']);
-    expect(shown(`;;${lines};;;;`, `;;${lines};;;;;${lines}`)).toEqual(['ADR']);
-    expect(shown(';;12 Example Street;Exampleton;;00000;France', ';;14 Example Street;Exampleton;;00000;France;14 Example Street, 00000 Exampleton, France')).toEqual(['ADR', 'X-SAMSUNGADR']);
+    expect(shown(copy.replaceAll(';', '\\;'), 'ADR;TYPE=HOME:;;12 Example Street;Exampleton;;00000;France')).toEqual(['ADR']);
+    // The address says more since another application changed it, or is another one.
+    expect(shown('\\;\\;Exampleton', 'ADR;TYPE=HOME:;;Exampleton\\, France;;;;')).toEqual(['ADR']);
+    expect(shown(copy, 'ADR;TYPE=HOME:;;14 Example Street;Exampleton;;00000;France')).toEqual(['ADR']);
+    expect(shown(copy)).toEqual(['X-SAMSUNGADR']);
   });
 
   it('lists inline binary data of unknown properties without its content', () => {

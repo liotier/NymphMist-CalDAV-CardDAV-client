@@ -336,22 +336,31 @@ function addressOf(value: string): Address {
 }
 
 /**
- * Whether a property repeats an address of the card (R-DATA-13): Samsung's
- * contacts application writes each one twice, the second time under a name of
- * its own, followed by the whole address on one line. A server that does not
- * know this name takes the value for text, and escapes its semicolons
+ * The copies that Samsung's contacts application writes of the addresses of a
+ * card, under a name of its own, each followed by the whole address on one
+ * line. They tell a reader nothing that the addresses do not say, or what
+ * these said before another application changed them (R-DATA-15).
+ */
+export const isAddressCopy = (property: Property): boolean => sameName(property.name, 'X-SAMSUNGADR');
+
+/** The addresses among the properties of a card. */
+export const addressesOf = (children: Component['children']): readonly Property[] =>
+  children.filter((child): child is Property => child.kind === 'property' && sameName(child.name, 'ADR'));
+
+/**
+ * Whether a copy still says what one of the addresses does. A server that
+ * does not know its name takes the value for text, and escapes its semicolons
  * and its line breaks (Radicale, through vobject): what Samsung wrote is that
  * text, decoded.
  */
-function repeatsAddress(property: Property, card: Component): boolean {
-  if (!sameName(property.name, 'X-SAMSUNGADR')) return false;
+export function repeatsOneOf(addresses: readonly Property[], copy: Property): boolean {
   const parts = (value: string): string =>
     components(value)
       .slice(0, 7)
       .map((part) => part.join(' ').replace(/[\s,]+/gu, ' ').trim())
       .join(';');
-  const addresses = new Set(card.children.flatMap((child) => (child.kind === 'property' && sameName(child.name, 'ADR') ? [parts(child.value)] : [])));
-  return addresses.has(parts(property.value)) || addresses.has(parts(decodeText(property.value)));
+  const known = new Set(addresses.map(({ value }) => parts(value)));
+  return known.has(parts(copy.value)) || known.has(parts(decodeText(copy.value)));
 }
 
 function imageOf(property: Property): ContactImage {
@@ -536,7 +545,7 @@ export function readContact(card: Component): Contact {
         break;
     }
 
-    if (TECHNICAL_PROPERTIES.has(key) || repeatsAddress(property, card)) continue;
+    if (TECHNICAL_PROPERTIES.has(key) || (isAddressCopy(property) && addressesOf(card.children).length > 0)) continue;
     if (key === ANDROID) {
       const data = androidData(property.value);
       if (data.kind === 'nickname' && data.value !== '') nicknames.push(data.value);

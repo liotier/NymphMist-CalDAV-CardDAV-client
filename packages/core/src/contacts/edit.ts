@@ -21,7 +21,7 @@ import { matchItems } from '../model/match.js';
 import { decodeText, encodeText, sanitiseInput, splitValue } from '../model/text.js';
 import type { WriteStamp } from '../product.js';
 import { cleanBase64, decodeUriValue, imageMediaType, isOmittedYear, OMITTED_YEAR, parsePartialDate, sniffImageType } from './values.js';
-import { appleLabels, isPreferred, labelOf, type Label } from './vcard.js';
+import { addressesOf, appleLabels, isAddressCopy, isPreferred, labelOf, repeatsOneOf, type Label } from './vcard.js';
 
 /**
  * An item's value as an editor shows it: the components of a structured
@@ -467,6 +467,8 @@ class Plan {
   readonly #labelled: ReadonlySet<string>;
   #nextGroup: number;
   #changes = 0;
+  /** An address is changed or removed. */
+  #addressTouched = false;
 
   constructor(card: Component) {
     this.#card = card;
@@ -488,6 +490,7 @@ class Plan {
   }
 
   change(item: Located, after: ItemValue): void {
+    this.#addressTouched ||= sameName(item.property.name, 'ADR');
     if (item.shape === 'photo') {
       this.#replacements.set(item.index, [photoProperty(only(after.parts), this.#version, item.property.group)]);
       this.#changes++;
@@ -508,6 +511,7 @@ class Plan {
   }
 
   remove(item: Located): void {
+    this.#addressTouched ||= sameName(item.property.name, 'ADR');
     this.#removals.add(item.index);
     this.#changes++;
   }
@@ -623,7 +627,7 @@ class Plan {
       children.push(...(this.#additions.get(index) ?? []));
     });
     children.push(...(this.#additions.get(-1) ?? []));
-    return { ...this.#card, children };
+    return { ...this.#card, children: this.#addressTouched ? withoutOldCopies(children) : children };
   }
 
   #removalTouches(group: string): boolean {
@@ -633,6 +637,12 @@ class Plan {
     }
     return false;
   }
+}
+
+/** Without the copies of addresses that the card no longer has (R-DATA-15): an address that the user corrects or takes out does not stay behind, unseen. */
+function withoutOldCopies(children: Component['children']): Component['children'] {
+  const addresses = addressesOf(children);
+  return children.filter((child) => child.kind !== 'property' || !isAddressCopy(child) || repeatsOneOf(addresses, child));
 }
 
 /**

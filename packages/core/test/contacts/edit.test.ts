@@ -289,6 +289,30 @@ describe('writing an edit', () => {
     expect(out).toContain('item2.X-ABLabel:_$!<Mobile>!$_');
   });
 
+  it("takes away Samsung's copy of an address with the address that it repeats, and no other (R-DATA-15)", () => {
+    const home = 'ADR;TYPE=HOME:;;12 Example Street;Exampleton;;00000;France';
+    const work = 'ADR;TYPE=WORK:;;1 Sample Square;Sampleville;;11111;France';
+    // As Samsung writes it, and as Radicale escapes it.
+    const ofHome = 'X-SAMSUNGADR;TYPE=HOME:;;12 Example Street;Exampleton;;00000;France;12 Example Street, 00000 Exampleton, France';
+    const ofWork = 'X-SAMSUNGADR;TYPE=WORK:\\;\\;1 Sample Square\\;Sampleville\\;\\;11111\\;France\\;1 Sample Square 11111 Sampleville France';
+    const two = card(['BEGIN:VCARD', 'VERSION:3.0', 'FN:Lise Meitner', home, ofHome, work, ofWork, 'TEL:+33100000000', 'END:VCARD', ''].join('\r\n'));
+    const first = (wanted: string) => {
+      let met = 0;
+      return (item: DraftItem) => item.property === wanted && met++ === 0;
+    };
+    const copies = (edited: Component) => lines(edited).filter((line) => line.startsWith('X-SAMSUNGADR')).map((line) => line.slice(0, 22));
+    const both = ['X-SAMSUNGADR;TYPE=HOME', 'X-SAMSUNGADR;TYPE=WORK'];
+    // What is not an address leaves them alone, and so does the label of one.
+    expect(copies(editContact(two, edit(two, first('TEL'), () => undefined), WRITE))).toEqual(both);
+    expect(copies(editContact(two, edit(two, first('ADR'), (item) => ({ ...item, label: { types: ['work'], custom: undefined } })), WRITE))).toEqual(both);
+    const corrected = editContact(two, edit(two, first('ADR'), (item) => ({ ...item, parts: item.parts.map((part, i) => (i === 2 ? ['14 Example Street'] : part)) })), WRITE);
+    expect(lines(corrected)).toContain('ADR;TYPE=HOME:;;14 Example Street;Exampleton;;00000;France');
+    expect(copies(corrected)).toEqual(both.slice(1));
+    const without = editContact(two, edit(two, ({ property }) => property === 'ADR', () => undefined), WRITE);
+    expect(copies(without)).toEqual([]);
+    expect(readContact(without).fields.map(({ property }) => property)).toEqual(['TEL']);
+  });
+
   it('ignores an added item left empty', () => {
     const items = draftItems(apple);
     expect(editOperations(items, [...items, added('EMAIL', value('  '))])).toEqual([]);
