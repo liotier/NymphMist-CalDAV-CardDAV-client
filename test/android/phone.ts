@@ -159,7 +159,8 @@ async function connect(log: string): Promise<Phone> {
       return [Math.round((left + (x - fromLeft) * scale) * ratio), Math.round((top + (y - fromTop) * scale) * ratio)];
     },
     slide: async (from, to, rest) => {
-      const STEPS = 30;
+      // One that does not rest swipes: on a runner that is short of time, thirty steps would take so long that it rests all the same.
+      const STEPS = rest === 0 ? 8 : 30;
       // No hand is still: a pixel or two of the screen, which are less than one of the page.
       const tremble = Array.from({ length: Math.floor(rest / TREMBLE) }, (_, i) => [TREMBLE, report(...at([from[0] + (i % 3) - 1, from[1] + (i % 2) * 2]))]).flat();
       const way = Array.from({ length: STEPS }, (_, i) => [FRAME, report(...at([from[0] + ((to[0] - from[0]) * (i + 1)) / STEPS, from[1] + ((to[1] - from[1]) * (i + 1)) / STEPS]))]).flat();

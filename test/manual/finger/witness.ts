@@ -41,6 +41,8 @@ export interface Touch {
   readonly events: readonly string[];
   /** Whether the calendar lets the user draw on free time. */
   readonly drawable: boolean;
+  /** What the finger came down on. */
+  readonly on: string;
   /** When the finger had gone further than one that rests. */
   readonly left?: number;
   /** When the hour appeared, or the event was taken, and what was under the finger at the end. */
@@ -75,6 +77,13 @@ function watch(slip: number): void {
     const told = seen;
     seen = undefined;
     if (told !== undefined) void fetch('/witness', { method: 'POST', body: JSON.stringify(told) });
+  };
+  const under = (event: PointerEvent): string => {
+    const [target] = event.composedPath();
+    const element = target instanceof Element ? target : undefined;
+    const entry = element?.closest('[data-entry]');
+    const what = entry != null ? (entry.classList.contains('movable') ? 'an event that moves' : 'an event that does not move') : element?.closest('[data-cell]') != null ? 'free time' : `${element?.localName ?? 'nothing'}${element?.className === '' ? '' : `.${String(element?.className)}`}`;
+    return event.isPrimary ? what : `${what}, NOT AS THE FIRST FINGER`;
   };
   const look = (grid: HTMLElement): void => {
     const now = seen;
@@ -112,7 +121,7 @@ function watch(slip: number): void {
       scrollers = around.filter((element) => element === document.scrollingElement || element.scrollHeight > element.clientHeight).map((element) => [`${element.localName}${element.className === '' ? '' : `.${element.className.split(' ')[0] ?? ''}`}`, element, element.scrollTop]);
       before = places();
       const program = document.querySelector<HTMLScriptElement>('script[type="module"]')?.src ?? '';
-      seen = { browser: navigator.userAgent, screen: size(), program: program.slice(program.lastIndexOf('/') + 1), drawable: grid.classList.contains('creatable'), events: [], scrolled: {}, lasted: 0, went: 0, late: 0 };
+      seen = { browser: navigator.userAgent, screen: size(), program: program.slice(program.lastIndexOf('/') + 1), drawable: grid.classList.contains('creatable'), on: under(event as PointerEvent), events: [], scrolled: {}, lasted: 0, went: 0, late: 0 };
       look(grid);
     }
     const now = seen;
@@ -147,7 +156,7 @@ export function told(touch: Touch, number: number): string {
   const plain = (line: string): string => line.replace(/\p{Cc}/gu, ' ');
   const scrolled = Object.entries(touch.scrolled).filter(([, by]) => by !== 0);
   return [
-    `Touch ${String(number)}: ${String(touch.lasted)} ms, ${String(touch.went)} pixels.`,
+    `Touch ${String(number)}: on ${touch.on}, ${String(touch.lasted)} ms, ${String(touch.went)} pixels.`,
     ...(touch.drawable ? [] : ['  THE CALENDAR IS SHOWN AS ONE THAT TAKES NO NEW EVENT.']),
     touch.drawn === undefined ? '  No hour appeared, and no event was taken.' : `  After ${String(touch.drawn)} ms an hour appeared, or an event was taken; at the end: ${touch.last ?? ''}`,
     scrolled.length === 0 ? '  Nothing scrolled.' : `  SCROLLED: ${scrolled.map(([name, by]) => `${name} by ${String(by)}`).join(', ')}`,
