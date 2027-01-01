@@ -17,6 +17,7 @@ Made on 2027-01-01; nothing is published yet, which takes the owner's word. [The
 
 - **The first account was refused with an error 500.** Radicale 3.9.3, told to detect the kind of its password hashes, prepares for bcrypt only if an account has such a hash when it starts. Started without any account, which is what the new stack does, it fails on the first one made later. The stack names bcrypt, and nothing is left to detect.
 - **Portainer answers before the stack runs**, and wants a token that it writes in its log before it takes its first administrator. Only the test cares.
+- **A cloud session may not push a tag**, only its own branch. The owner makes the tag, which is as it should be for what publishes; the workflow therefore also takes a release made in the browser, and fills it.
 - **A tab outlives an update.** The guide said that nobody keeps running an old version for long, which is wrong for a page that stays open all day. It now says what happens, and the version stands beside "Source code".
 
 ## What is left
