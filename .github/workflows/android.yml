@@ -57,6 +57,9 @@ jobs:
           sleep 10
           kill -0 $! || { cat test/android/out/emulator.log; exit 1; }
           timeout 400 adb wait-for-device shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 2; done'
+          # geckodriver puts a profile on the phone, and gives it to Firefox: as root alone.
+          adb root
+          adb wait-for-device
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
       - name: Firefox, the current release

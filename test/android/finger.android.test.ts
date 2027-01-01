@@ -32,7 +32,7 @@ describe('a finger on the calendar, in Firefox for Android', () => {
   });
   afterAll(async () => {
     await demo.close();
-    await firefox.close();
+    await (firefox as Phone | undefined)?.close();
   });
 
   for (const padding of [0, 3000])
