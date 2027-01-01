@@ -6,11 +6,13 @@
 // Types included, with no violation (R-SEC-6, R-SEC-7). The headers
 // themselves are tested in test/integration/proxy.integration.test.ts.
 
+import { readFileSync } from 'node:fs';
 import type { Browser } from 'puppeteer-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
 
 const targets = await browserTargets();
+const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { readonly version: string };
 const applicationUrl = `${referenceServer().origin}/`;
 
 describe.each(targets)('$label', (target) => {
@@ -36,7 +38,7 @@ describe.each(targets)('$label', (target) => {
     expect(link).toEqual({
       href: 'https://github.com/liotier/NymphMist-CalDAV-CardDAV-client',
       rel: 'noopener noreferrer',
-      text: 'Source code',
+      text: `Source code (${version})`,
     });
     expect(await violations(page)).toEqual([]);
     expect(errors).toEqual([]);
