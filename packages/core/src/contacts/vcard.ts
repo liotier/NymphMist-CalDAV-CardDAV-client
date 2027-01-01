@@ -211,6 +211,13 @@ const DATES: ReadonlyMap<string, string | undefined> = new Map([
   ['X-KADDRESSBOOK-X-ANNIVERSARY', 'anniversary'],
 ]);
 
+/** What Android keeps in a card under a name of its own (R-DATA-15): its kind of data, then the value, a number for its type, and the label of type 0. */
+const ANDROID = 'X-ANDROID-CUSTOM';
+/** The types of its relations, from 1 on (https://developer.android.com/reference/android/provider/ContactsContract.CommonDataKinds.Relation). */
+const ANDROID_RELATIONS = ['assistant', 'brother', 'child', 'partner', 'father', 'friend', 'manager', 'mother', 'parent', 'partner', 'referred by', 'kin', 'sister', 'spouse'] as const;
+/** The types of its dates, from 1 on (https://developer.android.com/reference/android/provider/ContactsContract.CommonDataKinds.Event). */
+const ANDROID_DATES = ['anniversary', 'other', 'birthday'] as const;
+
 const IGNORED_TYPES: ReadonlySet<string> = new Set(['pref', 'internet']);
 
 function upper(name: string): string {
@@ -290,6 +297,32 @@ function field(
     coordinates: extra.coordinates,
     formatted: extra.formatted,
   };
+}
+
+interface AndroidData {
+  readonly kind: string;
+  readonly value: string;
+  readonly type: number;
+  readonly label: string;
+}
+
+/** The parts of Android's property; a server that does not know it has escaped the semicolons between them. */
+function androidData(value: string): AndroidData {
+  const parts = splitValue(value, ';');
+  const [kind = '', first = '', type = '', label = ''] = (parts.length > 1 ? parts : splitValue(decodeText(value), ';')).map((part) => text(part).trim());
+  return { kind: kind.slice(kind.lastIndexOf('/') + 1), value: first, type: Number(type), label };
+}
+
+/** A related person or a date as Android writes it; none for what is neither. */
+function androidField(property: Property, { kind, value, type, label }: AndroidData): ContactField | undefined {
+  const named = (types: readonly string[]): Label => {
+    const known = types[type - 1];
+    return { types: known === undefined ? [] : [known], custom: type === 0 && label !== '' ? label : undefined };
+  };
+  if (value === '') return undefined;
+  if (kind === 'relation') return field(property, 'related', named(ANDROID_RELATIONS), value);
+  const date = kind === 'contact_event' ? dateOf(property, value) : undefined;
+  return date === undefined ? undefined : field(property, 'date', named(ANDROID_DATES), value, { date });
 }
 
 function nameOf(value: string): StructuredName {
@@ -504,6 +537,12 @@ export function readContact(card: Component): Contact {
     }
 
     if (TECHNICAL_PROPERTIES.has(key) || repeatsAddress(property, card)) continue;
+    if (key === ANDROID) {
+      const data = androidData(property.value);
+      if (data.kind === 'nickname' && data.value !== '') nicknames.push(data.value);
+      else fields.push(androidField(property, data) ?? field(property, 'text', labelOf(property, labels, undefined), text(property.value)));
+      continue;
+    }
     if (MESSAGING.has(key)) {
       fields.push(field(property, 'messaging', labelOf(property, labels, MESSAGING.get(key)), decodeUriValue(text(property.value)).trim()));
     } else if (LINKS.has(key)) {

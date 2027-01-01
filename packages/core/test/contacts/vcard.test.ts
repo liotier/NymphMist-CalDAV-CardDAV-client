@@ -171,6 +171,26 @@ describe('readContact (R-DATA-10, R-DATA-13)', () => {
     }
   });
 
+  it("reads what Android keeps under a name of its own, as it writes it and as a server escapes it (R-DATA-15)", () => {
+    const read = (value: string) => readContact(parseComponent(`BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Lise Meitner\r\nX-ANDROID-CUSTOM:${value}\r\nEND:VCARD\r\n`));
+    const rest = ';;;;;;;;;;;;';
+    for (const escaped of [false, true]) {
+      const shown = (value: string) => {
+        const { fields, nicknames } = read(escaped ? value.replaceAll(';', '\\;') : value);
+        return { nicknames, fields: fields.map(({ kind, label, text, date }) => ({ kind, label: label.custom ?? label.types.join(), text, date })) };
+      };
+      const relation = (kind: string, label: string) => ({ nicknames: [], fields: [{ kind: 'related', label, text: kind, date: undefined }] });
+      expect(shown(`vnd.android.cursor.item/relation;Gisela Lion;13;${rest}`)).toEqual(relation('Gisela Lion', 'sister'));
+      expect(shown(`vnd.android.cursor.item/relation;Auguste Meitner;2;${rest}`)).toEqual(relation('Auguste Meitner', 'brother'));
+      expect(shown(`vnd.android.cursor.item/relation;Otto Robert Frisch;0;nephew${rest}`)).toEqual(relation('Otto Robert Frisch', 'nephew'));
+      expect(shown(`vnd.android.cursor.item/relation;Otto Hahn;99;${rest}`)).toEqual(relation('Otto Hahn', ''));
+      expect(shown(`vnd.android.cursor.item/nickname;Lise;1;${rest}`)).toEqual({ nicknames: ['Lise'], fields: [] });
+      expect(shown(`vnd.android.cursor.item/contact_event;1926-07-01;0;Professor${rest}`)).toEqual({ nicknames: [], fields: [{ kind: 'date', label: 'Professor', text: '1926-07-01', date: { year: 1926, month: 7, day: 1 } }] });
+      expect(shown(`vnd.android.cursor.item/contact_event;--07-01;1;${rest}`).fields).toEqual([{ kind: 'date', label: 'anniversary', text: '--07-01', date: { month: 7, day: 1 } }]);
+      expect(shown('vnd.android.cursor.item/something;else;1').fields).toEqual([{ kind: 'text', label: '', text: 'vnd.android.cursor.item/something;else;1', date: undefined }]);
+    }
+  });
+
   it('shows an address once that Samsung writes twice, and what differs from it (R-DATA-13)', () => {
     const shown = (address: string, samsung: string) =>
       readContact(parseComponent(`BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Lise Meitner\r\nADR;TYPE=HOME:${address}\r\nX-SAMSUNGADR;TYPE=HOME:${samsung}\r\nEND:VCARD\r\n`)).fields.map(({ property }) => property);
