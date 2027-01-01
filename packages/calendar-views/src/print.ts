@@ -38,3 +38,21 @@ export class PrintController implements ReactiveController {
     this.#redraw();
   };
 }
+
+/**
+ * Runs `measure` while the styles that an element keeps for paper are in
+ * force on the screen, so that it can be measured as it will be printed. The
+ * browser draws nothing in between, since all of it is one task.
+ */
+export function asOnPaper<Result>(root: ShadowRoot, measure: () => Result): Result {
+  const rules = root.adoptedStyleSheets.flatMap((sheet) => [...sheet.cssRules]).filter((rule) => rule instanceof CSSMediaRule && rule.media.mediaText === 'print');
+  const set = (media: string): void => {
+    for (const rule of rules) (rule as CSSMediaRule).media.mediaText = media;
+  };
+  set('all');
+  try {
+    return measure();
+  } finally {
+    set('print');
+  }
+}

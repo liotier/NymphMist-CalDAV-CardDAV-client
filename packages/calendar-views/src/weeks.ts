@@ -12,7 +12,12 @@ import type { Place, Step } from './placement.js';
 import { properties } from './properties.js';
 import { ENTRY_STYLES, FRAME_STYLES } from './view.js';
 import { Preview } from './preview.js';
-import { PrintController } from './print.js';
+import { asOnPaper, PrintController } from './print.js';
+
+/** The sizes of text among which a printed sheet chooses, in rem: from 8.25 to 6.75 points, which is small print, but print. */
+const PRINT_SIZES = [0.6875, 0.65625, 0.625, 0.59375, 0.5625] as const;
+/** The width of a sheet within margins of 10 mm, upright and on its side: the narrower of A4 and of the American Letter. */
+const SHEET_WIDTHS = { upright: '190mm', sideways: '259mm' } as const;
 
 /**
  * Whole weeks, one under the other: a month, or any number of weeks. The
@@ -37,7 +42,7 @@ import { PrintController } from './print.js';
  * @csspart ghost - an entry where it would go, or a new one as it is drawn
  * @csspart moving - what the keyboard does to an entry
  * @cssprop --calendar-lane - the height of an entry
- * @cssprop --calendar-sheet - what is left of a sheet of paper for the weeks, which share it; the whole sheet otherwise
+ * @cssprop --calendar-heading - the height of what the page prints above the weeks, which share the rest of the sheet; none otherwise
  * @cssprop --calendar-accent - the colour of the present day, and of entries without one
  */
 export class CalendarWeeks extends CalendarGrid {
@@ -162,6 +167,7 @@ export class CalendarWeeks extends CalendarGrid {
           margin-block-end: -1px;
         }
         .grid {
+          --size: var(--upright, 0.6875rem);
           display: block;
           block-size: auto;
         }
@@ -169,7 +175,7 @@ export class CalendarWeeks extends CalendarGrid {
           display: flex;
           flex-direction: column;
           overflow: visible;
-          min-block-size: calc(var(--calendar-sheet, 100vh) - 2.5rem);
+          min-block-size: calc(100vh - var(--calendar-heading, 0px) - 2.5rem);
         }
         .weeks > [role='row'] {
           flex: 1 0 auto;
@@ -199,7 +205,7 @@ export class CalendarWeeks extends CalendarGrid {
           margin-block-end: 1px;
           margin-inline-start: calc(var(--column, 0%) + 1px);
           padding-block: 0;
-          font-size: 0.6875rem;
+          font-size: var(--size);
           line-height: 1.2;
           white-space: normal;
         }
@@ -217,6 +223,11 @@ export class CalendarWeeks extends CalendarGrid {
           box-shadow: none;
         }
       }
+      @media print and (orientation: landscape) {
+        .grid {
+          --size: var(--sideways, 0.6875rem);
+        }
+      }
     `,
   ];
 
@@ -231,6 +242,7 @@ export class CalendarWeeks extends CalendarGrid {
 
   readonly #paper = new PrintController(this, () => {
     this.performUpdate();
+    if (this.#paper.printing) this.#fitSheet();
   });
   readonly #resized = new ResizeObserver(() => {
     this.#measure();
@@ -276,6 +288,34 @@ export class CalendarWeeks extends CalendarGrid {
     // Not laid out: hidden, for instance.
     if (row === 0 || probe === undefined || probe.height === 0) return;
     this.room = Math.max(1, Math.floor((row - probe.width - 1) / probe.height));
+  }
+
+  /**
+   * Gives the largest text with which the weeks hold on one sheet, upright
+   * and on its side. No script knows the paper: the heights are measured
+   * here, for each size of text, and the choice is left to the style sheet,
+   * which knows the height of the sheet once the page is laid out on it. If
+   * even the smallest is too large, several sheets it is, in the usual size.
+   */
+  #fitSheet(): void {
+    const grid = this.renderRoot.querySelector<HTMLElement>('.grid');
+    const weeks = grid?.querySelector<HTMLElement>('.weeks');
+    if (!grid || !weeks) return;
+    const { scrollTop } = weeks;
+    const heights = asOnPaper(this.renderRoot as ShadowRoot, () =>
+      within(this, { position: 'fixed', visibility: 'hidden', 'block-size': 'auto', 'min-block-size': '0' }, () =>
+        within(weeks, { 'min-block-size': '0' }, () =>
+          Object.entries(SHEET_WIDTHS).map(([name, width]) => ({
+            name: `--${name}`,
+            heights: within(this, { 'inline-size': width }, () =>
+              PRINT_SIZES.map((size) => within(grid, { '--upright': `${String(size)}rem` }, () => Math.ceil(grid.getBoundingClientRect().height))),
+            ),
+          })),
+        ),
+      ),
+    );
+    weeks.scrollTop = scrollTop;
+    for (const { name, heights: needed } of heights) grid.style.setProperty(name, sizeFor(needed));
   }
 
   override render(): TemplateResult {
@@ -474,6 +514,29 @@ export class CalendarWeeks extends CalendarGrid {
     event.preventDefault();
     this.moveTo(day, true);
   };
+}
+
+/** Runs `run` while an element has some styles of its own, then gives it back those that it had. */
+function within<Result>(element: HTMLElement, styles: Readonly<Record<string, string>>, run: () => Result): Result {
+  const before = Object.keys(styles).map((name) => [name, element.style.getPropertyValue(name)] as const);
+  for (const [name, value] of Object.entries(styles)) element.style.setProperty(name, value, 'important');
+  try {
+    return run();
+  } finally {
+    for (const [name, value] of before) element.style.setProperty(name, value);
+  }
+}
+
+/**
+ * The first of the sizes whose height fits, as an expression of CSS: what is
+ * left of the sheet, a thousand times over, is more than any size if it is
+ * more than nothing, and less than none otherwise. A line is kept in reserve,
+ * since a printer does not break its lines quite as a screen does.
+ */
+function sizeFor(heights: readonly number[]): string {
+  const left = (height: number): string => `(100vh - var(--calendar-heading, 0px) - 1rem - ${String(height)}px)`;
+  const fitting = PRINT_SIZES.map((size, index) => `min(${String(size)}rem, ${left(heights[index] ?? 0)} * 1000)`);
+  return `max(${String(PRINT_SIZES.at(-1))}rem, ${fitting.join(', ')}, min(${String(PRINT_SIZES[0])}rem, ${left(heights.at(-1) ?? 0)} * -1000))`;
 }
 
 /** How many lanes some entries take. */

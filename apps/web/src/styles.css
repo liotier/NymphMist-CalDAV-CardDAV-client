@@ -16,6 +16,11 @@ body {
   margin: 0;
 }
 
+/* Within the reach of common printers, and less than what browsers leave by default. */
+@page {
+  margin: 10mm;
+}
+
 /* Paper is white, whatever the screen was. */
 @media print {
   :root {
