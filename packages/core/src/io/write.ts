@@ -5,7 +5,7 @@
 // the item refused, and the next one is tried; what would refuse them all
 // ends the import, and the report says how far it went.
 
-import { asDavError, type DavErrorKind } from '../dav/errors.js';
+import { asDavError, type DavErrorKind, meetsAll } from '../dav/errors.js';
 import { putNew, putOver, type ObjectType, type WriteOptions } from '../dav/objects.js';
 import type { DavTransport } from '../dav/transport.js';
 import type { ImportStep } from './plan.js';
@@ -33,11 +33,6 @@ export interface ImportReport {
   readonly ended: DavErrorKind | undefined;
 }
 
-/** What the next item would meet as well: the server cannot be reached, or takes nothing more. */
-const ENDING_KINDS: ReadonlySet<DavErrorKind> = new Set(['unauthorized', 'aborted', 'network', 'cors', 'timeout', 'refused']);
-/** Too many requests, unavailable, and no space left (RFC 4918 section 11.5). */
-const ENDING_STATUSES: ReadonlySet<number> = new Set([429, 503, 507]);
-
 export interface ImportWriteOptions extends WriteOptions {
   readonly total: number;
   readonly onProgress?: (progress: ImportProgress) => void;
@@ -63,10 +58,11 @@ export async function writeImport(transport: DavTransport, collection: string | 
         updated++;
       }
     } catch (error) {
-      const { kind, status } = asDavError(error);
+      const failure = asDavError(error);
+      const { kind, status } = failure;
       // A request cut short may have reached the server: the item is counted as not tried, and the synchronisation tells.
       if (kind !== 'aborted') failures.push({ index, kind, status });
-      if (ENDING_KINDS.has(kind) || (status !== undefined && ENDING_STATUSES.has(status))) {
+      if (meetsAll(failure)) {
         ended = kind;
         break;
       }

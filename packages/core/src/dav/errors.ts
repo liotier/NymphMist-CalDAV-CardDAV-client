@@ -98,3 +98,12 @@ export function asDavError(error: unknown): DavError {
   }
   return new DavError('unexpected-response', 'The operation failed unexpectedly', { cause: error });
 }
+
+const ALL_KINDS: ReadonlySet<DavErrorKind> = new Set(['unauthorized', 'aborted', 'network', 'cors', 'timeout', 'refused']);
+/** Too many requests, unavailable, and no space left (RFC 4918 section 11.5). */
+const ALL_STATUSES: ReadonlySet<number> = new Set([429, 503, 507]);
+
+/** Whether the next of several writes would meet this failure as well: the server cannot be reached, or takes nothing more. */
+export function meetsAll({ kind, status }: DavError): boolean {
+  return ALL_KINDS.has(kind) || (status !== undefined && ALL_STATUSES.has(status));
+}

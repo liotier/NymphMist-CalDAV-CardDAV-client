@@ -373,6 +373,7 @@ export {
   type EventChange,
   type EventChangeStart,
   type EventRecord,
+  type GroupChange,
   type UndoableChange,
   type CredentialStore,
   type KeptCredentials,
@@ -388,6 +389,7 @@ export {
   type SignInOptions,
   type SyncStatus,
 } from './session/session.js';
+export { WRITES_AT_ONCE, type LeftAlone, type LeftReason, type SeveralOptions, type SeveralProgress, type SeveralReport } from './session/several.js';
 export { PREFERENCE_PROPERTIES, PREFERENCES_NAMESPACE } from './session/preference-server.js';
 export {
   APPLICATION_PREFERENCES,

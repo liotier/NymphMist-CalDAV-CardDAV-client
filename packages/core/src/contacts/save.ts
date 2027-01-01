@@ -63,6 +63,8 @@ export type SaveOutcome =
       readonly written: Written;
       /** Someone else's changes were merged into the edit (R-UX-3). */
       readonly merged: boolean;
+      /** The version that it replaced, when it is known. */
+      readonly over?: StoredObject;
     }
   | {
       /** Nothing was written: the user must choose (R-UX-4). `theirs` is the version the conflicts are about. */
@@ -150,7 +152,8 @@ export function moveContact(transport: DavTransport, object: StoredObject, colle
 
 /** How a change of items ended. */
 export type ChangeOutcome =
-  | { readonly status: 'saved'; readonly written: Written }
+  /** `over` is the version that it replaced, when it is known: it may be newer than the one it started from. */
+  | { readonly status: 'saved'; readonly written: Written; readonly over?: StoredObject | undefined }
   /** The newest version already is as wanted: nothing was written. */
   | { readonly status: 'unchanged'; readonly object: StoredObject }
   /** Deleted on the server meanwhile. */
@@ -181,7 +184,7 @@ export async function saveChange(
     const operations = next === undefined ? [] : editOperations(items, next);
     if (operations.length === 0) return { status: 'unchanged', object: target };
     const outcome = await saveContact(transport, { base: target, operations }, write, options);
-    if (outcome.status === 'saved') return { status: 'saved', written: outcome.written };
+    if (outcome.status === 'saved') return { status: 'saved', written: outcome.written, over: outcome.over };
     if (outcome.status === 'deleted') return { status: 'gone' };
     target = outcome.theirs;
   }

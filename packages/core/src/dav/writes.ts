@@ -34,6 +34,8 @@ export type VersionOutcome<Refusal> =
       readonly written: Written;
       /** Someone else's changes were merged into the edit (R-UX-3). */
       readonly merged: boolean;
+      /** The version that it replaced; none when a former attempt, whose answer was lost, had written it. */
+      readonly over?: StoredObject;
     }
   | {
       /** Nothing was written. `theirs` is the version the refusal is about. */
@@ -159,7 +161,7 @@ export async function saveVersion<Refusal>(transport: DavTransport, edit: Versio
     // Without a choice of the user's, it most likely holds the edit because a former attempt wrote it, whose answer was lost.
     if (applied.status === 'unchanged') return { status: 'saved', written: { status: 'stored', object: target }, merged: merged && edit.theirs !== undefined };
     try {
-      return { status: 'saved', written: await updateObject(transport, target, edit.type, applied.text, options), merged };
+      return { status: 'saved', written: await updateObject(transport, target, edit.type, applied.text, options), merged, over: target };
     } catch (error) {
       if (!isPreconditionFailed(error) || target.etag === '') throw error;
     }
@@ -251,6 +253,11 @@ export interface MoveOptions extends WriteOptions {
   readonly name?: () => string;
 }
 
+/** An object as its server had it: read from XML, its lines have lost their carriage returns ([XML 1.0 section 2.11](https://www.w3.org/TR/xml/#sec-line-ends)). */
+export function withLineEnds(text: string): string {
+  return text.replace(/\r\n|\r|\n/gu, '\r\n');
+}
+
 /** The last segment of a member URL, as sent (still percent-encoded). */
 function memberName(url: URL): string {
   return url.pathname.slice(url.pathname.lastIndexOf('/') + 1);
@@ -303,8 +310,32 @@ export async function moveVersion(transport: DavTransport, type: ObjectType, obj
   throw new DavError('precondition-failed', 'Three names were all taken in the target', { url: target.href, method: 'MOVE', status: 412 });
 }
 
+/**
+ * Moves an object back to the address it had, which must be free still
+ * (R-UX-8): by a copy and a deletion where the server does not move objects.
+ *
+ * @throws DavError 412 when the object changed since, or the address is
+ *   taken, which leaves everything as it is
+ */
+export async function moveBack(transport: DavTransport, type: ObjectType, object: StoredObject, url: string, options: WriteOptions = {}): Promise<Written> {
+  try {
+    return await moveObject(transport, type, object, url, options);
+  } catch (error) {
+    if (!(error instanceof DavError) || error.status === undefined || !MOVE_FALLBACK_STATUSES.has(error.status)) throw error;
+  }
+  const written = await recreateObject(transport, url, type, withLineEnds(object.text), options);
+  try {
+    await deleteObject(transport, object, options);
+  } catch (error) {
+    // Never two of them, if it can be helped.
+    if (written.status === 'stored') await deleteObject(transport, written.object, options).catch(() => undefined);
+    throw error;
+  }
+  return written;
+}
+
 async function copyThenDelete(transport: DavTransport, type: ObjectType, object: StoredObject, target: URL, options: MoveOptions): Promise<MoveOutcome> {
-  const written = await createObject(transport, target, type, object.text, {
+  const written = await createObject(transport, target, type, withLineEnds(object.text), {
     vcard: options.vcard,
     maxResourceSize: options.maxResourceSize,
     ...(options.signal === undefined ? {} : { signal: options.signal }),
