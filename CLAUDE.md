@@ -1,11 +1,11 @@
 # NymphMist - instructions for coding sessions
 
-NymphMist is a standards-first CalDAV/CardDAV web client. Read `README.md`, then `docs/README.md`.
+NymphMist is a standards-first CalDAV/CardDAV web client. Read `README.md`, `CONTRIBUTING.md`, then `docs/README.md`.
 
 ## Where the project stands
 
-- The specification (`docs/spec/`), the decision records (`docs/decisions/`) and the research behind them (`docs/research/`) are written. Implementation proceeds milestone by milestone (`docs/spec/10-milestones.md`); M0a, M0b, M1, M2, M3, M4 and M5 are done (acceptance records in `docs/acceptance/`); M6 to M13 are written, and were tested by the owner on 31 December 2026; a few steps to repeat (`docs/acceptance/for-the-owner.md`), then their acceptance, are awaited; M14 to M16 are planned, and wait for the owner's word. `main` holds the first specification alone: nothing is merged into it before the public announcement, which the owner decides.
-- Commands are listed in `README.md` (Development). Before committing: `npm run lint`, `npm run typecheck`, `npm test`; `npm run test:integration` when the proxy configuration, the server stack or anything that talks to a server changes; `npm run test:e2e` when the application or its headers change. The server stack needs `npm run servers:install` once.
+- The specification (`docs/spec/`), the decision records (`docs/decisions/`) and the research behind them (`docs/research/`) are written. Implementation proceeds milestone by milestone (`docs/spec/10-milestones.md`); M0a to M13 are done (acceptance records in `docs/acceptance/`; the owner accepted M6 to M13 on 1 January 2027); M14 to M16 are in progress. `main` holds the first specification alone: nothing is merged into it before the public announcement, which the owner decides.
+- Commands are listed in `CONTRIBUTING.md`. Before committing: `npm run lint`, `npm run typecheck`, `npm test`; `npm run test:integration` when the proxy configuration, the server stack or anything that talks to a server changes; `npm run test:e2e` when the application or its headers change. The server stack needs `npm run servers:install` once.
 - Work on one milestone (or one clearly bounded part of one) per session. Before writing code, read the chapters and decision records that milestone cites.
 
 ## Binding rules
@@ -31,5 +31,7 @@ NymphMist is a standards-first CalDAV/CardDAV web client. Read `README.md`, then
 - InfCloud 0.13.1, for knowledge: the official archive (URL and SHA-256 in `docs/research/infcloud-study.md`). The Git import `liotier/InfcloudBeyond-CalDAV-CardDAV-web-client` is a frozen research reference: read it, never modify it.
 
 ## Writing style for documentation
+
+`README.md` is for whoever hosts NymphMist: what it does and how to run it. What concerns development stands in `CONTRIBUTING.md` and `docs/`. CI runs the commands of its first recipe.
 
 The owner's conventions: English prose; a space before "?" and "!" and none before ":"; plain "-" instead of em dashes; straight quotes; no emoji; metric units; sources as links.

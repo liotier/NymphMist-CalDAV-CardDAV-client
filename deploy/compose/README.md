@@ -19,7 +19,7 @@ clients             +--------------------------------------------+      +-------
 | [`radicale/config`](radicale/config) | Radicale's configuration: accounts in an htpasswd file, each person reaching only their own collections |
 | `radicale/users` | The accounts, which you create; never in the repository |
 
-The stack is tested at every change of the repository: CI builds it, starts it as step 3 describes, then checks it from outside with [`test/compose/smoke.sh`](../../test/compose/smoke.sh) - the headers, discovery, `/dav/` without a browser dialog, an address book and a contact written through `/dav/` and read back on the native clients' host - and checks again that the contact is still there after the stack was taken down and started again. By hand, on your own stack, run it twice, the second time with `persisted`: the first run leaves an address book, "Compose smoke test", which the second one deletes.
+The stack is tested at every change of the repository: CI builds it and starts it by the commands of the [Quickstart](../../README.md#quickstart), then checks it from outside with [`test/compose/smoke.sh`](../../test/compose/smoke.sh) - the headers, discovery, `/dav/` without a browser dialog, an address book and a contact written through `/dav/` and read back on the native clients' host - and checks again that the contact is still there after the stack was taken down and started again. By hand, on your own stack, run it twice, the second time with `persisted`: the first run leaves an address book, "Compose smoke test", which the second one deletes.
 
 ## Before you start
 
@@ -67,7 +67,7 @@ The first start builds the application, which takes about a minute. Then:
 
 - the application is at `http://localhost:8080/`: sign in with an account of step 2;
 - Radicale, for native clients on this machine (Thunderbird, for instance), is at `http://localhost:8081/`;
-- Radicale's own web interface, at `http://localhost:8081/.web/`, creates address books and calendars and imports `.vcf` and `.ics` files, which NymphMist cannot do yet.
+- Radicale's own web interface is at `http://localhost:8081/.web/`; NymphMist creates address books and calendars, and imports `.vcf` and `.ics` files, by itself.
 
 Both ports listen on the loopback interface only: no other machine reaches them. `http://localhost` is a [secure context](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts) for browsers, so the application works there without HTTPS.
 
