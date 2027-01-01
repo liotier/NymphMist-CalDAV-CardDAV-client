@@ -41,6 +41,14 @@ export interface Phone {
   readonly close: () => Promise<void>;
 }
 
+/**
+ * A new Firefox begins with its welcome, which hides the page until somebody
+ * agrees to its terms of use. A test agrees to nothing: the page is opened in
+ * the tab that Firefox itself opens during its welcome, to show those terms.
+ * https://hg-edge.mozilla.org/releases/mozilla-release/file/tip/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/ext/AllowedDuringOnboardingIntent.kt
+ */
+const WITHOUT_WELCOME = ['-a', 'android.intent.action.VIEW', '-d', 'about:blank', '--esn', 'android.support.customtabs.extra.SESSION', '--ez', 'org.mozilla.fenix.customtabs.EXTRA_IS_SANDBOX_CUSTOM_TAB', 'true'];
+
 export async function phone(log = ''): Promise<Phone> {
   const driver = spawn('geckodriver', ['--port', String(PORT), '--allow-system-access'], { stdio: 'inherit' });
   const ask = async (method: string, path: string, body?: object): Promise<unknown> => {
@@ -61,7 +69,7 @@ export async function phone(log = ''): Promise<Phone> {
   // Nothing waits for a driver whose session never began.
   const { sessionId } = (await ask('POST', '/session', {
     capabilities: {
-      alwaysMatch: { 'moz:firefoxOptions': { androidPackage: 'org.mozilla.firefox', prefs: AS_ON_A_PHONE, ...(log === '' ? {} : { env: { MOZ_LOG: log } }) } },
+      alwaysMatch: { 'moz:firefoxOptions': { androidPackage: 'org.mozilla.firefox', androidIntentArguments: WITHOUT_WELCOME, prefs: AS_ON_A_PHONE, ...(log === '' ? {} : { env: { MOZ_LOG: log } }) } },
     },
   }).catch((error: unknown) => {
     driver.kill();

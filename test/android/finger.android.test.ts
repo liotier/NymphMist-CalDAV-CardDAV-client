@@ -41,6 +41,8 @@ describe('a finger on the calendar, in Firefox for Android', () => {
         await firefox.goTo(`${demo.origin}/?view=day&day=${DAY}`);
         await firefox.run(`document.body.style.paddingBottom = '${String(padding)}px';`);
         await expect.poll(() => firefox.run<boolean>(`return document.querySelector('.view')?.shadowRoot?.querySelector('[data-entry="lunch"]') != null;`), { timeout: 20_000 }).toBe(true);
+        // Three o'clock in the middle of the grid, and the grid on the screen.
+        await firefox.run(`const view = document.querySelector('.view'), grid = view.shadowRoot.querySelector('.grid'); view.scrollIntoView({ block: 'center' }); grid.scrollTop = (grid.scrollHeight * 15) / 24 - grid.clientHeight / 2;`);
         await new Promise((resolve) => setTimeout(resolve, 1500));
         await firefox.run(
           `window.seen = []; const began = performance.now();
