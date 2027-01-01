@@ -27,7 +27,6 @@ import {
   OMITTED_YEAR,
   parseCoordinates,
   parsePartialDate,
-  unescapeOnce,
   type ContactImage,
   type Coordinates,
   type PartialDate,
@@ -308,7 +307,8 @@ function addressOf(value: string): Address {
  * contacts application writes each one twice, the second time under a name of
  * its own, followed by the whole address on one line. A server that does not
  * know this name takes the value for text, and escapes its semicolons
- * (Radicale, through vobject).
+ * and its line breaks (Radicale, through vobject): what Samsung wrote is that
+ * text, decoded.
  */
 function repeatsAddress(property: Property, card: Component): boolean {
   if (!sameName(property.name, 'X-SAMSUNGADR')) return false;
@@ -318,7 +318,7 @@ function repeatsAddress(property: Property, card: Component): boolean {
       .map((part) => part.join(' ').replace(/[\s,]+/gu, ' ').trim())
       .join(';');
   const addresses = new Set(card.children.flatMap((child) => (child.kind === 'property' && sameName(child.name, 'ADR') ? [parts(child.value)] : [])));
-  return addresses.has(parts(property.value)) || addresses.has(parts(unescapeOnce(property.value)));
+  return addresses.has(parts(property.value)) || addresses.has(parts(decodeText(property.value)));
 }
 
 function imageOf(property: Property): ContactImage {

@@ -181,6 +181,10 @@ describe('readContact (R-DATA-10, R-DATA-13)', () => {
     const escaped = ';;12 Example Street;Exampleton;;00000;France;12 Example Street 00000 Exampleton France'.replaceAll(';', '\\;');
     expect(shown(';;12 Example Street;Exampleton;;00000;France', escaped)).toEqual(['ADR']);
     expect(shown(';;14 Example Street;Exampleton;;00000;France', escaped)).toEqual(['ADR', 'X-SAMSUNGADR']);
+    // The whole address typed in the field of the street, on two lines.
+    const lines = '12 Example Street\\n00000 Exampleton';
+    expect(shown(`;;${lines};;;;`, `\\;\\;${lines}\\;\\;\\;\\;\\;${lines}`)).toEqual(['ADR']);
+    expect(shown(`;;${lines};;;;`, `;;${lines};;;;;${lines}`)).toEqual(['ADR']);
     expect(shown(';;12 Example Street;Exampleton;;00000;France', ';;14 Example Street;Exampleton;;00000;France;14 Example Street, 00000 Exampleton, France')).toEqual(['ADR', 'X-SAMSUNGADR']);
   });
 
