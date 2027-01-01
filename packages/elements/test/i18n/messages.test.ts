@@ -19,6 +19,7 @@ import { nl } from '../../src/i18n/nl.js';
 import { pl } from '../../src/i18n/pl.js';
 import { pt } from '../../src/i18n/pt.js';
 import { sv } from '../../src/i18n/sv.js';
+import { te } from '../../src/i18n/te.js';
 import { tr } from '../../src/i18n/tr.js';
 import { uk } from '../../src/i18n/uk.js';
 import { zh } from '../../src/i18n/zh.js';
@@ -44,6 +45,7 @@ const CATALOGUES = [
   { language: 'pl', catalogue: pl },
   { language: 'pt', catalogue: pt },
   { language: 'sv', catalogue: sv },
+  { language: 'te', catalogue: te },
   { language: 'tr', catalogue: tr },
   { language: 'uk', catalogue: uk },
   { language: 'zh', catalogue: zh },
@@ -161,6 +163,7 @@ describe('the typography of each language (R-UX-24)', () => {
     ['Dutch', nl],
     ['Polish', pl],
     ['Swedish', sv],
+    ['Telugu', te],
     ['Turkish', tr],
     ['Ukrainian', uk],
   ])('%s: no space before a mark, nor inside guillemets', (_language, catalogue) => {
@@ -177,6 +180,7 @@ describe('the typography of each language (R-UX-24)', () => {
     ['Dutch', nl, '\u201C', '\u201D'],
     ['Polish', pl, '\u201E', '\u201D'],
     ['Swedish', sv, '\u201D', '\u201D'],
+    ['Telugu', te, '\u201C', '\u201D'],
     ['Turkish', tr, '\u201C', '\u201D'],
     ['Ukrainian', uk, '\u00AB', '\u00BB'],
     ['Chinese', zh, '\u201C', '\u201D'],
@@ -231,6 +235,7 @@ describe('the choice of a language (R-UX-23)', () => {
     [['it-CH', 'fr-CH'], 'it'],
     [['pt-PT'], 'pt'],
     [['en-GB', 'fr'], 'en'],
+    [['te-IN', 'en-IN'], 'te'],
     [['ja'], 'en'],
     [['not a tag', '', 'fr'], 'fr'],
     [[], 'en'],
@@ -256,6 +261,7 @@ describe('the choice of a language (R-UX-23)', () => {
       Svenska: 'Logga ut',
       Türkçe: 'Oturumu kapat',
       Українська: 'Вийти',
+      తెలుగు: 'సైన్ అవుట్ చేయండి',
       فارسی: 'خروج',
       中文: '退出登录',
     });

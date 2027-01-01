@@ -23,6 +23,7 @@ const CATALOGUES = {
   pl: async () => (await import('./pl.js')).pl,
   pt: async () => (await import('./pt.js')).pt,
   sv: async () => (await import('./sv.js')).sv,
+  te: async () => (await import('./te.js')).te,
   tr: async () => (await import('./tr.js')).tr,
   uk: async () => (await import('./uk.js')).uk,
   zh: async () => (await import('./zh.js')).zh,

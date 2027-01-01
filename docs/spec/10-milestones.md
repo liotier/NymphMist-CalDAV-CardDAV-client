@@ -176,7 +176,7 @@ Not worth it, as things stand:
 - **JMAP** (N10). It is a standard for contacts ([RFC 9610](https://www.rfc-editor.org/rfc/rfc9610)), and nearly one for calendars ([draft](https://datatracker.ietf.org/doc/draft-ietf-jmap-calendars/), in the queue of the RFC Editor). But [Stalwart](https://stalw.art/blog/jmap-collaboration/), the server that has both, speaks CalDAV and CardDAV as well: JMAP would open no door that is closed today.
 - **Push.** [WebDAV-Push](https://github.com/bitfireAT/webdav-push) is a draft with several servers, Radicale not among them, and DAVx5 behind it. In a browser, a push message goes through the service of the browser's vendor ([Push API](https://www.w3.org/TR/push-api/)), a third party (ADR 0005, N8), to save one small request every few minutes.
 - **Writing while offline.** The changes would wait on a machine that persona P1 does not own and whose storage may be wiped (1.2), then meet newer versions with nobody there to settle a conflict. A telephone does this better.
-- **Events written as a sentence** ("dentist Friday at 2"). Seventeen languages, as many grammars, and wrong guesses in a calendar that others read; a drag over free time is as quick.
+- **Events written as a sentence** ("dentist Friday at 2"). Eighteen languages, as many grammars, and wrong guesses in a calendar that others read; a drag over free time is as quick.
 
 ## Open questions
 

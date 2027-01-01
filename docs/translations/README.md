@@ -1,6 +1,6 @@
 # Translations
 
-NymphMist speaks seventeen languages (R-UX-23). A language is offered only once its catalogue is complete: half a translation, with English showing through, serves nobody.
+NymphMist speaks eighteen languages (R-UX-23). A language is offered only once its catalogue is complete: half a translation, with English showing through, serves nobody.
 
 | Language | Catalogue | Read by someone who speaks it |
 |---|---|---|
@@ -19,6 +19,7 @@ NymphMist speaks seventeen languages (R-UX-23). A language is offered only once 
 | Persian | [`fa.ts`](../../packages/elements/src/i18n/fa.ts) | **Not yet: wanted** |
 | Polish | [`pl.ts`](../../packages/elements/src/i18n/pl.ts) | **Not yet: wanted** |
 | Swedish | [`sv.ts`](../../packages/elements/src/i18n/sv.ts) | **Not yet: wanted** |
+| Telugu | [`te.ts`](../../packages/elements/src/i18n/te.ts) | **Not yet: wanted** |
 | Turkish | [`tr.ts`](../../packages/elements/src/i18n/tr.ts) | **Not yet: wanted** |
 | Ukrainian | [`uk.ts`](../../packages/elements/src/i18n/uk.ts) | **Not yet: wanted** |
 
@@ -27,6 +28,8 @@ All of them were written by the machine that writes the code. The compiler and t
 A European Portuguese catalogue would be welcome beside the Brazilian one; `chooseLanguage`, in `languages.ts`, which looks at the language alone and not at the country, would then have to tell them apart, as it does with the characters of Chinese: whoever wants traditional ones is not offered the simplified catalogue. One in traditional characters is wanted too.
 
 In Persian the page is written from right to left, with Persian digits, and the calendar stays Gregorian, as its views are. The Solar Hijri calendar would be a feature, not a translation.
+
+Telugu came on 1 January 2027, because the [documentation of Radicale](https://radicale.org/v3.html) has been translated into it. No words of a speaker were at hand to compare it with: of all the catalogues, it is the one that most needs a reader.
 
 ## Adding a language
 
