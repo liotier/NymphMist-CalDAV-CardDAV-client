@@ -23,7 +23,7 @@ Open `http://localhost:8080/` and sign in as `alice`, with the password `wonderl
 
 ### Add it to the DAV server you have
 
-With Caddy for a web server, one file says everything, and the certificates come by themselves. For a Radicale on the same machine, at its usual address, with your domain in place of `YOUR.DOMAIN`, and its names `nymphmist` and `dav` pointing at that machine:
+With Caddy as the web server, one file is the whole configuration, and Caddy obtains the certificates itself. This recipe expects Radicale on the same machine, on port 5232, its default, and two names that lead to that machine: `nymphmist.YOUR.DOMAIN` and `dav.YOUR.DOMAIN`. Write your own domain in place of `YOUR.DOMAIN`:
 
 ```bash
 git clone https://github.com/liotier/NymphMist-CalDAV-CardDAV-client.git
@@ -34,9 +34,14 @@ sed 's/example\.org/YOUR.DOMAIN/' deploy/caddy/Caddyfile | sudo tee -a /etc/cadd
 sudo systemctl reload caddy
 ```
 
-`https://nymphmist.YOUR.DOMAIN/` is then the application, and `https://dav.YOUR.DOMAIN/` the same Radicale for telephones and desktop programs: take that second site out of the file if they reach it already. People sign in with the accounts that they have there. The build needs Node.js 22.13 or later, until releases are published, and can be done on another machine.
+Caddy then serves two sites:
 
-Where nginx holds ports 80 and 443 already, leave Caddy out and [give nginx the site](deploy/nginx/README.md). For a server other than Radicale, see [what differs](deploy/nginx/README.md#other-dav-servers). [Updating](deploy/README.md#updating) is building and copying again.
+- `https://nymphmist.YOUR.DOMAIN/` is NymphMist. People sign in with the accounts that they have in Radicale.
+- `https://dav.YOUR.DOMAIN/` is Radicale itself, for telephones and desktop programs. NymphMist does not need it. If yours are already connected to Radicale, they go on as before, at the address that they have, and this site is superfluous: delete it from `/etc/caddy/Caddyfile`, where it is the last block, from `dav.YOUR.DOMAIN {` to the end, and reload Caddy.
+
+The build needs Node.js 22.13 or later, until releases are published, and can be done on another machine.
+
+If nginx already serves ports 80 and 443 on that machine, do without Caddy and use the [nginx configuration](deploy/nginx/README.md). For a server other than Radicale, see [what differs](deploy/nginx/README.md#other-dav-servers). [Updating](deploy/README.md#updating) is building and copying again.
 
 ### From there
 

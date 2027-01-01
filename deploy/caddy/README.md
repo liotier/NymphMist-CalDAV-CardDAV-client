@@ -16,7 +16,7 @@ The [Quickstart](../../README.md#quickstart) has these steps as commands, for a 
 
 1. Install Caddy. Distributions may ship old versions (Ubuntu 24.04 and Debian 12 ship 2.6.2); the Caddy project publishes current ones for most systems ([installation](https://caddyserver.com/docs/install)), which carry its latest security fixes.
 2. Build and configure the application as described in [`../README.md`](../README.md) (steps 1 and 2), into `/srv/nymphmist/`.
-3. Copy the content of [`Caddyfile`](Caddyfile) into `/etc/caddy/Caddyfile`, or next to your other sites in it. Replace `nymphmist.example.org` and `dav.example.org` with your host names, `/srv/nymphmist` with the application's folder, and `127.0.0.1:5232`, twice, with Radicale's address. Drop the `dav.example.org` site if native clients already reach Radicale another way.
+3. Copy the content of [`Caddyfile`](Caddyfile) into `/etc/caddy/Caddyfile`, or next to your other sites in it. Replace `nymphmist.example.org` and `dav.example.org` with your host names, `/srv/nymphmist` with the application's folder, and `127.0.0.1:5232`, twice, with Radicale's address. The `dav.example.org` site, the last block of the file, gives Radicale an address for telephones and desktop programs: leave it out if they already have one.
 4. Make sure both host names point at the server and that ports 80 and 443 are open: Caddy needs them to obtain the certificates ([automatic HTTPS](https://caddyserver.com/docs/automatic-https)).
 5. Check the file, then reload Caddy:
 
