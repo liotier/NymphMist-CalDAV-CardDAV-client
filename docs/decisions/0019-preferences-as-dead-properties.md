@@ -27,4 +27,4 @@ R-PROTO-50 kept the user's preferences on the DAV server, as "a dead property" o
 - A browser that stays signed in takes what another one changed at its next sign-in, a reload included, not before: a view that changes on its own while one reads it would be worse than a delay.
 - A later version may add settings freely. It must not change the meaning of a value; a setting whose values change gets a new name.
 - Each change of a setting is one small request, the choice of a view included. Changes made while one is being written go together in the next.
-- The namespace page is published by GitHub Pages from `docs/` on the default branch, which the owner enables; nothing depends on it.
+- The namespace page is a page of the website ([ADR 0021](0021-website.md)), which the owner enables; nothing depends on it.

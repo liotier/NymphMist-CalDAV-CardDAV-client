@@ -57,6 +57,29 @@ export default defineConfig({
         },
       },
       {
+        // The website, once built (ADR 0021).
+        test: {
+          name: 'website',
+          include: ['test/website/**/*.website.test.ts'],
+          environment: 'node',
+          testTimeout: 60_000,
+          hookTimeout: 60_000,
+        },
+      },
+      {
+        // The pictures on it, taken on demand in front of the server stack.
+        test: {
+          name: 'pictures',
+          include: ['test/website/**/*.pictures.test.ts'],
+          environment: 'node',
+          setupFiles: [TEMPORAL],
+          globalSetup: [SERVER_STACK],
+          fileParallelism: false,
+          testTimeout: 120_000,
+          hookTimeout: 120_000,
+        },
+      },
+      {
         test: {
           name: 'e2e',
           include: ['test/e2e/**/*.e2e.test.ts'],

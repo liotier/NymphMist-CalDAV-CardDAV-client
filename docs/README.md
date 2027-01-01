@@ -1,5 +1,11 @@
 # Documentation map
 
+## Guide (`guide/`)
+
+[How to use NymphMist](guide/index.md): first steps, the calendar, the contacts, the shortcuts, what to do when something goes wrong. How to run it is in [`deploy/`](../deploy/README.md), and what was done for accessibility in [`ACCESSIBILITY.md`](../ACCESSIBILITY.md).
+
+These files, the specification and the decisions are also made into a website, in the manner of Read the Docs ([ADR 0021](decisions/0021-website.md)).
+
 ## Specification (`spec/`)
 
 Read in order. Requirements are numbered so that tests, commits and decisions can cite them.
@@ -65,6 +71,7 @@ Architecture Decision Records: one decision per file, with context, the decision
 | [0018](decisions/0018-own-recurrence-expansion.md) | Recurrence expanded by our own code, checked against an independent reference | Accepted |
 | [0019](decisions/0019-preferences-as-dead-properties.md) | Preferences: one dead property of the principal for each setting | Accepted |
 | [0020](decisions/0020-feed-fetcher.md) | No feed fetcher: the site stays a set of static files, and does without subscriptions | Accepted |
+| [0021](decisions/0021-website.md) | Website: one page by hand, the documentation by Sphinx, both on GitHub Pages | Accepted |
 
 ## Namespace (`ns/`)
 

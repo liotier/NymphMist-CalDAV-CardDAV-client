@@ -1,0 +1,26 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* SPDX-FileCopyrightText: 2026 NymphMist contributors */
+
+/* Tables that wrap their cells, rather than scroll for a long sentence. */
+.wy-table-responsive table td,
+.wy-table-responsive table th {
+  white-space: normal;
+}
+
+/* Long names of files break, rather than widen the page on a telephone. */
+.rst-content code.literal {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Underlined, since a colour alone does not tell a link (WCAG 1.4.1). */
+.rst-content p a,
+.rst-content li a,
+.rst-content td a {
+  text-decoration: underline;
+}
+
+.rst-content img {
+  border: 1px solid #d9dee4;
+  border-radius: 6px;
+}

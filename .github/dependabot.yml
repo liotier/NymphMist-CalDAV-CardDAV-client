@@ -27,3 +27,8 @@ updates:
     directory: /deploy/compose
     schedule:
       interval: weekly
+  # The tools of the documentation site (ADR 0021).
+  - package-ecosystem: pip
+    directory: /website/documentation
+    schedule:
+      interval: weekly

@@ -4,6 +4,8 @@ A standards-first CalDAV and CardDAV web client: your calendars and address book
 
 NymphMist is a client and nothing else. It brings no server, no mail, no notes, no office suite. Point it at a standards-compliant DAV server (Radicale, Baïkal, Nextcloud, DAViCal...) and it gives you a calendar and a contacts application running entirely in the browser - for the many people whose only window on the outside world, at work or elsewhere, is a managed web browser.
 
+![A month in NymphMist: the events of several calendars, each in its colour](website/pictures/month.webp)
+
 ## Quickstart
 
 Static files on any web server, ideally on the same origin as the DAV server: a reverse proxy serves the application and exposes the DAV server under a path of the same host. No database, no daemon, no account of its own.
@@ -61,7 +63,7 @@ If nginx already serves ports 80 and 443 on that machine, do without Caddy and u
 - **Files**: import and export of `.ics` and `.vcf`, single items or whole collections.
 - **Signing in** with a user name and a password: calendars and address books are discovered.
 - **Several people, several programs**: when someone else changed an item first, you see both versions and choose. An edit can be undone.
-- **Everywhere**: wide or narrow screens, seventeen languages, the keyboard alone if you like, with one key for each common action; what was loaded stays readable without the network.
+- **Everywhere**: wide or narrow screens, eighteen languages, the keyboard alone if you like, with one key for each common action; [what was done for accessibility](ACCESSIBILITY.md), and what is not known of it; what was loaded stays readable without the network.
 
 Tasks are deliberately out of scope - but never damaged.
 
@@ -80,7 +82,7 @@ Not released yet: the interface may still change, and there is no package to dow
 
 ## Looking further
 
-How it is made, and why: the [documentation](docs/README.md), which holds the specification, the decisions and the evidence. To embed the calendar or the contacts in an application of your own: the [elements](packages/elements/README.md). To change NymphMist: [CONTRIBUTING.md](CONTRIBUTING.md).
+How to use it: the [guide](docs/guide/index.md). How it is made, and why: the [documentation](docs/README.md), which holds the specification, the decisions and the evidence. To embed the calendar or the contacts in an application of your own: the [elements](packages/elements/README.md). To change NymphMist: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Heritage
 

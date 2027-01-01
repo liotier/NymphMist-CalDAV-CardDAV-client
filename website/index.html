@@ -1,0 +1,173 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- SPDX-FileCopyrightText: 2026 NymphMist contributors -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'">
+    <title>NymphMist - your calendars and contacts, in any browser</title>
+    <meta name="description" content="A web client for the CalDAV and CardDAV server you already run: Radicale, Baïkal and others. Static files, no account, no database. Free software.">
+    <meta property="og:title" content="NymphMist">
+    <meta property="og:description" content="Your calendars and contacts, in any browser, on the CalDAV and CardDAV server you already run.">
+    <meta property="og:type" content="website">
+    <meta property="og:image" content="https://liotier.github.io/NymphMist-CalDAV-CardDAV-client/pictures/month.webp">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the content</a>
+    <header>
+      <a class="name" href="./"><img src="favicon.svg" alt="" width="32" height="32">NymphMist</a>
+      <nav aria-label="Main">
+        <a href="#features">Features</a>
+        <a href="#install">Install</a>
+        <a href="documentation/">Documentation</a>
+        <a href="https://github.com/liotier/NymphMist-CalDAV-CardDAV-client">GitHub</a>
+      </nav>
+    </header>
+
+    <main id="main">
+      <section class="opening">
+        <h1>Your calendars and contacts, in any browser</h1>
+        <p class="lead">You run your own CalDAV and CardDAV server. Your telephone syncs with it, your desktop too. NymphMist is the missing piece: a proper calendar and address book on the web, for every other computer you sit at.</p>
+        <p class="actions">
+          <a class="button primary" href="#install">Try it in a few minutes</a>
+          <a class="button" href="documentation/">Read the documentation</a>
+        </p>
+        <figure class="screen">
+          <img src="pictures/month.webp" width="2560" height="1600" alt="A month in NymphMist: events of four calendars, each in its colour, with the list of calendars and a small month at the side.">
+        </figure>
+      </section>
+
+      <section class="facts" aria-label="In short">
+        <div>
+          <h2>Nothing new to run</h2>
+          <p>A folder of static files behind the web server you have. No database, no daemon, no container unless you like them.</p>
+        </div>
+        <div>
+          <h2>Your server keeps everything</h2>
+          <p>NymphMist reads and writes your DAV server, straight from the browser. It has no account and no cloud; the one copy it keeps is in your browser, to be read without the network.</p>
+        </div>
+        <div>
+          <h2>It plays well with others</h2>
+          <p>DAVx5, Thunderbird, Apple's applications: each goes on as before. What NymphMist does not understand, it leaves as it found it.</p>
+        </div>
+      </section>
+
+      <section id="features" aria-label="Features">
+        <div class="row">
+          <div>
+            <h2>A calendar you can work in</h2>
+            <p>Month, several weeks, week, day and agenda. Draw an event on free time, drag it elsewhere, pull its end, with the mouse, a finger or the keyboard.</p>
+            <p>Recurrences and their exceptions, time zones, reminders, search and a month that prints on one sheet. Tick a box, and the birthdays of your contacts are there too.</p>
+          </div>
+          <figure class="screen"><img src="pictures/week.webp" width="2032" height="1360" loading="lazy" alt="A week, hour by hour: a team meeting, a choir rehearsal, a day of first aid training, and a birthday at the top."></figure>
+        </div>
+
+        <div class="row">
+          <div>
+            <h2>The people in it</h2>
+            <p>See who accepted, and who is busy when they share it. The card of whoever is invited is two clicks away, telephone number included.</p>
+            <p>Need to propose a date ? Your free times, as text, ready to paste into a message.</p>
+          </div>
+          <figure class="screen"><img src="pictures/event.webp" width="1360" height="896" loading="lazy" alt="An event opened over the calendar: its place, its organiser, and three people invited, one of whom has accepted."></figure>
+        </div>
+
+        <div class="row">
+          <div>
+            <h2>Two letters, and they are invited</h2>
+            <p>People come from your address book, one by one or as a whole group. Your server writes to them if it can; otherwise NymphMist prepares the invitation and the message.</p>
+          </div>
+          <figure class="screen"><img src="pictures/invite.webp" width="960" height="552" loading="lazy" alt="The form of an event: two letters typed in the field of the people to invite find a contact."></figure>
+        </div>
+
+        <div class="row">
+          <div>
+            <h2>Contacts, complete</h2>
+            <p>Photos, groups, several address books, labels of your own, a map one click away, and the events you share with each person.</p>
+            <p>Select several contacts to group, move or delete them together. What Apple, Android and Evolution add to a card is shown, and kept.</p>
+          </div>
+          <figure class="screen"><img src="pictures/contact.webp" width="2032" height="1360" loading="lazy" alt="A contact: photo, telephone numbers, address with a link to a map, birthday, note and groups, beside the list of contacts."></figure>
+        </div>
+
+        <div class="row">
+          <div>
+            <h2>Nobody's change is lost</h2>
+            <p>Your telephone corrected a number while you were typing ? NymphMist shows both and asks. Changes to different fields are merged without a question.</p>
+            <p>And if you deleted the wrong thing, undo it.</p>
+          </div>
+          <figure class="screen"><img src="pictures/conflict.webp" width="1360" height="896" loading="lazy" alt="A dialog: someone else changed this contact. It shows the two telephone numbers, and offers to keep one or both."></figure>
+        </div>
+
+        <div class="row">
+          <div>
+            <h2>One person, one card</h2>
+            <p>Duplicates are found by name, address or number, and compared side by side. You see the merged card before anything is written, and you decide, pair by pair.</p>
+          </div>
+          <figure class="screen"><img src="pictures/duplicates.webp" width="1280" height="848" loading="lazy" alt="Two contacts of one person, side by side, with what they have in common."></figure>
+        </div>
+      </section>
+
+      <section class="telephones">
+        <h2>In your pocket</h2>
+        <p>The same application on a narrow screen: nothing to install. Your browser can put it on the home screen.</p>
+        <div class="three">
+          <figure class="telephone"><img src="pictures/phone-agenda.webp" width="780" height="1560" loading="lazy" alt="The agenda on a telephone: the events of each day, one under the other."></figure>
+          <figure class="telephone"><img src="pictures/phone-month.webp" width="780" height="1560" loading="lazy" alt="The month on a telephone."></figure>
+          <figure class="telephone"><img src="pictures/phone-contact.webp" width="780" height="1560" loading="lazy" alt="A contact on a telephone."></figure>
+        </div>
+      </section>
+
+      <section>
+        <h2>At night, and in eighteen languages</h2>
+        <p>It follows the light or dark theme of your system. And it speaks Chinese, Czech, Danish, Dutch, English, Finnish, French, German, Indonesian, Italian, Persian, Polish, Portuguese, Spanish, Swedish, Telugu, Turkish and Ukrainian. Most of these translations still look for a reader who speaks the language: <a href="documentation/docs/translations/README.html">yours may help</a>.</p>
+        <div class="gallery">
+          <figure class="screen"><img src="pictures/week-dark.webp" width="2560" height="1600" loading="lazy" alt="A week in the dark theme."></figure>
+          <figure class="screen"><img src="pictures/month-fr.webp" width="2560" height="1600" loading="lazy" alt="A month in French."></figure>
+          <figure class="screen"><img src="pictures/month-te.webp" width="2560" height="1600" loading="lazy" alt="A month in Telugu."></figure>
+          <figure class="screen"><img src="pictures/month-fa.webp" width="2560" height="1600" loading="lazy" alt="A month in Persian, laid out from right to left."></figure>
+          <figure class="screen"><img src="pictures/month-zh.webp" width="2560" height="1600" loading="lazy" alt="A month in Chinese."></figure>
+          <figure class="screen"><img src="pictures/month-uk.webp" width="2560" height="1600" loading="lazy" alt="A month in Ukrainian."></figure>
+        </div>
+      </section>
+
+      <section class="install" id="install">
+        <h2>Try it</h2>
+        <p>With Docker, on your own machine and for it alone: NymphMist and a fresh <a href="https://radicale.org/">Radicale</a>.</p>
+        <pre tabindex="0"><code>git clone https://github.com/liotier/NymphMist-CalDAV-CardDAV-client.git
+cd NymphMist-CalDAV-CardDAV-client/deploy/compose
+docker compose -f compose.yaml -f compose-source.yaml up --build --detach --wait
+docker compose exec -T radicale htpasswd -bB /var/lib/radicale/users alice wonderland
+</code></pre>
+        <p>Open <code>http://localhost:8080/</code> and sign in as <code>alice</code>, with the password <code>wonderland</code>. <code>docker compose down --volumes</code> leaves nothing behind.</p>
+        <p>To add it to the DAV server you have, with Caddy, nginx or Docker, follow the <a href="documentation/deploy/README.html">deployment guide</a>.</p>
+      </section>
+
+      <section class="columns">
+        <div>
+          <h2>What it works with</h2>
+          <ul>
+            <li><strong>Servers</strong>: every change is tested in front of Radicale and Baïkal. Others that follow the standards, such as Nextcloud and DAViCal, should do, and have not been tested.</li>
+            <li><strong>Browsers</strong>: Firefox and Chromium, and those made from them. Safari is not supported.</li>
+            <li><strong>Everybody</strong>: the keyboard alone is enough, and screen readers are listened to. What was done, and what is not known, is in the <a href="documentation/ACCESSIBILITY.html">accessibility statement</a>.</li>
+          </ul>
+        </div>
+        <div>
+          <h2>What it is not</h2>
+          <ul>
+            <li>Not a server: bring your own.</li>
+            <li>Not a groupware suite: no mail, no files, no notes.</li>
+            <li>Not a list of tasks: those on your server are left alone.</li>
+            <li>Not finished: this is a release candidate, and the interface may still change.</li>
+          </ul>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <p>NymphMist is free software, under the <a href="https://www.gnu.org/licenses/agpl-3.0.html">GNU AGPL</a>, version 3 or later. This page sets no cookie, counts nobody and loads nothing from elsewhere. The people on the pictures do not exist.</p>
+      <p><a href="https://github.com/liotier/NymphMist-CalDAV-CardDAV-client">Source code</a> <a href="https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/issues">Report a problem</a> <a href="documentation/ACCESSIBILITY.html">Accessibility</a></p>
+    </footer>
+  </body>
+</html>
