@@ -54,8 +54,29 @@ const state = () =>
     const did = document.querySelector('output.moved')?.textContent ?? [...(editor?.querySelectorAll('[data-field="start-time"], [data-field="end-time"]') ?? [])].map(({ value }) => value).join(' ');
     return { scrolled, size: [innerWidth, innerHeight, visualViewport.width, visualViewport.height].map(Math.round), did, events: window.seen ?? [] };`);
 
+interface Slide {
+  readonly before: State;
+  readonly after: State;
+}
+
+/**
+ * A finger on the page that `open` opens. Firefox learns where its first page
+ * is on the glass a moment after it shows it: until then, a finger falls as
+ * high above its aim as a toolbar. That one has tested nothing, and another follows.
+ */
+async function slide(open: () => Promise<void>, name: string, rest: number): Promise<Slide> {
+  for (let attempt = 1; ; attempt++) {
+    await open();
+    const { aim, ...made } = await slideOnce(name, rest);
+    const [, x, y] = /^pointerdown \d+ ms, (-?\d+),(-?\d+)/u.exec(made.after.events[0] ?? '') ?? [];
+    if (x !== undefined && Math.hypot(Number(x) - aim[0], Number(y) - aim[1]) < 5) return made;
+    if (attempt === 3) throw new Error(`The finger aimed at ${aim.map(Math.round).join()}, and did ${made.after.events[0] ?? 'nothing'}.`);
+    console.log('It fell elsewhere: once more.');
+  }
+}
+
 /** Three o'clock in the middle of the grid, and the grid on the screen; then a finger that rests there, goes down to half past four, and leaves. */
-async function slide(name: string, rest: number): Promise<{ readonly before: State; readonly after: State }> {
+async function slideOnce(name: string, rest: number): Promise<Slide & { readonly aim: readonly [number, number] }> {
   await firefox.run(`const view = ${VIEW}, grid = view.shadowRoot.querySelector('.grid'); view.scrollIntoView({ block: 'center' }); grid.scrollTop = (grid.scrollHeight * 15) / 24 - grid.clientHeight / 2;`);
   await new Promise((resolve) => setTimeout(resolve, 1500));
   await firefox.run(
@@ -80,7 +101,7 @@ async function slide(name: string, rest: number): Promise<{ readonly before: Sta
   await firefox.picture(`${OUT}/${name}-${String(rest)}.png`);
   const after = await state();
   console.log(`== ${name}, ${String(rest)} ms: from ${from.map(Math.round).join()} to ${to.map(Math.round).join()}`, JSON.stringify(before), JSON.stringify(after));
-  return { before, after };
+  return { before, after, aim: from };
 }
 
 describe.each([
@@ -94,15 +115,13 @@ describe.each([
   };
 
   it.each([400, 1200])('draws an event after a rest of %i ms, and scrolls nothing', async (rest) => {
-    await open();
-    const { before, after } = await slide(name.replaceAll(' ', '-'), rest);
+    const { before, after } = await slide(open, name.replaceAll(' ', '-'), rest);
     expect(after.did).toContain(`${DAY}T15:00/${DAY}T16:30`);
     expect(after.scrolled[0]).toBe(before.scrolled[0]);
   });
 
   it('scrolls without a rest, and draws nothing', async () => {
-    await open();
-    const { before, after } = await slide(name.replaceAll(' ', '-'), 0);
+    const { before, after } = await slide(open, name.replaceAll(' ', '-'), 0);
     expect(after.did).toBe('');
     expect(after.scrolled).not.toEqual(before.scrolled);
   });
@@ -131,8 +150,7 @@ describe('a finger on the calendar, in Firefox for Android, in the application',
   };
 
   it.each([400, 1200])('draws an event after a rest of %i ms, and scrolls nothing', async (rest) => {
-    await open();
-    const { before, after } = await slide('application', rest);
+    const { before, after } = await slide(open, 'application', rest);
     expect(after.did).toBe('15:00 16:30');
     expect(after.scrolled[0]).toBe(before.scrolled[0]);
   });
