@@ -6,6 +6,7 @@ import {
   askedAgain,
   type DavError,
   type DraftAlarm,
+  type CalendarUser,
   type DraftPerson,
   type DraftTime,
   type DraftZone,
@@ -83,7 +84,7 @@ import { telling } from './live-region.js';
 import { ModalDialogs } from './modal-dialogs.js';
 import { type Notice, noticePanel, operate, type Operating, withoutChoicesOn } from './operation.js';
 import { busyPeopleTexts, type BusyQuestion, PeopleBusy } from './people-busy.js';
-import { ANSWERS, PeopleField } from './people-field.js';
+import { ANSWERS, invited, PeopleField } from './people-field.js';
 import { SessionController } from './session-controller.js';
 import { zonesByArea } from './time-zones.js';
 
@@ -92,7 +93,7 @@ import { zonesByArea } from './time-zones.js';
  * event of an occurrence, in a scope (R-DATA-25); or a copy of either.
  */
 export type EventTask =
-  | { readonly kind: 'new'; readonly collection: string; readonly time: DraftTime }
+  | { readonly kind: 'new'; readonly collection: string; readonly time: DraftTime; readonly people?: readonly CalendarUser[] }
   | { readonly kind: 'edit'; readonly change: EventChange; readonly scope: EditScope }
   | { readonly kind: 'copy'; readonly collection: string; readonly change: EventChange; readonly scope: EditScope };
 
@@ -445,7 +446,7 @@ export class NmEventEditor extends LitElement implements Operating {
     this.#clear();
     if (task === undefined) return;
     this.#newUid = crypto.randomUUID();
-    const read = task.kind === 'new' ? emptyDraft(task.time) : this.session?.openEvent(task.change, task.scope);
+    const read = task.kind === 'new' ? { ...emptyDraft(task.time), people: (task.people ?? []).map(invited) } : this.session?.openEvent(task.change, task.scope);
     if (read === undefined) {
       this.notice = { message: 'event.refused.missing', alert: true };
       this.#focusOn = 'button';
@@ -461,7 +462,7 @@ export class NmEventEditor extends LitElement implements Operating {
     this.alarms = initial.alarms.map((alarm) => ({ key: this.#nextKey++, alarm, parts: alarm.action === 'EMAIL' ? undefined : alarmParts(alarm.trigger) }));
     this.apart = zoneKey(initial.time.startZone) !== zoneKey(initial.time.endZone);
     this.#focusOn = '.body input, .body select';
-    if (task.kind === 'edit' && (task.change.notified !== undefined || initial.people.length > 0)) void this.#askSchedules();
+    if (initial.people.length > 0 || (task.kind === 'edit' && task.change.notified !== undefined)) void this.#askSchedules();
   }
 
   async #askSchedules(): Promise<void> {

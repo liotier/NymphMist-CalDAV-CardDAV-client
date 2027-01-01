@@ -10,12 +10,15 @@ import {
   type ContactImage,
   type ContactRecord,
   type FieldKind,
+  type Meeting,
+  type Meetings,
   type Session,
+  type SignedIn,
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from 'lit';
-import { browserRegion, displayLocale } from './calendar-format.js';
+import { answerText, browserRegion, displayFormats, displayLocale, displayZone, entryOf, statusTexts, titleOf } from './calendar-format.js';
 import { collectionName, safeColor } from './collection-format.js';
-import { themeStyles } from './control-styles.js';
+import { controlStyles } from './control-styles.js';
 import {
   addressLines,
   addressQuery,
@@ -34,6 +37,7 @@ import { cssProperty } from './directives/css-property.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
 import { linkTo } from './links.js';
+import { requestEvent } from './requests.js';
 import { SessionController } from './session-controller.js';
 
 /** A contact that is not on the server, such as what a merge would make (R-DATA-74). */
@@ -63,6 +67,9 @@ const SECTIONS: readonly (readonly [FieldKind, MessageKey])[] = [
 
 const WEB: ReadonlySet<string> = new Set(['https:', 'http:']);
 
+/** How many events of a contact are shown, to come and past alike (R-DATA-77). */
+const SHOWN_EVENTS = 5;
+
 /**
  * One contact, read in full from the session's cache (5.2), or given as it
  * is by `preview`: its name,
@@ -77,8 +84,12 @@ const WEB: ReadonlySet<string> = new Set(['https:', 'http:']);
  * followed unless a listener cancels the event (R-EMB-3). A photo stored
  * elsewhere is never loaded (R-SEC-21).
  *
+ * With `withCalendar`, the events that the contact organises or is invited
+ * to, in the calendars shown, come last (R-DATA-77).
+ *
  * @fires nm-open-url - a link is about to be followed; detail `{ url }`; cancelable
  * @fires nm-compose-mail - an e-mail address is about to be opened; detail `{ addresses }`; cancelable
+ * @fires nm-event-request - with `withCalendar`, the user wants to see an event, or all those of the contact; detail `{ occurrence }`, or `{ search }`, an address to search for
  * @csspart photo - the contact's photo
  * @csspart swatch - the colour of the contact's address book
  */
@@ -88,12 +99,14 @@ export class NmContactView extends LitElement {
     messages: { attribute: false },
     mapLinks: { attribute: false },
     locale: {},
+    timeZone: { attribute: 'time-zone' },
+    withCalendar: { type: Boolean, attribute: 'with-calendar' },
     contact: {},
     preview: { attribute: false },
     loaded: { state: true },
   };
 
-  static override styles = [themeStyles, css`
+  static override styles = [controlStyles, css`
     :host {
       display: block;
       overflow-wrap: anywhere;
@@ -149,6 +162,55 @@ export class NmContactView extends LitElement {
     .swatch {
       margin-inline-end: 0.25rem;
     }
+    /* The times and the titles of both lists stand in the same two columns. */
+    .meetings {
+      display: grid;
+      grid-template-columns: fit-content(60%) minmax(0, 1fr);
+      column-gap: 1rem;
+    }
+    .meetings > *,
+    ul.events > li,
+    button.event {
+      grid-column: 1 / -1;
+    }
+    ul.events,
+    ul.events > li,
+    button.event {
+      display: grid;
+      grid-template-columns: subgrid;
+    }
+    ul.events {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+    button.event {
+      align-items: baseline;
+      gap: normal;
+      padding: 0.25rem 0.5rem;
+      margin-inline: -0.5rem;
+      font-weight: inherit;
+      text-align: start;
+    }
+    button.event.cancelled .title {
+      text-decoration: line-through;
+    }
+    button.event .time,
+    button.event .status {
+      color: var(--_muted);
+    }
+    h4 {
+      margin: 0.5rem 0 0;
+      font-size: var(--_small);
+      font-weight: 600;
+      color: var(--_muted);
+    }
+    .events-of p {
+      margin: 0;
+    }
+    .all-events {
+      margin: 0.25rem 0 0 -0.75rem;
+    }
     ul.chips {
       list-style: none;
       display: flex;
@@ -170,6 +232,10 @@ export class NmContactView extends LitElement {
   declare mapLinks: MapLinks | undefined;
   /** The region whose habits dates follow; the browser's by default. */
   declare locale: string | undefined;
+  /** The zone to show the times of events in until the user chooses one; the browser's when undefined. */
+  declare timeZone: string | undefined;
+  /** Whoever listens shows the calendar, and the events asked for. */
+  declare withCalendar: boolean;
   /** The `id` of the contact shown. */
   declare contact: string | undefined;
   /** What to show instead of a contact of the session. */
@@ -180,12 +246,15 @@ export class NmContactView extends LitElement {
   #english: Messages | undefined;
   /** What the shown record was read for: the contact and its entity tag. */
   #readFor: string | undefined;
+  /** The events of the contact, and what they were looked for with: once, and not at each drawing. */
+  #met: { readonly key: string; readonly meetings: Meetings } | undefined;
   /** The name is to take the focus once the contact is read. */
   #focusWanted = false;
 
   constructor() {
     super();
     this.mapLinks = undefined;
+    this.withCalendar = false;
     this.contact = undefined;
     this.preview = undefined;
     this.loaded = { status: 'none' };
@@ -320,7 +389,40 @@ export class NmContactView extends LitElement {
               ${groups.map((group) => html`<li><bdi>${group}</bdi></li>`)}
             </ul>
           </section>`}
+      ${this.withCalendar && this.preview === undefined ? this.#events(t, state, record) : nothing}
     </article>`;
+  }
+
+  /** The events of the contact (R-DATA-77), for one who has an address, in an account that has calendars. */
+  #events(t: Messages, state: SignedIn, { entry }: ContactRecord) {
+    const events = this.session?.events;
+    if (events === undefined || entry.emails.length === 0 || entry.kind === 'group' || !state.collections.some((collection) => collection.eventCalendar)) return nothing;
+    const timeZone = displayZone(state.calendarPreferences, this.timeZone);
+    const key = JSON.stringify([events.version, entry.id, entry.etag, timeZone]);
+    if (this.#met?.key !== key) this.#met = { key, meetings: events.meetings({ addresses: entry.emails, timeZone, now: Date.now(), limit: SHOWN_EVENTS }) };
+    const { coming, past, events: count, address } = this.#met.meetings;
+    const list = (heading: MessageKey, meetings: readonly Meeting[]) =>
+      meetings.length === 0 ? nothing : html`<h4>${t.format(heading)}</h4><ul class="events">${meetings.map((meeting) => html`<li>${this.#meeting(t, state, meeting)}</li>`)}</ul>`;
+    return html`<section class="events-of">
+      <h3>${t.format('contact-view.section.events')}</h3>
+      ${count === 0
+        ? html`<p>${t.format('contact-view.events.none')}</p>`
+        : html`<p class="hint">${t.format('contact-view.events.limit')}</p>
+            <div class="meetings">${list('calendar.search.coming', coming)}${list('calendar.search.past', past)}</div>`}
+      ${count > coming.length + past.length && address !== undefined
+        ? html`<button type="button" class="quiet all-events" @click=${() => { requestEvent(this, { search: address }); }}>${t.format('contact-view.events.all')}</button>`
+        : nothing}
+    </section>`;
+  }
+
+  #meeting(t: Messages, state: SignedIn, { occurrence, declined }: Meeting) {
+    const calendar = state.collections.find(({ url }) => hrefKey(url) === occurrence.collection);
+    const entry = entryOf(occurrence, calendar, t);
+    const notes = [...statusTexts({ status: occurrence.status, answer: undefined }, t), ...(declined ? [answerText('DECLINED', t)] : [])];
+    return html`<button type="button" class=${`quiet event${occurrence.status === 'cancelled' ? ' cancelled' : ''}`} @click=${() => { requestEvent(this, { occurrence }); }}>
+      <span class="time">${displayFormats(state.calendarPreferences, t, this.locale).when(entry, { year: true })}</span>
+      <span><bdi class="title">${titleOf(occurrence.summary, calendar, t)}</bdi>${notes.map((note) => html` <span class="status">(${note})</span>`)}</span>
+    </button>`;
   }
 
   #photo(t: Messages, photo: ContactImage | undefined, name: string) {

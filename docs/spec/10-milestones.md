@@ -116,6 +116,7 @@ Planned at the owner's request (1 January 2027). In this order, each part in a c
 - From an event, the card of a person, in place; and "Add to contacts" for somebody who has none (5.1).
 - The events of a contact, on its card (R-DATA-77, 5.2); "New event" with that person invited.
 - **Accepted when** every person of the fixture invitations (Outlook, Google, Apple) who has a card is recognised, and nobody else; the telephone number of somebody invited is two clicks away from the month, and the event is there again after one more; the events of a contact are right for a series, a moved occurrence, a cancelled event and a refusal; opening a card among 10,000 contacts and 1,000 events takes no longer than before (9.4); nothing is written and nothing asked of the server by any of it; the first screen is under its budget in all seventeen languages.
+- **Done on 1 January 2027**: evidence in [the acceptance record](../acceptance/m14.md).
 
 ## M15 - Actions on several contacts
 

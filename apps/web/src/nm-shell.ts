@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import { DEFAULT_APPLICATION_PREFERENCES, hrefKey, indexedDbCacheProvider, isSelectable, Session, webTabs } from '@nymphmist/core';
-import { alerting, alertStyles, closeBehindFocus, controlStyles, chooseLanguage, type DayChangeDetail, defineLater, defineRest, directionOf, domXmlParser, focusedElement, icon, type Language, loadMessages, type MapLinks, Messages, type NmAvailability, type NmCalendar, type NmContacts, type NmImportDialog, type NmPreferences, type NmSignIn, type ReminderOpenDetail, SessionController, telling } from '@nymphmist/elements';
+import { alerting, alertStyles, closeBehindFocus, controlStyles, chooseLanguage, type DayChangeDetail, defineLater, defineRest, directionOf, domXmlParser, focusedElement, icon, type Language, loadMessages, type MapLinks, Messages, type NmAvailability, type NmCalendar, type NmContacts, type NmImportDialog, type NmPreferences, type NmSignIn, type ReminderOpenDetail, type ContactChangeDetail, type ContactRequestDetail, type EventRequestDetail, SessionController, telling } from '@nymphmist/elements';
 import { css, html, LitElement, nothing } from 'lit';
 import { type AppConfig, type ConfigLoad, DEFAULT_TITLE, loadConfig } from './config.js';
 import { tabCredentialStore } from './credential-store.js';
@@ -18,6 +18,12 @@ const TABS_CHANNEL = 'nymphmist';
 const SECTIONS = ['calendar', 'contacts'] as const;
 type Section = (typeof SECTIONS)[number];
 
+/** The element of each part. */
+interface Parts {
+  readonly calendar: NmCalendar;
+  readonly contacts: NmContacts;
+}
+
 /** Reads files to import in a Web Worker (R-DATA-46). */
 const readImport = workerReader(workerStarter(importWorkerUrl));
 
@@ -32,6 +38,9 @@ function initialOf(name: string): string {
 function sectionOf(hash: string): Section | undefined {
   return SECTIONS.find((section) => hash === `#${section}`);
 }
+
+/** Whether a contact was shown at this point of the history, which says no more of it: it outlives the session. */
+const contactShown = (): boolean => (history.state as { readonly contact?: boolean } | null)?.contact === true;
 
 /**
  * Application shell: loads and validates `config.json` (7.6), creates the
@@ -361,6 +370,8 @@ export class NmShell extends LitElement {
   #triggers: { readonly minutes: number; readonly stop: () => void } | undefined;
   /** Where the user was in the calendar, to find it again after the contacts. */
   #day: Temporal.PlainDate | undefined;
+  /** The contact shown last, which is there again when the user comes back to the contacts. */
+  #contact: string | undefined;
   /** The part whose code was last asked for. */
   #fetched: Section | undefined;
   /** The elements that come later have been asked for. */
@@ -404,10 +415,13 @@ export class NmShell extends LitElement {
       this.forgetting = undefined;
       // Settled once: a calendar that appears later must not take the place of the contacts.
       this.section ??= sectionOf(location.hash) ?? (state.collections.some((c) => c.kind === 'calendar' && c.eventCalendar) ? 'calendar' : 'contacts');
+      // The address says it from the beginning: the back button returns to the first part too.
+      if (sectionOf(location.hash) === undefined) history.replaceState(history.state, '', `#${this.section}`);
       this.#fetch(this.section);
     } else {
       this.section = undefined;
       this.#day = undefined;
+      this.#contact = undefined;
     }
     // The first screen is there: what it did not need is fetched now, to be at hand even without the network (9.4).
     if (state?.status === 'signed-in' && state.sync.lastSuccess !== undefined && !this.#complete) {
@@ -624,17 +638,21 @@ export class NmShell extends LitElement {
     }
   }
 
-  #renderCalendar({ defaults }: AppConfig) {
+  #renderCalendar(config: AppConfig) {
     const t = this.messages;
+    const { defaults } = config;
     return html`<nm-calendar
       .session=${this.session}
       .messages=${t}
       .locale=${defaults.locale ?? undefined}
       .timeZone=${defaults.timeZone ?? undefined}
       .day=${this.#day}
+      .mapLinks=${this.#mapLinks(config)}
+      .withContacts=${true}
       @nm-day-change=${(event: CustomEvent<DayChangeDetail>) => {
         this.#day = event.detail.day;
       }}
+      @nm-contact-request=${this.#contactRequested}
     >
       <nm-collection-list
         slot="side"
@@ -660,19 +678,52 @@ export class NmShell extends LitElement {
         @nm-import-request=${() => { this.#import(); }}
         @nm-availability-request=${this.#showAvailability}
       ></nm-collection-list>
-      <nm-contacts .session=${this.session} .messages=${t} .mapLinks=${this.#mapLinks(config)} .locale=${config.defaults.locale ?? undefined}></nm-contacts>
+      <nm-contacts
+        .session=${this.session}
+        .messages=${t}
+        .mapLinks=${this.#mapLinks(config)}
+        .locale=${config.defaults.locale ?? undefined}
+        .timeZone=${config.defaults.timeZone ?? undefined}
+        .withCalendar=${true}
+        .contact=${this.#contact}
+        @nm-contact-change=${(event: CustomEvent<ContactChangeDetail>) => {
+          this.#contact = event.detail.contact;
+          const shown = this.#contact !== undefined;
+          if (this.section === 'contacts' && shown !== contactShown()) history.replaceState({ contact: shown }, '');
+        }}
+        @nm-event-request=${this.#eventRequested}
+      ></nm-contacts>
     `;
   }
 
   /** From a reminder to its event, in the calendar, unless unsaved changes keep the user where they are (5.4). */
   async #showReminded({ detail: { occurrence } }: CustomEvent<ReminderOpenDetail>): Promise<void> {
-    if (!(await this.#leaveSection())) return;
-    this.section = 'calendar';
-    location.hash = '#calendar';
+    await (await this.#goTo('calendar'))?.showEvent(occurrence);
+  }
+
+  /** From a contact to the calendar (4.12); the back button returns to the contact. */
+  async #eventRequested({ detail }: CustomEvent<EventRequestDetail>): Promise<void> {
+    const calendar = await this.#goTo('calendar');
+    if ('occurrence' in detail) await calendar?.showEvent(detail.occurrence);
+    else if ('search' in detail) await calendar?.searchFor(detail.search);
+    else await calendar?.newEvent(detail.people);
+  }
+
+  /** From an event to the contacts (4.12); the back button returns to the calendar. */
+  async #contactRequested({ detail }: CustomEvent<ContactRequestDetail>): Promise<void> {
+    const contacts = await this.#goTo('contacts');
+    if ('contact' in detail) await contacts?.showContact(detail.contact);
+    else await contacts?.newContact(detail.person);
+  }
+
+  /** Goes to a part, unless unsaved changes keep the user where they are (5.4); `undefined` then, and where it cannot be fetched, which the page says. */
+  async #goTo<S extends Section>(section: S): Promise<Parts[S] | undefined> {
+    if (!(await this.#leaveSection())) return undefined;
+    this.section = section;
+    location.hash = `#${section}`;
     await this.updateComplete;
-    // Where it cannot be fetched, the page says so.
-    await defineLater('nm-calendar').catch(() => undefined);
-    await this.renderRoot.querySelector<NmCalendar>('nm-calendar:defined')?.showEvent(occurrence);
+    await defineLater(`nm-${section}`).catch(() => undefined);
+    return this.renderRoot.querySelector<Parts[S]>(`nm-${section}:defined`) ?? undefined;
   }
 
   /** The form that had the focus is gone: the user is told where they are, unless they went on already. */
@@ -744,6 +795,8 @@ export class NmShell extends LitElement {
     const current = this.section;
     if (wanted === undefined || current === undefined || wanted === current) return;
     if (await this.#leaveSection()) {
+      // Back to where a contact was shown: it is there again. By the link, the list is.
+      if (!contactShown()) this.#contact = undefined;
       this.section = wanted;
     } else {
       history.replaceState(history.state, '', `#${current}`);

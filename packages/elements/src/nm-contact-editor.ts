@@ -38,6 +38,7 @@ import {
   newItem,
   NO_DATE,
   NO_LABEL,
+  partsOf,
   partText,
   readDate,
   sectionOf,
@@ -60,6 +61,7 @@ import { ModalDialogs, pageBack } from './modal-dialogs.js';
 import { PROGRESS_DELAY_MS } from './nm-sign-in.js';
 import { withoutChoicesOn } from './operation.js';
 import { drawRegion, encodePhoto, initialCrop, loadPicture, MAX_ZOOM, moved, workingCopy, zoomed, zoomOf, type Crop, type Size } from './photo-editing.js';
+import type { NewContact } from './requests.js';
 import { SessionController } from './session-controller.js';
 
 /** The detail of `nm-contact-saved`. */
@@ -167,6 +169,7 @@ export class NmContactEditor extends LitElement {
     messages: { attribute: false },
     contact: {},
     collection: {},
+    person: { attribute: false },
     locale: {},
     rows: { state: true },
     dates: { state: true },
@@ -248,6 +251,8 @@ export class NmContactEditor extends LitElement {
   declare contact: string | undefined;
   /** The `hrefKey` of the address book a new contact goes to. */
   declare collection: string | undefined;
+  /** Somebody to make a new contact of, whose name and address the form then holds. */
+  declare person: NewContact | undefined;
   /** The locale for dates; the browser's by default. */
   declare locale: string | undefined;
   declare rows: readonly Row[];
@@ -285,6 +290,7 @@ export class NmContactEditor extends LitElement {
     new ModalDialogs(this, '[type="submit"]');
     this.contact = undefined;
     this.collection = undefined;
+    this.person = undefined;
     this.locale = undefined;
     this.rows = [];
     this.dates = new Map();
@@ -370,8 +376,9 @@ export class NmContactEditor extends LitElement {
     this.#newUid = crypto.randomUUID();
     const items: DraftItem[] = editing === undefined ? [] : [...editing.items];
     const present = new Set(items.map((item) => item.property));
+    const given = editing === undefined && this.person !== undefined ? partsOf(this.person) : new Map<string, ItemParts>();
     for (const [property, parts] of editing === undefined ? [...FIXED, ...STARTERS] : FIXED) {
-      if (!present.has(property)) items.push(newItem(property, parts));
+      if (!present.has(property)) items.push(newItem(property, given.get(property) ?? parts));
     }
     const fn = items.find((item) => item.property === 'FN');
     const n = items.find((item) => item.property === 'N');

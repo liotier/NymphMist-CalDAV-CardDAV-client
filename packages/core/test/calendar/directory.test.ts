@@ -530,3 +530,16 @@ it('names the people of the invitations that other programs send, and nobody els
     expect([name, count(organiser), count('alice@example.org'), count('bob@example.org')]).toEqual([name, 1, 1, 0]);
   }
 });
+
+it('the events of somebody among 1,000, half of them repeated, are there with their card (9.4)', () => {
+  const lines = (i: number) => [`DTSTART;TZID=Europe/Paris:${day('2024-01-01').add({ days: i }).toString().replaceAll('-', '')}T090000`, 'DURATION:PT1H', 'ORGANIZER:mailto:otto@example.org', `ATTENDEE:mailto:p${String(i % 4)}@example.org`, ...(i % 2 === 0 ? ['RRULE:FREQ=WEEKLY'] : []), `SUMMARY:Event ${String(i)}`];
+  const events = directory(...Array.from({ length: 1000 }, (_, i) => object(`${WORK}${String(i)}.ics`, calendar(vevent(String(i), ...lines(i))))));
+  const began = performance.now();
+  // Otto is in all of them, the worst case.
+  const found = events.meetings({ addresses: ['otto@example.org'], timeZone: 'Europe/Paris', now: Date.parse('2027-03-03T12:00:00Z'), limit: 5 });
+  const spent = performance.now() - began;
+  console.log(`The events of somebody in 1,000 of them: ${spent.toFixed(0)} ms`);
+  expect(found).toMatchObject({ events: 1000 });
+  expect([found.coming.length, found.past.length]).toEqual([5, 5]);
+  expect(spent).toBeLessThan(2000);
+});

@@ -42,7 +42,7 @@ function classOf(name: string): ElementClass {
 const tagged = (source: string, tag: string): string[] => all(source, new RegExp(`^ \\* @${tag} ([\\w-]+)`, 'gmu'));
 
 /** What anyone could read as a property, without being one of the element. */
-const NOT_PROPERTIES = new Set(['Temporal.PlainDate', 'calendar', 'addressbook', 'session.events', 'EventTask', 'first-day', 'source-url']);
+const NOT_PROPERTIES = new Set(['Temporal.PlainDate', 'calendar', 'addressbook', 'session.events', 'EventTask', 'first-day', 'source-url', 'with-cards', 'with-contacts', 'with-calendar']);
 
 describe.each(ELEMENTS)('the documentation of %s (R-EMB-1 to R-EMB-3)', (name) => {
   const source = read(`../src/${name}.ts`);

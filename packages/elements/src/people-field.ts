@@ -22,6 +22,11 @@ import { telling } from './live-region.js';
 /** Suggestions shown at once; more words find those beyond. */
 const SHOWN = 6;
 const ROLES = [REQUIRED, OPTIONAL] as const;
+/** Somebody as one invites them, before anyone says otherwise. */
+export function invited({ name, address }: CalendarUser): DraftPerson {
+  return { name, address, role: REQUIRED, answer: UNANSWERED };
+}
+
 export const ANSWERS = ['ACCEPTED', 'TENTATIVE', 'DECLINED', UNANSWERED] as const;
 
 export interface PeopleForm {
@@ -101,7 +106,7 @@ export class PeopleField {
     for (const { name, address } of added) {
       if (known.some((other) => sameAddress(other, address))) continue;
       known.push(address);
-      fresh.push({ name, address, role: REQUIRED, answer: UNANSWERED });
+      fresh.push(invited({ name, address }));
     }
     this.clear();
     return [...people, ...fresh];

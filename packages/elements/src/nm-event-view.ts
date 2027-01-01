@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import { Formats, type HourCycle } from '@nymphmist/calendar-views';
-import { type EventAttachment, type EventRecord, hrefKey, type Occurrence, type Participant, readableAddress, safeLinkUrl, sameAddress, type Session } from '@nymphmist/core';
+import { type ContactEntry, type EventAttachment, type EventRecord, hrefKey, isShown, type NamedContact, type Occurrence, type Participant, readableAddress, safeLinkUrl, sameAddress, type Session } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { alarmText, attendeeText, browserRegion, browserTimeZone, displayLocale, entryOf, hourCycleOf, issueTexts, participantName, recurrenceTexts, statusTexts, titleOf } from './calendar-format.js';
 import { controlStyles, themeStyles } from './control-styles.js';
@@ -16,9 +16,16 @@ import { icon } from './icons.js';
 import { type ComposeMailDetail, linkTo } from './links.js';
 import { telling } from './live-region.js';
 import type { Notice } from './operation.js';
+import { requestContact } from './requests.js';
 import { SessionController } from './session-controller.js';
 
 const WEB: ReadonlySet<string> = new Set(['https:', 'http:']);
+
+/** The detail of `nm-card-request`. */
+export interface CardRequestDetail {
+  /** The key of the contact. */
+  readonly contact: string;
+}
 
 type Loaded =
   | { readonly status: 'none' }
@@ -41,8 +48,14 @@ type Loaded =
  * told by the user (R-DATA-29): a message to all of them, and the invitation
  * as a file to attach to it.
  *
+ * With `withCards`, the name of somebody who has a card (R-DATA-76) is a
+ * button that asks for it; with `withContacts`, somebody who has none can
+ * be added to the contacts.
+ *
  * @fires nm-open-url - a link is about to be followed; detail `{ url }`; cancelable
  * @fires nm-compose-mail - an e-mail address is about to be opened; detail `{ addresses, subject, body }`, the last two for a message to all those invited; cancelable
+ * @fires nm-card-request - the user wants to see the card of somebody; detail `{ contact }`, its key; it does not bubble
+ * @fires nm-contact-request - the user wants to make a contact of somebody; detail `{ person: { name, email } }`
  * @csspart swatch - the colour of the event's calendar
  */
 export class NmEventView extends LitElement {
@@ -53,6 +66,8 @@ export class NmEventView extends LitElement {
     locale: {},
     hourCycle: { attribute: 'hour-cycle' },
     timeZone: { attribute: 'time-zone' },
+    withCards: { type: Boolean, attribute: 'with-cards' },
+    withContacts: { type: Boolean, attribute: 'with-contacts' },
     loaded: { state: true },
     schedules: { state: true },
     saved: { state: true },
@@ -75,8 +90,10 @@ export class NmEventView extends LitElement {
     dl {
       display: grid;
       grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr);
-      gap: 0.5rem 1rem;
+      gap: 0.375rem 1rem;
       margin: 0;
+      /* As high as what can be pressed in it (WCAG 2.2, 2.5.8). */
+      line-height: 1.5rem;
     }
     dt {
       color: var(--_muted);
@@ -88,6 +105,9 @@ export class NmEventView extends LitElement {
       list-style: none;
       margin: 0;
       padding: 0;
+    }
+    li + li {
+      margin-block-start: 0.125rem;
     }
     .issue {
       border: 1px solid var(--_error);
@@ -106,6 +126,22 @@ export class NmEventView extends LitElement {
     }
     .swatch {
       margin-inline-end: 0.25rem;
+    }
+    .card {
+      display: inline;
+      min-block-size: 0;
+      padding: 0;
+      border: 0;
+      font-weight: inherit;
+      text-align: start;
+      text-decoration: underline;
+      color: var(--nm-link-color, var(--_accent));
+      background: none;
+    }
+    .add {
+      inline-size: 1.5rem;
+      min-block-size: 1.5rem;
+      vertical-align: top;
     }
     .unreached {
       display: block;
@@ -132,6 +168,10 @@ export class NmEventView extends LitElement {
   /** The locale of the dates; the language of the messages with the browser's region when undefined. */
   declare locale: string | undefined;
   declare hourCycle: HourCycle | undefined;
+  /** Whoever listens shows the card of a person, when asked. */
+  declare withCards: boolean;
+  /** Whoever listens shows the contacts, and makes new ones. */
+  declare withContacts: boolean;
   /** The zone the occurrence's times are in; the browser's when undefined. */
   declare timeZone: string | undefined;
   declare loaded: Loaded;
@@ -147,6 +187,8 @@ export class NmEventView extends LitElement {
   constructor() {
     super();
     this.occurrence = undefined;
+    this.withCards = false;
+    this.withContacts = false;
     this.loaded = { status: 'none' };
     this.schedules = undefined;
     this.saved = undefined;
@@ -234,12 +276,12 @@ export class NmEventView extends LitElement {
         ${this.#row(t, 'event-view.conference', details.conferences.map(({ uri, label }) => linkTo(this, safeLinkUrl(uri), label ?? uri)))}
         ${this.#row(t, 'event-view.url', [url === undefined ? '' : linkTo(this, safeLinkUrl(url), url)])}
         ${this.#row(t, 'event-view.description', [details.description === '' ? '' : html`<p class="description" dir="auto">${details.description}</p>`])}
-        ${this.#row(t, 'event-view.organizer', organizer === undefined ? [] : [this.#person(organizer, participantName(organizer))])}
+        ${this.#row(t, 'event-view.organizer', organizer === undefined ? [] : [this.#person(t, organizer, participantName)])}
         ${this.#row(
           t,
           'event-view.attendees',
           details.attendees.map(
-            (attendee) => html`${this.#person(attendee, attendeeText(attendee, t))}${attendee.unreached ? html`<span class="unreached">${t.format('event-view.attendee.unreached')}</span>` : nothing}`,
+            (attendee) => html`${this.#person(t, attendee, (person) => attendeeText(person, t))}${attendee.unreached ? html`<span class="unreached">${t.format('event-view.attendee.unreached')}</span>` : nothing}`,
           ),
         )}
         ${this.#row(t, 'event-view.alarms', details.alarms.map((alarm) => alarmText(alarm, t, formats, timeZone)))}
@@ -291,13 +333,56 @@ export class NmEventView extends LitElement {
       <dd>${lines.length === 1 ? lines[0] : html`<ul>${lines.map((line) => html`<li>${line}</li>`)}</ul>`}</dd>`;
   }
 
-  /** Someone, with their address, as a link when it is one of e-mail. */
-  #person(person: Participant, text: string) {
+  /** Someone, with their address, as a link when it is one of e-mail, and what leads to their card. */
+  #person(t: Messages, person: Participant, textOf: (person: Participant) => string) {
     const { address } = person;
     const mail = mailLink(address);
+    const cards = this.#cardsOf(t, address);
+    const [card, another] = cards;
+    // The address says who it is, and the card how they are called, where the event does not.
+    const unnamed = participantName(person) === address;
+    const text = textOf(unnamed && card?.name !== undefined && another === undefined ? { ...person, name: card.name } : person);
+    const add = card === undefined && this.#mayAdd(person) ? this.#adding(t, person) : nothing;
     // Someone without a name is known by the address: once is enough.
-    if (participantName(person) === address) return linkTo(this, mail, text, { mail: address });
-    return html`${text} <span class="address">(${linkTo(this, mail, address, { mail: address })})</span>`;
+    if (card === undefined && unnamed) return html`${linkTo(this, mail, text, { mail: address })} ${add}`;
+    return html`${card !== undefined && another === undefined ? this.#card(card.entry, text) : text}
+      <span class="address">(${linkTo(this, mail, address, { mail: address })})</span>
+      ${another === undefined ? add : cards.map(({ entry, name }) => html` ${this.#card(entry, name ?? address, this.#bookOf(entry))}`)}`;
+  }
+
+  /** The cards of somebody (R-DATA-76). */
+  #cardsOf(t: Messages, address: string): readonly NamedContact[] {
+    const state = this.#state.state;
+    if (!this.withCards || state?.status !== 'signed-in') return [];
+    return this.session?.contacts?.who(address, { preferences: state.contactPreferences, locale: t.locale }) ?? [];
+  }
+
+  #card({ id }: ContactEntry, text: string, book?: string) {
+    return html`<button type="button" class="card" title=${book ?? nothing} @click=${() => { this.dispatchEvent(new CustomEvent<CardRequestDetail>('nm-card-request', { detail: { contact: id } })); }}><bdi>${text}</bdi></button>`;
+  }
+
+  /** The address book of one of several cards: they may have the same name. */
+  #bookOf({ collection }: ContactEntry): string | undefined {
+    const state = this.#state.state;
+    const book = state?.status === 'signed-in' ? state.collections.find(({ url }) => hrefKey(url) === collection) : undefined;
+    return book === undefined ? undefined : collectionName(book);
+  }
+
+  /** Whether somebody can be added to the contacts: a person whom mail reaches, other than the user, where an address book can be written. */
+  #mayAdd({ address, type }: Participant): boolean {
+    const { session } = this;
+    const state = this.#state.state;
+    if (!this.withContacts || session === undefined || state?.status !== 'signed-in' || mailLink(address) === undefined || !['INDIVIDUAL', 'UNKNOWN'].includes(type)) return false;
+    return (
+      !session.ownAddresses().some((own) => sameAddress(readableAddress(own), address)) &&
+      state.collections.some((collection) => collection.kind === 'addressbook' && isShown(state.shown, collection) && session.canWrite(hrefKey(collection.url)))
+    );
+  }
+
+  #adding(t: Messages, person: Participant) {
+    const label = t.format('event-view.add-contact', { name: participantName(person) });
+    const name = participantName(person) === person.address ? '' : participantName(person);
+    return html`<button type="button" class="quiet only-icon add" aria-label=${label} title=${label} @click=${() => { requestContact(this, { person: { name, email: person.address } }); }}>${icon('add-contact')}</button>`;
   }
 
   #attachment(t: Messages, { uri, name }: EventAttachment) {

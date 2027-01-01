@@ -403,6 +403,19 @@ describe('who somebody is in an event (R-DATA-76)', () => {
   );
   const who = (address: string, preferences = {}) => contacts.who(address, { preferences: { ...DEFAULT_CONTACT_PREFERENCES, ...preferences }, locale: 'en' }).map(({ name }) => name);
 
+  it('is found among 10,000 contacts while an event opens (9.4)', () => {
+    const many = directory(...Array.from({ length: 10_000 }, (_, at) => card(BOOK, `p${String(at)}`, [`FN:Person ${String(at)}`, `EMAIL:p${String(at)}@example.org`, `EMAIL:shared${String(at % 5000)}@example.org`])));
+    const began = performance.now();
+    const found = many.who('mailto:P9999@example.org', { preferences: DEFAULT_CONTACT_PREFERENCES, locale: 'en' });
+    const first = performance.now() - began;
+    for (let at = 0; at < 200; at++) many.who(`p${String(at)}@example.org`, { preferences: DEFAULT_CONTACT_PREFERENCES, locale: 'en' });
+    const spent = performance.now() - began - first;
+    console.log(`The card of an address among 10,000: ${first.toFixed(0)} ms the first time, ${spent.toFixed(0)} ms for 200 more`);
+    expect(found.map(({ name }) => name)).toEqual(['Person 9999']);
+    expect(first).toBeLessThan(1000);
+    expect(spent).toBeLessThan(500);
+  });
+
   it('is the contact who has the address, whatever the case and the way in which it is written', () => {
     expect(who('mailto:LISE@home.example')).toEqual(['Lise Meitner']);
     expect(who('lise@home.example')).toEqual(['Lise Meitner']);

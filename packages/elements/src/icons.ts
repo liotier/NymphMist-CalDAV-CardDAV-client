@@ -10,6 +10,7 @@ import { html, type TemplateResult } from 'lit';
  * assistive technologies.
  */
 const PATHS = {
+  'add-contact': 'M3.5 5a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M1.75 13.25a4.25 4.25 0 0 1 8.5 0M12.5 5.5v4M10.5 7.5h4',
   calendar: 'M2.75 4.75a1.25 1.25 0 0 1 1.25-1.25h8a1.25 1.25 0 0 1 1.25 1.25v7.25a1.25 1.25 0 0 1-1.25 1.25H4A1.25 1.25 0 0 1 2.75 12zM2.75 6.75h10.5M5.5 2v2.5M10.5 2v2.5',
   close: 'M4 4l8 8M12 4l-8 8',
   down: 'M4 6l4 4 4-4',

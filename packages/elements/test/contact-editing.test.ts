@@ -17,6 +17,7 @@ import {
   listFromText,
   newItem,
   NO_LABEL,
+  partsOf,
   partText,
   readDate,
   sectionOf,
@@ -205,5 +206,22 @@ describe('the sections of the form', () => {
 
   it.each(['PHOTO', 'GEO', 'X-EVOLUTION-SPOUSE', 'MEMBER', 'KEY'])('puts %s in no section: kept as received, or edited apart like the photo (R-DATA-1, R-DATA-14)', (property) => {
     expect(sectionOf(property)).toBeUndefined();
+  });
+});
+
+describe('what an event tells of somebody, in the form of a new contact (5.1)', () => {
+  const fields = (name: string) => {
+    const parts = partsOf({ name, email: 'otto@example.org' });
+    const [family, given] = parts.get('N') ?? [];
+    return { family: family?.[0], given: given?.[0], shown: parts.get('FN')?.[0]?.[0], email: parts.get('EMAIL')?.[0]?.[0] };
+  };
+
+  it('has the parts of a name that says where they are, and any other whole', () => {
+    const email = 'otto@example.org';
+    expect(fields('Otto Hahn')).toEqual({ given: 'Otto', family: 'Hahn', shown: 'Otto Hahn', email });
+    expect(fields(' Hahn, Otto ')).toEqual({ given: 'Otto', family: 'Hahn', shown: 'Otto Hahn', email });
+    expect(fields('Ludwig van Beethoven')).toEqual({ given: '', family: '', shown: 'Ludwig van Beethoven', email });
+    expect(fields('Otto')).toEqual({ given: '', family: '', shown: 'Otto', email });
+    expect(fields('')).toEqual({ given: '', family: '', shown: '', email });
   });
 });

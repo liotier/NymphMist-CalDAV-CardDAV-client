@@ -23,9 +23,11 @@ import {
 } from '@nymphmist/calendar-views';
 import {
   type CalendarPreferences,
+  type CalendarUser,
   type CalendarViewName,
   type CollectionInfo,
   type DavError,
+  displayName,
   type DraftTime,
   type EditScope,
   type EventChange,
@@ -41,6 +43,7 @@ import {
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { birthdayEntryOf, browserRegion, browserTimeZone, calendarText, defaultZone, displayFormats, displayZone, entryOf, hourCycleOf, schedulingText, titleOf } from './calendar-format.js';
 import { collectionName, sortCollections } from './collection-format.js';
+import type { MapLinks } from './contact-format.js';
 import { draftZone, newEventTime } from './event-editing.js';
 import { paneStyles } from './control-styles.js';
 import { saveExport } from './exporting.js';
@@ -50,7 +53,9 @@ import { defineLater } from './later.js';
 import { Messages } from './i18n/messages.js';
 import { telling } from './live-region.js';
 import type { EventSavedDetail, EventTask, NmEventEditor } from './nm-event-editor.js';
+import type { CardRequestDetail, NmEventView } from './nm-event-view.js';
 import { NOT_FETCHED, type Notice, noticePanel, noticeStyles, operate, type Operating, UndoController } from './operation.js';
+import { requestContact } from './requests.js';
 import { SessionController } from './session-controller.js';
 import { zonesByArea } from './time-zones.js';
 
@@ -144,6 +149,7 @@ interface Display {
  * @fires nm-day-change - the user moved to another day; detail `{ day }`
  * @fires nm-open-url - a link of an event is about to be followed; detail `{ url }`; cancelable
  * @fires nm-compose-mail - an e-mail address is about to be opened; detail `{ addresses }`; cancelable
+ * @fires nm-contact-request - with `withContacts`, the user wants to see a contact among the others, or to make one of somebody; detail `{ contact }`, its key, or `{ person: { name, email } }`
  * @slot toolbar - further controls, at the end of the toolbar
  * @slot side - what goes under the date picker, such as the list of calendars
  * @cssprop --nm-calendar-size - the height of the toolbar and view when narrow; the element's by default
@@ -160,8 +166,11 @@ export class NmCalendar extends LitElement implements Operating {
     day: { attribute: false },
     chosen: { state: true },
     narrow: { state: true },
+    mapLinks: { attribute: false },
+    withContacts: { type: Boolean, attribute: 'with-contacts' },
     opened: { state: true },
     celebrated: { state: true },
+    card: { state: true },
     options: { state: true },
     editing: { state: true },
     question: { state: true },
@@ -486,10 +495,16 @@ export class NmCalendar extends LitElement implements Operating {
   /** The view chosen, here or in the last visit. Other tabs keep theirs. */
   declare chosen: CalendarViewName | undefined;
   declare narrow: boolean;
+  /** Where the map links of a contact lead; none when undefined. */
+  declare mapLinks: MapLinks | undefined;
+  /** The host shows the contacts too, and answers `nm-contact-request`. */
+  declare withContacts: boolean;
   /** The event shown in the dialog. */
   declare opened: Occurrence | undefined;
   /** The birthday opened. */
   declare celebrated: Celebration | undefined;
+  /** The contact whose card stands in the place of the event opened (4.12), by its key. */
+  declare card: string | undefined;
   /** The display options are unfolded. */
   declare options: boolean;
   /** What the editor is open for. */
@@ -524,6 +539,8 @@ export class NmCalendar extends LitElement implements Operating {
   #zones: ReadonlyMap<string, readonly string[]> | undefined;
   /** The calendar that the last new event went to. */
   #lastCalendar: string | undefined;
+  /** What the card was asked from, which gets the focus back. */
+  #cardFrom: HTMLElement | undefined;
   /** The occurrence that the editor was opened for, which gets the focus back. */
   #returnTo: string | undefined;
   /** What the last change was made on, as it was; `undefined` for an event created. */
@@ -533,10 +550,13 @@ export class NmCalendar extends LitElement implements Operating {
   constructor() {
     super();
     this.day = undefined;
+    this.mapLinks = undefined;
+    this.withContacts = false;
     this.chosen = undefined;
     this.narrow = false;
     this.opened = undefined;
     this.celebrated = undefined;
+    this.card = undefined;
     this.options = false;
     this.editing = undefined;
     this.question = undefined;
@@ -580,6 +600,13 @@ export class NmCalendar extends LitElement implements Operating {
         this.notice = NOT_FETCHED;
       });
     }
+    // The cards come with the contacts.
+    if (this.card !== undefined || this.celebrated !== undefined) {
+      defineLater('nm-contacts').catch(() => {
+        this.#close();
+        this.notice = NOT_FETCHED;
+      });
+    }
   }
 
   protected override updated(changed: PropertyValues<this>): void {
@@ -587,7 +614,7 @@ export class NmCalendar extends LitElement implements Operating {
     const dialog = this.renderRoot.querySelector('dialog');
     if (dialog !== null && !dialog.open) dialog.showModal();
     // The dialog goes on with a question, or comes back from it.
-    else if (changed.has('question') && changed.get('question')?.kind !== this.question?.kind) dialog?.querySelector<HTMLElement>('[autofocus]')?.focus();
+    else if ((changed.has('question') && changed.get('question')?.kind !== this.question?.kind) || (changed.has('card') && this.card !== undefined)) dialog?.querySelector<HTMLElement>('[autofocus]')?.focus();
   }
 
   /**
@@ -912,13 +939,13 @@ export class NmCalendar extends LitElement implements Operating {
 
   /** The event opened, or a question about it: one dialog, so that Escape always leaves both. For a birthday, whom to wish it to (R-DATA-72). */
   #dialog(t: Messages, state: SignedIn, display: Display) {
-    const { opened, question, celebrated } = this;
+    const { opened, question, celebrated, card } = this;
     const { formats, hourCycle, timeZone } = display;
     if (celebrated !== undefined) {
       const { contact, entry } = celebrated;
       return html`<dialog closedby="any" aria-label=${formats.list([entry.title, formats.when(entry, { year: true })])} @cancel=${this.#close} @close=${this.#closed}>
-        <div class="event-actions">${this.#closing(t)}</div>
-        <nm-contact-view .session=${this.session} .messages=${this.messages} .contact=${contact}></nm-contact-view>
+        <div class="event-actions">${this.#opening(t, contact)} ${this.#closing(t)}</div>
+        ${this.#cardView(contact)}
       </dialog>`;
     }
     if (opened === undefined) return nothing;
@@ -926,8 +953,9 @@ export class NmCalendar extends LitElement implements Operating {
     // The name says when, since the focus goes to the buttons.
     const label = formats.list([this.#nameOf(opened, t), formats.when(entryOf(opened, calendar, t), { year: true })]);
     return html`<dialog closedby="any" aria-label=${label} @cancel=${this.#close} @close=${this.#closed}>
+      ${card === undefined ? nothing : this.#cardPane(t, state, card)}
       ${question === undefined
-        ? html`${this.#actions(t, state, opened)}
+        ? html`<div class="about" ?hidden=${card !== undefined}>${this.#actions(t, state, opened)}
             <nm-event-view
               .session=${this.session}
               .messages=${this.messages}
@@ -935,9 +963,45 @@ export class NmCalendar extends LitElement implements Operating {
               .locale=${formats.locale}
               .hourCycle=${hourCycle}
               .timeZone=${timeZone}
-            ></nm-event-view>`
+              .withCards=${true}
+              .withContacts=${this.withContacts}
+              @nm-card-request=${this.#cardAsked}
+              @nm-contact-request=${this.#close}
+            ></nm-event-view></div>`
         : html`<div class=${`question ${question.kind}`} role="group" aria-labelledby="question" aria-describedby=${question.kind === 'place' && question.partial !== undefined ? 'partial' : nothing}>${this.#question(t, state, opened, question, formats)}</div>`}
     </dialog>`;
+  }
+
+  /** The card of somebody of the event, in its place: the event is there again behind it. */
+  #cardPane(t: Messages, state: SignedIn, contact: string) {
+    const entry = this.session?.contacts?.get(contact);
+    const name = entry === undefined ? undefined : displayName(entry, state.contactPreferences.nameOrder);
+    return html`<div class="event-actions" role="group" aria-label=${name ?? t.format('contact-list.no-name')}>
+        <button type="button" class="back-to-event" autofocus @click=${this.#leaveCard}>${icon('previous')}${t.format('event.card.back')}</button>
+        ${this.#opening(t, contact)} ${this.#closing(t)}
+      </div>
+      ${this.#cardView(contact)}`;
+  }
+
+  #cardView(contact: string) {
+    return html`<nm-contact-view .session=${this.session} .messages=${this.messages} .mapLinks=${this.mapLinks} .locale=${this.locale} .contact=${contact}></nm-contact-view>`;
+  }
+
+  /** From a card to where it can be changed, if the host has such a place. */
+  #opening(t: Messages, contact: string) {
+    if (!this.withContacts) return nothing;
+    return html`<button type="button" class="quiet open-contact" @click=${() => { this.#close(); requestContact(this, { contact }); }}>${t.format('event.card.open')}</button>`;
+  }
+
+  #cardAsked(event: CustomEvent<CardRequestDetail>): void {
+    this.#cardFrom = (event.currentTarget as NmEventView).shadowRoot?.activeElement as HTMLElement | undefined;
+    this.card = event.detail.contact;
+  }
+
+  async #leaveCard(): Promise<void> {
+    this.card = undefined;
+    await this.updateComplete;
+    this.#cardFrom?.focus();
   }
 
   /** The name of an event that may be written, or was found: never one known by its time alone. */
@@ -1175,6 +1239,33 @@ export class NmCalendar extends LitElement implements Operating {
     this.opened = occurrence;
   }
 
+  /**
+   * Searches for what the host gives, the address of somebody for instance.
+   * The host first asks (`requestLeave`) whether an editor may be left.
+   */
+  async searchFor(text: string): Promise<void> {
+    this.#close();
+    this.notice = undefined;
+    this.search = text;
+    this.shownResults = SHOWN_RESULTS;
+    await this.updateComplete;
+    this.renderRoot.querySelector<HTMLElement>('input[type="search"]')?.focus();
+  }
+
+  /**
+   * Opens the editor of a new event, today, with people already invited. The
+   * host first asks (`requestLeave`) whether another editor may be left.
+   */
+  async newEvent(people: readonly CalendarUser[]): Promise<void> {
+    await this.updateComplete;
+    const state = this.#state.state;
+    const display = this.#display?.value;
+    if (display === undefined || state?.status !== 'signed-in') return;
+    const today = Temporal.Now.plainDateISO(display.timeZone);
+    this.#go(today);
+    await this.#new(usualTime(today, display, state.calendarPreferences), people);
+  }
+
   /** From an event found to its place in the calendar. */
   async #showInCalendar({ id, start }: Occurrence): Promise<void> {
     this.#close();
@@ -1199,6 +1290,7 @@ export class NmCalendar extends LitElement implements Operating {
   #entryOpened(event: CustomEvent<CalendarEntryDetail>): void {
     this.notice = undefined;
     this.question = undefined;
+    this.card = undefined;
     this.celebrated = this.#birthdays.get(event.detail.id);
     this.opened = this.#occurrences.find((occurrence) => occurrence.id === event.detail.id);
   }
@@ -1215,6 +1307,7 @@ export class NmCalendar extends LitElement implements Operating {
     this.renderRoot.querySelector('dialog')?.close();
     this.opened = undefined;
     this.celebrated = undefined;
+    this.card = undefined;
     this.question = undefined;
     // The browser gives the focus back to nothing when the view was drawn anew, without that entry, behind the event.
     if (id !== undefined) void this.#focusView(id);
@@ -1296,13 +1389,13 @@ export class NmCalendar extends LitElement implements Operating {
     return calendar && hrefKey(calendar.url);
   }
 
-  async #new(time: DraftTime): Promise<void> {
+  async #new(time: DraftTime, people: readonly CalendarUser[] = []): Promise<void> {
     const collection = this.#usualCalendar();
     if (collection === undefined || !(await this.requestLeave())) return;
     this.#returnTo = undefined;
     this.#changed = undefined;
     this.notice = undefined;
-    this.editing = { kind: 'new', collection, time };
+    this.editing = { kind: 'new', collection, time, people };
   }
 
   /** The user drew a new event in the view (5.1): the editor opens with its time. */

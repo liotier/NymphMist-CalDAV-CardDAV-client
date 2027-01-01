@@ -6,7 +6,9 @@ import {
   groupKey,
   hrefKey,
   isShown,
+  mailAddress,
   writtenUrl,
+  type ContactEntry,
   type ContactPreferences,
   type NameOrder,
   type Session,
@@ -28,12 +30,19 @@ import type { ContactOpenDetail, ContactSelectDetail } from './nm-contact-list.j
 import type { NmContactView } from './nm-contact-view.js';
 import type { NmDuplicates } from './nm-duplicates.js';
 import { NOT_FETCHED, noticePanel, noticeStyles, operate, UndoController, type Notice } from './operation.js';
+import { requestEvent, type NewContact } from './requests.js';
 import { SessionController } from './session-controller.js';
 
 const NAME_ORDERS: readonly NameOrder[] = ['formatted', 'given-first', 'family-first'];
 
+/** The detail of `nm-contact-change`. */
+export interface ContactChangeDetail {
+  /** The key of the contact shown; `undefined` for none. */
+  readonly contact: string | undefined;
+}
+
 /** What the contact pane shows. */
-type Mode = { readonly kind: 'view' } | { readonly kind: 'edit'; readonly id: string } | { readonly kind: 'new'; readonly collection: string } | { readonly kind: 'duplicates' };
+type Mode = { readonly kind: 'view' } | { readonly kind: 'edit'; readonly id: string } | { readonly kind: 'new'; readonly collection: string; readonly person?: NewContact } | { readonly kind: 'duplicates' };
 
 const SORT_ORDERS: readonly SortOrder[] = ['family', 'given', 'display'];
 
@@ -54,10 +63,15 @@ const SORT_ORDERS: readonly SortOrder[] = ['family', 'given', 'display'];
  * Choosing another contact while editing asks first; so does
  * `requestLeave()`, for a host about to remove it (signing out).
  *
+ * With `withCalendar`, a contact who has an address shows their events
+ * (R-DATA-77), and can be invited to a new one.
+ *
  * It needs `nm-contact-list`, `nm-contact-view`, `nm-contact-editor` and
  * `nm-duplicates` registered under their default names. It is given a height by its host:
  * the list scrolls within it.
  *
+ * @fires nm-contact-change - another contact is shown, or none; detail `{ contact }`, its key, for `contact` when the element is there again
+ * @fires nm-event-request - with `withCalendar`, the user wants to see an event, all those of a contact, or to make one; detail `{ occurrence }`, `{ search }`, an address to search for, or `{ people }`, whom to invite
  * @fires nm-open-url - a link of a contact is about to be followed; detail `{ url }`; cancelable
  * @fires nm-compose-mail - an e-mail address is about to be opened; detail `{ addresses }`; cancelable
  * @csspart toolbar - the search, the group and the display options
@@ -68,6 +82,9 @@ export class NmContacts extends LitElement {
     messages: { attribute: false },
     mapLinks: { attribute: false },
     locale: {},
+    timeZone: { attribute: 'time-zone' },
+    withCalendar: { type: Boolean, attribute: 'with-calendar' },
+    contact: {},
     search: { state: true },
     group: { state: true },
     selected: { state: true },
@@ -232,6 +249,12 @@ export class NmContacts extends LitElement {
   declare mapLinks: MapLinks | undefined;
   /** The region whose habits dates follow; the browser's by default. */
   declare locale: string | undefined;
+  /** The zone to show the times of events in until the user chooses one; the browser's when undefined. */
+  declare timeZone: string | undefined;
+  /** The host shows the calendar too, and answers `nm-event-request`. */
+  declare withCalendar: boolean;
+  /** The contact to show at first, by its key. */
+  declare contact: string | undefined;
   declare search: string;
   declare group: string | undefined;
   declare selected: string | undefined;
@@ -258,6 +281,8 @@ export class NmContacts extends LitElement {
     super();
     new ModalDialogs(this, 'nm-contact-list');
     this.mapLinks = undefined;
+    this.withCalendar = false;
+    this.contact = undefined;
     this.search = '';
     this.group = undefined;
     this.selected = undefined;
@@ -274,6 +299,11 @@ export class NmContacts extends LitElement {
     super.updated(changed);
     // Another contact is read from its top.
     if (changed.has('selected')) this.renderRoot.querySelector('.contact > div')?.scrollTo(0, 0);
+    // The list is where the user went back to, when only one of the two fits.
+    const left = changed.has('pane') && this.pane === 'list';
+    if (changed.has('selected') || left) {
+      this.dispatchEvent(new CustomEvent<ContactChangeDetail>('nm-contact-change', { bubbles: true, composed: true, detail: { contact: left ? undefined : this.selected } }));
+    }
     // What had the focus gave way to something else: an editor to the contact, a deleted contact to the list.
     const target = this.#focusOn;
     if (target === undefined || this.renderRoot.querySelector('dialog') !== null) return;
@@ -287,6 +317,10 @@ export class NmContacts extends LitElement {
 
   protected override willUpdate(changed: PropertyValues<this>): void {
     super.willUpdate(changed);
+    if (!this.hasUpdated && this.contact !== undefined && this.session?.contacts?.get(this.contact) !== undefined) {
+      this.selected = this.contact;
+      this.pane = 'contact';
+    }
     // What was said, and can be taken back, is the business of the account that has left.
     if (this.#state.state?.status !== 'signed-in') this.notice = undefined;
     // A group that no longer exists: every contact again.
@@ -329,7 +363,7 @@ export class NmContacts extends LitElement {
             </div>
             ${this.#newCollection() === undefined || this.mode.kind !== 'view'
               ? nothing
-              : html`<button type="button" class="primary new" @click=${this.#create}>${icon('plus')}${t.format('contacts.new')}</button>`}
+              : html`<button type="button" class="primary new" @click=${() => { this.#create(); }}>${icon('plus')}${t.format('contacts.new')}</button>`}
             ${groups.length === 0
               ? nothing
               : html`<label
@@ -438,9 +472,13 @@ export class NmContacts extends LitElement {
     const filtered = this.group === undefined ? undefined : session?.contacts?.groups(t.locale).find((g) => g.id === this.group);
     const removable = writable && filtered !== undefined && session.contacts?.members(filtered.id, t.locale)?.has(entry.id) === true;
     const exported = html`<button type="button" class="quiet export" title=${t.format('contacts.export.hint')} aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#exportOne}>${t.format('contacts.export')}</button>`;
+    const meeting = this.#mayMeet(entry)
+      ? html`<button type="button" class="quiet new-event" title=${t.format('contacts.new-event.hint')} @click=${() => { this.#meet(entry); }}>${t.format('event.new')}</button>`
+      : nothing;
     return html`${writable
         ? html`<div class="contact-actions">
             <button type="button" class="edit" @click=${this.#edit}>${t.format('contacts.edit')}</button>
+            ${meeting}
             <button type="button" class="quiet groups" title=${t.format('contacts.groups.hint')} aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${this.#askGroups}>${t.format('contacts.groups')}</button>
             ${removable
               ? html`<button type="button" class="quiet leave-group" aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${() => this.#leave(filtered.name)}>
@@ -455,11 +493,28 @@ export class NmContacts extends LitElement {
           </div>`
         : entry === undefined || entry.unreadable
           ? nothing
-          : html`<div class="contact-actions">${exported}</div>`}
-      <nm-contact-view .session=${this.session} .messages=${t} .mapLinks=${this.mapLinks} .locale=${this.locale} .contact=${this.selected}></nm-contact-view>
+          : html`<div class="contact-actions">${meeting} ${exported}</div>`}
+      <nm-contact-view .session=${this.session} .messages=${t} .mapLinks=${this.mapLinks} .locale=${this.locale} .timeZone=${this.timeZone} .withCalendar=${this.withCalendar} .contact=${this.selected}></nm-contact-view>
       ${this.deleting && entry !== undefined ? this.#deleteDialog(t, entry.collection) : nothing}
       ${this.moving !== undefined && entry !== undefined ? this.#moveDialog(t, entry.collection, this.moving) : nothing}
       ${this.grouping !== undefined && entry !== undefined ? this.#groupsDialog(t, this.grouping) : nothing}`;
+  }
+
+  /** Whether the contact can be invited to a new event (5.2): by an address, where a calendar can be written. */
+  #mayMeet(entry: ContactEntry | undefined): entry is ContactEntry {
+    const state = this.#state.state;
+    return (
+      this.withCalendar &&
+      entry?.email !== undefined &&
+      mailAddress(entry.email) !== undefined &&
+      state?.status === 'signed-in' &&
+      state.collections.some((collection) => collection.eventCalendar && this.session?.canWrite(hrefKey(collection.url)) === true)
+    );
+  }
+
+  #meet(entry: ContactEntry): void {
+    const address = mailAddress(entry.email ?? '');
+    if (address !== undefined) requestEvent(this, { people: [{ name: displayName(entry, 'formatted') ?? '', address }] });
   }
 
   #editorPane(t: Messages) {
@@ -469,6 +524,7 @@ export class NmContacts extends LitElement {
       .messages=${t}
       .contact=${mode.kind === 'edit' ? mode.id : undefined}
       .collection=${mode.kind === 'new' ? mode.collection : undefined}
+      .person=${mode.kind === 'new' ? mode.person : undefined}
       .locale=${this.locale}
       @nm-contact-saved=${this.#saved}
       @nm-contact-closed=${this.#closed}
@@ -612,12 +668,31 @@ export class NmContacts extends LitElement {
     });
   }
 
-  #create(): void {
+  #create(person?: NewContact): void {
     const collection = this.#newCollection();
     if (collection === undefined) return;
     this.notice = undefined;
-    this.mode = { kind: 'new', collection };
+    this.mode = { kind: 'new', collection, ...(person === undefined ? {} : { person }) };
     this.pane = 'contact';
+  }
+
+  /**
+   * Shows a contact that the host knows of, from an event for instance. The
+   * host first asks (`requestLeave`) whether an editor may be left.
+   */
+  async showContact(id: string): Promise<void> {
+    this.notice = undefined;
+    this.mode = { kind: 'view' };
+    this.selected = id;
+    this.pane = 'contact';
+    await this.updateComplete;
+    this.renderRoot.querySelector<NmContactView>('nm-contact-view')?.focusName();
+  }
+
+  /** Opens the form of a new contact with what the host knows of somebody; nothing is written before the user saves it. */
+  async newContact(person: NewContact): Promise<void> {
+    await this.updateComplete;
+    this.#create(person);
   }
 
   /** Shows the contacts that may be the same person (R-DATA-73), in the place of the one chosen. */

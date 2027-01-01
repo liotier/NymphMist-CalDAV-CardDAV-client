@@ -71,21 +71,21 @@ Properties that many have in common:
 
 Everything about events: views by month, weeks, week, day and as an agenda, a small month, the search, the event chosen, its creation, its edition and its deletion.
 
-- Properties: `session`, `messages`, `locale`, `timeZone`; `day`, the day shown (`Temporal.PlainDate`), today otherwise.
-- Events: `nm-day-change`, `nm-open-url`, `nm-compose-mail`.
+- Properties: `session`, `messages`, `locale`, `timeZone`; `day`, the day shown (`Temporal.PlainDate`), today otherwise; `mapLinks`, as for the contacts, for the card of somebody in an event; `withContacts` (attribute `with-contacts`), for a host that shows the contacts too (below).
+- Events: `nm-day-change`, `nm-contact-request`, `nm-open-url`, `nm-compose-mail`.
 - Slots: `toolbar`, at the end of the toolbar; `side`, under the small month.
 - Parts: `toolbar`, `view`, `editor`.
 - Styles: `--nm-calendar-size`.
-- Methods: `requestLeave()`; `showEvent(occurrence)` goes to an event and opens it.
+- Methods: `requestLeave()`; `showEvent(occurrence)` goes to an event and opens it; `searchFor(text)` searches; `newEvent(people)` opens the editor of a new event with people invited, each with an address and maybe a name.
 
 ### `nm-contacts`
 
 Everything about contacts: the search, the groups, the list, the contact chosen, its creation, its edition and its deletion, and the merge of those that are the same person.
 
-- Properties: `session`, `messages`, `locale`; `mapLinks`, the addresses of the maps to which postal addresses and coordinates link: none otherwise.
-- Events: `nm-open-url`, `nm-compose-mail`.
+- Properties: `session`, `messages`, `locale`; `mapLinks`, the addresses of the maps to which postal addresses and coordinates link: none otherwise; `contact`, the key of the one shown at first; `timeZone` and `withCalendar` (attribute `with-calendar`), for a host that shows the calendar too (below).
+- Events: `nm-contact-change`, `nm-event-request`, `nm-open-url`, `nm-compose-mail`.
 - Parts: `toolbar`.
-- Methods: `requestLeave()`.
+- Methods: `requestLeave()`; `showContact(id)` shows a contact; `newContact(person)` opens the form of a new one, filled with a name and an e-mail address.
 
 ### `nm-collection-list`
 
@@ -109,8 +109,8 @@ The list alone, for a host that shows contacts its own way.
 
 One contact, read-only.
 
-- Properties: `session`, `messages`, `locale`, `mapLinks`; `contact`, its key; or `preview`, a contact that is not on the server, with the names of its groups.
-- Events: `nm-open-url`, `nm-compose-mail`.
+- Properties: `session`, `messages`, `locale`, `mapLinks`; `contact`, its key; or `preview`, a contact that is not on the server, with the names of its groups; `timeZone` and `withCalendar` (attribute `with-calendar`), which adds the events of the contact.
+- Events: `nm-event-request`, `nm-open-url`, `nm-compose-mail`.
 - Parts: `photo`, `swatch`.
 - Methods: `focusName()`.
 
@@ -118,7 +118,7 @@ One contact, read-only.
 
 The form of a contact. It comes later (below).
 
-- Properties: `session`, `messages`, `locale`; `contact`, the key of the one to edit, or `collection`, that of the address book in which to create one.
+- Properties: `session`, `messages`, `locale`; `contact`, the key of the one to edit, or `collection`, that of the address book in which to create one; `person`, the name and the e-mail address that the host knows of a new one.
 - Events: `nm-contact-saved`, `nm-contact-closed`.
 - Methods: `requestLeave()`.
 
@@ -134,8 +134,8 @@ The contacts that may be the same person, a pair at a time, and their merge. It 
 
 One occurrence of an event, read-only.
 
-- Properties: `session`, `messages`, `locale`, `hourCycle`, `timeZone`; `occurrence`, as `session.events` gives it.
-- Events: `nm-open-url`, `nm-compose-mail`.
+- Properties: `session`, `messages`, `locale`, `hourCycle`, `timeZone`; `occurrence`, as `session.events` gives it; `withCards` (attribute `with-cards`), which makes a button of whoever has a card; `withContacts` (attribute `with-contacts`), which offers to make a contact of whoever has none.
+- Events: `nm-card-request`, `nm-contact-request`, `nm-open-url`, `nm-compose-mail`.
 - Parts: `swatch`.
 
 ### `nm-event-editor`
@@ -198,9 +198,29 @@ The link to the source code that the licence asks for.
 
 A host that shows the calendar or the contacts, and seldom both, can have these two come later as well: `defineFrame()`, from `@nymphmist/elements/define-frame.js`, takes the place of `defineElements()` and registers what is around them (signing in, the collections, the refresh, the reminders); `defineLater('nm-calendar')` or `defineLater('nm-contacts')` then brings either, with the elements that it is made of.
 
+## Contacts and calendar together
+
+`nm-calendar` shows the card of somebody in an event by itself. What leads from one element to the other is left to the host that has both: it sets `withContacts` on `nm-calendar` and `withCalendar` on `nm-contacts`, which then offer it, and answers what they ask.
+
+```js
+calendar.addEventListener('nm-contact-request', async ({ detail }) => {
+  // Here the host brings the contacts in front.
+  if ('contact' in detail) await contacts.showContact(detail.contact);
+  else await contacts.newContact(detail.person);
+});
+contacts.addEventListener('nm-event-request', async ({ detail }) => {
+  // And here the calendar.
+  if ('occurrence' in detail) await calendar.showEvent(detail.occurrence);
+  else if ('search' in detail) await calendar.searchFor(detail.search);
+  else await calendar.newEvent(detail.people);
+});
+```
+
+A host that removes the one to show the other asks it first (`requestLeave()`, below), and gives `nm-contacts` back the `contact` of the last `nm-contact-change`.
+
 ## Events
 
-They bubble and cross shadow roots, so that a host may listen on `document`. None carries credentials (R-EMB-7).
+They bubble and cross shadow roots, so that a host may listen on `document`; `nm-card-request` alone does not. None carries credentials (R-EMB-7).
 
 | Event | Detail | When |
 |---|---|---|
@@ -213,6 +233,10 @@ They bubble and cross shadow roots, so that a host may listen on `document`. Non
 | `nm-contact-closed` | | The form was left without saving |
 | `nm-event-saved` | `EventSavedDetail` | An event was written |
 | `nm-event-closed` | | The form was left without saving |
+| `nm-card-request` | `{ contact }` | The user wants to see the card of somebody in the event; `nm-calendar` shows it |
+| `nm-contact-request` | `{ contact }` or `{ person }` | The user wants to see a contact among the others, by its key, or to make one of somebody, `{ name, email }` |
+| `nm-contact-change` | `{ contact }` | `nm-contacts` shows another contact, or none |
+| `nm-event-request` | `{ occurrence }`, `{ search }` or `{ people }` | The user wants to see an event, all those of an address, or to make one with people |
 | `nm-reminder-open` | `ReminderOpenDetail` | The user wants to see the event of a reminder |
 | `nm-reminders-done` | | The last reminder was dismissed, and had the focus: the host gives it to something |
 | `nm-import-request` | | The user wants to import a file: the host calls `show()` on `nm-import-dialog` |

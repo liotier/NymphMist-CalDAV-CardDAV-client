@@ -555,7 +555,7 @@ describe.each(targets)('$label', (target) => {
 
   it('goes from the calendar to the contacts and back by the address, and finds the same days again (R-EMB-4)', async () => {
     const { page } = await calendar();
-    expect(await section(page)).toEqual(['', 'Calendar', 'nm-calendar']);
+    expect(await section(page)).toEqual(['#calendar', 'Calendar', 'nm-calendar']);
     await press(page, '.later');
     await (await page.waitForSelector('nm-shell >>> nav a[href="#contacts"]'))?.click();
     await page.waitForSelector('nm-shell >>> nm-contacts');
@@ -564,6 +564,11 @@ describe.each(targets)('$label', (target) => {
     await page.waitForSelector(`${CALENDAR}h2`);
     expect(await title(page)).toBe('January 2027');
     await page.goBack();
+    await page.waitForSelector('nm-shell >>> nm-contacts');
+    // Back to the beginning too, whose address named no part when it was opened.
+    await page.goBack();
+    await page.waitForSelector(`${CALENDAR}h2`);
+    await page.goForward();
     await page.waitForSelector('nm-shell >>> nm-contacts');
     await page.reload();
     await page.waitForSelector('nm-shell >>> nm-contacts');

@@ -8,8 +8,9 @@
  * core records what changed (R-UX-1); nothing here writes vCard text.
  */
 
-import { dateValue, parsePartialDate, type DraftItem, type ItemParts, type Label } from '@nymphmist/core';
+import { dateValue, nameFromParts, parsePartialDate, type DraftItem, type ItemParts, type Label } from '@nymphmist/core';
 import type { MessageKey } from './i18n/en.js';
+import type { NewContact } from './requests.js';
 
 /** A label offered for an item: its TYPE values. */
 export interface LabelChoice {
@@ -170,6 +171,24 @@ export function dateOrder(locale: string): readonly (keyof DateFields)[] {
 /** An item the editor adds. */
 export function newItem(property: string, parts: ItemParts, label: Label = NO_LABEL): DraftItem {
   return { property, parts, label, preferred: false, origin: undefined };
+}
+
+/**
+ * What an event tells of somebody, in the fields of a new contact: a name
+ * of two words, or with a comma, in its parts, and any other as it is, since
+ * nothing says where it would be cut. The user reads it before saving.
+ */
+export function partsOf({ name, email }: NewContact): ReadonlyMap<string, ItemParts> {
+  const written = name.trim();
+  const inverted = /^([^,]+),([^,]+)$/u.exec(written);
+  const words = written.split(/\s+/u);
+  const [family, given] = inverted !== null ? [inverted[1] ?? '', inverted[2] ?? ''] : words.length === 2 ? [words[1] ?? '', words[0] ?? ''] : ['', ''];
+  const n: ItemParts = [[family.trim()], [given.trim()], [''], [''], ['']];
+  return new Map([
+    ['N', n],
+    ['FN', [[nameFromParts(n) || written]]],
+    ['EMAIL', [[email]]],
+  ]);
 }
 
 /** Where each property is edited. */
