@@ -86,7 +86,7 @@
 
 **Measured at M9.** The first screen loads 178 KB, of which 15 KB of catalogue: the two editors, the import dialog and the free times, 25 KB together, now come after it (R-EMB-8). Firefox ESR 153 remembers a file that it could not fetch: there, the user must reload the page, as the message says, before the element can be had; the current Firefox and Chromium ask for it again.
 
-**Measured with seventeen languages.** The first screen loads 199 KB with the largest catalogue, the Ukrainian one, 21 KB: its letters take two bytes each. With the others, 14 to 18 KB, it loads less. The dialog of the preferences comes later as well, which was needed to stay within the budget; nothing is left of the margin. The next feature of any size must first make the part that is not on the screen, the contacts when the calendar is and the calendar when the contacts are, come later too.
+**Measured with seventeen languages.** The first screen loads 199 KB with the largest catalogue, the Ukrainian one, 21 KB: its letters take two bytes each. With the others, 14 to 18 KB, it loads less. The dialog of the preferences comes later as well, which was needed to stay within the budget; nothing is left of the margin. The next feature of any size must first make the part that is not on the screen, the contacts when the calendar is and the calendar when the contacts are, come later too: 9 KB less in the first case, 31 KB in the second, by a trial of 1 January 2027 (M14).
 
 ## 9.5 Definition of done for a slice
 

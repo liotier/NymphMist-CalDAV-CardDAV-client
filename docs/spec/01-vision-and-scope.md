@@ -32,7 +32,7 @@ Why so few pure web DAV clients exist is itself instructive. A browser makes a D
 
 - **N1 No server.** What is deployed is a folder of static files: no program of ours runs on a server, not even an optional one ([ADR 0020](../decisions/0020-feed-fetcher.md)). NymphMist bundles no DAV server and no server-specific integration package. It administers nothing on the server beyond what a CalDAV/CardDAV client normally does (creating, renaming and deleting the user's own collections).
 - **N2 No suite.** No mail, notes, files, chat or office documents. Integration with such tools is welcome; becoming one of them is not.
-- **N3 No tasks or journals.** VTODO and VJOURNAL get no user interface. Preserving them is, however, a hard requirement (R-DATA-20 to R-DATA-23 in [the data model](04-data-model.md)).
+- **N3 No tasks or journals.** VTODO and VJOURNAL get no user interface, unless users ask for it (owner, 1 January 2027). Preserving them is, however, a hard requirement (R-DATA-20 to R-DATA-23 in [the data model](04-data-model.md)).
 - **N4 No MCP in the client.** An agent has no reason to go through a human interface. A future MCP server belongs above the headless core (see 1.5).
 - **N5 One account per session.** No simultaneous connection to several servers or accounts ([ADR 0011](../decisions/0011-single-account-per-session.md)). Several calendars and address books of one account, including those shared with the user on that server, are of course in scope.
 - **N6 No proprietary or OAuth-registered providers.** Services that require registering the client with the provider (Google's CalDAV API requires a Google Cloud project) or that use proprietary APIs (Exchange, Microsoft Graph) are out of scope.
@@ -40,6 +40,7 @@ Why so few pure web DAV clients exist is itself instructive. A browser makes a D
 - **N8 No server-side work on the user's behalf.** No reminders while no tab is open, no server-side push: both would require credentials stored on a server.
 - **N9 No native applications, no Safari support.** Safari is neither tested nor supported; an adaptation is accepted only if it is trivial and the functionality important ([ADR 0006](../decisions/0006-browser-support-policy.md)).
 - **N10 No JMAP** for now. The core's transport stays abstract so that it can be added later.
+- **N11 No management of shares.** Who shares a calendar or an address book with whom is settled on the server, by its own tools: no standard describes it, and NymphMist is for any DAV server. What others share with the user is shown like the rest, with the rights that the server grants.
 
 ## 1.5 Parked for the future
 

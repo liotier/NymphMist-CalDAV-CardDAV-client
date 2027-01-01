@@ -107,6 +107,28 @@ What the end of the plan left worth doing, each part in a commit of its own, so 
 - Merging a pair, with the user's choices, its groups, and its undo (R-DATA-74, R-PROTO-44, R-UX-8).
 - **Accepted when** no property of either card is lost without having been named to the user, for every pair of the fixture corpus; every failure between two writes leaves both contacts, and merging again ends with one; a merged contact is right in DAVx5 and in CardBook, its groups included; pairs are found among 10,000 contacts without the page being held up (9.4).
 
+## M14 - Contacts and calendar together
+
+Planned at the owner's request (1 January 2027). In this order, each part in a commit of its own:
+
+- **Room first** (R-EMB-8, 9.4). Of the two parts, contacts and calendar, the one that is not on the screen comes after the first refresh. Measured on 1 January 2027, with the largest catalogue: 190 KB instead of 199 when the calendar is first, 168 KB when the contacts are. That is little, and M14 to M16 have to live on it: should they not, what only writes in the core - merging, groups, collections, import - comes later too.
+- Who is who: the people of an event among the contacts (R-DATA-76).
+- From an event, the card of a person, in place; and "Add to contacts" for somebody who has none (5.1).
+- The events of a contact, on its card (R-DATA-77, 5.2); "New event" with that person invited.
+- **Accepted when** every person of the fixture invitations (Outlook, Google, Apple) who has a card is recognised, and nobody else; the telephone number of somebody invited is two clicks away from the month, and the event is there again after one more; the events of a contact are right for a series, a moved occurrence, a cancelled event and a refusal; opening a card among 10,000 contacts and 1,000 events takes no longer than before (9.4); nothing is written and nothing asked of the server by any of it; the first screen is under its budget in all seventeen languages.
+
+## M15 - Actions on several contacts
+
+- Choosing several contacts in the list, by mouse, finger and keyboard (5.2).
+- Moving them, deleting them, putting them into groups or taking them out, exporting them (R-PROTO-45, R-DATA-50).
+- Undo of the whole (R-UX-8).
+- **Accepted when** 500 of 10,000 contacts are moved, deleted, and brought back, on Radicale and Baïkal, each ending where it was with every line unchanged (R-DATA-3); a contact changed elsewhere meanwhile is left alone and named; an interruption at any point, by the user, the network or the server, loses nothing and says what was done; adding 200 contacts to a group that is a card writes that one card once; what was chosen can be told without seeing colours, and by a screen reader; other clients show the same address books and groups afterwards.
+
+## M16 - Keyboard shortcuts
+
+- The shortcuts of R-UX-16, their list behind "?" and in the account menu, their names in the tooltips, and the preference that turns them off.
+- **Accepted when** each does what its button does, in both browsers, and on French, Ukrainian and Persian keyboards as on an American one; none acts while the user types, in a dialog, or when NymphMist is a component in somebody else's page; none writes anything by itself; with the preference off, none acts; no command of the browser or of a screen reader is taken away.
+
 ## Packaging, before the announcement
 
 Not numbered: it waits for the owner's decision to announce NymphMist, not for its turn.
@@ -116,20 +138,16 @@ Not numbered: it waits for the owner's decision to announce NymphMist, not for i
 
 ## Later
 
-What could follow, as weighed on 28 December 2026, at the end of M12. None of it is decided: the opinions are those of the session that wrote M12, for the owner to contradict, and each part would begin with requirements of its own. The first of them, duplicates among contacts, has since become M13. Six were added on 31 December 2026, after questions of the owner: contacts and calendar together, calendars that are files of the site, sharing, actions on several contacts, shortcuts, and Joplin.
+What could follow, as weighed on 28 December 2026, at the end of M12. None of it is decided: the opinions are those of the session that wrote M12, for the owner to contradict, and each part would begin with requirements of its own. The first of them, duplicates among contacts, has since become M13. Others were added on 31 December 2026, after questions of the owner, who has since chosen three of them: they are M14, M15 and M16.
 
 Worth doing next, in this order:
 
-- **Contacts and calendar together.** On an event, whoever is invited and has a card here is a link to it, as a birthday is already (R-DATA-72); on a card, the events with this person, those to come first. Everything needed is in the browser: the two sides meet by the e-mail address, which the search for events already looks through (R-DATA-29 gives the people their addresses). Two limits to say on the screen: only the calendars that are shown are searched, and an event that merely names somebody in its title is not found. Nothing is written. Small to medium cost; the contacts must first come later than the calendar, for want of room in the first screen (9.4).
 - **An MCP server on the headless core.** The core was kept free of any browser for this (1.5, R-ARCH-1), and Node.js 26 has the `Temporal` that the core needs ([release notes](https://nodejs.org/en/blog/release/v26.0.0)). What is left to decide is trust, not code. Much of a calendar is written by others, and any invitation can carry instructions for the agent that reads it ([indirect prompt injection](https://genai.owasp.org/llmrisk/llm01-prompt-injection/)): an agent that may also write can thus be made to write by a stranger. Hence reading alone at first, in a process of the user's own, with the credentials of the user; writing later, each change confirmed outside the conversation. Medium cost.
 - **Answers that come as a file.** On a server that does not schedule, such as Radicale, those invited answer by e-mail, often with a `REPLY` ([RFC 5546 section 3.2.3](https://www.rfc-editor.org/rfc/rfc5546#section-3.2.3)), which the import refuses today with its reason. The organiser notes the answer by hand instead (R-DATA-29). Read, the file would say "Lise Meitner accepts" and need one click; an answer from somebody who was not invited, or to a time that has changed since (`SEQUENCE`), would have to be refused. Small cost, small benefit: the hand does it already.
 - **Sign-in left to the web server.** A household or an association with a single sign-on in front of its services still needs a password for the DAV server. Radicale can take the name of the user from the web server ([`http_x_remote_user`](https://radicale.org/v3.html)); the application would then ask for nothing. Little code and much thought: what an expired session looks like to `fetch`, what protects a write from a forged request once a cookie is enough for it, what signing out means. A decision record first, and somebody who needs it.
 
 When somebody asks for it:
 
-- **Sharing a calendar or an address book.** The first thing that comparable clients offer and this one lacks (5.3). No program of ours is needed: the server keeps the shares, and Radicale has had them since version 3.7.0, with one user or behind a public address, for the whole calendar or for its busy times alone ([documentation](https://radicale.org/v3.html)). But each server has an interface of its own for it, and Radicale's is off by default: one adapter per server, which is what the rule of standards avoids. The [draft for WebDAV](https://datatracker.ietf.org/doc/draft-pot-webdav-resource-sharing/) never became one. Medium cost, for Radicale alone.
-- **Actions on several contacts at once**: move, delete, put in a group. The list opens one contact at a time; its export alone takes them all. Small to medium cost, in the list above all.
-- **Shortcuts of the keyboard** for what is done all day: a new event, today, the views. Every command can be reached by the keyboard already; single letters must be possible to turn off ([WCAG 2.1.4](https://www.w3.org/WAI/WCAG22/Understanding/character-key-shortcuts.html)). Small.
 - **Calendars that are files of the site.** ADR 0020 refuses that something on the server fetch whatever address a user types. Files `.ics` in the folder of the application, named in `config.json`, are another matter: static files, on our own origin, shown as calendars that nobody may write. The public holidays of a country are such a file, which changes once a year. A feed becomes one when the administrator has `cron` run `curl` every hour, at an address that they chose: no program of ours, nothing for a user to aim at, no change of the policy of the site. Against it: only this client would show these calendars, which `vdirsyncer` gives to all, and only the administrator could add one. Medium cost.
 - **A printed address list.** Printing the contacts gives what the screen shows of them (R-UX-31). Names, telephone numbers and addresses of a whole address book on paper still have their public: associations, emergency folders, whoever has no telephone. Small.
 - **A contact as a QR code**, to pass it from an office screen to a telephone that shares no network with it. A card without its photo fits: a code holds up to [2,953 bytes](https://en.wikipedia.org/wiki/QR_code). Small, but the drawing of codes is either a dependency or some 300 lines of ours.
@@ -139,6 +157,8 @@ When somebody asks for it:
 
 Not worth it, as things stand:
 
+- **Managing shares.** The owner's decision of 1 January 2027: no standard describes it (the [draft for WebDAV](https://datatracker.ietf.org/doc/draft-pot-webdav-resource-sharing/) expired), so that each server would need an adapter of its own, and NymphMist is to remain at home with any DAV server. Who shares what with whom is the affair of the server and of its own tools, as [Radicale](https://radicale.org/v3.html) has since version 3.7.0. What is shared with the user appears here like the rest, with the rights that the server grants (N5, N11).
+- **Tasks** (N3), until users ask for them.
 - **Joplin inside NymphMist.** [Joplin's web application](https://joplinapp.org/help/apps/web/) keeps its notes on a WebDAV server, which suits whoever has one for calendars. In a frame it would be a tab within a tab: nothing would pass between the two. It needs the page around it to be isolated as well ([its specification](https://joplinapp.org/help/dev/spec/web_app)), refuses to be open twice, and would have to be served from our origin, where the password of the DAV session is within its reach, or from another one, which the policy of the site excludes (R-SEC-40). Notes are not our trade either (N2). A link in an event does the useful part.
 - **JMAP** (N10). It is a standard for contacts ([RFC 9610](https://www.rfc-editor.org/rfc/rfc9610)), and nearly one for calendars ([draft](https://datatracker.ietf.org/doc/draft-ietf-jmap-calendars/), in the queue of the RFC Editor). But [Stalwart](https://stalw.art/blog/jmap-collaboration/), the server that has both, speaks CalDAV and CardDAV as well: JMAP would open no door that is closed today.
 - **Push.** [WebDAV-Push](https://github.com/bitfireAT/webdav-push) is a draft with several servers, Radicale not among them, and DAVx5 behind it. In a browser, a push message goes through the service of the browser's vendor ([Push API](https://www.w3.org/TR/push-api/)), a third party (ADR 0005, N8), to save one small request every few minutes.

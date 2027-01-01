@@ -30,6 +30,7 @@ Priorities: **Must**, **Should**, **Could**, **Won't (now)**. "IC" marks feature
 | Birthdays of contacts among the events (R-DATA-72) | Could | M12 | |
 | Delegated calendars (calendar-proxy) | Could | later | IC; not supported by Radicale |
 | Free/busy | Could | M9 | G10 |
+| The card of a person, from an event (R-DATA-76) | Should | M14 | |
 | Attendees from the address book; server scheduling | Could | M10 | G11 |
 | Printing (R-UX-31) | Could | M12 | IC |
 | Undo of the last change (R-UX-8) | Could | M12 | |
@@ -108,6 +109,8 @@ The time of people (M9):
 | Country-aware address entry and formatting | Should | M4 | IC |
 | Create, rename, recolour, delete address books | Should | M4 | R-PROTO-41, R-PROTO-42 |
 | Duplicate contacts: finding them (R-DATA-73), merging a pair (R-DATA-74) | Could | M13 | |
+| The events of a contact (R-DATA-77) | Should | M14 | |
+| Actions on several contacts at once (R-PROTO-45) | Should | M15 | |
 
 Contact list details (M3):
 
@@ -162,6 +165,21 @@ Duplicate contacts (M13, 4.11):
 - **The merge** is confirmed in a dialog, which asks what must be chosen (the address book when there are two, then each value of R-DATA-74, photos shown small), lists what cannot be taken over, and shows the contact as it will be. It changes with each choice.
 - **Afterwards** the message names the contact, with "Undo" (R-UX-8), and the next pair is there. With none left, that is said, with the number of pairs set aside and a button that proposes them again.
 
+Contacts and calendar together (planned, M14, 4.12):
+
+- **On an event**, the name of somebody who has a card is a button, which shows the card in the dialog of the event, in its place: a telephone number is found without losing the meeting. "Back to the event" is above it, and "Open in Contacts" among its actions, for whoever wants to edit it. Somebody without a card has "Add to contacts", which opens a new contact with the name and the address that the event gives; nothing is written before it is saved. A birthday shows its contact in the same way.
+- **On a card**, "Events" comes after what the card holds, with the calendars shown as its limit, said in words: the next ones, then the last ones, each with its date and title. A click opens the event in the calendar, and the "back" of the browser returns to the card. "All events" makes the search of the calendar for this address. A contact without an e-mail address has no such part; one without any event is told so.
+- **"New event"**, among the actions of a contact who has an address, opens the editor of events with that person invited, and nothing else filled in.
+
+Several contacts (planned, M15, R-PROTO-45):
+
+- **"Select"**, in the heading of the list, turns each contact of the list into a box to tick; a click with Ctrl or Shift does so at once, as does a long press. The list is then an ARIA listbox that [allows several choices](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/): the arrows move without choosing, the space bar ticks, Shift with the arrows extends, Ctrl+A takes all that the list shows. Escape leaves. It is a state of its own, and not boxes that are always there, since most visits are to read one contact.
+- **What is chosen is always what is seen.** The pane of the contact gives its place to their number, and to the names of the first ones. A search, another group or another address book keeps the choice among those that remain in the list, and drops the others: nobody deletes what they do not see.
+- **The actions**: "Move to…", "Groups…", "Export", "Delete". A box of "Groups…" has a third state, for a group that holds some of them, and leaves it so unless it is touched. Contacts of an address book that the account may only read can be exported; the other actions say how many they leave out.
+- **While it lasts**, the number done is told, with "Stop". Afterwards one message says what was done, with "Undo", and names whom it left alone and why; these stay chosen.
+- **A deletion is confirmed** with the number and the first names, and can be undone (R-UX-8).
+- Nothing edits a field of several contacts at once: one mistake would be as many, and R-PROTO-37 is easier to keep than to explain.
+
 ## 5.3 Shared
 
 | Feature | Priority | Milestone |
@@ -175,7 +193,8 @@ Duplicate contacts (M13, 4.11):
 | Manual "refresh now" | Must | M2 |
 | Installed as an application, in a window of its own ([8.1](08-deployment.md)) | Could | M12 |
 | Link to the source code of the deployed version (AGPL section 13) | Must | M2 |
-| Sharing management (server-specific APIs) | Won't (now) | |
+| Keyboard shortcuts (R-UX-16) | Could | M16 |
+| Sharing management (server-specific APIs) | Won't (N11) | |
 
 Offline (M8c): while the browser says that it is offline, the application says so in a line under its header, whose "Refresh" is at the same place in both parts, with what can still be done - read, not save - and the time of the last refresh, from which what is on screen dates. When a refresh fails although the browser is online, the diagnosis (7.4) carries the same time. When some collections alone could not be refreshed (R-PROTO-23), the line names them and says that the rest is up to date. Everything shown is read from the cache (2.5): opening an event or a contact, searching and moving about ask nothing of the network. A browser may say "offline" of a computer that is not: a refresh that succeeds since then is believed instead.
 
@@ -206,6 +225,7 @@ Exporting to a file (M7, R-DATA-50 to R-DATA-52):
   - What the change replaced or deleted is written again as one more revision (R-DATA-9), its `SEQUENCE` counted on from the change; what it created is deleted. The focus goes to the event or the contact, and the calendar to where the change was made.
   - It is written under `If-Match` of the version that the change left, or `If-None-Match: *` where it left none: never over what someone else has written since (R-UX-6), which the user is told.
   - A merge of two contacts (R-DATA-74), which writes several resources, is taken back in the opposite order, what was deleted first: a failure in between leaves too much, never too little, and undoing can be asked again.
+  - An action on several contacts (M15, R-PROTO-45) will be taken back as a merge is, contact by contact.
   - It is not offered for the other changes that take more than one resource (a series split in two, a move to another collection, an import, a group), where someone else's change was merged into the change, or where the server has told other people of it (R-PROTO-38): they would have to be told again.
 - Read-only data looks read-only and offers no editing affordance.
 - The interface never shows raw server errors alone; the technical detail is available behind a "details" disclosure for bug reports.
@@ -232,6 +252,26 @@ A conflict occurs when a PUT or DELETE with `If-Match` receives 412: someone els
 - **R-UX-13** Colour is never the only carrier of information (calendar identity is also given by name, pattern or icon on request).
 - **R-UX-14** What happens is said, also to those who do not see it ([4.1.3](https://www.w3.org/TR/WCAG22/#status-messages)): the outcome of an action, a failure, the progress of what lasts, the number of things found, a reminder. The words go into a live region that is in the page before them, stays there, and is read whole (`aria-live`, `aria-atomic`): at once for a failure and a reminder, in its turn for the rest. The regions have no role: with Firefox, Orca 46 does not read what changes in an `alert` that is there already, and reads the last paragraph alone of a `status`. The page behind a modal dialog does not exist for a screen reader: what follows from the answer to a dialog is said once the page is back. A required field that is still empty is not announced as wrong. (Decided in M8, after listening.)
 - **R-UX-15** The focus is never lost. A dialog gives it back to what opened it. When that is gone, or when the action leads elsewhere, it goes where the user will want to continue: to the event or the contact just written, to the list after a deletion, to the field to fill in after a refusal. A button whose action is under way keeps it, being marked `aria-disabled` and not `disabled`. What signs out, deletes or gives up never receives it by default. (Decided in M8.)
+- **R-UX-16 Shortcuts** (planned, M16). One key does what the buttons of every hour do. Most of them are those of [Google Calendar](https://support.google.com/calendar/answer/37034?hl=en), for whoever comes from there (but for `g`, which leads to a date there), and they are the same in all languages.
+
+  | Key | In the calendar | In the contacts |
+  |---|---|---|
+  | `c` | New event | New contact |
+  | `e` | Edit what is open | The same |
+  | Delete | Delete what is open, after the usual question | The same, and those chosen (M15) |
+  | `/` | To the search | The same |
+  | `t` | Today | |
+  | `j`, `k` | Later, earlier | The next contact, the one before |
+  | `d`, `w`, `m`, `x`, `a` | Day, week, month, several weeks, agenda | |
+  | `g` | To the contacts | To the calendar |
+  | `r` | Refresh | The same |
+  | `?` | The list of the shortcuts | The same |
+  | Ctrl+Enter | Save the form that is open | The same |
+
+  - They belong to the application, never to the elements, which take no key of the page that holds them (R-EMB-4). Ctrl+Z stays as it is (R-UX-8).
+  - None acts in a field, in a dialog or a menu, except Ctrl+Enter in a form; none with Alt, Ctrl or Cmd, which belong to the browser; none writes anything by itself.
+  - A key is known by the character that it gives, or by its place where that character is no Latin letter, so that Ukrainian and Persian keyboards have them too.
+  - They are there from the start, and a preference turns them off, as [WCAG 2.2, criterion 2.1.4](https://www.w3.org/WAI/WCAG22/Understanding/character-key-shortcuts.html) requires: whoever dictates to the computer would set them off without wanting to. The tooltip of each button names its key, and `aria-keyshortcuts` tells it to assistive technologies.
 
 ## 5.7 Localisation
 
@@ -251,7 +291,7 @@ A conflict occurs when a PUT or DELETE with `If-Match` receives 412: someone els
 
 - **R-UX-30** Designed for desktop browsers first; usable down to a 320 px wide viewport (single-pane navigation on narrow screens), in every language of the interface and with the spacing of text that [1.4.12](https://www.w3.org/TR/WCAG22/#text-spacing) allows for. This is the width that [1.4.10](https://www.w3.org/TR/WCAG22/#reflow) asks for, being that of a window of 1280 px magnified four times; the text said 360 px until M8, which contradicted R-UX-10. The grids of the calendar, whose meaning is in their two dimensions, may scroll.
 
-- **R-UX-31 Printing.** Paper is one more width, on which nothing can be clicked. The browser's own command prints the calendar as it is shown, by its title and its view: a month or several weeks fill a sheet, with every event of each day, however many the screen shows, and its whole title on as many lines as it takes. The events of a day follow one another, whatever those of the days beside it take. What does not fit goes on to another sheet, week by week: the first one stands under the title, and none is cut in two; a week or a day has its 24 hours on one sheet; the agenda goes on from sheet to sheet. An event that is open is printed alone, and so is the contact shown. Buttons, menus, the list of calendars and the frame are left out, and so are the marks of the present day and of the day chosen. Paper is white, whatever the theme of the screen. The list of contacts prints only what the screen shows of it.
+- **R-UX-31 Printing.** Paper is one more width, on which nothing can be clicked. The browser's own command prints the calendar as it is shown, by its title and its view: a month or several weeks fill a sheet, with every event of each day, however many the screen shows, and its whole title on as many lines as it takes. The events of a day follow one another, whatever those of the days beside it take. The aim is one sheet: margins are 10 mm, and the text of the events is as large as the sheet allows, from 8.25 down to 6.75 points. What does not fit even then goes on to another sheet, week by week, in the larger text: the first one stands under the title, and none is cut in two; a week or a day has its 24 hours on one sheet; the agenda goes on from sheet to sheet. An event that is open is printed alone, and so is the contact shown. Buttons, menus, the list of calendars and the frame are left out, and so are the marks of the present day and of the day chosen. Paper is white, whatever the theme of the screen. The list of contacts prints only what the screen shows of it.
 
 ## 5.9 Appearance
 
