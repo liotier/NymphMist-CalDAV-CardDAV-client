@@ -19,6 +19,7 @@ export const fr: Translation = {
   'common.undo.changed': "Quelqu'un a fait une autre modification entre-temps\u202F; rien n'a été annulé.",
   'common.undo.partly': "Tout n'a pas été annulé\u00A0: quelqu'un en a modifié une partie entre-temps, qui est restée telle quelle.",
   'source-link.label': 'Code source',
+  'accessibility-link.label': 'Accessibilité',
 
   'shell.signed-in-as': 'Compte\u00A0: {$user}',
   'shell.signed-in-as-on': 'Compte\u00A0: {$user}, sur {$server}',

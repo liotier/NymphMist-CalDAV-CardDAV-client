@@ -3,7 +3,7 @@
 
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { type ConfigProblem, type ConfigResult, DEFAULT_MAPS, DEFAULT_TITLE, loadConfig, parseConfig } from '../src/config.js';
+import { type ConfigProblem, type ConfigResult, DEFAULT_ACCESSIBILITY_URL, DEFAULT_MAPS, DEFAULT_TITLE, loadConfig, parseConfig } from '../src/config.js';
 
 const LOCATION = new URL('https://calendar.example/app/config.json');
 const SOURCE = 'https://github.com/liotier/NymphMist-CalDAV-CardDAV-client';
@@ -37,12 +37,22 @@ describe('parseConfig (7.6)', () => {
       config: {
         dav: { mode: 'pinned', base: new URL('https://calendar.example/dav/') },
         sourceUrl: new URL(SOURCE),
+        accessibilityUrl: new URL(DEFAULT_ACCESSIBILITY_URL),
         branding: { title: DEFAULT_TITLE },
         defaults: { locale: null, timeZone: null },
         maps: DEFAULT_MAPS,
         importLimits: { bytes: 50_000_000, items: 20_000 },
       },
     });
+  });
+
+  it('leads to another accessibility statement, or to none (R-UX-17)', () => {
+    const own = parseConfig({ ...MINIMAL, accessibilityUrl: 'accessibility.html' }, LOCATION);
+    expect(own.ok && own.config.accessibilityUrl?.href).toBe('https://calendar.example/app/accessibility.html');
+    const none = parseConfig({ ...MINIMAL, accessibilityUrl: null }, LOCATION);
+    expect(none.ok && none.config.accessibilityUrl).toBeNull();
+    expect(problemsOf({ ...MINIMAL, accessibilityUrl: 'javascript:alert(1)' })).toEqual([{ path: 'accessibilityUrl', code: 'not-http-url' }]);
+    expect(problemsOf({ ...MINIMAL, accessibilityUrl: ' ' })).toEqual([{ path: 'accessibilityUrl', code: 'empty' }]);
   });
 
   describe('limits (R-DATA-46)', () => {

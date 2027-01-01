@@ -36,6 +36,9 @@ export async function screenProblems(page: Page): Promise<string[]> {
  * onwards; to be called before the page is opened. A change is heard only if
  * its region was there before it, and was not behind a modal dialog, which
  * hides the page from assistive technologies until some time after it closes.
+ * Two more silences were found by listening to Orca 46 with Firefox: that of a
+ * region in a box that becomes sticky or fixed as it speaks, since it is then
+ * described anew, words included; and that of a change lost among many others.
  */
 export async function listen(page: Page): Promise<void> {
   await page.evaluateOnNewDocument(() => {
@@ -43,14 +46,27 @@ export async function listen(page: Page): Promise<void> {
     Object.assign(window, { nmSaid: said });
     /** How long a page takes to be back once a dialog is closed, at the least. */
     const BACK = 50;
+    /** So many changes of text in so little time are a flood, which Orca drops. */
+    const [FLOOD, AT_ONCE] = [50, 150];
     const roots = new Set<ShadowRoot>();
-    const known = new WeakSet<Element>();
+    /** The regions, with the boxes around each that do not scroll with the page, as the last frame showed them. */
+    const known = new Map<Element, string>();
+    const changes: { readonly at: number; readonly count: number }[] = [];
+    let framed = false;
     let modal: Element | undefined;
     let closedAt = -Infinity;
     const contains = (outer: Element, inner: Node): boolean => {
       for (let node: Node | null = inner; node !== null; node = node instanceof ShadowRoot ? node.host : node.parentNode) if (node === outer) return true;
       return false;
     };
+    const boxesAround = (region: Element): string => {
+      const boxes: string[] = [];
+      for (let node: Node | null = region; node !== null; node = node instanceof ShadowRoot ? node.host : node.parentNode) {
+        if (node instanceof Element && ['sticky', 'fixed'].includes(getComputedStyle(node).position)) boxes.push(node.className);
+      }
+      return boxes.join('/');
+    };
+    const regions = () => [...roots].flatMap((root) => [...root.querySelectorAll('[aria-live], [role="alert"], [role="status"]')]);
     const regionOf = (node: Node): Element | null => (node instanceof Element ? node : node.parentElement)?.closest('[aria-live]:not([aria-live="off"]), [role="alert"], [role="status"]') ?? null;
     const heard = (records: readonly MutationRecord[]) => {
       const now = performance.now();
@@ -60,15 +76,26 @@ export async function listen(page: Page): Promise<void> {
       const changed = new Set<Element>();
       for (const { target } of records) {
         const region = regionOf(target);
-        if (region?.isConnected !== true || !known.has(region)) continue;
+        if (region?.isConnected !== true || known.get(region) !== boxesAround(region)) continue;
         const behind = [before, modal].some((dialog) => dialog !== undefined && !contains(dialog, region));
         if (!behind && now - closedAt >= BACK) changed.add(region);
       }
+      changes.push({ at: now, count: records.filter(({ type }) => type === 'characterData').length });
       for (const region of changed) {
         const text = region.textContent.replaceAll(/[\u2068\u2069]/gu, '').replaceAll(/\s+/gu, ' ').trim();
-        if (text !== '' && text !== said.at(-1)) said.push(text);
+        setTimeout(() => {
+          const around = changes.filter(({ at }) => Math.abs(at - now) <= AT_ONCE).reduce((sum, { count }) => sum + count, 0);
+          if (text !== '' && text !== said.at(-1) && around <= FLOOD) said.push(text);
+        }, AT_ONCE);
       }
-      for (const root of roots) for (const region of root.querySelectorAll('[aria-live], [role="alert"], [role="status"]')) known.add(region);
+      for (const region of regions()) if (!known.has(region)) known.set(region, boxesAround(region));
+      if (framed) return;
+      framed = true;
+      requestAnimationFrame(() => {
+        framed = false;
+        known.clear();
+        for (const region of regions()) known.set(region, boxesAround(region));
+      });
     };
     const attach = Object.getOwnPropertyDescriptor(Element.prototype, 'attachShadow')?.value as Element['attachShadow'];
     Element.prototype.attachShadow = function attachShadow(this: Element, init: ShadowRootInit) {

@@ -51,8 +51,8 @@ import { closeBehindFocus } from './dropdown.js';
 import { icon } from './icons.js';
 import { defineLater } from './later.js';
 import { Messages } from './i18n/messages.js';
-import { telling } from './live-region.js';
-import { focusedElement } from './modal-dialogs.js';
+import { SaidOnceDrawn, spokenOnlyStyles, telling } from './live-region.js';
+import { described, focusedElement, letGo } from './modal-dialogs.js';
 import type { EventSavedDetail, EventTask, NmEventEditor } from './nm-event-editor.js';
 import type { CardRequestDetail, NmEventView } from './nm-event-view.js';
 import { NOT_FETCHED, type Notice, noticePanel, noticeStyles, operate, type Operating, UndoController } from './operation.js';
@@ -195,7 +195,7 @@ export class NmCalendar extends LitElement implements Operating {
     working: { state: true },
   };
 
-  static override styles = [noticeStyles, paneStyles, css`
+  static override styles = [noticeStyles, paneStyles, spokenOnlyStyles, css`
     :host {
       display: block;
       container: nm-calendar / inline-size;
@@ -561,6 +561,7 @@ export class NmCalendar extends LitElement implements Operating {
   /** What the last change was made on, as it was; `undefined` for an event created. */
   #changed: Occurrence | undefined;
   readonly #undo = new UndoController(this, (_, undone) => this.#undone(undone));
+  readonly #said = new SaidOnceDrawn(this);
 
   constructor() {
     super();
@@ -774,6 +775,7 @@ export class NmCalendar extends LitElement implements Operating {
     const entries = found === undefined ? this.#entriesOf(state, range, timeZone, t) : [];
     const loading = !state.eventsLoaded || ((found?.events ?? entries.length) === 0 && state.sync.running && state.sync.lastSuccess === undefined);
     const writable = this.#writable(state);
+    const title = found === undefined ? this.#title(view, day, range, formats) : t.format('calendar.search.found', { count: found.events });
     return html`<div class=${this.editing === undefined ? 'layout' : 'layout editing'}>
         <search class="search">
           ${icon('search')}
@@ -806,7 +808,7 @@ export class NmCalendar extends LitElement implements Operating {
               <button type="button" class="leave-search" @click=${this.#leaveSearch}>${t.format('calendar.search.back')}</button>
               ${found.events === 0 ? nothing : html`<button type="button" class="quiet export-found" title=${t.format('calendar.search.export.hint')} aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${() => { void this.#exportFound(found); }}>${icon('export')}${t.format('calendar.search.export')}</button>`}
             </div>`}
-            <h2><span aria-live="polite" aria-atomic="true">${found === undefined ? this.#title(view, day, range, formats) : t.format('calendar.search.found', { count: found.events })}</span></h2>
+            <h2>${title}</h2>${this.#said.region(title)}
             ${found === undefined ? html`<div class="segments" role="group" aria-label=${t.format('calendar.view')}>
               ${VIEWS.map(
                 (name) =>
@@ -1011,9 +1013,11 @@ export class NmCalendar extends LitElement implements Operating {
     return html`<button type="button" class="quiet open-contact" @click=${() => { this.#close(); requestContact(this, { contact }); }}>${t.format('event.card.open')}</button>`;
   }
 
-  #cardAsked(event: CustomEvent<CardRequestDetail>): void {
+  async #cardAsked(event: CustomEvent<CardRequestDetail>): Promise<void> {
     this.#cardFrom = (event.currentTarget as NmEventView).shadowRoot?.activeElement as HTMLElement | undefined;
-    this.card = event.detail.contact;
+    const { opened } = this;
+    await letGo();
+    if (this.opened === opened) this.card = event.detail.contact;
   }
 
   async #leaveCard(): Promise<void> {
@@ -1634,9 +1638,17 @@ export class NmCalendar extends LitElement implements Operating {
   }
 
   /** The editor was left without saving. */
-  #left(): void {
+  async #left(): Promise<void> {
+    const { editing } = this;
+    const back = this.#returnTo;
+    // First where the focus goes back to, where it stands beside the form, and then the end of the form (`letGo`).
+    if (back === undefined || !(await this.#focusEntry(back))) this.renderRoot.querySelector<HTMLElement>('.new-event')?.focus();
+    await described();
+    // Meanwhile the user may have opened another form, or a menu of the page, which keeps the focus.
+    if (this.editing !== editing) return;
     this.editing = undefined;
-    void this.#focusView(this.#returnTo);
+    await this.updateComplete;
+    if (focusedElement() === null) await this.#focusView(back);
   }
 
   /** Does what the button of a command does, for a host that has keys for them (R-UX-16); false when that button is not there to be pressed. */

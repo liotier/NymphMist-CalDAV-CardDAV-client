@@ -20,6 +20,7 @@ export const da: Translation = {
   'common.undo.partly': 'Ikke alt blev fortrudt: Nogen har ændret en del af det i mellemtiden, og den del er ladt uændret.',
 
   'source-link.label': 'Kildekode',
+  'accessibility-link.label': 'Tilgængelighed',
 
   'shell.signed-in-as': 'Logget ind som {$user}',
   'shell.signed-in-as-on': 'Logget ind som {$user} på {$server}',

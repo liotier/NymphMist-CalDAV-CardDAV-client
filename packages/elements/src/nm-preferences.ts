@@ -7,7 +7,7 @@ import { live } from 'lit/directives/live.js';
 import { formStyles } from './form-styles.js';
 import { type Language, LANGUAGES, ownName } from './i18n/languages.js';
 import { Messages } from './i18n/messages.js';
-import { telling } from './live-region.js';
+import { aboutField, telling } from './live-region.js';
 import { askNotifications, notificationAccess, type NotificationAccess } from './platform/notifications.js';
 import { SessionController } from './session-controller.js';
 
@@ -160,7 +160,7 @@ export class NmPreferences extends LitElement {
           @change=${this.#addressGiven}
         />
       </label>
-      <p id="address-hint" class=${this.address === undefined ? 'hint' : 'problem'}>${t.format(this.address === undefined ? 'preferences.address.hint' : 'preferences.address.invalid')}</p>`;
+      ${aboutField('address-hint', t.format('preferences.address.hint'), this.address === undefined ? undefined : t.format('preferences.address.invalid'))}`;
   }
 
   /** A single key that acts is a trap for whoever dictates to the computer (R-UX-16). */

@@ -451,6 +451,64 @@ describe.each(targets)('$label', (target) => {
     expect((await focusedStop(page))?.element).toBe('div.list');
   });
 
+  it('says what changes without the focus going there, and where a form that is left leads (R-UX-14, R-UX-15)', async () => {
+    const { page } = await opened();
+    await signIn(page);
+    await goTo(page, DAY);
+    // Another month, by a shortcut and by the small one: its name comes once the days are drawn, among which it would be lost.
+    await page.focus(`${CALENDAR}.new-event`);
+    await press(page, 'j');
+    await heard(page, 'January 2027');
+    await press(page, 'k');
+    await heard(page, 'December 2026');
+    await click(page, `${CALENDAR}calendar-picker >>> .next`);
+    await heard(page, 'January 2027');
+
+    // What is wrong with a person stands beside the field, which keeps the focus.
+    await click(page, `${CALENDAR}.new-event`);
+    await focusOn(page, 'Title');
+    await page.focus(`${CALENDAR}nm-event-editor >>> [data-field=person]`);
+    await page.keyboard.type('nobody');
+    await press(page, 'Enter');
+    await heard(page, 'Nobody of that name in your contacts, and it is no e-mail address.');
+    await press(page, 'Escape');
+    await click(page, `${CALENDAR}nm-event-editor >>> dialog[open] .actions button`);
+    await focusOn(page, 'New event');
+    // A form in which nothing was changed is left without a question.
+    await press(page, 'Enter');
+    await focusOn(page, 'Title');
+    await press(page, 'Escape');
+    await focusOn(page, 'New event');
+    await focusEntry(page, 'Project review');
+    await press(page, 'Enter');
+    await click(page, `${CALENDAR}.event-actions .edit`);
+    await focusOn(page, 'Title');
+    await press(page, 'Escape');
+    await focusOn(page, /Project review/u);
+
+    // The other part: the focus is on its link, since what had it is gone.
+    await press(page, 'g');
+    await focusOn(page, 'Contacts');
+    await shown(page, `${CONTACTS}nm-contact-list >>> [role="option"]`);
+    // Several contacts are chosen from the keyboard as with the mouse, by Ctrl.
+    await page.focus(LIST);
+    await press(page, 'End');
+    await chord(page, 'Control', 'Space');
+    await heard(page, 'Selected: 1');
+    await press(page, 'Home');
+    await chord(page, 'Control', 'Space');
+    await heard(page, 'Selected: 2');
+    await chord(page, 'Control', 'Space');
+    await heard(page, 'Selected: 1');
+    await press(page, 'Escape', 'Enter');
+    await click(page, `${CONTACTS}.contact-actions .edit`);
+    await focusOn(page, 'Given name');
+    await press(page, 'Escape');
+    // An earlier test may have changed the given name.
+    await heard(page, 'Poincaré');
+    await focusOn(page, 'Edit');
+  });
+
   it('says what becomes of a collection and of a file, and leaves the focus where it was (R-UX-14, R-UX-15)', async () => {
     const { page } = await opened();
     await signIn(page);

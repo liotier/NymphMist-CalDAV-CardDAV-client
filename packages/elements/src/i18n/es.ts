@@ -17,6 +17,7 @@ export const es: Translation = {
   'common.undo.changed': 'Entretanto alguien ha hecho otro cambio: no se ha deshecho nada.',
   'common.undo.partly': 'No se ha deshecho todo: entretanto alguien ha cambiado una parte, que se ha dejado como está.',
   'source-link.label': 'Código fuente',
+  'accessibility-link.label': 'Accesibilidad',
 
   'shell.signed-in-as': 'Cuenta: {$user}',
   'shell.signed-in-as-on': 'Cuenta: {$user}, en {$server}',

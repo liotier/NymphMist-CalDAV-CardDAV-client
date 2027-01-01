@@ -21,6 +21,7 @@ export const fi: Translation = {
   'common.undo.partly': 'Kaikkea ei kumottu: joku muutti osaa siitä sillä välin, ja se jätettiin ennalleen.',
 
   'source-link.label': 'Lähdekoodi',
+  'accessibility-link.label': 'Saavutettavuus',
 
   'shell.signed-in-as': 'Kirjautunut: {$user}',
   'shell.signed-in-as-on': 'Kirjautunut: {$user}, palvelin {$server}',

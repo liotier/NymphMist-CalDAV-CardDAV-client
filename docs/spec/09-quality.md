@@ -47,8 +47,9 @@
   - Nothing sticks out at 320 px, in each language, with the text spaced out (R-UX-30).
   - What stands on a row lines up, wide and narrow (R-UX-42). This one is for the eye; it is measured with the same call as the first, which the tests of every feature make of their own screens too.
   - The focus is where it is expected after each action (R-UX-15).
-  - What happens is said (R-UX-14). A listener put in the page keeps the changes of the live regions that a screen reader would read: neither those of a region that came with its words, nor those behind a modal dialog. These rules were taken down by listening to Orca ([M8 acceptance](../acceptance/m8.md#2-accessibility)); they are a model of one screen reader.
+  - What happens is said (R-UX-14). A listener put in the page keeps the changes of the live regions that a screen reader would read: neither those of a region that came with its words, nor those behind a modal dialog. Neither does it hear a region that changes its place as it speaks, nor what is said among more than fifty other changes. These rules were taken down by listening to Orca ([M8 acceptance](../acceptance/m8.md#2-accessibility)); they are a model of one screen reader.
   - What these tests cannot establish is whether the application is good to use with an assistive technology. No release waits for it, since nobody on the project can judge it, and none may claim it: the documentation says that WCAG 2.2 AA is the aim (R-UX-10) and what is checked, not that the application conforms. What people who use one report is treated as a defect like any other. (Decided in M8.)
+- **The website** (`test/website/`, [ADR 0021](../decisions/0021-website.md)): once built, its pages ask nothing of any other site, hold in 320 px, and no link within it leads nowhere; axe-core finds nothing on the landing page.
 - **Security**: CodeQL and dependency audit in CI; hostile fixtures in unit and end-to-end tests.
 
 ## 9.4 Budgets (revisited at M3)
@@ -87,7 +88,7 @@
 
 **Measured at M9.** The first screen loads 178 KB, of which 15 KB of catalogue: the two editors, the import dialog and the free times, 25 KB together, now come after it (R-EMB-8). Firefox ESR 153 remembers a file that it could not fetch: there, the user must reload the page, as the message says, before the element can be had; the current Firefox and Chromium ask for it again.
 
-**Measured with seventeen languages.** The first screen loads 192 KB when it is the calendar and 171 KB when it is the contacts, with the largest catalogue, the Ukrainian one, 21 KB: its letters take two bytes each. With the others, 14 to 18 KB, it loads less. The test counts the larger of the two. The dialog of the preferences, and the part that is not on the screen, come later, which was needed to stay within the budget: with both parts it was 199 KB (M14).
+**Measured with all languages.** The first screen loads 192 KB when it is the calendar and 171 KB when it is the contacts, with the largest catalogue, the Ukrainian one, 21 KB: its letters take two bytes each. The Telugu one, whose letters take three, is 20 KB. With the others, 14 to 18 KB, it loads less. The test counts the larger of the two. The dialog of the preferences, and the part that is not on the screen, come later, which was needed to stay within the budget: with both parts it was 199 KB (M14).
 
 **Measured at M16.** The actions on several contacts and the shortcuts brought the calendar back to 200 KB, 143 bytes over the budget in CI. What the session does with files, and the merge of two contacts, were still in the first script, though no first screen uses them: they now come later too (R-EMB-8), and the first screen loads 190 KB with the largest catalogue, of which 38 KB are the calendar; 171 KB when it is the contacts.
 

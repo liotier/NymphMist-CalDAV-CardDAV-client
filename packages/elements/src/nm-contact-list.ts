@@ -8,7 +8,7 @@ import { themeStyles } from './control-styles.js';
 import { cssProperty } from './directives/css-property.js';
 import { Messages } from './i18n/messages.js';
 import { icon } from './icons.js';
-import { spokenOnlyStyles, telling } from './live-region.js';
+import { SaidOnceDrawn, spokenOnlyStyles } from './live-region.js';
 import { SessionController } from './session-controller.js';
 
 /** Rows rendered beyond each edge of the visible part of the list. */
@@ -249,6 +249,7 @@ export class NmContactList extends LitElement {
   declare visible: number;
 
   readonly #state = new SessionController(this);
+  readonly #said = new SaidOnceDrawn(this);
   #english: Messages | undefined;
   #rowHeight = 0;
   #frame: number | undefined;
@@ -344,7 +345,8 @@ export class NmContactList extends LitElement {
     if (state?.status !== 'signed-in') return nothing;
     const listing = this.#listing();
     const ready = listing !== undefined && (state.contactsLoaded || listing.total > 0);
-    return html`<div class="head">${telling(ready ? this.#count(t, listing) : t.format('contact-list.loading'), { name: 'count' })}<slot name="actions"></slot></div>
+    const count = ready ? this.#count(t, listing) : t.format('contact-list.loading');
+    return html`<div class="head"><p class="count">${count}</p>${this.#said.region(count)}<slot name="actions"></slot></div>
       ${ready ? this.#renderList(t, state, listing) : nothing}`;
   }
 
@@ -528,14 +530,12 @@ export class NmContactList extends LitElement {
   /** The keys that choose several contacts; true when it was one. */
   #severalKey({ key, ctrlKey, metaKey, altKey }: KeyboardEvent, current: number): boolean {
     if (altKey) return false;
-    if (ctrlKey || metaKey) {
-      if (key.toLowerCase() !== 'a') return false;
-      this.chooseAll();
-      return true;
-    }
-    if (this.chosen === undefined) return false;
-    if (key === 'Escape') this.#pick(undefined);
-    else if (key === ' ' || key === 'Enter') this.#tick(current === -1 ? this.#contactFrom(0, 1) : current);
+    const held = ctrlKey || metaKey;
+    const choosing = this.chosen !== undefined;
+    if (held && key.toLowerCase() === 'a') this.chooseAll();
+    // With Ctrl, the space bar begins the choice, as a click does.
+    else if ((key === ' ' && (held || choosing)) || (key === 'Enter' && choosing && !held)) this.#tick(current === -1 ? this.#contactFrom(0, 1) : current);
+    else if (key === 'Escape' && choosing && !held) this.#pick(undefined);
     else return false;
     return true;
   }

@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+name: Something stands in my way
+description: NymphMist is hard or impossible to use with your keyboard, screen reader, magnifier, voice control, or in any other way.
+title: 'Accessibility: '
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you: your judgement is worth more than our tests. You need not know the standards, nor propose a solution.
+        Everybody can read this page. Leave out the names and the addresses of the people in your calendar.
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you want to do, and what happened instead ?
+    validations:
+      required: true
+  - type: input
+    id: technology
+    attributes:
+      label: Which assistive technology do you use, if any, and which version ?
+      placeholder: NVDA 2026.3
+  - type: input
+    id: browser
+    attributes:
+      label: Which browser and system ?
+      placeholder: Firefox 162 on Windows 11
+  - type: input
+    id: version
+    attributes:
+      label: Which version of NymphMist ?
+      description: It stands at the foot of the page, beside "Source code".

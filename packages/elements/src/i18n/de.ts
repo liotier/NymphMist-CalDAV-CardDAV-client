@@ -18,6 +18,7 @@ export const de: Translation = {
   'common.undo.changed': 'Inzwischen hat jemand noch etwas geändert, daher wurde nichts rückgängig gemacht.',
   'common.undo.partly': 'Nicht alles wurde rückgängig gemacht: Einen Teil hat inzwischen jemand geändert, er blieb, wie er ist.',
   'source-link.label': 'Quellcode',
+  'accessibility-link.label': 'Barrierefreiheit',
 
   'shell.signed-in-as': 'Angemeldet als {$user}',
   'shell.signed-in-as-on': 'Angemeldet als {$user} auf {$server}',

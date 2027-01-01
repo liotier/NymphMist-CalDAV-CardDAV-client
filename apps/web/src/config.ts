@@ -24,6 +24,8 @@ export interface AppConfig {
       };
   /** The source of the deployed version (R-SIGN-21). */
   readonly sourceUrl: URL;
+  /** Where the accessibility link leads (R-UX-17), or null for none. Our own statement when the setting is absent. */
+  readonly accessibilityUrl: URL | null;
   readonly branding: { readonly title: string };
   readonly defaults: {
     /** A canonical BCP 47 tag, or null to follow the browser. */
@@ -46,6 +48,9 @@ export interface AppConfig {
 }
 
 export const DEFAULT_TITLE = 'NymphMist';
+
+/** What was done for accessibility, what is not known, and how to report a barrier. */
+export const DEFAULT_ACCESSIBILITY_URL = 'https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/blob/main/ACCESSIBILITY.md';
 
 /** The map links of a deployment that does not configure them: OpenStreetMap. */
 export const DEFAULT_MAPS: AppConfig['maps'] = Object.freeze({
@@ -97,7 +102,7 @@ export function parseConfig(value: unknown, location: URL): ConfigResult {
   if (root === undefined) {
     return { ok: false, problems: check.problems };
   }
-  check.allowOnly(root, '', ['dav', 'sourceUrl', 'branding', 'defaults', 'maps', 'limits']);
+  check.allowOnly(root, '', ['dav', 'sourceUrl', 'accessibilityUrl', 'branding', 'defaults', 'maps', 'limits']);
 
   // A page fetched over plain HTTP is not a secure context: the browser gives
   // it neither Web Locks nor random UUIDs, and whoever is on the way can read
@@ -105,10 +110,8 @@ export function parseConfig(value: unknown, location: URL): ConfigResult {
   if (!isSecureOrigin(location)) check.report(location.origin, 'insecure');
 
   const dav = parseDav(check, root, location);
-  const sourceUrl = check.url(root, '', 'sourceUrl');
-  if (sourceUrl !== undefined && sourceUrl.protocol !== 'https:' && sourceUrl.protocol !== 'http:') {
-    check.report('sourceUrl', 'not-http-url');
-  }
+  const sourceUrl = check.link(root, '', 'sourceUrl');
+  const accessibilityUrl = parseAccessibility(check, root);
   const branding = { title: parseTitle(check, root) };
   const defaults = parseDefaults(check, root);
   const maps = parseMaps(check, root['maps']);
@@ -117,7 +120,7 @@ export function parseConfig(value: unknown, location: URL): ConfigResult {
   if (check.problems.length > 0 || dav === undefined || sourceUrl === undefined) {
     return { ok: false, problems: check.problems };
   }
-  return { ok: true, config: { dav, sourceUrl, branding, defaults, maps, importLimits } };
+  return { ok: true, config: { dav, sourceUrl, accessibilityUrl, branding, defaults, maps, importLimits } };
 }
 
 /** The server, or the servers allowed (7.2). */
@@ -197,6 +200,12 @@ function parseServers(check: Checker, dav: JsonObject): AllowedServers | undefin
     return url.origin;
   });
   return origins.filter((origin) => origin !== undefined);
+}
+
+/** The `accessibilityUrl` setting: absent for our own statement, null for no link. */
+function parseAccessibility(check: Checker, root: JsonObject): URL | null {
+  if (root['accessibilityUrl'] === undefined) return new URL(DEFAULT_ACCESSIBILITY_URL);
+  return root['accessibilityUrl'] === null ? null : (check.link(root, '', 'accessibilityUrl') ?? null);
 }
 
 /**
@@ -309,6 +318,13 @@ class Checker {
       return undefined;
     }
     return value;
+  }
+
+  /** A required URL that a link leads to. */
+  link(object: JsonObject, path: string, key: string): URL | undefined {
+    const url = this.url(object, path, key);
+    if (url !== undefined && url.protocol !== 'https:' && url.protocol !== 'http:') this.report(join(path, key), 'not-http-url');
+    return url;
   }
 
   /** A required URL, resolved against the file's location. */

@@ -13,6 +13,17 @@ export function focusedElement(): HTMLElement | null {
   return active instanceof HTMLElement && active !== document.body ? active : null;
 }
 
+/**
+ * Takes the focus from what the next rendering removes, before it goes to the
+ * first thing that comes instead (R-UX-15). Orca 46 adopts that one as soon as
+ * it learns of the removal, without a word, and then has nothing to say when
+ * the focus arrives there.
+ */
+export async function letGo(): Promise<void> {
+  focusedElement()?.blur();
+  await described();
+}
+
 /** The dialogs and the menus that are open over the page, also within elements: the user is there, and not in what is behind. */
 export function openOver(root: ParentNode): HTMLElement[] {
   return [
@@ -59,7 +70,13 @@ export class ModalDialogs implements ReactiveController {
 }
 
 /** Longer than a browser takes to describe the page anew to assistive technologies. */
-const PAGE_BACK_MS = 100;
+const DESCRIBED_MS = 100;
+
+/** Waits until assistive technologies know of the page as it is now. */
+export const described = (): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, DESCRIBED_MS);
+  });
 
 /**
  * Waits until the page is back after a dialog that the host has just decided
@@ -70,7 +87,5 @@ const PAGE_BACK_MS = 100;
 export async function pageBack(host: DialogHost): Promise<void> {
   if (host.renderRoot.querySelector('dialog') === null) return;
   await host.updateComplete;
-  await new Promise((resolve) => {
-    setTimeout(resolve, PAGE_BACK_MS);
-  });
+  await described();
 }

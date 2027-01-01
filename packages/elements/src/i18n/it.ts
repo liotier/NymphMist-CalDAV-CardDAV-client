@@ -20,6 +20,7 @@ export const it: Translation = {
   'common.undo.changed': "Nel frattempo qualcuno ha fatto un'altra modifica: non è stato annullato nulla.",
   'common.undo.partly': "Non è stato annullato tutto: nel frattempo qualcuno ne ha modificato una parte, che è rimasta com'è.",
   'source-link.label': 'Codice sorgente',
+  'accessibility-link.label': 'Accessibilità',
 
   'shell.signed-in-as': 'Account: {$user}',
   'shell.signed-in-as-on': 'Account: {$user}, su {$server}',

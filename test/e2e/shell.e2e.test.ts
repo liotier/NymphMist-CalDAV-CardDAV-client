@@ -71,6 +71,8 @@ describe.each(targets)('$label', (target) => {
     const { page, errors } = await openApplication(browser, applicationUrl, { prepare: serveConfig(JSON.stringify(config)), title: 'Agenda' });
     await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-source-link') !== null);
     expect(await screen(page)).toEqual({ alert: [], details: [], sourceLink: 'https://source.example/nymphmist-modified.tar.gz', sourceText: `Source code (${version})` });
+    const accessibility = await page.$eval('nm-shell >>> footer > p > a', (link) => [link.textContent, link.href]);
+    expect(accessibility).toEqual(['Accessibility', 'https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/blob/main/ACCESSIBILITY.md']);
     expect(await violations(page)).toEqual([]);
     expect(errors).toEqual([]);
     await page.close();

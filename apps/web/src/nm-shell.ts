@@ -318,6 +318,9 @@ export class NmShell extends LitElement {
       color: var(--_muted);
     }
     footer p {
+      display: flex;
+      flex-wrap: wrap;
+      column-gap: 1.5rem;
       margin: 0;
       padding-block: 0.25rem;
       font-size: var(--_small);
@@ -325,6 +328,9 @@ export class NmShell extends LitElement {
     footer nm-source-link {
       font-size: inherit;
       --nm-link-color: var(--_muted);
+    }
+    footer a {
+      color: var(--_muted);
     }
     dialog {
       max-inline-size: min(28rem, calc(100vw - 2rem));
@@ -581,7 +587,9 @@ export class NmShell extends LitElement {
       <footer>
         ${config === undefined
           ? nothing
-          : html`<p><nm-source-link source-url=${config.sourceUrl.href} version=${NYMPHMIST_VERSION} .messages=${this.messages}></nm-source-link></p>`}
+          : html`<p><nm-source-link source-url=${config.sourceUrl.href} version=${NYMPHMIST_VERSION} .messages=${this.messages}></nm-source-link>${config.accessibilityUrl === null
+              ? nothing
+              : html`<a href=${config.accessibilityUrl.href} rel="noopener noreferrer">${this.messages.format('accessibility-link.label')}</a>`}</p>`}
       </footer>
       ${this.#files.dragged === undefined ? nothing : html`<p class="drop">${this.messages.format(this.#files.dragged === 'one' ? 'import.drop' : 'import.drop.several')}</p>`}
     `;
@@ -766,7 +774,7 @@ export class NmShell extends LitElement {
     if (over !== undefined) return over instanceof HTMLDialogElement && over.getRootNode() === part?.shadowRoot && part.command(command);
     switch (command) {
       case 'switch':
-        void this.#goTo(this.section === 'calendar' ? 'contacts' : 'calendar');
+        void this.#goTo(this.section === 'calendar' ? 'contacts' : 'calendar').then(this.#keepFocus);
         return true;
       case 'help':
         void this.#showShortcuts();
@@ -844,10 +852,17 @@ export class NmShell extends LitElement {
       // Back to where a contact was shown: it is there again. By the link, the list is.
       if (!contactShown()) this.#contact = undefined;
       this.section = wanted;
+      await this.#keepFocus();
     } else {
       history.replaceState(history.state, '', `#${current}`);
     }
   }
+
+  /** The part that is left takes the focus with it, unless a click put it on the link of the other: it goes there (R-UX-15). */
+  readonly #keepFocus = async (): Promise<void> => {
+    await this.updateComplete;
+    if (focusedElement() === null) this.renderRoot.querySelector<HTMLElement>('nav [aria-current]')?.focus();
+  };
 
   /** Whether the calendar or the contacts may be left: at once, unless there are unsaved changes and the user keeps them. */
   async #leaveSection(): Promise<boolean> {

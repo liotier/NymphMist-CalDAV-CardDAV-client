@@ -20,6 +20,7 @@ export const zh: Translation = {
   'common.undo.partly': '未能全部撤销：其间有人更改了其中一部分，该部分保持原样。',
 
   'source-link.label': '源代码',
+  'accessibility-link.label': '无障碍',
 
   'shell.signed-in-as': '已登录：{$user}',
   'shell.signed-in-as-on': '已登录：{$user}（{$server}）',

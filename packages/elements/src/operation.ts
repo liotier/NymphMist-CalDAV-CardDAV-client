@@ -151,11 +151,18 @@ export const noticeStyles = css`
   .notice p {
     margin-block: 0 0.5rem;
   }
-  /* Under what it speaks of, which nothing covers; at the foot of the window where that is taller. */
-  .notice[data-said] {
+  /*
+   * Under what it speaks of, which nothing covers; at the foot of the window
+   * where that is taller. Also while it is empty: a box that becomes sticky as
+   * it speaks makes Firefox describe its region anew, words included, and a
+   * screen reader then says nothing (R-UX-14).
+   */
+  .notice {
     position: sticky;
     inset-block-end: 0;
     z-index: 5;
+  }
+  .notice[data-said] {
     margin-block-start: 0.5rem;
     border: 1px solid var(--_edge);
     border-radius: var(--_radius);

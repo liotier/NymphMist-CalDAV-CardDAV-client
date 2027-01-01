@@ -19,6 +19,7 @@ export const sv: Translation = {
   'common.undo.partly': 'Allt ångrades inte: någon har ändrat en del av det under tiden, och den delen lämnades som den är.',
 
   'source-link.label': 'Källkod',
+  'accessibility-link.label': 'Tillgänglighet',
 
   'shell.signed-in-as': 'Inloggad som {$user}',
   'shell.signed-in-as-on': 'Inloggad som {$user} på {$server}',

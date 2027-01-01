@@ -167,7 +167,7 @@ describe('dates in the form (R-DATA-17)', () => {
 
   it('puts the fields in the order of the locale', () => {
     expect(dateOrder('en-US')).toEqual(['month', 'day', 'year']);
-    for (const locale of ['en-GB', 'fr', 'de', 'es', 'it', 'pt', 'cs', 'da', 'fa', 'fi', 'id', 'nl', 'pl', 'sv', 'tr', 'uk']) expect(dateOrder(locale), locale).toEqual(['day', 'month', 'year']);
+    for (const locale of ['en-GB', 'fr', 'de', 'es', 'it', 'pt', 'cs', 'da', 'fa', 'fi', 'id', 'nl', 'pl', 'sv', 'te', 'tr', 'uk']) expect(dateOrder(locale), locale).toEqual(['day', 'month', 'year']);
     for (const locale of ['hu', 'zh']) expect(dateOrder(locale), locale).toEqual(['year', 'month', 'day']);
   });
 });

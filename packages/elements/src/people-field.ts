@@ -17,7 +17,7 @@ import { roleText } from './event-words.js';
 import type { MessageKey } from './i18n/en.js';
 import type { Messages } from './i18n/messages.js';
 import { icon } from './icons.js';
-import { telling } from './live-region.js';
+import { aboutField, telling } from './live-region.js';
 
 /** Suggestions shown at once; more words find those beyond. */
 const SHOWN = 6;
@@ -243,7 +243,7 @@ export class PeopleField {
         </label>
         <button type="button" class="quiet" data-add="person" @click=${enter}>${icon('plus')}${t.format('event-editor.person.add')}</button>
       </div>
-      <p id="about-person" class=${problem === undefined ? 'hint' : 'problem'}>${t.format(problem ?? hint)}</p>`;
+      ${aboutField('about-person', t.format(hint), problem === undefined ? undefined : t.format(problem))}`;
   }
 
   /** Asked once, when the first person is chosen (R-PROTO-50). */

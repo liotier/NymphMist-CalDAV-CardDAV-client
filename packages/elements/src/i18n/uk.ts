@@ -23,6 +23,7 @@ export const uk: Translation = {
   'common.undo.partly': 'Скасовано не все: хтось тим часом змінив частину, і її залишено як є.',
 
   'source-link.label': 'Початковий код',
+  'accessibility-link.label': 'Доступність',
 
   'shell.signed-in-as': 'Ви ввійшли як {$user}',
   'shell.signed-in-as-on': 'Ви ввійшли як {$user} на {$server}',

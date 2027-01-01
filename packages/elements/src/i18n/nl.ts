@@ -20,6 +20,7 @@ export const nl: Translation = {
   'common.undo.partly': 'Niet alles is ongedaan gemaakt: iemand heeft intussen een deel gewijzigd, en dat is gebleven zoals het is.',
 
   'source-link.label': 'Broncode',
+  'accessibility-link.label': 'Toegankelijkheid',
 
   'shell.signed-in-as': 'Aangemeld als {$user}',
   'shell.signed-in-as-on': 'Aangemeld als {$user} op {$server}',

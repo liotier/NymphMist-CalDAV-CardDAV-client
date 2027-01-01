@@ -19,6 +19,7 @@ export const en = {
   'common.undo.changed': 'Someone made another change meanwhile, so nothing was undone.',
   'common.undo.partly': 'Not everything was undone: someone changed part of it meanwhile, which was left as it is.',
   'source-link.label': 'Source code',
+  'accessibility-link.label': 'Accessibility',
 
   'shell.signed-in-as': 'Signed in as {$user}',
   'shell.signed-in-as-on': 'Signed in as {$user} on {$server}',

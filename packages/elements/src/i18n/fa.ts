@@ -22,6 +22,7 @@ export const fa: Translation = {
   'common.undo.partly': 'همه چیز برگردانده نشد: در این میان کسی بخشی از آن را تغییر داده است و آن بخش دست‌نخورده ماند.',
 
   'source-link.label': 'کد منبع',
+  'accessibility-link.label': 'دسترس‌پذیری',
 
   'shell.signed-in-as': 'کاربر: {$user}',
   'shell.signed-in-as-on': 'کاربر: {$user}، کارساز: {$server}',

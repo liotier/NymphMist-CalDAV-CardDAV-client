@@ -29,6 +29,7 @@ import { icon } from './icons.js';
 import type { MessageKey } from './i18n/en.js';
 import { defineLater } from './later.js';
 import { Messages, type MessageArguments } from './i18n/messages.js';
+import { SaidOnceDrawn, spokenOnlyStyles } from './live-region.js';
 import { focusedElement, ModalDialogs } from './modal-dialogs.js';
 import type { ContactSavedDetail, NmContactEditor } from './nm-contact-editor.js';
 import type { ContactOpenDetail, ContactsChooseDetail, ContactSelectDetail, NmContactList } from './nm-contact-list.js';
@@ -115,7 +116,7 @@ export class NmContacts extends LitElement {
     progress: { state: true },
   };
 
-  static override styles = [noticeStyles, paneStyles, css`
+  static override styles = [noticeStyles, paneStyles, spokenOnlyStyles, css`
     :host {
       display: block;
       container: nm-contacts / inline-size;
@@ -314,6 +315,7 @@ export class NmContacts extends LitElement {
   /** What takes the focus once rendered, if nothing has it. */
   #focusOn: string | undefined;
   readonly #undo = new UndoController(this, (change, undone) => { this.#undone(change, undone); });
+  readonly #said = new SaidOnceDrawn(this);
 
   constructor() {
     super();
@@ -462,7 +464,7 @@ export class NmContacts extends LitElement {
           </div>
         </div>
       </div>
-      ${noticePanel(t, this, this.#undo)}
+      ${noticePanel(t, this, this.#undo)}${this.#said.region('')}
     </div>`;
   }
 
@@ -1173,6 +1175,8 @@ export class NmContacts extends LitElement {
   }
 
   #closed(): void {
+    // Orca 46 takes the first button of the contact for known as soon as the form is gone, and says nothing of it.
+    if (this.mode.kind === 'edit') this.#said.say(this.#nameOf(this.mode.id));
     if (this.mode.kind === 'new') this.pane = 'list';
     this.#focusOn = this.mode.kind === 'new' ? '.new' : '.contact-actions button';
     this.mode = { kind: 'view' };

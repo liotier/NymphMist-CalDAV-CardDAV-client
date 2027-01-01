@@ -9,6 +9,9 @@ import type { CalendarRange, Weekday } from './model.js';
 import { type CalendarText, ENGLISH } from './text.js';
 import { type CalendarDayDetail, DAY_CHANGE, ENTRY_STYLES } from './view.js';
 
+/** Longer than it takes to draw a month: among so many changes at once, a screen reader may drop its name. */
+const DRAWN_MS = 300;
+
 /**
  * A small month to choose a date from. Its two buttons, and Page Up and
  * Page Down, turn the months without choosing anything; the arrow keys,
@@ -28,6 +31,7 @@ export class CalendarPicker extends LitElement {
     timeZone: { attribute: 'time-zone' },
     text: { attribute: false },
     cursor: { state: true, hasChanged: dateChanged },
+    said: { state: true, hasChanged: dateChanged },
   };
 
   static override styles = [
@@ -89,18 +93,27 @@ export class CalendarPicker extends LitElement {
   declare text: CalendarText;
   /** The day that holds the keyboard; its month is the one shown. */
   declare protected cursor: Temporal.PlainDate;
+  /** The month that a button brought, which is read out. */
+  declare protected said: Temporal.PlainDate | undefined;
 
   readonly #clock = new Clock(this, 'day');
   #formats: Formats | undefined;
   #focus = false;
+  #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
     super();
     this.day = Temporal.Now.plainDateISO();
     this.cursor = this.day;
+    this.said = undefined;
     this.range = undefined;
     this.firstDay = 1;
     this.text = ENGLISH;
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    clearTimeout(this.#timer);
   }
 
   protected override willUpdate(changed: PropertyValues): void {
@@ -125,9 +138,10 @@ export class CalendarPicker extends LitElement {
     return html`
       <header>
         <button type="button" class="previous" aria-label=${this.text.previousMonth} @click=${this.#previous}><span class="arrow" aria-hidden="true">‹</span></button>
-        <span class="month" aria-live="polite" aria-atomic="true">${formats.month(this.cursor)}</span>
+        <span class="month">${formats.month(this.cursor)}</span>
         <button type="button" class="next" aria-label=${this.text.nextMonth} @click=${this.#next}><span class="arrow" aria-hidden="true">›</span></button>
       </header>
+      <p class="hidden" aria-live="polite" aria-atomic="true">${this.said === undefined ? nothing : formats.month(this.said)}</p>
       <div role="grid" aria-label=${this.text.picker} @keydown=${this.#key} @click=${this.#choose}>
         <div role="row">
           ${dates.slice(0, 7).map((date) => html`<span role="columnheader" aria-label=${formats.weekday(date, 'long')}>${formats.weekday(date, 'narrow')}</span>`)}
@@ -157,12 +171,21 @@ export class CalendarPicker extends LitElement {
   }
 
   readonly #previous = (): void => {
-    this.cursor = this.cursor.subtract({ months: 1 });
+    this.#turn(-1);
   };
 
   readonly #next = (): void => {
-    this.cursor = this.cursor.add({ months: 1 });
+    this.#turn(1);
   };
+
+  /** The focus stays on the button: nothing else says which month came. */
+  #turn(months: 1 | -1): void {
+    this.cursor = this.cursor.add({ months });
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => {
+      this.said = this.cursor;
+    }, DRAWN_MS);
+  }
 
   readonly #choose = (event: Event): void => {
     const iso = (event.target as Element).closest<HTMLElement>('[data-day]')?.dataset['day'];

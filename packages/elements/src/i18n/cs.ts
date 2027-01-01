@@ -23,6 +23,7 @@ export const cs: Translation = {
   'common.undo.partly': 'Nebylo vráceno zpět vše: někdo mezitím část změnil a ta byla ponechána beze změny.',
 
   'source-link.label': 'Zdrojový kód',
+  'accessibility-link.label': 'Přístupnost',
 
   'shell.signed-in-as': 'Přihlášený účet: {$user}',
   'shell.signed-in-as-on': 'Přihlášený účet: {$user} na serveru {$server}',

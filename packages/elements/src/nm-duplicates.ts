@@ -32,8 +32,8 @@ import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
 import { icon } from './icons.js';
 import { thumbnail, thumbnailStyles, valueText } from './item-values.js';
-import { telling } from './live-region.js';
-import { focusedElement, ModalDialogs } from './modal-dialogs.js';
+import { anew, telling } from './live-region.js';
+import { focusedElement, letGo, ModalDialogs } from './modal-dialogs.js';
 import type { ContactPreview } from './nm-contact-view.js';
 import { type Notice, noticePanel, noticeStyles, operate, UndoController } from './operation.js';
 import { SessionController } from './session-controller.js';
@@ -180,6 +180,7 @@ export class NmDuplicates extends LitElement {
   #english: Messages | undefined;
   /** The two contacts shown, which stay when pairs before them come or go. */
   #shown: string | undefined;
+  #listed: readonly DuplicatePair[] | undefined;
   /** Those that the last merge made one. */
   #merged: string | undefined;
   /** The heading is to take the focus, unless something has it. */
@@ -248,8 +249,10 @@ export class NmDuplicates extends LitElement {
     return this.messages ?? (this.#english ??= new Messages());
   }
 
+  /** A merge is several writes, which change the pairs one after the other: those of before stay until it is done. */
   #pairs(): readonly DuplicatePair[] {
-    return this.session?.duplicates(this.#messages().locale) ?? [];
+    if (this.working === 'no' || this.#listed === undefined) this.#listed = this.session?.duplicates(this.#messages().locale) ?? [];
+    return this.#listed;
   }
 
   override render() {
@@ -293,10 +296,13 @@ export class NmDuplicates extends LitElement {
     return html`<div class="top">
         <h2 tabindex="-1">${t.format('duplicates.question')}</h2>
         ${telling(
-          html`<div class="position">${t.format('duplicates.position', { at: this.at + 1, count })}</div>
-            <ul class="reasons">
-              ${reasons.map((one) => html`<li>${reason(one)}</li>`)}
-            </ul>`,
+          anew(
+            [this.at, count, ...ids].join('\n'),
+            html`<div class="position">${t.format('duplicates.position', { at: this.at + 1, count })}</div>
+              <ul class="reasons">
+                ${reasons.map((one) => html`<li>${reason(one)}</li>`)}
+              </ul>`,
+          ),
         )}
         <div class="choices">
           <button type="button" class="primary merge" aria-disabled=${busy ? 'true' : 'false'} @click=${this.#askMerge}>${t.format('duplicates.merge')}</button>
@@ -453,6 +459,7 @@ export class NmDuplicates extends LitElement {
   };
 
   readonly #proposeAgain = async (): Promise<void> => {
+    await letGo();
     this.notice = undefined;
     this.#focusWanted = true;
     this.at = 0;

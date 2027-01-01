@@ -20,6 +20,7 @@ export const id: Translation = {
   'common.undo.partly': 'Tidak semuanya diurungkan: seseorang mengubah sebagian sementara itu, dan bagian itu dibiarkan apa adanya.',
 
   'source-link.label': 'Kode sumber',
+  'accessibility-link.label': 'Aksesibilitas',
 
   'shell.signed-in-as': 'Masuk sebagai {$user}',
   'shell.signed-in-as-on': 'Masuk sebagai {$user} di {$server}',

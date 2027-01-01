@@ -21,6 +21,7 @@ export const tr: Translation = {
   'common.undo.partly': 'Her şey geri alınmadı: bu arada biri bir bölümünü değiştirdi ve o bölüm olduğu gibi bırakıldı.',
 
   'source-link.label': 'Kaynak kodu',
+  'accessibility-link.label': 'Erişilebilirlik',
 
   'shell.signed-in-as': 'Oturum açan: {$user}',
   'shell.signed-in-as-on': 'Oturum açan: {$user}, sunucu: {$server}',

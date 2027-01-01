@@ -22,6 +22,7 @@ export const pl: Translation = {
   'common.undo.partly': 'Nie wszystko zostało cofnięte: ktoś w międzyczasie zmienił część danych i tę część pozostawiono bez zmian.',
 
   'source-link.label': 'Kod źródłowy',
+  'accessibility-link.label': 'Dostępność',
 
   'shell.signed-in-as': 'Zalogowano jako {$user}',
   'shell.signed-in-as-on': 'Zalogowano jako {$user} na serwerze {$server}',

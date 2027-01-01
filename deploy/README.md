@@ -108,6 +108,7 @@ Edit `/srv/nymphmist/config.json`:
 
 - `dav.base` is where the web server exposes the DAV server: keep `/dav/` with the configurations of this directory.
 - `sourceUrl` is where users find the source of the version you run, which the AGPL requires you to offer if you changed it (R-SIGN-21).
+- `accessibilityUrl`, optional, is where the link "Accessibility" at the foot of the page leads: to [our statement](../ACCESSIBILITY.md) when absent. Give the address of yours if you publish one, as public bodies must in many countries, or `null` for no link.
 - `maps`, optional, says where the map links of contact addresses and positions lead: OpenStreetMap when absent, none with `"maps": null`, or the URL templates of another map service, for instance one hosted inside your organisation. The browser follows these links only when the user clicks one.
 - `limits`, optional, bounds the files that can be imported: `"limits": { "importMegabytes": 50, "importItems": 20000 }` are the defaults. The files are read by the browser, never sent anywhere but as events and contacts to the DAV server.
 - The file holds no secret, and must not: it is public.

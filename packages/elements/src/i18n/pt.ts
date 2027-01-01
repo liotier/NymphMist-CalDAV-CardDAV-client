@@ -20,6 +20,7 @@ export const pt: Translation = {
   'common.undo.changed': 'Enquanto isso alguém fez outra alteração: nada foi desfeito.',
   'common.undo.partly': 'Nem tudo foi desfeito: enquanto isso alguém alterou uma parte, que ficou como está.',
   'source-link.label': 'Código-fonte',
+  'accessibility-link.label': 'Acessibilidade',
 
   'shell.signed-in-as': 'Conta: {$user}',
   'shell.signed-in-as-on': 'Conta: {$user}, em {$server}',

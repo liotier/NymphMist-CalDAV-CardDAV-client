@@ -69,6 +69,7 @@ A browser reports a CORS refusal, a TLS failure, a DNS failure and a refused con
 | `dav.servers` | in open mode | The servers that users may name: `"any"`, or a list of origins, such as `["https://dav.example.org"]`, without a path. HTTPS, or plain HTTP to a loopback host only. The page's policy must allow them too (8.3) |
 | `dav.base` | in pinned mode | The DAV base: a path of the application's origin, or an absolute URL (8.3). Resolved against the location of `config.json`; a missing final slash is added. HTTPS, or plain HTTP to a loopback host only (R-SEC-23) |
 | `sourceUrl` | yes | An http or https URL, resolved like `dav.base` (R-SIGN-21) |
+| `accessibilityUrl` | no | Where the accessibility link of the page leads (R-UX-17): an http or https URL, resolved like `dav.base`. Absent: [our statement](../../ACCESSIBILITY.md). `null`: no link |
 | `branding.title` | no | The heading of the application; "NymphMist" by default |
 | `defaults.locale` | no | A BCP 47 language tag, or `null`: its region says how dates are written, when weeks start and which clock is used (5.1), in place of the browser's; its language is that of the interface for users who chose none, if it is offered (R-UX-23). `en-FR` gives English words with the habits of France |
 | `defaults.timeZone` | no | A time zone name known to the browser, or `null`: the zone of the calendar until the user chooses one (R-DATA-32), in place of the browser's |
