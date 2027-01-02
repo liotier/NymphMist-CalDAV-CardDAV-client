@@ -127,7 +127,7 @@ export interface Region extends Size {
  * halved first (see {@link halvings}).
  */
 export function drawRegion(source: CanvasImageSource, region: Region, target: HTMLCanvasElement): void {
-  let current: CanvasImageSource = source;
+  let current = source;
   let { x, y, width, height } = region;
   for (const step of halvings(width, target.width)) {
     const next = canvasOf(step, Math.max(1, Math.round((height * step) / width)));

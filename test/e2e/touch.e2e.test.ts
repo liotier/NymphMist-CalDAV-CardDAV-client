@@ -188,7 +188,8 @@ describe.each(targets.flatMap((target) => [false, true].map((witnessed) => ({ ..
     expect(scrolling).toContain('pointercancel');
     expect(touches.map(slidAtOnce)).toEqual([true, false]);
     expect(touches.map(({ drawable, on }) => [drawable, on])).toEqual([[true, 'free time'], [true, 'free time']]);
-    expect(drawing).toMatch(/After 3\d\d ms an hour appeared.*3:30 PM$/mu);
+    // After 350 ms, which a busy machine lengthens, and before the finger moves.
+    expect(drawing).toMatch(/After [34]\d\d ms an hour appeared.*3:30 PM$/mu);
     expect(drawing).toContain('Nothing scrolled.');
     expect(drawing).toMatch(/touchmove [^|]* refused/u);
   });

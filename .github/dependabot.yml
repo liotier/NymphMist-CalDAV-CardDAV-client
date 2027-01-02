@@ -11,8 +11,18 @@ updates:
     groups:
       runtime:
         dependency-type: production
+      # A major version comes alone: one that breaks holds nothing else back.
       development:
         dependency-type: development
+        update-types: [minor, patch]
+    ignore:
+      # typescript-eslint refuses TypeScript from 6.1: take this away when it
+      # accepts it (peerDependencies of typescript-eslint).
+      - dependency-name: typescript
+        versions: ['>=6.1.0']
+      # These describe the oldest Node supported ("engines" in package.json).
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
   - package-ecosystem: github-actions
     directory: /
     schedule:
