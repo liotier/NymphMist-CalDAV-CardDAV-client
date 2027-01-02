@@ -9,6 +9,7 @@ import { tabCredentialStore } from './credential-store.js';
 import { FileDropController } from './file-drop.js';
 import { workerReader, workerStarter } from './import-reader.js';
 import importWorkerUrl from './import-worker.ts?worker&url';
+import { FIRST_VERSIONS, missingFunctions } from './platform.js';
 import { startRefreshTriggers } from './refresh-triggers.js';
 import { ShortcutsController } from './shortcuts.js';
 
@@ -28,7 +29,17 @@ interface Parts {
 /** Reads files to import in a Web Worker (R-DATA-46). */
 const readImport = workerReader(workerStarter(importWorkerUrl));
 
-type ShellState = { readonly kind: 'starting' } | { readonly kind: 'ready'; readonly config: AppConfig } | Exclude<ConfigLoad, { kind: 'loaded' }>;
+type ShellState =
+  | { readonly kind: 'starting' }
+  | { readonly kind: 'ready'; readonly config: AppConfig }
+  /** The browser lacks functions that the application cannot do without (R-QA-3). */
+  | { readonly kind: 'outdated'; readonly config: AppConfig | undefined; readonly missing: readonly string[] }
+  | Exclude<ConfigLoad, { kind: 'loaded' }>;
+
+/** The configuration, once it is there and valid: it says the title and the links of the page even where nothing else can start. */
+function configOf(state: ShellState): AppConfig | undefined {
+  return state.kind === 'ready' || state.kind === 'outdated' ? state.config : undefined;
+}
 
 /** What the reader takes for the first letter, whatever it is made of. */
 function initialOf(name: string): string {
@@ -50,7 +61,8 @@ const contactShown = (): boolean => (history.state as { readonly contact?: boole
  * the calendar (5.1) or the contacts (5.2), with the synchronisation status
  * and the collections found (7.3). The part shown is in the address, so that
  * it can be bookmarked and the browser's back button works. An invalid configuration stops the application with an
- * explicit message, the technical detail behind a disclosure (R-SIGN-1).
+ * explicit message, the technical detail behind a disclosure (R-SIGN-1). So
+ * does a browser that lacks what the application needs (R-QA-3).
  *
  * The session keeps its data in IndexedDB and coordinates with the other
  * tabs (2.5, R-ARCH-8); the shell refreshes it on the triggers of
@@ -442,7 +454,7 @@ export class NmShell extends LitElement {
   }
 
   protected override updated(): void {
-    const title = this.state.kind === 'ready' ? this.state.config.branding.title : DEFAULT_TITLE;
+    const title = configOf(this.state)?.branding.title ?? DEFAULT_TITLE;
     document.title = this.section === undefined ? title : `${this.messages.format(`shell.section.${this.section}`)} - ${title}`;
     // The dialog follows the session: open while the password is asked for
     // again, unless the user closed it; closed otherwise.
@@ -471,11 +483,16 @@ export class NmShell extends LitElement {
   }
 
   async #start(): Promise<void> {
+    const missing = missingFunctions();
+    if (missing.length > 0) {
+      await this.#refuse(missing);
+      return;
+    }
     // The part that the address names, or else the calendar, comes along with the configuration and not after the sign-in.
     this.#fetch(sectionOf(location.hash) ?? 'calendar');
     // The words come before the first screen, which is thus not rewritten in another language.
     const browserLanguage = this.#speak(this.#defaultLanguage());
-    const load = await loadConfig((input, init) => fetch(input, init), new URL('config.json', document.baseURI));
+    const load = await this.#loadConfig();
     await Promise.all([browserLanguage, ...(load.kind === 'loaded' ? [this.#speak(this.#defaultLanguage(load.config))] : [])]);
     if (load.kind !== 'loaded') {
       this.state = load;
@@ -492,6 +509,22 @@ export class NmShell extends LitElement {
     });
     this.state = { kind: 'ready', config: load.config };
     await this.session.resume();
+  }
+
+  #loadConfig(): Promise<ConfigLoad> {
+    return loadConfig((input, init) => fetch(input, init), new URL('config.json', document.baseURI));
+  }
+
+  /**
+   * Says that the browser is too old (R-QA-3). The site's title, language and
+   * links are wanted there too, but a browser may be too old even to read
+   * them: Firefox 115 has no `URL.parse`.
+   */
+  async #refuse(missing: readonly string[]): Promise<void> {
+    const load = await this.#loadConfig().catch(() => undefined);
+    const config = load?.kind === 'loaded' ? load.config : undefined;
+    await this.#speak(this.#defaultLanguage(config));
+    this.state = { kind: 'outdated', config, missing };
   }
 
   /** The language of whoever chose none: that of the site if it names one (7.6), otherwise that of the browser. */
@@ -566,7 +599,7 @@ export class NmShell extends LitElement {
   }
 
   override render() {
-    const config = this.state.kind === 'ready' ? this.state.config : undefined;
+    const config = configOf(this.state);
     const t = this.messages;
     return html`
       <header>
@@ -598,12 +631,17 @@ export class NmShell extends LitElement {
   /** Why the application cannot start, in a region that is there before it is known. */
   #renderProblem() {
     const t = this.messages;
-    return alerting(
-      this.state.kind === 'starting' || this.state.kind === 'ready'
-        ? undefined
-        : html`<p>${t.format('config.failed')}</p>
-            <p>${t.format('config.failed.advice')}</p>`,
-    );
+    switch (this.state.kind) {
+      case 'starting':
+      case 'ready':
+        return alerting(undefined);
+      case 'outdated':
+        return alerting(html`<p>${t.format('browser.outdated')}</p>
+          <p>${t.format('browser.outdated.advice', FIRST_VERSIONS)}</p>`);
+      default:
+        return alerting(html`<p>${t.format('config.failed')}</p>
+          <p>${t.format('config.failed.advice')}</p>`);
+    }
   }
 
   #renderMain() {
@@ -643,7 +681,7 @@ export class NmShell extends LitElement {
         return html`
           <details>
             <summary>${t.format('common.details')}</summary>
-            ${this.#renderConfigDetail(this.state)}
+            ${this.state.kind === 'outdated' ? this.#renderMissing(this.state.missing) : this.#renderConfigDetail(this.state)}
           </details>
         `;
     }
@@ -969,6 +1007,15 @@ export class NmShell extends LitElement {
 
   #reopen(): void {
     this.dismissed = false;
+  }
+
+  #renderMissing(missing: readonly string[]) {
+    return html`
+      <p>${this.messages.format('browser.missing')}</p>
+      <ul>
+        ${missing.map((name) => html`<li><code>${name}</code></li>`)}
+      </ul>
+    `;
   }
 
   #renderConfigDetail(failure: Exclude<ConfigLoad, { kind: 'loaded' }>) {

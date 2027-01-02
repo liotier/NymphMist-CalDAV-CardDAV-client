@@ -1215,6 +1215,9 @@ one {{{$count :number} van {$total} contact}}
   'property.date': 'datum',
   'property.related': 'verwant',
 
+  'browser.outdated': 'Deze browser is te oud, dus de toepassing kan niet starten.',
+  'browser.outdated.advice': 'Werk de browser bij. De toepassing heeft Firefox {$firefox}, Chrome of Edge {$chromium}, Safari {$safari} of een nieuwere versie nodig.',
+  'browser.missing': 'In deze browser ontbreekt:',
   'config.failed': 'Deze site is niet goed ingesteld, dus de toepassing kan niet starten.',
   'config.failed.advice': 'Meld dit aan de beheerder van deze site; de details hieronder helpen daarbij.',
   'config.unreachable': 'Het configuratiebestand {$url} kon niet worden geladen: het verzoek is mislukt.',

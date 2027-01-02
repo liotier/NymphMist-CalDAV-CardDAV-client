@@ -1201,6 +1201,9 @@ one {{{$count :number} von {$total} Kontakt}}
   'property.date': 'Datum',
   'property.related': 'verbundene Person',
 
+  'browser.outdated': 'Dieser Browser ist zu alt, daher kann die Anwendung nicht starten.',
+  'browser.outdated.advice': 'Bitte aktualisieren Sie ihn. Die Anwendung braucht Firefox {$firefox}, Chrome oder Edge {$chromium}, Safari {$safari} oder eine neuere Version.',
+  'browser.missing': 'Diesem Browser fehlt:',
   'config.failed': 'Diese Website ist nicht richtig eingerichtet, daher kann die Anwendung nicht starten.',
   'config.failed.advice': 'Bitte informieren Sie die Administration dieser Website; die folgenden Einzelheiten helfen ihr.',
   'config.unreachable': 'Die Konfigurationsdatei {$url} konnte nicht geladen werden: Die Anfrage ist fehlgeschlagen.',
