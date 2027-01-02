@@ -10,7 +10,8 @@ import type { Component } from '../model/content-line.js';
 import { findProperties, firstProperty, parameterValues } from '../model/edit.js';
 import { decodeText } from '../model/text.js';
 import { DAY_SECONDS } from './civil.js';
-import { occurrencesOf, readCategories, type EventIssue, type EventSeries, type EventVersion, type SeriesOccurrence } from './series.js';
+import { extentOf, occurrencesOf, readCategories, type EventIssue, type EventSeries, type EventVersion, type SeriesOccurrence } from './series.js';
+import { MAX_WORK, Work } from './work.js';
 import type { Zone } from './zones.js';
 
 /** The folded terms of a query, split on white space. */
@@ -49,18 +50,21 @@ export interface NearestOccurrences {
  */
 const REACH = [2, 62, 731, 4_400, 36_600].map((days) => days * DAY_SECONDS);
 
+/** What the nearest occurrences of an event may cost: each step is a range of its own. */
+export const NEAREST_WORK = 2 * REACH.length * MAX_WORK;
+
 /** Wall times and instants differ by less than a day, taken twice. */
 const MARGIN = 2 * DAY_SECONDS;
-
-const extent = ({ span }: EventVersion): number => span.days * DAY_SECONDS + span.seconds;
 
 /**
  * The occurrences of a series to show for the versions that a search
  * accepts. When the event itself is among them, the series is shown by its
  * next occurrence and by its last one before the present; when only
- * occurrences changed on their own are, by each of these.
+ * occurrences changed on their own are, by each of these. An event whose
+ * occurrences take too much to compute (R-SEC-24) is shown by its first
+ * date: it is found, whatever its rule.
  */
-export function nearestOccurrences(series: EventSeries, now: number, display: Zone, accepts: (version: EventVersion) => boolean): NearestOccurrences {
+export function nearestOccurrences(series: EventSeries, now: number, display: Zone, accepts: (version: EventVersion) => boolean, work = new Work(NEAREST_WORK)): NearestOccurrences {
   const { master, overrides, dates } = series;
   const accepted = overrides.filter(accepts);
   const whole = (master !== undefined && accepts(master)) || accepted.some(({ andFuture }) => andFuture);
@@ -77,12 +81,12 @@ export function nearestOccurrences(series: EventSeries, now: number, display: Zo
   // Everything but what the rules give has a date of its own.
   const versions = whole ? [...(master === undefined ? [] : [master]), ...accepted] : accepted;
   const starts = [...versions.map(({ start }) => start.wall), ...(whole ? dates.map(({ start }) => start.wall) : [])];
-  const longest = Math.max(0, ...versions.map(extent), ...dates.map(({ span }) => (span === undefined ? 0 : span.days * DAY_SECONDS + span.seconds)));
+  const longest = [...versions, ...dates].reduce((most, { span }) => Math.max(most, span === undefined ? 0 : extentOf(span)), 0);
   const first = starts.reduce((a, b) => Math.min(a, b)) - MARGIN;
   const last = starts.reduce((a, b) => Math.max(a, b)) + longest + MARGIN;
 
   if (!whole || series.rules.length === 0) {
-    const { occurrences, issues } = occurrencesOf(whole ? series : { ...series, rules: [], dates: [] }, { from: first, to: last, display });
+    const { occurrences, issues } = occurrencesOf(whole ? series : { ...series, rules: [], dates: [] }, { from: first, to: last, display }, work);
     const all = sorted(occurrences);
     const coming = all.filter((occurrence) => !isOver(occurrence));
     const past = all.filter(isOver).reverse();
@@ -91,7 +95,7 @@ export function nearestOccurrences(series: EventSeries, now: number, display: Zo
 
   const issues = new Set<EventIssue>();
   const search = (from: number, to: number): SeriesOccurrence[] => {
-    const found = occurrencesOf(series, { from, to, display });
+    const found = occurrencesOf(series, { from, to, display }, work);
     for (const issue of found.issues) issues.add(issue);
     return sorted(found.occurrences);
   };
@@ -103,6 +107,10 @@ export function nearestOccurrences(series: EventSeries, now: number, display: Zo
     // What is over but began before this step is found in the next one too: the latest to start is wanted, not the latest to end.
     if (past === undefined && now - near > first) past = search(Math.max(now - far, first), now - near).findLast(isOver);
     near = far;
+  }
+  if (coming === undefined && past === undefined && issues.has('incomplete')) {
+    const [only] = sorted(occurrencesOf({ ...series, rules: [], dates: [] }, { from: first, to: last, display }).occurrences);
+    return only === undefined || isOver(only) ? { coming: [], past: only === undefined ? [] : [only], issues } : { coming: [only], past: [], issues };
   }
   return { coming: coming === undefined ? [] : [coming], past: past === undefined ? [] : [past], issues };
 }

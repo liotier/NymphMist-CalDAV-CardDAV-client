@@ -31,6 +31,7 @@ import {
   type DraftTime,
   type EditScope,
   type EventChange,
+  type EventQuery,
   type EventsFound,
   hrefKey,
   isShown,
@@ -826,7 +827,7 @@ export class NmCalendar extends LitElement implements Operating {
             <slot name="toolbar"></slot>
           </div>
           ${timeZone === browserTimeZone() ? nothing : html`<p class="zone">${t.format('calendar.zone', { zone: timeZone })}</p>`}
-          ${this.#unreadable(state, t)}
+          ${this.#unreadable(state, found === undefined ? { from: range.from, to: range.to, timeZone } : undefined, t)}
           ${telling(loading ? t.format('calendar.loading') : nothing)}
           ${loading
             ? nothing
@@ -947,12 +948,12 @@ export class NmCalendar extends LitElement implements Operating {
     }
   }
 
-  /** Events that cannot be read are counted, not silently left out. */
-  #unreadable(state: SignedIn, t: Messages) {
+  /** Events that cannot be read, or not computed for the days shown, are counted, not silently left out. */
+  #unreadable(state: SignedIn, shown: EventQuery | undefined, t: Messages) {
     const events = this.session?.events;
     if (events === undefined) return nothing;
     return sortCollections(state.collections, t.locale).map((collection) => {
-      const count = events.unreadable(hrefKey(collection.url)).length;
+      const count = events.unreadable(hrefKey(collection.url), shown).length;
       return count === 0 ? nothing : html`<p class="unreadable">${t.format('calendar.unreadable', { count, name: collectionName(collection) })}</p>`;
     });
   }

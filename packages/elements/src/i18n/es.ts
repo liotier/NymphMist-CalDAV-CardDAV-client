@@ -478,6 +478,8 @@ one {{{$count} evento de {$name} no se puede leer, y no se muestra.}}
   'calendar.issue.unknown-zone': 'Su zona horaria es desconocida: la hora mostrada puede ser errónea.',
   'calendar.issue.rule': 'No se ha podido leer su repetición: solo se muestra su primera fecha.',
   'calendar.issue.incomplete': 'Se repite demasiado a menudo: algunas de sus fechas no se muestran.',
+  'calendar.issue.end': 'No se ha podido leer su final: solo se muestra su comienzo.',
+  'calendar.issue.same-uid': 'No se muestran otros eventos con el mismo identificador.',
 
   'event-view.loading': 'Cargando…',
   'event-view.missing': 'Este evento ha cambiado o se ha eliminado. Cierre esta ventana para ver el calendario tal como está ahora.',

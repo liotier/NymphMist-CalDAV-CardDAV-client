@@ -475,6 +475,8 @@ one {{{$count} event in {$name} cannot be read, and is not shown.}}
   'calendar.issue.unknown-zone': 'Its time zone is not known: the time shown may be wrong.',
   'calendar.issue.rule': 'Its repetition could not be read: only its first date is shown.',
   'calendar.issue.incomplete': 'It repeats too often: some of its dates are not shown.',
+  'calendar.issue.end': 'Its end could not be read: only its start is shown.',
+  'calendar.issue.same-uid': 'Other events under the same identifier are not shown.',
 
   'event-view.loading': 'Loading…',
   'event-view.missing': 'This event has changed or was deleted. Close this window to see the calendar as it is now.',

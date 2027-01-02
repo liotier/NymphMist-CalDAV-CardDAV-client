@@ -486,6 +486,8 @@ one {{{$count} afspraak in {$name} is onleesbaar, en wordt niet getoond.}}
   'calendar.issue.unknown-zone': 'De tijdzone is niet bekend: de getoonde tijd kan onjuist zijn.',
   'calendar.issue.rule': 'De herhaling kon niet worden gelezen: alleen de eerste datum wordt getoond.',
   'calendar.issue.incomplete': 'De afspraak herhaalt zich te vaak: niet alle datums worden getoond.',
+  'calendar.issue.end': 'Het einde kon niet worden gelezen: alleen het begin wordt getoond.',
+  'calendar.issue.same-uid': 'Andere afspraken met dezelfde identificatiecode worden niet getoond.',
 
   'event-view.loading': 'Bezig met laden…',
   'event-view.missing': 'Deze afspraak is gewijzigd of verwijderd. Sluit dit venster om de agenda te zien zoals die nu is.',

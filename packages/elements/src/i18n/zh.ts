@@ -448,6 +448,8 @@ export const zh: Translation = {
   'calendar.issue.unknown-zone': '其时区未知：显示的时间可能有误。',
   'calendar.issue.rule': '无法读取其重复规则：只显示第一个日期。',
   'calendar.issue.incomplete': '其重复过于频繁：部分日期未显示。',
+  'calendar.issue.end': '无法读取其结束时间：只显示开始时间。',
+  'calendar.issue.same-uid': '使用同一标识符的其他日程未显示。',
 
   'event-view.loading': '正在加载…',
   'event-view.missing': '此日程已更改或已删除。请关闭此窗口以查看日历的当前内容。',

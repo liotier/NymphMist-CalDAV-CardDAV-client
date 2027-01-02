@@ -486,6 +486,8 @@ one {{{$count} tapahtumaa kalenterissa {$name} ei voi lukea, eikä sitä näytet
   'calendar.issue.unknown-zone': 'Sen aikavyöhykettä ei tunneta: näytetty aika voi olla väärä.',
   'calendar.issue.rule': 'Sen toistoa ei voitu lukea: vain ensimmäinen päivämäärä näytetään.',
   'calendar.issue.incomplete': 'Se toistuu liian usein: kaikkia päivämääriä ei näytetä.',
+  'calendar.issue.end': 'Sen loppua ei voitu lukea: vain alku näytetään.',
+  'calendar.issue.same-uid': 'Muita tapahtumia, joilla on sama tunniste, ei näytetä.',
 
   'event-view.loading': 'Ladataan…',
   'event-view.missing': 'Tapahtuma on muuttunut tai poistettu. Sulje ikkuna, niin näet kalenterin nykyisellään.',

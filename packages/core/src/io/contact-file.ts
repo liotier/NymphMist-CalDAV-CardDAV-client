@@ -7,11 +7,11 @@
 
 import { nameFromParts, newUid as uidProperty, stamp } from '../contacts/edit.js';
 import { readContact } from '../contacts/vcard.js';
-import { parseComponent, serialise, type Component } from '../model/content-line.js';
+import { parseComponent, serialise, type Component, type Property } from '../model/content-line.js';
 import { firstProperty, insertChild, property } from '../model/edit.js';
 import { decodeText, encodeText, splitValue } from '../model/text.js';
 import { cutCards, refold, type Block } from './blocks.js';
-import { DEFAULT_IMPORT_LIMITS, ImportError, type ImportFile, type ImportItem, type ImportOptions, type SkippedItem, type SkipReason } from './item.js';
+import { DEFAULT_IMPORT_LIMITS, guarded, ImportError, type ImportFile, type ImportItem, type ImportOptions, type SkippedItem, type SkipReason } from './item.js';
 import { convert21 } from './vcard21.js';
 
 function versionOf(block: Block): string | undefined {
@@ -40,13 +40,18 @@ function nameIn(card: Component): string {
 
 /** The card with what its version requires (RFC 2426 section 4, RFC 6350 section 6): VERSION, UID, FN, and in 3.0 N. */
 function completed(card: Component, version: '3.0' | '4.0', uid: string, name: string): Component {
-  const has = (property: string): boolean => (firstProperty(card, property)?.value.trim() ?? '') !== '';
-  const without = (target: Component, name: string): Component => ({ ...target, children: target.children.filter((child) => child !== firstProperty(target, name)) });
   let result = card;
+  /** Puts a property at `at`, in place of one without a value; `false` when the card has one. */
+  const complete = (at: number, missing: Property): boolean => {
+    const found = firstProperty(card, missing.name);
+    if (found !== undefined && found.value.trim() !== '') return false;
+    result = insertChild(found === undefined ? result : { ...result, children: result.children.filter((child) => child !== found) }, at, missing);
+    return true;
+  };
   let at = 1;
-  if (!has('VERSION')) result = insertChild(without(result, 'VERSION'), 0, property('VERSION', version));
-  if (!has('UID')) result = insertChild(without(result, 'UID'), at++, uidProperty(version, uid));
-  if (!has('FN')) result = insertChild(without(result, 'FN'), at++, property('FN', encodeText(name)));
+  complete(0, property('VERSION', version));
+  if (complete(at, uidProperty(version, uid))) at++;
+  if (complete(at, property('FN', encodeText(name)))) at++;
   if (version === '3.0' && firstProperty(card, 'N') === undefined) result = insertChild(result, at, property('N', ';;;;'));
   return result;
 }
@@ -95,6 +100,22 @@ function itemOf({ card, text4 }: ReadCard, fresh: string): ImportItem {
   };
 }
 
+/** A card of the file as it is imported. */
+interface Found {
+  readonly item: ImportItem;
+  /** When it was last changed: a date in either format, as digits. */
+  readonly rev: string;
+  readonly line: number;
+}
+
+/** Reads a card, which is given the UID `fresh` if it has none, or says why not. */
+function readBlock(block: Block, fresh: string, options: ImportOptions): Found | SkipReason {
+  const version = versionOf(block);
+  const read = version === '2.1' ? readCard21(block, fresh, options) : readCard(block, version, fresh);
+  if (typeof read === 'string') return read;
+  return { item: itemOf(read, fresh), rev: (firstProperty(read.card, 'REV')?.value ?? '').replace(/[^\dT]/gu, ''), line: block.line };
+}
+
 /**
  * Reads the text of a .vcf file, as `readCalendarFile` does for a calendar.
  *
@@ -107,23 +128,16 @@ export function readContactFile(content: string, options: ImportOptions): Import
   if (cards.length > limit) throw new ImportError('too-many', `The file holds more than ${String(limit)} contacts`);
   const newUid = options.uid ?? (() => crypto.randomUUID());
   const skipped: SkippedItem[] = [];
-  const kept = new Map<string, { readonly item: ImportItem; readonly rev: string; readonly line: number }>();
+  const kept = new Map<string, Found>();
 
   for (const block of cards) {
-    const { line } = block;
-    const fresh = block.closed ? newUid() : '';
-    const version = versionOf(block);
-    let read: ReadCard | SkipReason = 'unreadable';
-    if (block.closed) read = version === '2.1' ? readCard21(block, fresh, options) : readCard(block, version, fresh);
-    if (typeof read === 'string') {
-      skipped.push({ reason: read, title: titleOf(block), line });
+    const found = block.closed ? guarded(() => readBlock(block, newUid(), options)) : 'unreadable';
+    if (typeof found === 'string') {
+      skipped.push({ reason: found, title: titleOf(block), line: block.line });
       continue;
     }
-    // A date in either format, as digits.
-    const rev = (firstProperty(read.card, 'REV')?.value ?? '').replace(/[^\dT]/gu, '');
-    const found = { item: itemOf(read, fresh), rev, line };
     const other = kept.get(found.item.uid);
-    const later = other === undefined || rev >= other.rev;
+    const later = other === undefined || found.rev >= other.rev;
     const dropped = later ? other : found;
     if (dropped !== undefined) skipped.push({ reason: 'repeated', title: dropped.item.title, line: dropped.line });
     if (later) kept.set(found.item.uid, found);

@@ -481,6 +481,8 @@ one {{{$count} evento di {$name} non è leggibile, e non viene mostrato.}}
   'calendar.issue.unknown-zone': "Il suo fuso orario è sconosciuto: l'ora mostrata potrebbe essere errata.",
   'calendar.issue.rule': 'Non è stato possibile leggere la sua ripetizione: viene mostrata solo la prima data.',
   'calendar.issue.incomplete': 'Si ripete troppo spesso: alcune delle sue date non vengono mostrate.',
+  'calendar.issue.end': 'Non è stato possibile leggere la sua fine: viene mostrato solo il suo inizio.',
+  'calendar.issue.same-uid': 'Altri eventi con lo stesso identificatore non vengono mostrati.',
 
   'event-view.loading': 'Caricamento…',
   'event-view.missing': "Questo evento è cambiato o è stato eliminato. Chiudere questa finestra per vedere il calendario com'è adesso.",

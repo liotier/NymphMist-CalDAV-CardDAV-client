@@ -41,8 +41,14 @@ describe('durations', () => {
     ['-PT15M', 0, -900],
     ['+P1DT12H', 1, 43_200],
     ['pt30s', 0, 30],
+    // From the first day that can be written to the last.
+    ['P3652058D', 3_652_058, 0],
   ])('%s', (text, days, seconds) => {
     expect(readDuration(text)).toEqual({ days, seconds });
+  });
+
+  it.each(['P3652059D', 'P3652058DT1S', '-P521723W', 'P999999999D', 'PT999999999H', 'PT315537811201S'])('%s is longer than time (R-SEC-24)', (text) => {
+    expect(readDuration(text)).toBeUndefined();
   });
 
   it.each(['', 'P', 'PT', '1H', 'P1H', 'PT1D', 'P1', 'PTH', 'P1Y', 'PT1HT1M', 'P99999999999D'])('%s is none', (text) => {

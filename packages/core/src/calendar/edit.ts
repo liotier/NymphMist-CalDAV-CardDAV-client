@@ -534,13 +534,13 @@ function ungiven({ series, events, set }: Found, former: RecurrenceSet, shift: n
     const override = events[index];
     if (override === undefined || recurrenceId === undefined) return [];
     const wall = set.wallOf(recurrenceId);
-    return repeat.type === 'none' || (former.holds(wall - shift) && !set.holds(wall)) ? [override] : [];
+    return repeat.type === 'none' || (former.holds(wall - shift) && set.lacks(wall)) ? [override] : [];
   });
 }
 
 /** A master without the exceptions to occurrences that it does not give. */
 function withoutIdleExceptions(master: Component, set: RecurrenceSet): Component {
-  const kept = filterDates(master, 'EXDATE', (value) => set.holds(set.wallOf(value)));
+  const kept = filterDates(master, 'EXDATE', (value) => !set.lacks(set.wallOf(value)));
   const same = kept.children.length === master.children.length && kept.children.every((child, i) => child === master.children[i]);
   return same ? master : kept;
 }
@@ -672,6 +672,9 @@ export function tzidsOf(event: Component): Set<string> {
   return new Set(['DTSTART', 'DTEND', 'RECURRENCE-ID', 'EXDATE', 'RDATE'].flatMap((name) => findProperties(event, name).flatMap((property) => parameterValues(property, 'TZID'))));
 }
 
+/** How many definitions of zones one write adds (R-SEC-24): an edit brings in one or two, and making each takes some milliseconds. */
+const MOST_DEFINITIONS = 100;
+
 /**
  * Finishes an object before it is written: the maintained properties of the
  * events that changed, the definitions of the zones that the edit brought in
@@ -686,15 +689,14 @@ function finish(calendar: Component, before: Component | undefined, origins: Ori
   const defined = new Set(findComponents(result, 'VTIMEZONE').map(zoneName));
   const events = findComponents(result, 'VEVENT');
   const needed = new Set(events.flatMap((event) => [...tzidsOf(event)]).filter((tzid) => !known.has(tzid) && !defined.has(tzid.trim())));
-  const definitions = [...needed].flatMap((tzid) => {
-    const zone = write.names.find(tzid);
-    if (zone?.id === undefined) return [];
-    const starts = events.flatMap((event) => readStart(event)?.wall ?? []);
+  const start = needed.size === 0 ? 0 : events.reduce((least, event) => Math.min(least, readStart(event)?.wall ?? least), Number.POSITIVE_INFINITY);
+  const definitions = [...needed].slice(0, MOST_DEFINITIONS).flatMap((tzid) => {
+    const id = write.names.find(tzid)?.id;
     // A day earlier covers every zone.
-    return [zoneDefinition(tzid, zone.id, Math.min(...starts) - DAY_SECONDS, Math.floor(write.now.getTime() / 1000))];
+    return id === undefined ? [] : [zoneDefinition(tzid, id, start - DAY_SECONDS, Math.floor(write.now.getTime() / 1000))];
   });
   const first = result.children.findIndex((child) => child.kind === 'component' && sameName(child.name, 'VEVENT'));
-  if (definitions.length > 0) result = { ...result, children: result.children.toSpliced(first, 0, ...definitions) };
+  if (definitions.length > 0) result = { ...result, children: [...result.children.slice(0, first), ...definitions, ...result.children.slice(first)] };
   const product = firstProperty(result, 'PRODID');
   return product === undefined ? insertBefore(result, 'VERSION', newProperty('PRODID', encodeText(write.product))) : putProperty(result, withValue(product, encodeText(write.product)));
 }
@@ -833,7 +835,7 @@ export function deleteEvent(calendar: Component, target: EventTarget, write: Eve
   const start = series.master?.start;
   const changed = new Map<Component, Component | undefined>();
   if (master !== undefined && start !== undefined && set.holds(original)) {
-    const at = Math.max(...['DTSTART', 'RRULE', 'EXDATE'].map((name) => master.children.findLastIndex((child) => child.kind === 'property' && sameName(child.name, name))));
+    const at = master.children.findLastIndex((child) => child.kind === 'property' && ['DTSTART', 'RRULE', 'EXDATE'].some((name) => sameName(child.name, name)));
     const excluded = { ...master, children: master.children.toSpliced(at + 1, 0, named('EXDATE', like(start, original))) };
     changes.set(master, excluded);
     changed.set(excluded, master);

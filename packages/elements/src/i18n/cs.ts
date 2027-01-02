@@ -510,6 +510,8 @@ few {{{$count} události v {$name} nelze přečíst, a proto se nezobrazují.}}
   'calendar.issue.unknown-zone': 'Její časové pásmo není známo: zobrazený čas může být chybný.',
   'calendar.issue.rule': 'Její opakování se nepodařilo přečíst: zobrazuje se jen první datum.',
   'calendar.issue.incomplete': 'Opakuje se příliš často: některá data se nezobrazují.',
+  'calendar.issue.end': 'Její konec se nepodařilo přečíst: zobrazuje se jen začátek.',
+  'calendar.issue.same-uid': 'Další události se stejným identifikátorem se nezobrazují.',
 
   'event-view.loading': 'Načítání…',
   'event-view.missing': 'Tato událost se změnila nebo byla smazána. Zavřete toto okno a uvidíte kalendář v současném stavu.',

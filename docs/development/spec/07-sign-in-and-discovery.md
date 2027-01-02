@@ -77,7 +77,7 @@ A browser reports a CORS refusal, a TLS failure, a DNS failure and a refused con
 | `maps.address` | no | An absolute http or https URL containing `{query}`, replaced by the address on one line; absent or `null`: no map link for addresses |
 | `maps.coordinates` | no | An absolute http or https URL containing `{latitude}` and `{longitude}`, in decimal degrees; absent or `null`: no map link for positions |
 | `limits.importMegabytes` | no | The size of the largest file that can be imported (R-DATA-46), in millions of bytes, a whole number from 1; absent or `null`: 50 |
-| `limits.importItems` | no | The largest number of events or contacts in such a file, a whole number from 1; absent or `null`: 20,000 |
+| `limits.importItems` | no | The largest number of events or contacts in such a file, each occurrence of an event changed on its own being one more, a whole number from 1; absent or `null`: 20,000 |
 
 The page itself must be served over HTTPS, or from a loopback host: elsewhere the browser does not count it as a [secure context](https://www.w3.org/TR/secure-contexts/), and withholds what the application needs of it ([Web Locks](https://www.w3.org/TR/web-locks/), `crypto.randomUUID()`), and a password typed into it could be read on the way (R-SEC-23). The check of the configuration says so, naming the address, before anything else can fail in a less intelligible manner.
 

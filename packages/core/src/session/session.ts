@@ -67,6 +67,7 @@ import type { ExportedFile } from '../io/export.js';
 import { DEFAULT_IMPORT_LIMITS, type ImportFile, type ImportLimits, type ImportOptions } from '../io/item.js';
 import type { ImportChoices, ImportPlan } from '../io/plan.js';
 import type { ImportProgress, ImportReport } from '../io/write.js';
+import { addAll } from '../lists.js';
 import { findComponents, firstProperty } from '../model/edit.js';
 import { parseComponent, serialise, type Component } from '../model/content-line.js';
 import { sanitiseInput } from '../model/text.js';
@@ -1575,8 +1576,8 @@ export class Session {
       for (const [collection, { upserts = [], removals = [] }] of changes) {
         const all = waiting.get(collection) ?? { upserts: [], removals: [] };
         waiting.set(collection, all);
-        all.upserts.push(...upserts);
-        all.removals.push(...removals);
+        addAll(all.upserts, upserts);
+        addAll(all.removals, removals);
       }
       if (performance.now() - last >= FOLLOW_MS) applying ??= apply();
     };

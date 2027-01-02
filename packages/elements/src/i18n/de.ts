@@ -486,6 +486,8 @@ one {{{$count} Termin in {$name} ist nicht lesbar und wird nicht angezeigt.}}
   'calendar.issue.unknown-zone': 'Seine Zeitzone ist unbekannt: Die angezeigte Uhrzeit kann falsch sein.',
   'calendar.issue.rule': 'Seine Wiederholung war nicht lesbar: Nur sein erstes Datum wird angezeigt.',
   'calendar.issue.incomplete': 'Er wiederholt sich zu oft: Einige seiner Daten werden nicht angezeigt.',
+  'calendar.issue.end': 'Sein Ende war nicht lesbar: Nur sein Beginn wird angezeigt.',
+  'calendar.issue.same-uid': 'Weitere Termine mit derselben Kennung werden nicht angezeigt.',
 
   'event-view.loading': 'Wird geladen…',
   'event-view.missing': 'Dieser Termin wurde geändert oder gelöscht. Schließen Sie dieses Fenster, um den aktuellen Kalender zu sehen.',

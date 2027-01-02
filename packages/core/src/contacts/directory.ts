@@ -107,66 +107,53 @@ export interface ContactGroup {
 
 /** The text a contact can be found by. */
 export function searchText(contact: Contact): string {
-  const parts: string[] = [];
-  const add = (...values: (string | undefined)[]): void => {
-    for (const value of values) if (value !== undefined && value !== '') parts.push(value);
-  };
-  add(contact.formattedName);
-  if (contact.name !== undefined) {
-    const { prefixes, given, additional, family, suffixes } = contact.name;
-    add(...prefixes, ...given, ...additional, ...family, ...suffixes);
-  }
-  if (contact.phonetic !== undefined) {
-    add(contact.phonetic.given, contact.phonetic.middle, contact.phonetic.family, contact.phonetic.organization);
-  }
-  add(...contact.nicknames, contact.organization?.name, ...(contact.organization?.units ?? []), ...contact.titles, ...contact.roles);
-  add(...contact.categories);
-  for (const field of contact.fields) {
-    add(field.text, field.label.custom);
-    if (field.kind === 'phone') add(phoneDigits(field.text), nationalDigits(field.text));
-  }
-  return foldText(parts.join('\n'));
+  const { formattedName, name, phonetic, nicknames, organization, titles, roles, categories, fields } = contact;
+  const parts = [
+    formattedName,
+    ...(name === undefined ? [] : [name.prefixes, name.given, name.additional, name.family, name.suffixes].flat()),
+    ...(phonetic === undefined ? [] : [phonetic.given, phonetic.middle, phonetic.family, phonetic.organization]),
+    ...nicknames,
+    organization?.name,
+    ...(organization?.units ?? []),
+    ...titles,
+    ...roles,
+    ...categories,
+    ...fields.flatMap(({ kind, text, label }) => (kind === 'phone' ? [text, label.custom, phoneDigits(text), nationalDigits(text)] : [text, label.custom])),
+  ];
+  // Each once: a label may be that of every line of a card, and as long as all of them.
+  return foldText([...new Set(parts)].filter((part) => part !== undefined && part !== '').join('\n'));
 }
 
 function first<T>(items: readonly T[], preferred: (item: T) => boolean): T | undefined {
   return items.find(preferred) ?? items[0];
 }
 
-/** The entry of a stored object; an object that is not a readable vCard gives an unreadable entry. */
-export function entryOf(collection: string, object: StoredObject): ContactEntry {
-  const id = hrefKey(object.url);
-  let contact: Contact;
-  try {
-    contact = readContact(parseComponent(object.text));
-  } catch {
-    return {
-      id,
-      collection,
-      etag: object.etag,
-      kind: 'individual',
-      formattedName: undefined,
-      name: undefined,
-      nickname: undefined,
-      organization: undefined,
-      email: undefined,
-      phone: undefined,
-      uid: undefined,
-      emails: [],
-      phones: [],
-      categories: [],
-      birthday: undefined,
-      members: [],
-      search: '',
-      unreadable: true,
-    };
-  }
+/** What an entry says of a contact, whatever object holds it. */
+type Listed = Omit<ContactEntry, 'id' | 'collection' | 'etag'>;
+
+const UNREADABLE: Listed = {
+  kind: 'individual',
+  formattedName: undefined,
+  name: undefined,
+  nickname: undefined,
+  organization: undefined,
+  email: undefined,
+  phone: undefined,
+  uid: undefined,
+  emails: [],
+  phones: [],
+  categories: [],
+  birthday: undefined,
+  members: [],
+  search: '',
+  unreadable: true,
+};
+
+function listed(contact: Contact): Listed {
   const emails = contact.fields.filter((field) => field.kind === 'email' && field.text !== '');
   const phones = contact.fields.filter((field) => field.kind === 'phone' && field.text !== '');
   const email = first(emails, (field) => field.preferred)?.text;
   return {
-    id,
-    collection,
-    etag: object.etag,
     kind: contact.kind,
     formattedName: contact.formattedName,
     name: contact.name,
@@ -179,10 +166,24 @@ export function entryOf(collection: string, object: StoredObject): ContactEntry 
     phones: phones.map((field) => field.text),
     categories: contact.categories,
     birthday: contact.kind === 'group' ? undefined : dayOfBirth(contact),
-    members: contact.kind === 'group' ? contact.members.map((member) => memberKey(member)) : [],
+    members: contact.kind === 'group' ? [...new Set(contact.members.map(memberKey))] : [],
     search: searchText(contact),
     unreadable: false,
   };
+}
+
+/**
+ * The entry of a stored object. One that is no vCard, or that cannot be read
+ * for any other reason, gives an unreadable entry, and keeps none of the
+ * others out of the list (R-SEC-24).
+ */
+export function entryOf(collection: string, object: StoredObject): ContactEntry {
+  const origin = { id: hrefKey(object.url), collection, etag: object.etag };
+  try {
+    return { ...origin, ...listed(readContact(parseComponent(object.text))) };
+  } catch {
+    return { ...origin, ...UNREADABLE };
+  }
 }
 
 /** A contact, with what it is sorted by. */
@@ -280,6 +281,12 @@ function gatherGroups(entries: readonly ContactEntry[], building: Map<string, Bu
   }
 }
 
+/** What a contact is called, in one text, and each of its e-mail addresses; folded for the search. */
+interface AddressTexts {
+  readonly names: string;
+  readonly mails: readonly string[];
+}
+
 /** What the order of the contacts depends on. */
 function orderKey({ preferences: { nameOrder, sortBy, groupByCompany }, locale }: Pick<ContactQuery, 'preferences' | 'locale'>): string {
   return JSON.stringify([nameOrder, sortBy, groupByCompany, locale]);
@@ -291,7 +298,7 @@ export class ContactDirectory {
   readonly #collators = new Map<string, { readonly sort: Intl.Collator; readonly base: Intl.Collator }>();
   #version = 0;
   #sorted: Sorted | undefined;
-  readonly #addressed = new WeakMap<ContactEntry, readonly string[]>();
+  readonly #addressed = new WeakMap<ContactEntry, AddressTexts>();
   #listing: { readonly key: string; readonly listing: ContactListing } | undefined;
   #birthdays: { readonly key: string; readonly found: readonly Birthday[] } | undefined;
   #duplicates: { readonly key: string; readonly distinct: readonly DistinctPair[]; readonly found: readonly DuplicatePair[] } | undefined;
@@ -436,28 +443,31 @@ export class ContactDirectory {
     const terms = searchTerms(query.search);
     if (terms.length === 0) return { found: [], total: 0 };
     const except = new Set(query.except?.map(addressKey));
-    const user = (entry: ContactEntry, mail: string | undefined): CalendarUser | undefined => {
+    const user = (name: string, mail: string | undefined): CalendarUser | undefined => {
       const address = mail === undefined ? undefined : mailAddress(mail);
       if (address === undefined || except.has(addressKey(address))) return undefined;
-      const name = displayName(entry, 'formatted') ?? '';
       return { name: name === mail ? '' : name, address };
     };
     const { rows } = this.#sort(query.preferences, query.locale);
     const ranked: { readonly one: Correspondent; readonly begins: boolean }[] = [];
     for (const { entry } of rows) {
       if (entry.emails.length === 0 || !matchesTerms(entry.search, terms)) continue;
-      const texts = this.#addressTexts(entry);
+      const { names, mails } = this.#addressTexts(entry);
+      const name = displayName(entry, 'formatted') ?? '';
+      // What the names do not answer is for each address to answer.
+      const unmatched = terms.filter((term) => !matchesTerms(names, [term]));
+      const unbegun = terms.filter((term) => !beginsWords(names, [term]));
       for (const [index, mail] of entry.emails.entries()) {
-        const text = texts[index] ?? '';
-        const person = matchesTerms(text, terms) ? user(entry, mail) : undefined;
-        if (person !== undefined) ranked.push({ one: { kind: 'contact', name: person.name, people: [person] }, begins: beginsWords(text, terms) });
+        const text = mails[index] ?? '';
+        const person = matchesTerms(text, unmatched) ? user(name, mail) : undefined;
+        if (person !== undefined) ranked.push({ one: { kind: 'contact', name: person.name, people: [person] }, begins: beginsWords(text, unbegun) });
       }
     }
     for (const { id, name } of this.groups(query.locale)) {
       const text = foldText(name);
       if (!matchesTerms(text, terms)) continue;
       const members = this.members(id, query.locale);
-      const people = rows.flatMap(({ entry }) => (members?.has(entry.id) === true ? (user(entry, entry.email) ?? []) : []));
+      const people = rows.flatMap(({ entry }) => (members?.has(entry.id) === true ? (user(displayName(entry, 'formatted') ?? '', entry.email) ?? []) : []));
       if (people.length > 0) ranked.push({ one: { kind: 'group', name, people }, begins: beginsWords(text, terms) });
     }
     const found = [...ranked.filter(({ begins }) => begins), ...ranked.filter(({ begins }) => !begins)];
@@ -519,12 +529,12 @@ export class ContactDirectory {
     return this.#duplicates.found;
   }
 
-  /** What a search for correspondents reads of each address of a contact, folded once and not at each key press. */
-  #addressTexts(entry: ContactEntry): readonly string[] {
+  /** What a search for correspondents reads of a contact, folded once and not at each key press. */
+  #addressTexts(entry: ContactEntry): AddressTexts {
     let texts = this.#addressed.get(entry);
     if (texts === undefined) {
       const names = [displayName(entry, 'formatted'), displayName(entry, 'given-first'), entry.nickname, entry.organization].join('\n');
-      texts = entry.emails.map((mail) => foldText(`${names}\n${mail}`));
+      texts = { names: foldText(names), mails: entry.emails.map(foldText) };
       this.#addressed.set(entry, texts);
     }
     return texts;

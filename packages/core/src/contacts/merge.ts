@@ -230,7 +230,7 @@ class Guests {
 
   constructor(kept: Component) {
     this.#kept = kept;
-    const highest = (numbers: readonly (string | undefined)[]) => Math.max(0, ...numbers.map((number) => (number !== undefined && /^\d{1,9}$/u.test(number) ? Number(number) : 0)));
+    const highest = (numbers: readonly (string | undefined)[]) => numbers.reduce((most, number) => (number !== undefined && /^\d{1,9}$/u.test(number) ? Math.max(most, Number(number)) : most), 0);
     const lines = properties(kept);
     this.#nextGroup = highest(lines.map(({ group }) => /^item(\d+)$/iu.exec(group ?? '')?.[1])) + 1;
     this.#nextAlternative = highest(lines.flatMap((line) => [...parameterValues(line, 'ALTID')])) + 1;
@@ -513,14 +513,14 @@ class Merge {
   /** What no editor knows (R-DATA-1). */
   #mergeUnknown(): void {
     const known = new Set(this.#offered.map(({ source }) => source));
-    const own = properties(this.#kept);
+    const own = new Map([...Map.groupBy(properties(this.#kept), ({ name }) => upper(name))].map(([name, lines]) => [name, new Set(lines.map(({ value }) => value))]));
     for (const line of properties(this.#other)) {
       const name = upper(line.name);
       if (known.has(line) || line.value.trim() === '' || OF_THE_CARD.has(name) || NAME.has(name) || OF_A_GROUP.has(name)) continue;
-      const namesakes = own.filter((candidate) => upper(candidate.name) === name);
-      if (namesakes.some(({ value }) => value === line.value)) continue;
+      const namesakes = own.get(name);
+      if (namesakes?.has(line.value) === true) continue;
       const encoded = parameterValues(line, 'ENCODING').length > 0;
-      if ((!this.#alike && encoded) || (namesakes.length > 0 && !SEVERAL.has(name))) this.#lost.add(name);
+      if ((!this.#alike && encoded) || (namesakes !== undefined && !SEVERAL.has(name))) this.#lost.add(name);
       else this.#guests.take(line, true);
     }
     for (const child of this.#other.children) if (child.kind === 'component') this.#lost.add(upper(child.name));

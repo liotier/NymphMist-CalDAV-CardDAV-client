@@ -13,6 +13,7 @@
 
 import { cleanBase64, imageMediaType, OMITTED_YEAR, parseCoordinates, parsePartialDate, sniffImageType } from '../contacts/values.js';
 import { dateValue, nameFromParts } from '../contacts/edit.js';
+import { addAll } from '../lists.js';
 import type { Component, Property } from '../model/content-line.js';
 import { component, property, type NewParameter } from '../model/edit.js';
 import { encodeText, sanitiseInput } from '../model/text.js';
@@ -33,22 +34,28 @@ interface Line21 {
 const ENCODINGS: ReadonlySet<string> = new Set(['QUOTED-PRINTABLE', 'BASE64', 'B', '7BIT', '8BIT']);
 const VALUE_TYPES: ReadonlySet<string> = new Set(['INLINE', 'URL', 'CONTENT-ID', 'CID']);
 
-/** The bytes of a quoted-printable value (RFC 2045 section 6.7), read in its character set; UTF-8, else Windows-1252, when it names none that is known. */
-function quotedPrintable(value: string, charset: string | undefined): string {
-  const bytes: number[] = [];
-  for (let i = 0; i < value.length; i++) {
-    const hex = value.charAt(i) === '=' ? value.slice(i + 1, i + 3) : '';
-    if (/^[\da-f]{2}$/iu.test(hex)) {
-      bytes.push(Number.parseInt(hex, 16));
-      i += 2;
-    } else {
-      // A character that should have been encoded stands for itself.
-      const point = value.codePointAt(i) ?? 0;
-      bytes.push(...new TextEncoder().encode(String.fromCodePoint(point)));
-      if (point > 0xffff) i++;
-    }
+/** The bytes that a quoted-printable value writes (RFC 2045 section 6.7). A character that should have been encoded stands for itself, in UTF-8. */
+function encodedBytes(value: string): Uint8Array {
+  const encoder = new TextEncoder();
+  // No character takes more than three bytes for each of its UTF-16 units.
+  const bytes = new Uint8Array(3 * value.length);
+  let length = 0;
+  let next = 0;
+  const plain = (end: number): void => {
+    if (end > next) length += encoder.encodeInto(value.slice(next, end), bytes.subarray(length)).written;
+  };
+  for (const { 0: written, index } of value.matchAll(/=[\da-f]{2}/giu)) {
+    plain(index);
+    bytes[length++] = Number.parseInt(written.slice(1), 16);
+    next = index + written.length;
   }
-  const data = new Uint8Array(bytes);
+  plain(value.length);
+  return bytes.subarray(0, length);
+}
+
+/** A quoted-printable value, read in its character set; in UTF-8, else Windows-1252, when it names none that is known. */
+function quotedPrintable(value: string, charset: string | undefined): string {
+  const data = encodedBytes(value);
   for (const label of [charset, 'utf-8']) {
     if (label === undefined) continue;
     try {
@@ -73,7 +80,7 @@ function parametersOf(parts: readonly string[]): { types: string[]; encoding: st
     if (name === 'ENCODING' || (name === '' && ENCODINGS.has(upper))) encoding = upper;
     else if (name === 'CHARSET') charset = value;
     else if (name === 'VALUE' || (name === '' && VALUE_TYPES.has(upper))) valueType = upper;
-    else if (name === 'TYPE' || name === '') types.push(...upper.split(',').map((type) => type.trim()).filter((type) => type !== ''));
+    else if (name === 'TYPE' || name === '') addAll(types, upper.split(',').map((type) => type.trim()).filter((type) => type !== ''));
     // LANGUAGE has no counterpart in 3.0 for most properties.
   }
   return { types, encoding, charset, valueType };
@@ -89,20 +96,21 @@ function goesOn(line: string, isData: boolean): boolean {
 
 /** A value with the lines that continue it, from the one at `from` to the one before `end`. */
 function continued(value: string, lines: readonly string[], from: number, encoding: string | undefined): { value: string; end: number } {
-  let whole = value;
+  const parts: string[] = [];
   let end = from;
   if (encoding === 'QUOTED-PRINTABLE') {
     // "=" at the end of a line continues it on the next, which is not indented.
-    while (whole.endsWith('=') && end < lines.length) whole = whole.slice(0, -1) + (lines[end++] ?? '');
-    return { value: whole, end };
+    let last = value;
+    for (; last.endsWith('=') && end < lines.length; last = lines[end++] ?? '') parts.push(last.slice(0, -1));
+    return { value: [...parts, last].join(''), end };
   }
   const isData = isBase64(encoding);
   for (; end < lines.length && goesOn(lines[end] ?? '', isData); end++) {
     const line = lines[end] ?? '';
     // The white space of the fold is that of the value (versit 2.1.3).
-    whole += isData ? line.trim() : line;
+    parts.push(isData ? line.trim() : line);
   }
-  return { value: whole, end };
+  return { value: [value, ...parts].join(''), end };
 }
 
 /** The lines of a card, without its BEGIN and END, and without the card that an AGENT holds. */
@@ -173,6 +181,9 @@ export interface Converted {
   readonly name: string;
 }
 
+/** Where an address is, or the one that a label is written for. */
+const placeOf = ({ types }: Line21): string => ['HOME', 'WORK'].filter((type) => types.includes(type)).join();
+
 const AS_TEXT: readonly NewParameter[] = [{ name: 'VALUE', values: ['text'] }];
 
 /** A card of version 2.1 while it is written in another one. */
@@ -180,17 +191,20 @@ class Conversion {
   readonly #version: '3.0' | '4.0';
   readonly #v4: boolean;
   readonly #children: Property[];
-  /** The labels of addresses, which vCard 4.0 keeps in a parameter of ADR. */
-  readonly #labels: Line21[];
+  /** The labels of addresses, which vCard 4.0 keeps in a parameter of ADR: each serves once. */
+  readonly #labels: ReadonlyMap<string, Line21[]>;
 
   constructor(version: '3.0' | '4.0', read: readonly Line21[]) {
     this.#version = version;
     this.#v4 = version === '4.0';
     this.#children = [property('VERSION', version)];
-    this.#labels = this.#v4 ? read.filter((line) => line.name === 'LABEL') : [];
+    const labels = this.#v4 ? read.filter((line) => line.name === 'LABEL') : [];
+    // The last first: the next one of a place is taken from the end.
+    this.#labels = Map.groupBy(labels.toReversed(), placeOf);
     for (const line of read) if (!DROPPED.has(line.name) && line.value.trim() !== '') this.#convert(line);
-    for (const label of this.#labels) {
-      this.#children.push(property('ADR', ';;;;;;', { parameters: [...this.#parameters(label), { name: 'LABEL', values: [plain(label.value)] }] }));
+    const left = new Set([...this.#labels.values()].flat());
+    for (const label of labels) {
+      if (left.has(label)) this.#children.push(property('ADR', ';;;;;;', { parameters: [...this.#parameters(label), { name: 'LABEL', values: [plain(label.value)] }] }));
     }
   }
 
@@ -270,14 +284,8 @@ class Conversion {
     while (parts.length < components) parts.push('');
     while (parts.length > components && parts.at(-1) === '') parts.pop();
     if (parts.every((part) => part === '')) return;
-    const label = line.name === 'ADR' ? this.#labelOf(line) : undefined;
+    const label = line.name === 'ADR' ? this.#labels.get(placeOf(line))?.pop() : undefined;
     this.#add(line, line.name, parts.join(';'), [...this.#parameters(line), ...(label === undefined ? [] : [{ name: 'LABEL', values: [plain(label.value)] }])]);
-  }
-
-  /** The label of an address, which serves once. */
-  #labelOf(address: Line21): Line21 | undefined {
-    const at = this.#labels.findIndex((label) => ['HOME', 'WORK'].every((type) => label.types.includes(type) === address.types.includes(type)));
-    return at === -1 ? undefined : this.#labels.splice(at, 1)[0];
   }
 
   #convertList(line: Line21, separator: RegExp): void {

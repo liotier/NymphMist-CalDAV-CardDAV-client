@@ -458,6 +458,8 @@ export const id: Translation = {
   'calendar.issue.unknown-zone': 'Zona waktunya tidak dikenal: waktu yang ditampilkan mungkin salah.',
   'calendar.issue.rule': 'Pengulangannya tidak dapat dibaca: hanya tanggal pertama yang ditampilkan.',
   'calendar.issue.incomplete': 'Acara ini terlalu sering berulang: sebagian tanggalnya tidak ditampilkan.',
+  'calendar.issue.end': 'Waktu selesainya tidak dapat dibaca: hanya waktu mulainya yang ditampilkan.',
+  'calendar.issue.same-uid': 'Acara lain dengan pengenal yang sama tidak ditampilkan.',
 
   'event-view.loading': 'Memuat…',
   'event-view.missing': 'Acara ini telah berubah atau dihapus. Tutup jendela ini untuk melihat kalender seperti sekarang.',

@@ -484,6 +484,8 @@ one {{{$name} takvimindeki {$count} etkinlik okunamıyor ve gösterilmiyor.}}
   'calendar.issue.unknown-zone': 'Saat dilimi bilinmiyor: gösterilen saat yanlış olabilir.',
   'calendar.issue.rule': 'Yinelemesi okunamadı: yalnızca ilk tarihi gösteriliyor.',
   'calendar.issue.incomplete': 'Çok sık yineleniyor: bazı tarihleri gösterilmiyor.',
+  'calendar.issue.end': 'Bitişi okunamadı: yalnızca başlangıcı gösteriliyor.',
+  'calendar.issue.same-uid': 'Aynı tanımlayıcıyı taşıyan diğer etkinlikler gösterilmiyor.',
 
   'event-view.loading': 'Yükleniyor…',
   'event-view.missing': 'Bu etkinlik değişti veya silindi. Takvimin şimdiki durumunu görmek için bu pencereyi kapatın.',

@@ -64,21 +64,28 @@ function integer(text: string): number | undefined {
   return text.startsWith('-') ? -value : value;
 }
 
+/** The values of a list, each once: a value repeated says nothing more, and lists multiply each other (R-SEC-24). */
 function items(name: string, text: string): string[] {
   const list = text.split(',').map((item) => item.trim().toUpperCase());
   if (list.length > MAX_LIST) throw new RuleError(`${name} lists too many values`);
-  return list;
+  return unique(list);
+}
+
+function unique<T>(list: readonly T[]): T[] {
+  return [...new Set(list)];
 }
 
 /** A list of integers whose absolute values lie between `min` and `max`; negative ones only when `signed`. */
 function integers(name: string, text: string, min: number, max: number, signed: boolean): number[] {
-  return items(name, text).map((item) => {
+  const values = items(name, text).map((item) => {
     const value = integer(item);
     if (value === undefined || (value < 0 && !signed) || Math.abs(value) < min || Math.abs(value) > max) {
       throw new RuleError(`${name} does not take "${item.slice(0, 20)}"`);
     }
     return value;
   });
+  // "7", "+7" and "07" are one.
+  return unique(values);
 }
 
 function weekday(text: string): number {
@@ -128,7 +135,7 @@ export function parseRule(value: string): RecurrenceRule {
     until: untilTime,
     weekStart: weekStart === undefined ? 0 : weekday(weekStart.toUpperCase()),
     // A leap second is the second before it (RFC 5545 section 3.3.12).
-    bySecond: list('BYSECOND', 0, 60).map((second) => Math.min(second, 59)),
+    bySecond: unique(list('BYSECOND', 0, 60).map((second) => Math.min(second, 59))),
     byMinute: list('BYMINUTE', 0, 59),
     byHour: list('BYHOUR', 0, 23),
     byDay:
@@ -145,11 +152,13 @@ export function parseRule(value: string): RecurrenceRule {
     byMonth:
       byMonth === undefined
         ? []
-        : items('BYMONTH', byMonth).map((item) => {
-            const leap = item.endsWith('L');
-            const [month] = integers('BYMONTH', leap ? item.slice(0, -1) : item, 1, 13, false);
-            return `${String(month)}${leap ? 'L' : ''}`;
-          }),
+        : unique(
+            items('BYMONTH', byMonth).map((item) => {
+              const leap = item.endsWith('L');
+              const [month] = integers('BYMONTH', leap ? item.slice(0, -1) : item, 1, 13, false);
+              return `${String(month)}${leap ? 'L' : ''}`;
+            }),
+          ),
     bySetPosition: list('BYSETPOS', 1, 385, true),
     calendar: calendar === undefined || calendar === '' || calendar === 'gregorian' || calendar === 'gregory' ? undefined : calendar,
     // Without RSCALE, SKIP has no meaning (RFC 7529 section 4.1).
