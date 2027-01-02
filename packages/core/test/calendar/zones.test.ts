@@ -53,13 +53,14 @@ describe('names the platform knows', () => {
     },
   );
 
-  it('the Windows table is that of CLDR, every zone of which the platform knows; else run scripts/generate-windows-zones.mjs', () => {
+  it('the Windows table is that of CLDR, every zone of which the platform knows; else run scripts/generate-windows-zones.mjs, and say its version in AUTHORS (ADR 0012)', () => {
     const data = JSON.parse(readFileSync(new URL('../../../../node_modules/cldr-core/supplemental/windowsZones.json', import.meta.url), 'utf8')) as {
-      supplemental: { windowsZones: { mapTimezones: { mapZone: { _other: string; _type: string; _territory: string } }[] } };
+      supplemental: { version: { _cldrVersion: string }; windowsZones: { mapTimezones: { mapZone: { _other: string; _type: string; _territory: string } }[] } };
     };
     const zones = data.supplemental.windowsZones.mapTimezones.filter(({ mapZone }) => mapZone._territory === '001');
     expect(WINDOWS_ZONES).toEqual(zones.map(({ mapZone }) => [mapZone._other, mapZone._type]));
     for (const [name] of WINDOWS_ZONES) expect(names.find(name), name).toBeDefined();
+    expect(readFileSync(new URL('../../../../AUTHORS', import.meta.url), 'utf8')).toContain(`Unicode CLDR ${data.supplemental.version._cldrVersion},`);
   });
 });
 

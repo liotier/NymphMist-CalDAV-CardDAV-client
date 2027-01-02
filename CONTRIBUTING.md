@@ -21,7 +21,7 @@ Node.js 22.13 or later: CI and the archive of a release use 22, the oldest suppo
 | Command | Effect |
 |---|---|
 | `npm ci` | Install the exact dependency tree of the lockfile |
-| `npm run lint` | ESLint, including the security rules, and the SPDX header check |
+| `npm run lint` | ESLint, including the security rules; then the SPDX headers, the comments that an addition has cut off from what they describe, and the requirements that no test names or that do not exist |
 | `npm run typecheck` | TypeScript in strict mode, per package |
 | `npm test` | Unit tests (Vitest, Node.js) |
 | `npm run test:coverage` | The same, then what they execute, folder by folder; `coverage/index.html` shows the lines. The core has a floor ([9.3](docs/development/spec/09-quality.md#93-tests)) |

@@ -183,7 +183,7 @@ If you build it yourself:
 rsync -a --delete --exclude config.json apps/web/dist/ server.example.org:/srv/nymphmist/
 ```
 
-Browsers have the new version as soon as they load the page again: they revalidate `index.html` at each load, and the files it names change their names with their content. But a tab that stays open, which is what a calendar is for, goes on with the former version until it is reloaded. The version that runs stands beside "Source code", at the bottom of the page: look there first when a correction seems to have had no effect. The data cached in browsers is rebuilt from the DAV server whenever needed.
+Browsers have the new version as soon as they load the page again: they revalidate `index.html` at each load, and the files it names change their names with their content. But a tab that stays open, which is what a calendar is for, goes on with the former version until it is reloaded. It can: once somebody has signed in, it holds every part of the application, the other languages aside. One left at the sign-in form does not, and its parts are gone from the server: after the sign-in, it says that one could not be fetched, and asks to be reloaded. The version that runs stands beside "Source code", at the bottom of the page: look there first when a correction seems to have had no effect. The data cached in browsers is rebuilt from the DAV server whenever needed.
 
 ## Other setups
 

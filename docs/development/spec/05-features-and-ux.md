@@ -186,7 +186,7 @@ Several contacts (M15, R-PROTO-45):
 |---|---|---|
 | Sign-in with discovery ([chapter 7](07-sign-in-and-discovery.md)) | Must | M2 |
 | Conflict merge dialog (5.5) | Must | M4 |
-| Import and export (R-DATA-40 to 52) | Must | M7 |
+| Import and export (R-DATA-40 to R-DATA-47, R-DATA-50 to R-DATA-52) | Must | M7 |
 | Preferences stored on the server (R-PROTO-50) | Should | M8 |
 | Interface languages seeded from InfCloud's 15 translations | Should | M8 |
 | Offline reading from the cache in an open tab, clearly signalled (a reload while offline would need a service worker, which persona P1's policies may block: not planned) | Should | M8 |

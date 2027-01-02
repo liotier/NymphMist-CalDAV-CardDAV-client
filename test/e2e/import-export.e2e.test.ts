@@ -166,7 +166,7 @@ describe.each(targets)('$label', (target) => {
     return readFile(join(folder, name), 'utf8');
   }
 
-  it('shows what an invitation from Outlook holds, then imports it at the right times (R-DATA-40, R-DATA-43, R-DATA-46)', async () => {
+  it('shows what an invitation from Outlook holds, then imports it at the right times (R-ARCH-4, R-DATA-40, R-DATA-43, R-DATA-46)', async () => {
     const started = await start();
     const { page } = started;
     await giveFile(page, fixture('outlook-invitation.ics'));
@@ -187,6 +187,20 @@ describe.each(targets)('$label', (target) => {
     expect(writes(started)).toEqual(['PUT']);
     expect((await stored(HOME))[0]).not.toContain('METHOD');
     await finish(started);
+  });
+
+  it('reads the file on the page when the script of the worker is gone, as in a tab older than an update of the server (R-DATA-46)', async () => {
+    const started = await start({ missing: /\/assets\/import-worker-[\w-]+\.js$/u });
+    const { page } = started;
+    const answers: number[] = [];
+    page.on('response', (response) => {
+      if (response.url().includes('/import-worker-')) answers.push(response.status());
+    });
+    await giveFile(page, fixture('outlook-invitation.ics'));
+    expect(await importText(page, 'is new')).toContain('Import from outlook-invitation.ics The file holds 1 event.');
+    expect(answers).toEqual([404]);
+    // Firefox reports the file that is missing.
+    await finish(started, ['/import-worker-']);
   });
 
   it('takes a file dropped anywhere on the page, and never leaves the page for one (5.3)', async () => {

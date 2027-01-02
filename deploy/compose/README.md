@@ -152,7 +152,7 @@ docker compose pull
 docker compose up --detach --wait
 ```
 
-The image holds the application and the configuration of its web server, which therefore always fit each other. Read the [change log](../../CHANGELOG.md) all the same; what an administrator has to do is said first. Browsers pick the new version up when the page is loaded: a tab that stays open goes on with the former one.
+The image holds the application and the configuration of its web server, which therefore always fit each other. Read the [change log](../../CHANGELOG.md) all the same; what an administrator has to do is said first. Browsers pick the new version up when the page is loaded: a tab that stays open goes on with the former one, and one left at the sign-in form asks to be reloaded.
 
 Radicale's version is written in `compose.yaml`, which names the one that the tests of this repository passed with: fetch that file again to follow it. `docker image prune` removes the images no longer used.
 

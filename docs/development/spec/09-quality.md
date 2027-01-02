@@ -53,6 +53,18 @@
   - What these tests cannot establish is whether the application is good to use with an assistive technology. No release waits for it, since nobody on the project can judge it, and none may claim it: the documentation says that WCAG 2.2 AA is the aim (R-UX-10) and what is checked, not that the application conforms. What people who use one report is treated as a defect like any other. (Decided in M8.)
 - **The website** (`test/website/`, [ADR 0021](../decisions/0021-website.md)): once built, its pages ask nothing of any other site, hold in 320 px, and no link within it leads nowhere; axe-core finds nothing on the landing page.
 - **Security**: CodeQL and dependency audit in CI; hostile fixtures in unit and end-to-end tests.
+- **Every requirement is named by a test** that establishes it, but for those below. `npm run lint` verifies both, and that nothing cites a requirement that this specification does not define (`scripts/check-requirements.mjs`).
+
+  | Requirement | What holds it |
+  |---|---|
+  | R-ARCH-1 | Lint; and the unit tests of the core run in Node.js |
+  | R-ARCH-2 | The `package.json` of the core, which exports one entry, and that of the application, which exports none |
+  | R-ARCH-6 | Nothing: a constraint on the design |
+  | R-QA-1 | Lint, for the name of the browser and for what one engine prefixes; review, for the rest |
+  | R-QA-2 | The browsers of the end-to-end tests (9.1) |
+  | R-SEC-42 | What is deployed: static files ([ADR 0020](../decisions/0020-feed-fetcher.md)) |
+  | R-SEC-50 | Continuous integration, and `scripts/check-workflows.mjs` |
+  | R-UX-41 | The eye |
 
 ## 9.4 Budgets (revisited at M3)
 

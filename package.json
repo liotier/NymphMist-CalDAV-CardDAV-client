@@ -17,7 +17,7 @@
   "scripts": {
     "build": "npm run build --workspace apps/web",
     "typecheck": "tsc -p packages/core && tsc -p packages/core/test && tsc -p packages/calendar-views && tsc -p packages/calendar-views/test && tsc -p packages/calendar-views/demo && tsc -p packages/elements && tsc -p packages/elements/test && tsc -p packages/elements/example && tsc -p apps/web && tsc -p apps/web/test && tsc -p test && tsc -p .",
-    "lint": "eslint . && node scripts/check-spdx.mjs && node scripts/check-comments.mjs",
+    "lint": "eslint . && node scripts/check-spdx.mjs && node scripts/check-comments.mjs && node scripts/check-requirements.mjs",
     "package": "node scripts/package.mjs",
     "test": "vitest run --project unit",
     "test:coverage": "vitest run --project unit --coverage && node scripts/coverage-summary.mjs",

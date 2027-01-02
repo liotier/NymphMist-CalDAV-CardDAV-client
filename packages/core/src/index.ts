@@ -339,7 +339,7 @@ export { mailAddress, OPTIONAL, readableAddress, readPerson, REQUIRED, sameAddre
 export { autoSchedules, notifiedOf, notifiedWith, type Notified } from './calendar/scheduling.js';
 export { zoneDefinition } from './calendar/definition.js';
 
-// Import and export (R-DATA-40 to R-DATA-52).
+// Import and export (R-DATA-40 to R-DATA-47, R-DATA-50 to R-DATA-52).
 export { decodeFile, type DecodedFile } from './io/decode.js';
 export {
   DEFAULT_IMPORT_LIMITS,

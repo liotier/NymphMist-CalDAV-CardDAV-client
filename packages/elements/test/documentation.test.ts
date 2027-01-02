@@ -11,6 +11,7 @@ import * as elements from '../src/index.js';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 const README = read('../README.md');
+const ARCHITECTURE = read('../../../docs/development/spec/02-architecture.md');
 const FILES = readdirSync(new URL('../src/', import.meta.url)).filter((name) => name.endsWith('.ts'));
 const ELEMENTS = FILES.filter((name) => name.startsWith('nm-')).map((name) => name.replace('.ts', ''));
 
@@ -71,8 +72,18 @@ describe('the documentation as a whole', () => {
   /** The first column of the table under a heading. */
   const table = (heading: string): string[] => all(README.split(`\n## ${heading}\n`)[1]?.split('\n## ')[0] ?? '', /^\| `([\w-]+)` \|/gmu);
 
-  it('has every element', () => {
+  it('has every element, and so has the specification (2.3)', () => {
     expect(all(README, /^### `([\w-]+)`$/gmu)).toEqual([...ELEMENTS].sort());
+    const elements = ARCHITECTURE.split('\n## 2.3 Elements\n')[1]?.split('\n\n')[0] ?? '';
+    expect(quoted(elements).filter((word) => word.startsWith('nm-') && word !== 'nm-*')).toEqual([...ELEMENTS].sort());
+  });
+
+  it('sends events that reach the host, but for one, and that hold no credentials (R-EMB-3, R-EMB-7, R-SEC-60)', () => {
+    const sent = sources.split('\n').filter((line) => /new (?:Custom)?Event(?:<\w+>)?\(/u.test(line));
+    expect(sent.length).toBeGreaterThan(10);
+    const kept = sent.filter((line) => !/bubbles: true, composed: true|\.\.\.init/u.test(line));
+    expect(kept.map((line) => /'(nm-[\w-]+)'/u.exec(line)?.[1])).toEqual(['nm-card-request']);
+    expect(sent.filter((line) => /password|credential/iu.test(line))).toEqual([]);
   });
 
   it('gives the detail of every event', () => {

@@ -10,4 +10,7 @@ The first version: nothing to compare it with. What it does is on the [front pag
 
 ### To do when updating
 
-Nothing: there is no former version.
+Nothing: there is no former version. Those who tried the candidate 0.1.0-rc.1 have two things to do:
+
+- Take the configuration of the web server again ([nginx](deploy/nginx/README.md), [Caddy](deploy/caddy/README.md)), or the file of the stack ([containers](deploy/compose/README.md)). Nothing fails without it, but with the new one, pages of the DAV server, such as Radicale's own interface, no longer run with the rights of NymphMist.
+- If `NYMPHMIST_VERSION=0.1.0-rc.1` stands among the settings of the stack, remove it: the stack would stay with that candidate.

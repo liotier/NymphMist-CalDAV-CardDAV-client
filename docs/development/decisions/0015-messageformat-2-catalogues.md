@@ -1,6 +1,6 @@
 # 0015 - Message catalogues in Unicode MessageFormat 2
 
-- Status: Accepted, amended in M8
+- Status: Accepted, amended in M8 and on 2 January 2027
 - Date: 2026-12-15
 
 ## Context
@@ -25,7 +25,7 @@ Catalogues are written in MessageFormat 2 and formatted with `messageformat` 4.1
 - MF2 is a standard: part 9 of the Unicode Locale Data Markup Language, declared stable with CLDR 47 in [March 2025](https://blog.unicode.org/2025/03/unicode-cldr-47-release-messageformat-2.html).
 - `messageformat` 4 implements LDML 48.2 and the API of the [TC39 `Intl.MessageFormat` proposal](https://github.com/tc39/proposal-intl-messageformat). The proposal is at stage 1 and may take years, but if it ships in both blocking engines (ADR 0006), the dependency can be replaced by the platform with few changes.
 - The library interprets messages; it contains no `eval` or `new Function` (checked in 4.1.0), so it runs under R-SEC-4.
-- Markup in MF2 (`{#link}...{/link}`) is structured: `formatToParts()` returns open and close parts, which the elements render as elements with Lit, without an HTML parser (R-SEC-1).
+- Markup in MF2 (`{#link}...{/link}`) is structured: `formatToParts()` returns open and close parts, which elements can be made of with Lit, without an HTML parser (R-SEC-1). (Amended on 2 January 2027: this said that the elements do so. No message has needed it: each is text, a link or an emphasis standing beside it, and `Messages` has no other form to give. A test refuses markup in a catalogue, for nothing would show it; the first message that needs some brings the code that renders it.)
 - Placeholders are isolated with Unicode bidirectional isolates by default (R-UX-22).
 - Apache-2.0 licence, compatible with the AGPL version 3 ([Apache Software Foundation](https://www.apache.org/licenses/GPL-compatibility.html)); no dependencies of its own; about 23 kB minified, 7.6 kB compressed, parser included (measured on 4.1.0).
 

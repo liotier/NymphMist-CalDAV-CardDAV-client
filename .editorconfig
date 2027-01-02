@@ -8,6 +8,13 @@ indent_size = 2
 insert_final_newline = true
 trim_trailing_whitespace = true
 
+# As "caddy fmt" writes a Caddyfile, and the shell scripts alike.
+[{*.sh,Caddyfile,Dockerfile}]
+indent_style = tab
+
+[*.{conf,php,py}]
+indent_size = 4
+
 # iCalendar and vCard end lines with CRLF (RFC 5545 section 3.1, RFC 6350
 # section 3.2); fixtures are kept byte for byte.
 [*.{ics,vcf}]

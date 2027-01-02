@@ -493,7 +493,7 @@ describe.each(targets)('$label', (target) => {
     }
   });
 
-  it('renders hostile events inert, and loads nothing they name (R-SEC-1, R-SEC-3, R-SEC-21)', async () => {
+  it('renders hostile events inert, their HTML included, and asks nothing of any other origin (R-DATA-7, R-SEC-1 to R-SEC-3, R-SEC-21, R-SEC-40, R-SEC-41)', async () => {
     const { page, errors, requested } = await calendar();
     let dialogs = 0;
     page.on('dialog', (dialog) => {
