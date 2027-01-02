@@ -24,12 +24,12 @@ jobs:
     name: Build and test
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - run: npm ci --ignore-scripts
@@ -37,7 +37,7 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: npm run browsers -- firefox@stable chrome@stable
       - run: npm run website:test
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: website/dist
 
@@ -65,4 +65,4 @@ jobs:
           fi
       - id: deployment
         if: steps.pages.outputs.on == 'yes'
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

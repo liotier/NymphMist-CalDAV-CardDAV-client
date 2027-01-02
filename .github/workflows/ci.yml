@@ -20,8 +20,8 @@ jobs:
     name: Lint, types, unit tests, build, licences, audit
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -48,8 +48,8 @@ jobs:
       NM_REQUIRE_CADDY: '1'
       NM_REQUIRE_REFERENCE: '1'
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -78,8 +78,8 @@ jobs:
       matrix:
         browser: [firefox@stable, firefox@esr, chrome@stable]
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -111,7 +111,7 @@ jobs:
       # Without the files that the recipe names, for the commands below.
       COMPOSE_FILE: compose.yaml:compose-source.yaml
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Versions
         run: |
           docker version --format 'Docker Engine {{.Server.Version}}'
@@ -138,8 +138,8 @@ jobs:
     env:
       NM_WITHOUT_BROWSER: '1'
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
