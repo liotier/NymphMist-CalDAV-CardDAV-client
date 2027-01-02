@@ -22,8 +22,6 @@ interface State {
   readonly scrolled: readonly number[];
   /** The page is as wide and as high as what is seen of it. */
   readonly size: readonly number[];
-  /** How far the page can scroll. */
-  readonly end: number;
   /** What the page says that the finger did. */
   readonly did: string;
   readonly events: readonly string[];
@@ -56,7 +54,7 @@ const state = () =>
     for (let at = ${VIEW}?.shadowRoot.querySelector('.grid'); at; at = at.assignedSlot ?? at.parentElement ?? at.getRootNode().host) scrolled.push(Math.round(at.scrollTop));
     const editor = document.querySelector('nm-shell')?.shadowRoot.querySelector('nm-calendar')?.shadowRoot?.querySelector('nm-event-editor')?.shadowRoot;
     const did = document.querySelector('output.moved')?.textContent ?? [...(editor?.querySelectorAll('[data-field="start-time"], [data-field="end-time"]') ?? [])].map(({ value }) => value).join(' ');
-    return { scrolled, size: [innerWidth, innerHeight, visualViewport.width, visualViewport.height].map(Math.round), end: document.scrollingElement.scrollTopMax, did, events: window.seen ?? [] };`);
+    return { scrolled, size: [innerWidth, innerHeight, visualViewport.width, visualViewport.height].map(Math.round), did, events: window.seen ?? [] };`);
 
 interface Slide {
   readonly before: State;
@@ -121,9 +119,10 @@ async function slideOnce(name: string, rest: number, watched: boolean): Promise<
   return { before, after, aim: from };
 }
 
-// A few seconds after it starts, Firefox takes the height of its toolbar from
-// the end of a page, once. The calendar must not be there: it would slide by
-// as much under a finger that rests, which then touches another hour.
+// A few seconds after it starts, Firefox pushes back a page that stands at its
+// very end, by the height of its toolbar, and keeps it there from then on. The
+// calendar must not be there: it slid by as much under a finger that rested,
+// which then touched another hour.
 describe.each([
   ['a page that scrolls little', 150],
   ['a page that scrolls much', 3000],
