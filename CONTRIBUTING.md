@@ -45,7 +45,7 @@ Close every tab of NymphMist first, then open a new one. A tab that stays open r
 - the browser and its version, the system, and the DAV server;
 - what you did, what you saw, and what you expected.
 
-Names, addresses and appointments of real people do not belong in a report that everyone can read: try with invented ones.
+Names, addresses and appointments of real people do not belong in a report that everyone can read: try with invented ones. A fault that someone could exploit does not belong there at all: [report it in private](SECURITY.md).
 
 ## Releasing
 

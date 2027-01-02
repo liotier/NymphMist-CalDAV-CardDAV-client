@@ -40,4 +40,4 @@ A tab keeps the version with which it was opened. Reload it: the version stands 
 
 ## Report a problem
 
-[On GitHub](https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/issues), with the version, your browser and your server. The issue is public: leave out the names, addresses and telephone numbers of your contacts. For a matter of security, say only that you have one, and wait to be told where to send the details.
+[On GitHub](https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/issues), with the version, your browser and your server. The issue is public: leave out the names, addresses and telephone numbers of your contacts. A matter of security is [reported in private](../SECURITY.md) instead.
