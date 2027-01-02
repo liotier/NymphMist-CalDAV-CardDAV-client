@@ -32,7 +32,9 @@ nymphmist.example.org | /          -> static files (NymphMist)           |  brow
 
 **No browser password dialog.** When a DAV server refuses credentials, it answers `401` with a `WWW-Authenticate` header, which makes browsers show their own password dialog over the application. The web server removes that header from the responses under `/dav/`, so that NymphMist can say what went wrong in its own words (R-SIGN-2). Native clients, on their own host, still receive it.
 
-**HTTPS, and strict headers on every response.** Browsers give some of the features NymphMist needs only to [secure contexts](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts): HTTPS, or `http://localhost` for a trial on your own machine. Every response carries a Content Security Policy with Trusted Types, which keeps any injected script from running, and `nosniff`, `no-referrer`, `Permissions-Policy`, `Cross-Origin-Opener-Policy` and HSTS (R-SEC-4, R-SEC-5).
+**HTTPS, and strict headers on every response.** Browsers give some of the features NymphMist needs only to [secure contexts](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts): HTTPS, or `http://localhost` for a trial on your own machine. Every response carries a Content Security Policy with Trusted Types, which keeps any injected script from running, and `nosniff`, `no-referrer`, `Permissions-Policy`, `Cross-Origin-Opener-Policy` and HSTS (R-SEC-4, R-SEC-5). If your DAV server sends some of these headers itself, the web server replaces them under `/dav/`.
+
+**An origin for NymphMist alone.** Browsers keep the cached address books and calendars for a whole origin, and any page of that origin can read them. Serve nothing else under that host name; a second NymphMist, for another DAV server, needs a host name of its own too, for "Forget data on this browser" in one would sign out of the other. For the same reason, `/dav/` leads to the DAV service and to nothing else of the DAV server: Radicale's web interface (`/.web/`) and Baïkal's administration stay at the address of native clients (R-SEC-32).
 
 **A fixed upstream.** The web server forwards `/dav/` to one address written in its configuration, never to an address taken from the request; it is not an open proxy (R-SEC-30).
 
@@ -121,6 +123,8 @@ The application checks the file at each start and, if it is invalid, says which 
 - **Radicale**: nothing to change. It learns its mount point from `X-Script-Name`; the web server sends it no `X-Forwarded-*` header under `/dav/`, which would make Radicale 3.5.0 and later fail for user names beginning with "dav". Let it listen on the loopback interface only (`hosts = 127.0.0.1:5232`), so that it is reached through the web server.
 - **Baïkal and other SabreDAV-based servers**: set the base URI to the public path, as described in [`nginx/README.md`](nginx/README.md#other-dav-servers); the proxy then passes the path unchanged.
 - **Nextcloud**: set `overwritewebroot`; not part of the tested configurations.
+
+Password guessing is held back where passwords are checked, by the DAV server, as it must be for native clients: Radicale delays every refusal, by [one second](https://radicale.org/v3.html#delay) on average unless you change it. The configurations of this directory set no limit on requests: a first synchronisation sends many at once, which a limit would take for an attack. If you block addresses after some refusals, with [fail2ban](https://github.com/fail2ban/fail2ban) for instance, count the `401` in the access log of the web server, which has the clients' addresses; that of Radicale has the web server's.
 
 ## Step 4 - Configure the web server
 

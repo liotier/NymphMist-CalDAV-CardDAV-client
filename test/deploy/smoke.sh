@@ -98,6 +98,10 @@ request PROPFIND "$app/dav/" -H 'Depth: 0'
 [ -z "$(header www-authenticate)" ] || fail '/dav/ sends no WWW-Authenticate'
 pass '/dav/ refuses without a browser dialog (R-SIGN-2)'
 
+request GET "$app/dav/.web/"
+[ "$status" = 404 ] || fail "/dav/.web/ is not served (status $status)"
+pass "Radicale's web interface has no place beside the application (R-SEC-32)"
+
 request PROPFIND "$dav/" -H 'Depth: 0'
 [ "$status" = 401 ] || fail "the native host asks for credentials (status $status)"
 header www-authenticate | grep -q '^Basic' || fail 'the native host sends WWW-Authenticate'

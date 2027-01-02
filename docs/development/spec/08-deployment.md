@@ -33,18 +33,22 @@ The front page shows Caddy alone, in both its recipes, since those who host a DA
 
 | File | Context | Content |
 |---|---|---|
-| `nymphmist-http.conf` | http | `map` of `Cache-Control`: hashed assets immutable, other application files revalidated, DAV responses untouched |
+| `nymphmist-http.conf` | http | `map` of `Cache-Control`: hashed assets immutable once they are there, other application files and missing assets revalidated, DAV responses untouched; `map` of the second policy, that of DAV responses (R-SEC-32) |
 | `nymphmist-headers.conf` | server | the headers of R-SEC-4 and R-SEC-5 on every response, errors and redirects included; `server_tokens off` |
-| `nymphmist-dav.conf` | server | well-known redirects (relative, `absolute_redirect off`); `/dav/` proxied to the upstream `nymphmist_dav` with `X-Script-Name`, `WWW-Authenticate` hidden |
+| `nymphmist-dav.conf` | server | well-known redirects (relative, `absolute_redirect off`); `/dav/` proxied to the upstream `nymphmist_dav` with `X-Script-Name`, without `WWW-Authenticate` nor the security headers of the DAV server; nothing at `/dav/.web` |
 | `nymphmist.conf` | http | example site: TLS, both host names, upstream; `nginx -t` checks it |
 
 Its essentials, abridged:
 
 ```nginx
-map $uri $nm_cache_control {
-    ~^/assets/  "public, max-age=31536000, immutable";
-    ~^/dav/     "";                                   # an empty value adds no header
-    default     "no-cache";
+map "$status:$uri" $nm_cache_control {
+    "~^(?:200|206|304):/assets/"  "public, max-age=31536000, immutable";
+    "~^[0-9]+:/dav/"              "";                 # an empty value adds no header
+    default                       "no-cache";
+}
+map $uri $nm_dav_policy {
+    ~^/dav/  "default-src 'none'; frame-ancestors 'none'; sandbox";
+    default  "";
 }
 
 server {
@@ -53,6 +57,7 @@ server {
     root /srv/nymphmist;
 
     add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types lit-html nymphmist-worker nymphmist-xml" always;
+    add_header Content-Security-Policy $nm_dav_policy always;    # beside the first (R-SEC-32)
     add_header Cache-Control $nm_cache_control always;
     # ... Permissions-Policy, Strict-Transport-Security, X-Content-Type-Options,
     # Referrer-Policy, Cross-Origin-Opener-Policy (R-SEC-5)
@@ -61,10 +66,12 @@ server {
     location = /.well-known/caldav  { return 301 /dav/; }
     location = /.well-known/carddav { return 301 /dav/; }
 
+    location /dav/.web { return 404; }                # not Radicale's web interface (R-SEC-32)
     location /dav/ {
         proxy_pass         http://nymphmist_dav/;     # trailing slash strips /dav
         proxy_set_header   X-Script-Name /dav;        # also overwrites a client's value
         proxy_hide_header  WWW-Authenticate;          # no browser dialog (R-SEC-30)
+        proxy_hide_header  Strict-Transport-Security; # nor the other headers of R-SEC-5
         proxy_set_header   X-Forwarded-For "";        # no X-Forwarded-* (see below)
         # ... Host, X-Forwarded-Host, -Proto and -Server emptied, client_max_body_size
     }
@@ -75,11 +82,13 @@ server {
 
 nginx does not merge `add_header` across levels: a `location` declaring its own `add_header` loses the server's, so the reference files declare none in locations.
 
-In the Caddyfile, the same rules are `header` directives at the level of the site, which Caddy applies before handling the request, so that redirects and error responses carry them; `handle_path /dav/*` strips the prefix, `header_up X-Script-Name /dav` sets the mount point and replaces a client's value, `header_up -X-Forwarded-For` (and `-Host`, `-Proto`, `-Server`) removes the headers that Caddy adds by default, and `header_down -WWW-Authenticate` removes the challenge. The tests check these behaviours rather than assume them, with the Caddy of the test runner's distribution (2.6.2 on Ubuntu 24.04).
+In the Caddyfile, the same rules are `header` directives at the level of the site, which Caddy applies before handling the request, so that redirects and error responses carry them; `handle_path /dav/*` strips the prefix, `header_up X-Script-Name /dav` sets the mount point and replaces a client's value, `header_up -X-Forwarded-For` (and `-Host`, `-Proto`, `-Server`) removes the headers that Caddy adds by default, and `header_down -WWW-Authenticate` removes the challenge. `header_down` also replaces the DAV server's own policy by that of R-SEC-32 and removes its other security headers (R-SEC-5); `handle /dav/.web*` refuses its web interface; and `handle_errors` corrects `Cache-Control` for an asset that is missing. The tests check these behaviours rather than assume them, with the Caddy of the test runner's distribution (2.6.2 on Ubuntu 24.04).
 
-For a SabreDAV-based server such as Baïkal, the proxy passes the path unchanged and the server's base URI is set to the public path: with Baïkal's `base_uri: /dav/`, its DAV endpoint is `/dav/dav.php/`, which is also where the well-known paths must lead. The test matrix runs Baïkal this way (`test/servers/baikal/nginx-dav.conf`).
+For a SabreDAV-based server such as Baïkal, the proxy passes the path unchanged and the server's base URI is set to the public path: with Baïkal's `base_uri: /dav/`, its DAV endpoint is `/dav/dav.php/`, which is also where the well-known paths must lead, and the only one that is passed on (R-SEC-32). The test matrix runs Baïkal this way (`test/servers/baikal/nginx-dav.conf`).
 
 **Where authentication happens matters.** If Radicale authenticates (htpasswd, LDAP, IMAP...), nothing more is needed. If nginx authenticates and passes the user to Radicale (`http_x_remote_user`), the `/dav/` location must authenticate identically and must overwrite any `X-Remote-User` header sent by the client.
+
+**Password guessing is held back where passwords are checked**, for the address of native clients must be protected as well, and NymphMist adds no way in that it does not have: Radicale delays its refusals ([`delay`](https://radicale.org/v3.html#delay), one second on average, by default) and answers a few requests at a time. The reference configurations set no limit of their own on the requests to `/dav/`, which would count them all: a first synchronisation sends many at once. An administrator who wants to block an address after some refusals finds them in the access log of the web server, which has the clients' addresses (status 401).
 
 ## 8.3 Alternative: cross-origin with CORS
 

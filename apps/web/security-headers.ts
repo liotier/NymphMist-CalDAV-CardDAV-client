@@ -3,12 +3,13 @@
 
 /**
  * Response headers of the reference deployment (R-SEC-4, R-SEC-5). The
- * reference nginx configuration (deploy/nginx/nymphmist-headers.conf) sends
- * them, which test/integration/proxy.integration.test.ts checks against this
- * list; "npm run preview" sends them too.
+ * reference configurations (deploy/nginx/nymphmist-headers.conf and
+ * deploy/caddy/Caddyfile) send them, which
+ * test/integration/proxy.integration.test.ts checks against this list; "npm
+ * run preview" sends them too.
  *
  * Strict-Transport-Security is omitted here because the preview server speaks
- * plain HTTP on localhost; nginx adds it.
+ * plain HTTP on localhost; the reference configurations add it.
  */
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'none'",
@@ -25,6 +26,12 @@ export const CONTENT_SECURITY_POLICY = [
   "require-trusted-types-for 'script'",
   'trusted-types lit-html nymphmist-worker nymphmist-xml',
 ].join('; ');
+
+/**
+ * The second policy of what the DAV server sends, which is data and never a
+ * page of this origin (R-SEC-32).
+ */
+export const DAV_POLICY = "default-src 'none'; frame-ancestors 'none'; sandbox";
 
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'Content-Security-Policy': CONTENT_SECURITY_POLICY,

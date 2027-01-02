@@ -52,7 +52,7 @@ Then:
 
 - the application is at `http://localhost:8080/`;
 - Radicale, for native clients on this machine (Thunderbird, for instance), is at `http://localhost:8081/`;
-- Radicale's own web interface is at `http://localhost:8081/.web/`; NymphMist creates address books and calendars, and imports `.vcf` and `.ics` files, by itself.
+- Radicale's own web interface is at `http://localhost:8081/.web/`, and only there; NymphMist creates address books and calendars, and imports `.vcf` and `.ics` files, by itself.
 
 These ports listen on the loopback interface only: no other machine reaches them. `http://localhost` is a [secure context](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts) for browsers, so the application works there without HTTPS.
 
@@ -111,7 +111,7 @@ curl -fL -o compose.yaml https://github.com/liotier/NymphMist-CalDAV-CardDAV-cli
 docker compose up --detach --wait
 ```
 
-Open `http://localhost:8080/` and sign in with an account of Radicale. Radicale needs no change: NymphMist tells it at each request that it is seen under `/dav/`, and its other clients go on as before.
+Open `http://localhost:8080/` and sign in with an account of Radicale. Radicale needs no change: NymphMist tells it at each request that it is seen under `/dav/`, and its other clients go on as before. Its web interface is not served under `/dav/`, where it would run with the rights of the application: keep the address that it has.
 
 | Setting | Default | Meaning |
 |---|---|---|
