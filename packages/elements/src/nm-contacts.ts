@@ -218,7 +218,6 @@ export class NmContacts extends LitElement {
     }
     .several h2 {
       margin-block: 0 0.5rem;
-      font-size: 1.125rem;
     }
     .several > p {
       margin-block: 0 0.75rem;

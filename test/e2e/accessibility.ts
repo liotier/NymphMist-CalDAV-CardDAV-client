@@ -240,7 +240,11 @@ export async function stickingOut(page: Page): Promise<string[]> {
   });
 }
 
-/** Words of another size than the three of R-UX-40. Those of the calendar's views are those of their library. */
+/**
+ * Words of another size than the three of R-UX-40, in our elements. The page
+ * around them is that of their host, and the views of the calendar keep the
+ * sizes of their library.
+ */
 export async function otherSizes(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const found = new Set<string>();
@@ -249,9 +253,10 @@ export async function otherSizes(page: Page): Promise<string[]> {
       for (const element of root.querySelectorAll('*')) {
         if (element.localName.startsWith('calendar-')) continue;
         const name = `${place}${element.localName}${[...element.classList].map((c) => `.${c}`).join('')}`;
-        const words = element.matches('select, textarea, input:not([type="checkbox"], [type="radio"], [type="color"], [type="file"])') || [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim() !== '');
+        const field = element.matches('select, textarea, input:not([type="checkbox"], [type="radio"], [type="color"], [type="file"])');
+        const words = field || [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim() !== '');
         const size = Number.parseFloat(getComputedStyle(element).fontSize) / rem;
-        if (words && element.checkVisibility({ visibilityProperty: true }) && ![1.25, 0.875, 0.75].includes(size)) found.add(`${name}: ${String(size)} rem`);
+        if (root !== document && words && element.checkVisibility({ visibilityProperty: true }) && ![1.25, 0.875, 0.75].includes(size)) found.add(`${name}: ${String(size)} rem`);
         if (element.shadowRoot !== null) visit(element.shadowRoot, `${name} > `);
       }
     };
