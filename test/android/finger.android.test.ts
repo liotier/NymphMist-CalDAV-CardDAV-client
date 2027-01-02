@@ -22,8 +22,8 @@ interface State {
   readonly scrolled: readonly number[];
   /** The page is as wide and as high as what is seen of it. */
   readonly size: readonly number[];
-  /** The height that the browser gives the page, which its toolbar may take from. */
-  readonly room: number;
+  /** How far the page can scroll. */
+  readonly end: number;
   /** What the page says that the finger did. */
   readonly did: string;
   readonly events: readonly string[];
@@ -56,7 +56,7 @@ const state = () =>
     for (let at = ${VIEW}?.shadowRoot.querySelector('.grid'); at; at = at.assignedSlot ?? at.parentElement ?? at.getRootNode().host) scrolled.push(Math.round(at.scrollTop));
     const editor = document.querySelector('nm-shell')?.shadowRoot.querySelector('nm-calendar')?.shadowRoot?.querySelector('nm-event-editor')?.shadowRoot;
     const did = document.querySelector('output.moved')?.textContent ?? [...(editor?.querySelectorAll('[data-field="start-time"], [data-field="end-time"]') ?? [])].map(({ value }) => value).join(' ');
-    return { scrolled, size: [innerWidth, innerHeight, visualViewport.width, visualViewport.height].map(Math.round), room: document.documentElement.clientHeight, did, events: window.seen ?? [] };`);
+    return { scrolled, size: [innerWidth, innerHeight, visualViewport.width, visualViewport.height].map(Math.round), end: document.scrollingElement.scrollTopMax, did, events: window.seen ?? [] };`);
 
 interface Slide {
   readonly before: State;
@@ -76,19 +76,13 @@ const asOnAComputer = (on: boolean) =>
 /**
  * A finger on the page that `open` opens. Firefox learns where its first page
  * is on the glass a moment after it shows it: until then, a finger falls as
- * high above its aim as a toolbar. A few seconds after it starts, it also gives
- * the page, once, the height of that toolbar: the calendar then slides under a
- * finger that rests. Neither has tested anything, and another follows.
+ * high above its aim as a toolbar. That one has tested nothing, and another follows.
  */
 async function slide(open: () => Promise<void>, name: string, rest: number, watched = true): Promise<Slide> {
   for (let attempt = 1; ; attempt++) {
     await open();
     const earlier = await fingers();
     const { aim, ...made } = await slideOnce(name, rest, watched);
-    if (made.before.room !== made.after.room && attempt < 3) {
-      console.log(`The page went from ${String(made.before.room)} to ${String(made.after.room)} pixels under the finger: once more.`);
-      continue;
-    }
     // Nothing in the page tells where this one fell: what it did will.
     if (!watched && (await fingers()) > earlier) return made;
     const [, x, y] = /^pointerdown \d+ ms, (-?\d+),(-?\d+)/u.exec(made.after.events[0] ?? '') ?? [];
@@ -127,8 +121,11 @@ async function slideOnce(name: string, rest: number, watched: boolean): Promise<
   return { before, after, aim: from };
 }
 
+// A few seconds after it starts, Firefox takes the height of its toolbar from
+// the end of a page, once. The calendar must not be there: it would slide by
+// as much under a finger that rests, which then touches another hour.
 describe.each([
-  ['a page that scrolls little', 0],
+  ['a page that scrolls little', 150],
   ['a page that scrolls much', 3000],
 ])('a finger on the calendar, in Firefox for Android, on %s', (name, padding) => {
   const open = async (): Promise<void> => {
