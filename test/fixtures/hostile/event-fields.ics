@@ -1,0 +1,27 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NymphMist//Hostile fixtures//EN
+BEGIN:VEVENT
+UID:hostile-3@nymphmist.test
+DTSTAMP:20261201T101500Z
+DTSTART;TZID="<img src=x onerror=alert(1)>":20261230T110000
+DTEND;TZID="<img src=x onerror=alert(1)>":20261230T120000
+RRULE:FREQ=WEEKLY;COUNT=2
+SUMMARY:Hostile fields
+COLOR:red;background:url(https://evil.example/color)
+LOCATION:javascript:alert(document.domain)
+URL:data:text/html,<script>alert(1)</script>
+CONFERENCE;VALUE=URI;LABEL="Join <b>now</b>":javascript:alert(2)
+IMAGE;VALUE=URI;DISPLAY=BADGE;FMTTYPE=image/png:https://evil.example/pixel.
+ png
+ATTACH;FMTTYPE=text/html;FILENAME="<script>alert(3)</script>":javascript:al
+ ert(3)
+ATTACH;FMTTYPE=image/svg+xml:https://evil.example/drawing.svg
+ORGANIZER;CN="<img src=x onerror=alert(4)>":javascript:alert(4)
+ATTENDEE;CN="Eve?bcc=victim@example.org";PARTSTAT="<b>":mailto:eve@example.
+ org?bcc=victim@example.org
+CATEGORIES:<svg onload=alert(5)>
+STYLED-DESCRIPTION;VALUE=TEXT;FMTTYPE=text/html:<img src="https://evil.exam
+ ple/styled.png">
+END:VEVENT
+END:VCALENDAR

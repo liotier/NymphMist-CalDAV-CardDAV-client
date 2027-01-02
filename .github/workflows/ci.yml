@@ -1,0 +1,161 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, types, unit tests, build, licences, audit
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Runtime licences compatible with the AGPL (R-SEC-50)
+        run: npm run licences
+      - name: Audit of runtime dependencies (R-SEC-50)
+        run: npm audit --omit=dev --audit-level=low
+
+  integration:
+    # The server matrix (9.3) behind the reference nginx configuration,
+    # installed natively: Radicale from hash-pinned wheels, Baïkal from its
+    # release archive on the runner's PHP, nginx from the distribution.
+    # Radicale is also tested behind the reference Caddyfile, with the
+    # distribution's Caddy.
+    name: Integration (Radicale and Baïkal behind nginx, Radicale behind Caddy)
+    runs-on: ubuntu-24.04
+    env:
+      NM_REQUIRE_BAIKAL: '1'
+      NM_REQUIRE_CADDY: '1'
+      NM_REQUIRE_REFERENCE: '1'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Tools of the server matrix
+        run: |
+          sudo apt-get update
+          command -v nginx >/dev/null || sudo apt-get install -y nginx
+          nginx -v
+          # The package starts a service of its own on port 80; the tests
+          # run their own instance.
+          command -v caddy >/dev/null || { sudo apt-get install -y caddy && sudo systemctl stop caddy; }
+          caddy version
+          php --version
+          python3 --version
+      - run: npm run servers:install
+      - run: npm run test:integration
+
+  e2e:
+    # Firefox (release and ESR) and Chromium are blocking (ADR 0006), against
+    # the built application behind the reference nginx configuration.
+    name: End-to-end (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox@stable, firefox@esr, chrome@stable]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Allow the Chromium sandbox (Ubuntu restricts unprivileged user namespaces)
+        if: startsWith(matrix.browser, 'chrome')
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Tools of the server matrix
+        run: |
+          command -v nginx >/dev/null || { sudo apt-get update && sudo apt-get install -y nginx; }
+          nginx -v
+      - run: npm run servers:install -- radicale
+      - run: npm run browsers -- ${{ matrix.browser }}
+      - run: npm run test:e2e
+
+  quickstart-docker:
+    # The first recipe of the front page (README.md), which builds the image
+    # from this commit; then the stack taken down and started again, to check
+    # that the data survive. What is published is tested by packages.yml.
+    name: Quickstart with Docker
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: deploy/compose
+    env:
+      # The account of that recipe.
+      NM_USER: alice
+      NM_PASSWORD: wonderland
+      # Without the files that the recipe names, for the commands below.
+      COMPOSE_FILE: compose.yaml:compose-source.yaml
+    steps:
+      - uses: actions/checkout@v5
+      - name: Versions
+        run: |
+          docker version --format 'Docker Engine {{.Server.Version}}'
+          docker compose version
+      - name: The recipe
+        run: sh ../../test/deploy/recipe.sh README.md 'Try it, with Docker'
+      - name: Check from outside
+        run: sh ../../test/deploy/smoke.sh
+      - name: Take down and start again
+        run: |
+          docker compose down
+          docker compose up --detach --wait
+      - name: Check that the data survived
+        run: sh ../../test/deploy/smoke.sh persisted
+      - name: Logs
+        if: failure()
+        run: docker compose logs
+
+  quickstart-caddy:
+    # The other recipe of the front page (8.2): a Radicale that is there
+    # already, and the distribution's Caddy, as its package leaves it.
+    name: Quickstart with Caddy
+    runs-on: ubuntu-24.04
+    env:
+      NM_WITHOUT_BROWSER: '1'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - name: Caddy and Radicale
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y caddy
+          caddy version
+          node scripts/install-servers.mjs radicale
+      - name: The recipe, and a look from outside
+        run: sh test/deploy/caddy.sh README.md 'Add it to the DAV server you have'
+        # It takes a minute at most: a failure must not last for hours.
+        timeout-minutes: 5
+      - name: Logs
+        if: failure()
+        run: |
+          sudo ss -tanp 'sport = :80 or sport = :443'
+          systemctl status caddy --no-pager || true
+          sudo journalctl --unit caddy --no-pager | tail -50

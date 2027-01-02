@@ -1,0 +1,245 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+# The files of a release, and the image (specification 8.7). Every push has
+# them built, then used as the guides say, from nothing to a sign-in. A tag
+# "v" and the version of package.json publishes them, the very ones that
+# passed; what was published is then used in the same way, and a version that
+# is no candidate becomes the latest. See "Releasing" in CONTRIBUTING.md.
+
+name: Packages
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  IMAGE: ghcr.io/liotier/nymphmist
+
+jobs:
+  archive:
+    name: Files of the release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - name: The tag is the version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npm run package
+      - name: The same commit gives the same files elsewhere (R-SEC-51)
+        run: sh test/deploy/reproducible.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: dist/
+          retention-days: 7
+
+  image:
+    name: Image and stacks (${{ matrix.architecture }})
+    needs: archive
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { architecture: amd64, runner: ubuntu-24.04 }
+          - { architecture: arm64, runner: ubuntu-24.04-arm }
+    env:
+      # Chrome for Testing and Firefox are tested on amd64; the application
+      # is the same files on both.
+      NM_WITHOUT_BROWSER: ${{ matrix.architecture == 'arm64' && '1' || '' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dist/
+      - name: Build
+        run: |
+          docker version --format 'Docker Engine {{.Server.Version}}'
+          docker compose version
+          docker build --build-arg VERSION="$(node -p 'require("./package.json").version')" --tag "$IMAGE:latest" --file deploy/compose/Dockerfile .
+      - name: The application of the image is that of the archive
+        run: sh test/deploy/same-site.sh "$IMAGE:latest" dist/nymphmist.tar.gz
+      - name: A browser
+        if: matrix.architecture == 'amd64'
+        run: |
+          npm ci --ignore-scripts
+          npm run browsers -- firefox@stable
+      - name: The stack with Radicale, as its guide says
+        run: NM_RELEASE="file://$PWD/dist" sh test/deploy/with-radicale.sh
+      - name: NymphMist alone, as its guide says
+        run: NM_RELEASE="file://$PWD/dist" sh test/deploy/alone.sh
+      - name: The stack with Radicale, pasted into Portainer
+        if: matrix.architecture == 'amd64'
+        run: sh test/deploy/portainer.sh dist/compose.yaml
+      - run: docker save "$IMAGE:latest" | gzip >image-${{ matrix.architecture }}.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image-${{ matrix.architecture }}
+          path: image-${{ matrix.architecture }}.tar.gz
+          retention-days: 7
+
+  caddy:
+    name: Archive behind Caddy
+    needs: archive
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dist/
+      - &caddy
+        name: Caddy, Radicale and a browser
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y caddy
+          npm ci --ignore-scripts
+          npm run servers:install -- radicale
+          npm run browsers -- firefox@stable
+      - name: The archive, as its guide says
+        run: NM_RELEASE="file://$PWD/dist" sh test/deploy/caddy.sh deploy/caddy/README.md 'In five commands'
+        # It takes a minute at most: a failure must not last for hours.
+        timeout-minutes: 5
+      - &caddy-logs
+        name: Logs
+        if: failure()
+        run: |
+          sudo ss -tanp 'sport = :80 or sport = :443'
+          systemctl status caddy --no-pager || true
+          sudo journalctl --unit caddy --no-pager | tail -50
+
+  rehearsal:
+    # What publishes the image, with a registry of its own in the place of
+    # the public one: a fault there would otherwise show on the day.
+    name: Rehearsal of the publication
+    needs: image
+    runs-on: ubuntu-24.04
+    services:
+      registry:
+        image: registry:3
+        ports: ['5000:5000']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: image-*
+          merge-multiple: true
+      - run: sh scripts/publish-image.sh localhost:5000/nymphmist rehearsal
+      - name: Both architectures are there
+        run: |
+          docker buildx imagetools inspect localhost:5000/nymphmist:rehearsal | tee manifests
+          grep -q linux/amd64 manifests
+          grep -q linux/arm64 manifests
+
+  publish:
+    name: Publish
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [archive, image, caddy, rehearsal]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: This version was not published before
+        # A release made in the browser, which is a way to make the tag, has
+        # no files yet: it is filled further down.
+        run: |
+          files=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets | length' 2>/dev/null || echo 0)
+          if [ "$files" -gt 0 ]; then
+            echo "::error::$GITHUB_REF_NAME is published already: a version never changes. Publish another one."
+            exit 1
+          fi
+      - name: The other tests passed for this commit
+        run: |
+          passed=$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --status success --json databaseId --jq length)
+          test "$passed" -gt 0 || { echo "::error::CI has not passed for this commit yet: run this job again once it has."; exit 1; }
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dist/
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: image-*
+          merge-multiple: true
+      - run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - run: sh scripts/publish-image.sh "$IMAGE" "${GITHUB_REF_NAME#v}"
+      - name: The release, a candidate until it has been tried
+        run: |
+          set -- --prerelease --title "NymphMist ${GITHUB_REF_NAME#v}" --notes-file dist/notes.md
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" "$@"
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag "$@"
+          fi
+          gh release upload "$GITHUB_REF_NAME" dist/nymphmist.tar.gz dist/compose.yaml dist/compose-alone.yaml dist/SHA256SUMS
+
+  published:
+    name: Use what was published
+    needs: publish
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - name: Anyone may have the image
+        run: |
+          docker pull --quiet "$IMAGE:${GITHUB_REF_NAME#v}" || {
+            echo "::error::The image is not public. In GitHub: the package \"nymphmist\" of the owner, Package settings, Change visibility. Then run this job again."
+            exit 1
+          }
+      - *caddy
+      - name: Each guide, with what was published
+        run: |
+          export NM_RELEASE="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
+          export NYMPHMIST_VERSION="${GITHUB_REF_NAME#v}"
+          sh test/deploy/with-radicale.sh
+          sh test/deploy/alone.sh
+          sh test/deploy/caddy.sh deploy/caddy/README.md 'In five commands'
+        timeout-minutes: 15
+      - *caddy-logs
+
+  latest:
+    name: Make it the latest
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-')
+    needs: published
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - run: docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:${GITHUB_REF_NAME#v}"
+      - run: gh release edit "$GITHUB_REF_NAME" --prerelease=false --latest

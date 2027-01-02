@@ -1,0 +1,16 @@
+BEGIN:VCARD
+VERSION:3.0
+UID:a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d
+PRODID:+//IDN bitfire.at//DAVx5/4.4 ez-vcard/0.12.1
+FN:Sophie Germain
+N:Germain;Sophie;;;
+X-PHONETIC-FIRST-NAME:sɔfi
+X-PHONETIC-LAST-NAME:ʒɛʁmɛ̃
+NICKNAME:M. Le Blanc
+TEL;TYPE=cell:+33 6 00 00 00 05
+EMAIL;TYPE=home:sophie@example.org
+IMPP:xmpp:sophie@example.org
+X-SIP:sip:sophie@example.org
+CATEGORIES:Mathématiques,Famille
+REV:20261201T101500Z
+END:VCARD

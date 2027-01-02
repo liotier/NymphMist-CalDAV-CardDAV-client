@@ -1,0 +1,7 @@
+# iCalendar and vCard fixtures keep their bytes, CRLF line endings included:
+# round-trip tests compare them byte for byte (R-DATA-3).
+*.ics -text
+*.vcf -text
+# Recorded server responses are kept verbatim, including the CRLF of the
+# objects they carry (test/fixtures/recorded/README.md).
+test/fixtures/recorded/** -text

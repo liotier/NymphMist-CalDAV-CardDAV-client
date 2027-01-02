@@ -1,0 +1,198 @@
+BEGIN:VCARD
+VERSION:4.0
+PRODID:-//NymphMist//NymphMist//EN
+UID;VALUE=text:2f2c9c8e-ee0a-461b-abcf-87b731dcb186
+N:Łukasiewicz;Jan;;;
+FN:Jan Łukasiewicz
+NICKNAME:Janek
+ANNIVERSARY:19020715
+X-ANDROID-CUSTOM:vnd.android.cursor.item/relation;Regina;14;;;;;;;;;;;;;
+TEL;TYPE=CELL;PREF=1:+33639985678
+TEL;TYPE=X-DOM:+33199005678
+EMAIL;TYPE=HOME:jan@example.com
+BDAY:18781221
+PHOTO:data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAA
+ ADElEQVQI12P4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC
+REV:20261224T120000Z
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+PRODID:-//NymphMist//NymphMist//EN
+UID:9aad6bd9-9fa3-4550-8e66-f85e6c730b5d
+FN:112
+N:;;;;
+TEL;TYPE=CELL:112
+REV:2026-12-24T12:00:00Z
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+PRODID:-//NymphMist//NymphMist//EN
+UID;VALUE=text:6c3af173-9d3e-4c82-badd-ec6841097104
+FN:The Secretary
+N:Secretary;The;;;
+BDAY:--0412
+REV:20261224T120000Z
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+PRODID:-//NymphMist//NymphMist//EN
+UID:9714e179-3b3e-4091-bd57-861ffe6ba38f
+X-MS-SIGNATURE:YES
+N:Joliot-Curie;Irène;;Prof.;
+FN:Prof. Irène Joliot-Curie
+ORG:Institut du Radium;Chimie\, physique
+TITLE:Directrice
+NOTE:Radioactivité artificielle\nPrix Nobel\; avec Frédéric
+TEL;TYPE=WORK,VOICE:+33 1 99 00 12 34
+TEL;TYPE=CELL,VOICE:+33 6 39 98 12 34
+TEL;TYPE=WORK,FAX,PREF:+33 1 99 00 12 35
+ADR;TYPE=WORK,PREF:;;11 rue Pierre-et-Marie-Curie\; bâtiment B;Paris;;7500
+ 5;France
+LABEL;TYPE=WORK,PREF:11 rue Pierre-et-Marie-Curie\n75005 Paris\nFrance
+URL;TYPE=WORK:http://www.example.com/radium
+EMAIL;TYPE=INTERNET,PREF:irene.joliot-curie@example.com
+BDAY:1897-09-12
+GEO:48.8443;2.3445
+PHOTO;ENCODING=b;TYPE=PNG:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAAD
+ ElEQVQI12P4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC
+X-MS-OL-DESIGN:<card xmlns="http://schemas.microsoft.com/office/outlook/12/
+ electronicbusinesscards" ver="1.0"/>
+REV:2026-12-24T12:00:00Z
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+UID:0eff399e-4693-4ae9-96e8-bd3f9ff7d3ec
+N:Becquerel;Aimé-Henri;;;
+FN:Aimé-Henri Becquerel
+NOTE:“Uranium” – 0,05 €
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+PRODID:-//Apple Inc.//macOS 15.2//EN
+N:Curie;Marie;Salomea;;
+FN:Marie Curie
+ORG:Institut du Radium;
+item1.EMAIL;type=INTERNET;type=pref:marie@example.org
+item1.X-ABLabel:_$!<Other>!$_
+item2.TEL;type=CELL;type=VOICE;type=pref:+33 6 00 00 00 03
+item2.X-ABLabel:_$!<Mobile>!$_
+item3.ADR;type=HOME;type=pref:;;11 rue Pierre et Marie Curie;Paris;;75005;F
+ rance
+item3.X-ABADR:fr
+item4.X-ABRELATEDNAMES;type=pref:Pierre Curie
+item4.X-ABLabel:_$!<Spouse>!$_
+item5.X-ABDATE;type=pref:1895-07-26
+item5.X-ABLabel:_$!<Anniversary>!$_
+BDAY;value=date:1867-11-07
+X-SOCIALPROFILE;type=mastodon;x-user=marie:https://social.example.org/@mari
+ e
+PHOTO;ENCODING=b;TYPE=JPEG:OLTmUuRNp/I3DZ4mDicTZVCko6bQf1wMMy+LEiQIP9IrkC+J
+ EegYGPjJnV1dmDGVdQTZDpRd4uj1TueBzHX2NthQmQlaowAWWmcDb5tUDWuPC+IRJBecPdn3OB
+ fObhGNJkqtbLbdIQ+vlKzTz5LBkCN8sR9dEIzyWTAmOTizcKG1dp+g8Ug/lakNnfLxMNYPzwS9
+ k/UK5pUU2oxlnOKxDMza6/mQ0Zg4sNfsCz6XgY7LlsTbrb4XIpbVI0pCskxrpObtJOxjaorAoS
+ ceWGYnkjiq+E5YBW2PL6jt0JS6l66LFUQu4tthGpG/45RpczqS
+NOTE:Prix Nobel de physique (1903) et de chimie (1911).
+REV:2026-12-01T10:15:00Z
+UID:6B29FC40-CA47-1067-B31D-00DD010662DA
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+PRODID:-//Apple Inc.//macOS 15.2//EN
+N:Laboratoire;;;;
+FN:Laboratoire
+X-ADDRESSBOOKSERVER-KIND:group
+X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:6B29FC40-CA47-1067-B31D-00DD010662DA
+X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:8a2d4f6b-1c3e-4b5a-9e7d-0f2a4c6e8b06
+REV:2026-12-01T10:15:00Z
+UID:2E1D3C4B-5A69-4788-96A5-B4C3D2E1F0A9
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+UID:a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d
+PRODID:+//IDN bitfire.at//DAVx5/4.4 ez-vcard/0.12.1
+FN:Sophie Germain
+N:Germain;Sophie;;;
+X-PHONETIC-FIRST-NAME:sɔfi
+X-PHONETIC-LAST-NAME:ʒɛʁmɛ̃
+NICKNAME:M. Le Blanc
+TEL;TYPE=cell:+33 6 00 00 00 05
+EMAIL;TYPE=home:sophie@example.org
+IMPP:xmpp:sophie@example.org
+X-SIP:sip:sophie@example.org
+CATEGORIES:Mathématiques,Famille
+REV:20261201T101500Z
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+UID:pas-id-5F3A2B1C00000001
+FN:Émilie du Châtelet
+N:du Châtelet;Émilie;;;
+X-EVOLUTION-FILE-AS:du Châtelet\, Émilie
+EMAIL;X-EVOLUTION-UI-SLOT=1;TYPE=HOME:emilie@example.org
+TEL;X-EVOLUTION-UI-SLOT=1;TYPE=WORK,VOICE:+33 1 00 00 00 06
+X-EVOLUTION-SPOUSE:Florent-Claude du Châtelet
+X-EVOLUTION-MANAGER:Voltaire
+X-EVOLUTION-BLOG-URL:https://example.org/blog
+ADR;TYPE=HOME:;;Château de Cirey;Cirey-sur-Blaise;;52110;France
+LABEL;TYPE=HOME:Château de Cirey\n52110 Cirey-sur-Blaise\nFrance
+NOTE:Traductrice des Principia.
+X-MOZILLA-HTML:FALSE
+REV:2026-12-01T10:15:00Z
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+UID:b26e80b5-efaf-473e-9241-d63167ecc886
+FN:Pierre Dupont
+N:Dupont;Pierre;;;
+EMAIL;TYPE=INTERNET;TYPE=WORK:pierre.dupont@example.com
+TEL;TYPE=CELL:+33 6 00 00 00 04
+ADR;TYPE=WORK:;;5 avenue Anatole France;Paris;;75007;France
+ORG:Exemple SA
+TITLE:Ingénieur
+BDAY:1980-02-29
+item1.URL:https\://example.com/blog
+item1.X-ABLabel:BLOG
+CATEGORIES:myContacts,Amis
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:urn:uuid:11111111-2222-4333-8444-555555555555
+FN:Premier Contact
+END:VCARD
+BEGIN:VCARD
+version:3.0
+N:;;;;
+uid:66666666-7777-4888-9999-000000000000
+fn:Second Contact (lower-case names)
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID;VALUE=text:c419eff9-2e31-4116-8df6-1110cdf00c20
+FN:Simone Exemple
+N:Exemple;Simone;;;ing. jr,M.Sc.
+BDAY:--0203
+ANNIVERSARY:20090808T1430-0500
+GENDER:F
+LANG;PREF=1:fr
+LANG;PREF=2:en
+ORG;TYPE=work:Exemple Inc.
+ADR;TYPE=work:;Suite D2-630;2875 Laurier;Quebec;QC;G1V 2M2;Canada
+TEL;VALUE=uri;TYPE="work,voice";PREF=1:tel:+1-418-555-0102;ext=102
+TEL;VALUE=uri;TYPE="work,cell,voice,video,text":tel:+1-418-555-0101
+TEL;VALUE=uri:tel:+33612345678
+EMAIL;TYPE=work:simone@example.org
+GEO;TYPE=work:geo:46.772673,-71.282945
+KEY;TYPE=work;VALUE=uri:https://example.org/simone.asc
+TZ:-0500
+URL;TYPE=home:https://example.org/~simone
+BIRTHPLACE;VALUE=text:Québec
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+KIND:group
+FN:Comité de rédaction
+UID:urn:uuid:d1c2b3a4-9e8f-4d7c-b6a5-4f3e2d1c0b9a
+MEMBER:urn:uuid:3e7b1c9a-2d4f-4a6e-8b0c-1f5d7a9e3b05
+MEMBER:urn:uuid:c4e6a8b0-2d1f-4f3a-a5c7-9e0b2d4f6a07
+REV:20261201T101500Z
+END:VCARD

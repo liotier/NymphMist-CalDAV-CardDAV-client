@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+# The landing page and the documentation (ADR 0021): built and tested at every
+# push, published on GitHub Pages from main. Pages has to be turned on once:
+# Settings, Pages, "Build and deployment", Source: "GitHub Actions".
+
+name: Website
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: npm ci --ignore-scripts
+      - name: Allow the Chromium sandbox (Ubuntu restricts unprivileged user namespaces)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: npm run browsers -- firefox@stable chrome@stable
+      - run: npm run website:test
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: website/dist
+
+  publish:
+    name: Publish
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Is GitHub Pages on ?
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" --silent; then
+            echo 'on=yes' >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::Nothing is published: GitHub Pages is off. Turn it on in Settings, Pages, Source: GitHub Actions, then run this workflow again.'
+          fi
+      - id: deployment
+        if: steps.pages.outputs.on == 'yes'
+        uses: actions/deploy-pages@v4

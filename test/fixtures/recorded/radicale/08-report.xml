@@ -1,0 +1,21 @@
+<?xml version='1.0' encoding='utf-8'?>
+<multistatus xmlns="DAV:" xmlns:CR="urn:ietf:params:xml:ns:carddav"><response><href>/dav/alice/contacts/contact-v4.vcf</href><propstat><prop><getetag>"babc1ccbc09ec5c0c35751f56b216efefd4495c26fab5898916b39f8e485ff46"</getetag><CR:address-data>BEGIN:VCARD
+VERSION:4.0
+UID:urn:uuid:3e7b1c9a-2d4f-4a6e-8b0c-1f5d7a9e3b05
+EMAIL;TYPE=work:ada@example.org
+FN:Ada Lovelace
+N:Lovelace;Ada;;;
+ORG:Analytical Engines
+REV:20261201T090000Z
+TEL;TYPE=cell;VALUE=uri:tel:+33-6-00-00-00-01
+END:VCARD
+</CR:address-data></prop><status>HTTP/1.1 200 OK</status></propstat></response><response><href>/dav/alice/contacts/contact-v3.vcf</href><propstat><prop><getetag>"f7abce31f71059206d051556847461195dc64ca3be15bf7850501f40e751cc9c"</getetag><CR:address-data>BEGIN:VCARD
+VERSION:3.0
+UID:8a2d4f6b-1c3e-4b5a-9e7d-0f2a4c6e8b06
+ADR;TYPE=HOME:;;1 rue de l'Exemple;Nancy;;54000;France
+EMAIL;TYPE=INTERNET,HOME:henri@example.org
+FN:Henri Poincaré
+N:Poincaré;Henri;;;
+TEL;TYPE=CELL:+33 6 00 00 00 02
+END:VCARD
+</CR:address-data></prop><status>HTTP/1.1 200 OK</status></propstat></response></multistatus>

@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+test/android/out/
+.cache/
+*.tsbuildinfo
+
+# The Compose stack: local settings (deploy/compose/README.md), and the
+# accounts that it kept there before January 2027.
+deploy/compose/radicale/users
+deploy/compose/.env
+deploy/compose/config.json

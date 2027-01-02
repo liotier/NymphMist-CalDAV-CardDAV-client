@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 NymphMist contributors
+#
+# Added to one of the two stacks, builds NymphMist from this checkout instead
+# of fetching the published image:
+#   docker compose -f compose.yaml -f compose-source.yaml up --build --detach
+
+services:
+  web:
+    image: !reset null
+    build:
+      context: ../..
+      dockerfile: deploy/compose/Dockerfile

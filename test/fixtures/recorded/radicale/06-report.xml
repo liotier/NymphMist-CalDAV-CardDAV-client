@@ -1,0 +1,12 @@
+<?xml version='1.0' encoding='utf-8'?>
+<multistatus xmlns="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><response><href>/dav/alice/tasks/task-only.ics</href><propstat><prop><getetag>"eb05e4976b94b1b7111abe95016db2b74f191370ef4cbf7070546c6c72f26630"</getetag><C:calendar-data>BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NymphMist//Test fixtures//EN
+BEGIN:VTODO
+DTSTAMP:20261201T090000Z
+PRIORITY:5
+SUMMARY:Water the plants
+UID:7c3e9a1d-6b4f-4e2a-8d0c-5a1b3f7e9c04@nymphmist.test
+END:VTODO
+END:VCALENDAR
+</C:calendar-data></prop><status>HTTP/1.1 200 OK</status></propstat></response></multistatus>

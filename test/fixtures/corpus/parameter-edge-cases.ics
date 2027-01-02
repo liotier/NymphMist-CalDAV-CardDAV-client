@@ -1,0 +1,20 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NymphMist//Test fixtures//EN
+BEGIN:VEVENT
+UID:f0e1d2c3-b4a5-4968-8776-5a4b3c2d1e0f@nymphmist.test
+DTSTAMP:20261201T101500Z
+DTSTART;VALUE=DATE:20261224
+SUMMARY;X-Q="x,y",z:s
+X-FOO;X-P=a,b:v
+ATTENDEE;CN="George Herman ^'Babe^' Ruth";X-ADDRESS="Pittsburgh Pirates^n11
+ 5 Federal St^nPittsburgh, PA 15212";X-CARET=a^^b:mailto:babe@example.org
+x-lower-case;x-param=Value:kept as written
+X-EMPTY-PARAM;X-E=:v
+X-REPEATED;X-A=1;X-A=2:v
+X-QUOTED-SEPARATORS;X-LINK="https://example.org/a;b:c,d":v
+X-VALUE-WITH-COLONS:a:b;c,d
+X-UNQUOTED-DQUOTE;X-P=o"neill:v
+DESCRIPTION:
+END:VEVENT
+END:VCALENDAR

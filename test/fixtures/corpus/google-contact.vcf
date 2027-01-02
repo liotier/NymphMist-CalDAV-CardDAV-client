@@ -1,0 +1,14 @@
+BEGIN:VCARD
+VERSION:3.0
+FN:Pierre Dupont
+N:Dupont;Pierre;;;
+EMAIL;TYPE=INTERNET;TYPE=WORK:pierre.dupont@example.com
+TEL;TYPE=CELL:+33 6 00 00 00 04
+ADR;TYPE=WORK:;;5 avenue Anatole France;Paris;;75007;France
+ORG:Exemple SA
+TITLE:Ingénieur
+BDAY:1980-02-29
+item1.URL:https\://example.com/blog
+item1.X-ABLabel:BLOG
+CATEGORIES:myContacts,Amis
+END:VCARD

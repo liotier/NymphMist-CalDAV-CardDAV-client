@@ -1,0 +1,25 @@
+BEGIN:VCARD
+VERSION:3.0
+PRODID:-//NymphMist//M4 manual acceptance//EN
+N:du Châtelet;Émilie;;;
+FN:Émilie du Châtelet
+EMAIL;TYPE=INTERNET:emilie@example.org
+CATEGORIES:Family
+UID:d29ef408-eaaf-4693-a122-a3dbffe7f998
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+PRODID:-//NymphMist//M4 manual acceptance//EN
+N:Germain;Sophie;;;
+FN:Sophie Germain
+EMAIL;TYPE=INTERNET:sophie@example.org
+UID:d626818b-bb5d-48f3-ba56-5980891ef499
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+PRODID:-//NymphMist//M4 manual acceptance//EN
+N:Noether;Emmy;;;
+FN:Emmy Noether
+EMAIL;TYPE=INTERNET:emmy@example.org
+UID:9fb58a5b-d8e0-4ce7-a1ec-8a23d6d7aa77
+END:VCARD

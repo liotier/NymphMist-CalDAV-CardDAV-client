@@ -1,0 +1,17 @@
+{
+  "name": "@nymphmist/web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "NymphMist standalone application shell",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@nymphmist/elements": "0.0.0",
+    "lit": "3.3.3"
+  }
+}

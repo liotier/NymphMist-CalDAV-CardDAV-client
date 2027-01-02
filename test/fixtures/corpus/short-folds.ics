@@ -1,0 +1,19 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NymphMist//Test fixt
+ ures//EN
+BEGIN:VEVENT
+UID:a9b8c7d6-e5f4-4321-9876-0f
+ edcba98765@nymphmist.test
+DTSTAMP:20261201T101500Z
+DTSTART:20261228T090000Z
+SUMMARY:Lines folded every 30 
+ octets, as some producers do,
+  kept where they are
+DESCRIPTION:Accents éàüç a
+ nd a € sign straddle the fo
+ ld positions here, to check t
+ hat folding is kept exactly a
+ s received.
+END:VEVENT
+END:VCALENDAR

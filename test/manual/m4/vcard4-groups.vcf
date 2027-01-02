@@ -1,0 +1,32 @@
+BEGIN:VCARD
+VERSION:4.0
+PRODID:-//NymphMist//M4 manual acceptance//EN
+N:Curie;Marie;;;
+FN:Marie Curie
+EMAIL:marie@example.org
+UID:urn:uuid:319063e2-d59e-494c-a34d-3178a8560bfa
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+PRODID:-//NymphMist//M4 manual acceptance//EN
+N:Meitner;Lise;;;
+FN:Lise Meitner
+EMAIL:lise@example.org
+UID:urn:uuid:9e0fddd0-3231-4880-88e5-744b1385c485
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+PRODID:-//NymphMist//M4 manual acceptance//EN
+N:Franklin;Rosalind;;;
+FN:Rosalind Franklin
+EMAIL:rosalind@example.org
+UID:urn:uuid:94933ad3-b299-4bdb-9f87-9d62ec3f94c2
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+PRODID:-//NymphMist//M4 manual acceptance//EN
+KIND:group
+FN:Lab
+MEMBER:urn:uuid:319063e2-d59e-494c-a34d-3178a8560bfa
+UID:urn:uuid:e3a0520c-fbaa-492a-8839-380606cc5cbc
+END:VCARD

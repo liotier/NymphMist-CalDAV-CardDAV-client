@@ -1,0 +1,28 @@
+BEGIN:VCALENDAR
+PRODID:-//Google Inc//Google Calendar 70.9054//EN
+VERSION:2.0
+CALSCALE:GREGORIAN
+BEGIN:VEVENT
+DTSTART:20261216T090000Z
+DTEND:20261216T100000Z
+DTSTAMP:20261201T080000Z
+ORGANIZER;CN=Jeanne Martin:mailto:jeanne.martin@example.org
+UID:7kq3m9v1t2b8c4d6e0f5g7h9j1@google.com
+ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;CN=Jeanne
+  Martin;X-NUM-GUESTS=0:mailto:jeanne.martin@example.org
+ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=
+ TRUE;CN="Dupont, Paul";X-NUM-GUESTS=0:mailto:paul.dupont@example.org
+X-GOOGLE-CONFERENCE:https://meet.example.org/abc-defg-hij
+CREATED:20261130T160000Z
+DESCRIPTION:-::~:~::~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~
+ :~:~:~:~:~:~:~:~::~:~::-\nRejoindre la visioconférence : https://meet.exa
+ mple.org/abc-defg-hij\n\nNe pas modifier cette section.\n-::~:~::~:~:~:~:~
+ :~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~::~:~::-
+LAST-MODIFIED:20261201T080000Z
+LOCATION:
+SEQUENCE:0
+STATUS:CONFIRMED
+SUMMARY:Point d'équipe
+TRANSP:OPAQUE
+END:VEVENT
+END:VCALENDAR

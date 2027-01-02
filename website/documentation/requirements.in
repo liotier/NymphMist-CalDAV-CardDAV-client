@@ -1,0 +1,5 @@
+# The tools of the documentation site (ADR 0021). After a change:
+# pip-compile --generate-hashes --output-file requirements.txt requirements.in
+sphinx==9.2.0
+myst-parser==5.2.1
+sphinx-rtd-theme==3.1.1

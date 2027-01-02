@@ -1,0 +1,29 @@
+BEGIN:VCARD
+VERSION:3.0
+PRODID:-//Apple Inc.//macOS 15.2//EN
+N:Curie;Marie;Salomea;;
+FN:Marie Curie
+ORG:Institut du Radium;
+item1.EMAIL;type=INTERNET;type=pref:marie@example.org
+item1.X-ABLabel:_$!<Other>!$_
+item2.TEL;type=CELL;type=VOICE;type=pref:+33 6 00 00 00 03
+item2.X-ABLabel:_$!<Mobile>!$_
+item3.ADR;type=HOME;type=pref:;;11 rue Pierre et Marie Curie;Paris;;75005;F
+ rance
+item3.X-ABADR:fr
+item4.X-ABRELATEDNAMES;type=pref:Pierre Curie
+item4.X-ABLabel:_$!<Spouse>!$_
+item5.X-ABDATE;type=pref:1895-07-26
+item5.X-ABLabel:_$!<Anniversary>!$_
+BDAY;value=date:1867-11-07
+X-SOCIALPROFILE;type=mastodon;x-user=marie:https://social.example.org/@mari
+ e
+PHOTO;ENCODING=b;TYPE=JPEG:OLTmUuRNp/I3DZ4mDicTZVCko6bQf1wMMy+LEiQIP9IrkC+J
+ EegYGPjJnV1dmDGVdQTZDpRd4uj1TueBzHX2NthQmQlaowAWWmcDb5tUDWuPC+IRJBecPdn3OB
+ fObhGNJkqtbLbdIQ+vlKzTz5LBkCN8sR9dEIzyWTAmOTizcKG1dp+g8Ug/lakNnfLxMNYPzwS9
+ k/UK5pUU2oxlnOKxDMza6/mQ0Zg4sNfsCz6XgY7LlsTbrb4XIpbVI0pCskxrpObtJOxjaorAoS
+ ceWGYnkjiq+E5YBW2PL6jt0JS6l66LFUQu4tthGpG/45RpczqS
+NOTE:Prix Nobel de physique (1903) et de chimie (1911).
+REV:2026-12-01T10:15:00Z
+UID:6B29FC40-CA47-1067-B31D-00DD010662DA
+END:VCARD

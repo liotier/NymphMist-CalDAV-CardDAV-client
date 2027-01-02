@@ -1,0 +1,38 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- SPDX-FileCopyrightText: 2026 NymphMist contributors -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Postbox</title>
+    <link rel="stylesheet" href="./mail.css" />
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <header>
+      <h1>Postbox</h1>
+      <p id="problem" role="alert"></p>
+    </header>
+    <main>
+      <form>
+        <h2>New message</h2>
+        <label>To <input name="to" autocomplete="off" /></label>
+        <label>Subject <input name="subject" autocomplete="off" /></label>
+        <label>Message <textarea name="text" rows="12"></textarea></label>
+        <button>Send</button>
+        <output></output>
+      </form>
+      <section aria-labelledby="addresses">
+        <h2 id="addresses">Addresses</h2>
+        <label>Search <input id="search" type="search" autocomplete="off" /></label>
+        <nm-contact-list></nm-contact-list>
+        <nm-contact-view></nm-contact-view>
+      </section>
+      <section aria-labelledby="agenda">
+        <h2 id="agenda">Agenda</h2>
+        <nm-calendar></nm-calendar>
+      </section>
+    </main>
+  </body>
+</html>

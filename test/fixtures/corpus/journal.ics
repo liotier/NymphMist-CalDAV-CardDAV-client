@@ -1,0 +1,12 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NymphMist//Test fixtures//EN
+BEGIN:VJOURNAL
+UID:0d6f4b2a-8c3e-4f1d-9a7b-6e5c4d3b2a10@nymphmist.test
+DTSTAMP:20261201T101500Z
+DTSTART;VALUE=DATE:20261201
+SUMMARY:Compte rendu
+DESCRIPTION:Première ligne.\nDeuxième ligne\, avec une virgule\; et un po
+ int-virgule.
+END:VJOURNAL
+END:VCALENDAR
