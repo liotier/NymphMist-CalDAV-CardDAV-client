@@ -21,8 +21,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -32,7 +32,7 @@ jobs:
       # With what they execute, on the page of this run: nothing of it is a
       # goal, but the core does not go below its floor (vitest.config.ts).
       - run: npm run test:coverage
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: coverage
           path: coverage
@@ -62,8 +62,8 @@ jobs:
       NM_REQUIRE_CADDY: '1'
       NM_REQUIRE_REFERENCE: '1'
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -93,8 +93,8 @@ jobs:
       matrix:
         browser: [firefox@stable, firefox@esr, chrome@stable]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -127,7 +127,7 @@ jobs:
       # Without the files that the recipe names, for the commands below.
       COMPOSE_FILE: compose.yaml:compose-source.yaml
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - name: Versions
         run: |
           docker version --format 'Docker Engine {{.Server.Version}}'
@@ -155,8 +155,8 @@ jobs:
     env:
       NM_WITHOUT_BROWSER: '1'
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: npm

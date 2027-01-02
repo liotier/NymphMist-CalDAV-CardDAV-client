@@ -21,7 +21,7 @@ Node.js 22.13 or later: CI and the archive of a release use 22, the oldest suppo
 | Command | Effect |
 |---|---|
 | `npm ci` | Install the exact dependency tree of the lockfile |
-| `npm run lint` | ESLint, including the security rules; then the SPDX headers, the comments that an addition has cut off from what they describe, and the requirements that no test names or that do not exist |
+| `npm run lint` | ESLint, including the security rules; then the SPDX headers, the comments that an addition has cut off from what they describe, the requirements that no test names or that do not exist, and the workflows: their actions locked, their jobs limited in time and required by the rule of `main` |
 | `npm run typecheck` | TypeScript in strict mode, per package |
 | `npm test` | Unit tests (Vitest, Node.js) |
 | `npm run test:coverage` | The same, then what they execute, folder by folder; `coverage/index.html` shows the lines. The core has a floor ([9.3](docs/development/spec/09-quality.md#93-tests)) |
@@ -47,6 +47,13 @@ Close every tab of NymphMist first, then open a new one. A tab that stays open r
 - what you did, what you saw, and what you expected.
 
 Names, addresses and appointments of real people do not belong in a report that everyone can read: try with invented ones. A fault that someone could exploit does not belong there at all: [report it in private](SECURITY.md).
+
+## Keeping up to date
+
+Dependabot proposes the updates every week (`.github/dependabot.yml`), and the corrections of known flaws at once. Two things are left:
+
+- **The actions of the workflows** are locked to a commit in `.github/workflows/actions.lock`, which Dependabot keeps up to date ([how it works](https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles)). After any other change of a `uses:` line, run [`gh actions-lock`](https://github.com/github/gh-actions-lock), which asks GitHub for the commits; or push the change, and the workflow "Lock of the actions" prints the correction, for `git apply`. `npm run lint` tells when it was forgotten: GitHub does not start a workflow whose actions are not all there, and only the list of its runs says so.
+- **Baïkal** is tested from its release archive, which Dependabot does not watch: compare `test/servers/baikal/release.json` with [its releases](https://github.com/sabre-io/Baikal/releases) before one of ours.
 
 ## Releasing
 

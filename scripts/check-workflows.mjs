@@ -48,7 +48,7 @@ for (const name of workflows) {
   const path = `${FOLDER}/${name}`;
   const text = readFileSync(path, 'utf8');
   for (const [, used = ''] of text.matchAll(/^ +(?:- )?uses: (\S+)/gmu)) {
-    if (!used.startsWith('./') && locked.get(path)?.has(lockName(used)) !== true) faults.add(`${path}: ${used} is not in ${LOCK}. Run "gh actions-lock" (CONTRIBUTING.md).`);
+    if (!used.startsWith('./') && locked.get(path)?.has(lockName(used)) !== true) faults.add(`${path}: ${used} is not in ${LOCK}. Run "gh actions-lock", or take the correction that the workflow "Lock of the actions" prints (CONTRIBUTING.md).`);
   }
   for (const [, image = ''] of text.matchAll(/^ +image: (\S+)/gmu)) if (!image.includes('@sha256:')) faults.add(`${path}: the image ${image} is not pinned by digest.`);
 
