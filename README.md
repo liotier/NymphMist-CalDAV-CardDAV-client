@@ -62,7 +62,8 @@ If nginx already serves ports 80 and 443 on that machine, do without Caddy and u
 - **People**: invited from the address book, by a group or by an address, and told by a server that schedules, otherwise by you, with a message and an invitation to attach to it; the busy times of those who share them, and one's own free times as text for a message. The card of whoever is in an event is two clicks away, and so are the events that you share with a contact.
 - **Files**: import and export of `.ics` and `.vcf`, single items or whole collections.
 - **Signing in** with a user name and a password: calendars and address books are discovered.
-- **Several people, several programs**: when someone else changed an item first, you see both versions and choose. An edit can be undone.
+- **Nothing overwritten by surprise**: your telephone, another program or another person may change an event or a contact while you are editing it. NymphMist notices when you save: changes to different fields are combined, and where the same field was changed twice, you see both values and choose.
+- **Undo**: the last change to an event or a contact can be taken back.
 - **Everywhere**: wide or narrow screens, eighteen languages, the keyboard alone if you like, with one key for each common action; [what was done for accessibility](ACCESSIBILITY.md), and what is not known of it; what was loaded stays readable without the network.
 
 Tasks are deliberately out of scope - but never damaged.
