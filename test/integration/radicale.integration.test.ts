@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 // M0b acceptance: the Radicale capabilities marked "to verify" in
-// docs/research/radicale.md, settled against the running server, plus the
+// docs/development/research/radicale.md, settled against the running server, plus the
 // capabilities M1 relies on. Each test states the fact it establishes.
 
 import { readFile } from 'node:fs/promises';

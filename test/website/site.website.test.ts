@@ -17,7 +17,7 @@ const SITE = fileURLToPath(new URL('../../website/dist/', import.meta.url));
 /** GitHub Pages serves the site of a project under its name. */
 const BASE = '/NymphMist-CalDAV-CardDAV-client/';
 const TYPES: Readonly<Record<string, string>> = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.woff2': 'font/woff2' };
-const PAGES = ['', 'documentation/docs/ns/index.html', 'documentation/docs/guide/index.html', 'documentation/docs/guide/calendar.html', 'documentation/docs/guide/shortcuts.html', 'documentation/deploy/README.html', 'documentation/ACCESSIBILITY.html'];
+const PAGES = ['', 'documentation/docs/development/ns/index.html', 'documentation/docs/README.html', 'documentation/docs/calendar.html', 'documentation/docs/shortcuts.html', 'documentation/deploy/README.html', 'documentation/ACCESSIBILITY.html'];
 
 /** The file at an address of the site, or undefined. */
 async function fileAt(path: string): Promise<string | undefined> {
@@ -76,8 +76,8 @@ describe.each(await browserTargets())('the website, in $label', (target) => {
   });
 
   it.each([
-    ['documentation/', 'documentation/docs/guide/index.html'],
-    ['ns/', 'documentation/docs/ns/index.html'],
+    ['documentation/', 'documentation/docs/README.html'],
+    ['ns/', 'documentation/docs/development/ns/index.html'],
   ])('leads from /%s to the page in question', async (short, long) => {
     const page = await browser.newPage();
     await page.goto(`${origin}${BASE}${short}`).catch(() => undefined);

@@ -35,7 +35,7 @@ The [Web Content Accessibility Guidelines (WCAG) 2.2](https://www.w3.org/TR/WCAG
 - **At every change**, automatically, in Firefox and Chromium: nineteen screens and dialogs, in light and in dark, against the rules of [axe-core](https://github.com/dequelabs/axe-core); every stop of the Tab key; the width of 320 pixels in each language; where the focus goes after each action; which messages a screen reader receives.
 - **By listening**, on 25 December 2026 and on 1 January 2027: a script used the application through the keyboard with [Orca](https://orca.gnome.org/) 46.1, the screen reader of GNOME, and Firefox, and wrote down what was spoken. This found silences that no other check had, and they were corrected.
 
-The details are in the [record of these audits](docs/acceptance/m8.md#2-accessibility).
+The details are in the [record of these audits](docs/development/acceptance/m8.md#2-accessibility).
 
 ## What we do not know
 

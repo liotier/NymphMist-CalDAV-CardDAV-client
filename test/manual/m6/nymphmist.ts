@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-// NymphMist's part of the M6 manual acceptance (docs/acceptance/m6.md,
+// NymphMist's part of the M6 manual acceptance (docs/development/acceptance/m6.md,
 // section 5), without its interface: the core Session that the interface
 // drives signs in through the stack's /dav/, and makes the edits of N1 to N4
 // as the editor, the views and the calendar dialogs do, or says what

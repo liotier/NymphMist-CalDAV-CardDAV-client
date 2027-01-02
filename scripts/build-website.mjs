@@ -39,8 +39,8 @@ run(python, ['-m', 'sphinx', '--fresh-env', '--fail-on-warning', '--quiet', '--j
 // Short addresses, for pages that are where their files are: that of the manual,
 // and that of the XML namespace of the preferences (ADR 0019).
 for (const { address, page, title } of [
-  { address: 'documentation', page: 'docs/guide/index.html', title: 'The documentation of NymphMist' },
-  { address: 'ns', page: '../documentation/docs/ns/index.html', title: 'NymphMist properties' },
+  { address: 'documentation', page: 'docs/README.html', title: 'The documentation of NymphMist' },
+  { address: 'ns', page: '../documentation/docs/development/ns/index.html', title: 'NymphMist properties' },
 ]) {
   await mkdir(join(OUTPUT, address), { recursive: true });
   await writeFile(

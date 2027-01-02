@@ -6,5 +6,5 @@
     "allowJs": true,
     "checkJs": true
   },
-  "include": ["scripts/**/*.mjs", "examples/**/*.mjs", "types/**/*.d.ts", "eslint.config.js", "vitest.config.ts"]
+  "include": ["scripts/**/*.mjs", "scripts/**/*.d.ts", "packages/elements/example/**/*.mjs", "eslint.config.js", "vitest.config.ts"]
 }

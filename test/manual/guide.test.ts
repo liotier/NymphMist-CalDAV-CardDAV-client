@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const file = (path: string): string => fileURLToPath(new URL(path, import.meta.url));
-const page = readFileSync(file('../../docs/acceptance/for-the-owner.md'), 'utf8');
+const page = readFileSync(file('../../docs/development/acceptance/for-the-owner.md'), 'utf8');
 const steps = page
   .split(/^(?=#{2,3} )/mu)
   .filter((section) => /^### \d/u.test(section))
@@ -25,7 +25,7 @@ describe('the page that guide.sh reads', () => {
   let read: string;
   beforeEach(() => {
     folder = mkdtempSync(join(tmpdir(), 'guide-'));
-    read = file('../../docs/acceptance/for-the-owner.md');
+    read = file('../../docs/development/acceptance/for-the-owner.md');
   });
   afterEach(() => {
     rmSync(folder, { recursive: true });
@@ -45,7 +45,7 @@ describe('the page that guide.sh reads', () => {
   it('takes no title of a former page up again', () => {
     const git = (...args: string[]) => spawnSync('git', args, { cwd: file('../..'), encoding: 'utf8' }).stdout;
     const titles = (text: string) => new Set([...text.matchAll(/^### \d+\. (.*)$/gmu)].map(([, title]) => title));
-    const path = 'docs/acceptance/for-the-owner.md';
+    const path = 'docs/development/acceptance/for-the-owner.md';
     const former = git('log', '--format=%H', '--', path)
       .split('\n')
       .filter(Boolean)

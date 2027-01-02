@@ -28,7 +28,7 @@ The objects in `corpus/` were written for this project. Each is modelled on what
 | `journal.ics` | - | a VJOURNAL |
 | `recurrence-edge-cases.ics` | - | `RSCALE` and `SKIP` (RFC 7529), `RDATE;VALUE=PERIOD`, multi-valued `EXDATE`, an override |
 | `rfc7986-properties.ics` | - | `NAME`, `COLOR`, `REFRESH-INTERVAL`, `CONFERENCE` with multi-valued `FEATURE`, `IMAGE` |
-| `parameter-edge-cases.ics` | the [ical.js experiment](../../docs/research/icaljs-round-trip.md) | multi-valued and quoted parameters, RFC 6868 encodings, lower-case names, empty and repeated parameters, an unquoted double quote |
+| `parameter-edge-cases.ics` | the [ical.js experiment](../../docs/development/research/icaljs-round-trip.md) | multi-valued and quoted parameters, RFC 6868 encodings, lower-case names, empty and repeated parameters, an unquoted double quote |
 | `short-folds.ics` | producers that fold early | folds every 30 octets, through accented characters and a euro sign |
 | `apple-contact.vcf`, `apple-group.vcf` | Apple Contacts | `itemN.` groups with `X-ABLabel`, `X-ABRELATEDNAMES`, `X-ABDATE`, lower-case `type=` parameters, inline photo, Apple groups (R-DATA-12, R-DATA-13) |
 | `google-contact.vcf` | Google Contacts | vCard 3.0, `\:` escapes in URLs, categories |

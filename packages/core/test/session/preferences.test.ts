@@ -37,7 +37,7 @@ const CHOSEN: Preferences = {
 };
 
 describe('Preferences as text (R-PROTO-50)', () => {
-  it('writes each setting as a text of its own, documented in docs/ns/index.md', () => {
+  it('writes each setting as a text of its own, documented in docs/development/ns/index.md', () => {
     expect(preferenceTexts(CHOSEN, RADICALE)).toEqual({
       'calendar-view': 'week',
       'calendar-weeks': '6',

@@ -82,12 +82,12 @@ Not released yet: the interface may still change, and there is no package to dow
 
 ## Looking further
 
-How to use it: the [guide](docs/guide/index.md). How it is made, and why: the [documentation](docs/README.md), which holds the specification, the decisions and the evidence. To embed the calendar or the contacts in an application of your own: the [elements](packages/elements/README.md). To change NymphMist: [CONTRIBUTING.md](CONTRIBUTING.md).
+How to use it: the [user guide](docs/README.md). How it is made, and why: the [development documents](docs/development/README.md), which hold the specification, the decisions and the evidence. To embed the calendar or the contacts in an application of your own: the [elements](packages/elements/README.md). To change NymphMist: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Heritage
 
-NymphMist is a new code base. Its specification draws on a study of [InfCloud](https://inf-it.com/open-source/clients/infcloud/) 0.13.1 (Inf-IT, AGPL-3.0, dormant since 2015), whose protocol handling, feature set and knowledge of server quirks informed this work, and on the clients and libraries surveyed in [`docs/research/`](docs/research/).
+NymphMist is a new code base. Its specification draws on a study of [InfCloud](https://inf-it.com/open-source/clients/infcloud/) 0.13.1 (Inf-IT, AGPL-3.0, dormant since 2015), whose protocol handling, feature set and knowledge of server quirks informed this work, and on the clients and libraries surveyed in [`docs/development/research/`](docs/development/research/).
 
 ## Licence
 
-[GNU Affero General Public License](LICENSE), version 3 or (at your option) any later version ([ADR 0012](docs/decisions/0012-licence.md)). If you run a modified NymphMist for other people, the AGPL requires that you offer them its source code; the application displays a link to it.
+[GNU Affero General Public License](LICENSE), version 3 or (at your option) any later version ([ADR 0012](docs/development/decisions/0012-licence.md)). If you run a modified NymphMist for other people, the AGPL requires that you offer them its source code; the application displays a link to it.

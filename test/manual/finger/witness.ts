@@ -3,7 +3,7 @@
 
 // What the browser of a phone does while a finger rests on the calendar, then
 // slides: the gesture works wherever a test can hold it, and not in the hand
-// of the owner (docs/acceptance/m6.md, section 5.5). This stands in front of
+// of the owner (docs/development/acceptance/m6.md, section 5.5). This stands in front of
 // the NymphMist of the test stack, at its usual address, lets everything
 // through, and adds one script to its page, which tells what it saw of each
 // touch. It also says when a browser asks for the page: one that never does

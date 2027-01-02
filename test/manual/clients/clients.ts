@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 // What DAVx5, Thunderbird and CardBook make of what NymphMist writes
-// (docs/acceptance/for-the-owner.md): birthdays without a year (R-DATA-17),
+// (docs/development/acceptance/for-the-owner.md): birthdays without a year (R-DATA-17),
 // the people invited to an event (R-DATA-29), two contacts merged
 // (R-DATA-74). Seeds an address book and a calendar, both named "Other
 // programs", as another program would, for NymphMist to complete

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-// The calendars of the M5 manual review (docs/acceptance/m5.md, section 6),
+// The calendars of the M5 manual review (docs/development/acceptance/m5.md, section 6),
 // on the stack that m4.sh runs: creates, or creates again, three calendars
 // around the present week, then prints what to look for, with its dates.
 //

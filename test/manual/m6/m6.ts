@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-// The M6 manual acceptance (docs/acceptance/m6.md, section 5): seeds a
+// The M6 manual acceptance (docs/development/acceptance/m6.md, section 5): seeds a
 // calendar on Radicale as another client would, then checks what the server
 // holds after each step, taken by NymphMist, on Android or in Thunderbird.
 // Each check compares the server with what the previous check saw: the

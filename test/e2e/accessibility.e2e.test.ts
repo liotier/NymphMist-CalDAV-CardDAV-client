@@ -4,7 +4,7 @@
 // M8, accessibility (5.6): every screen, with the keyboard alone, on a narrow
 // window, in the dark, in the three languages; where the focus goes, and what
 // is said without being asked. What a screen reader makes of it is heard, not
-// tested: docs/acceptance/m8.md.
+// tested: docs/development/acceptance/m8.md.
 //
 // The account "hedy" gets fresh collections first.
 

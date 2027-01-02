@@ -8,13 +8,13 @@ NymphMist is a folder of static files. Deploying it means putting that folder on
 | [`nginx/`](nginx/README.md) | [nginx](https://nginx.org/): three snippets and an example site | nginx 1.24 (Ubuntu 24.04) in front of Radicale and Baïkal |
 | [`compose/`](compose/README.md) | [Docker Compose](https://docs.docker.com/compose/) or [Portainer](https://www.portainer.io/): one image, with Radicale or for the one you have | Caddy 2.11.9 and Radicale 3.9.3 images, Docker Engine 28 and 29, Portainer Community Edition 2.45 |
 
-The Caddy and nginx configurations pass the same tests (`test/integration/proxy.integration.test.ts`) at every change of the repository, and the tests use their files unchanged, so what you copy is what was tested. The image derives its Caddyfile from the Caddy one. CI plays the commands of the guides, from nothing to a sign-in, and checks the result from outside. The reasoning behind them is in the specification, [chapter 8](../docs/spec/08-deployment.md).
+The Caddy and nginx configurations pass the same tests (`test/integration/proxy.integration.test.ts`) at every change of the repository, and the tests use their files unchanged, so what you copy is what was tested. The image derives its Caddyfile from the Caddy one. CI plays the commands of the guides, from nothing to a sign-in, and checks the result from outside. The reasoning behind them is in the specification, [chapter 8](../docs/development/spec/08-deployment.md).
 
 If your DAV server runs in a container, or if you have none yet, [`compose/`](compose/README.md) replaces the steps below.
 
 ## Principles
 
-**Nothing runs on the server but the web server.** The application has no database, no application server and keeps no state ([ADR 0005](../docs/decisions/0005-no-server-state-same-origin-proxy.md)). Credentials stay in the browser; authentication and permissions remain the DAV server's business, so several people using the same DAV server need nothing more.
+**Nothing runs on the server but the web server.** The application has no database, no application server and keeps no state ([ADR 0005](../docs/development/decisions/0005-no-server-state-same-origin-proxy.md)). Credentials stay in the browser; authentication and permissions remain the DAV server's business, so several people using the same DAV server need nothing more.
 
 **One origin for the application and the DAV server.** Browsers isolate origins - scheme, host and port ([RFC 6454](https://www.rfc-editor.org/rfc/rfc6454)) - and two sub-domains of one domain are different origins. The web server therefore serves the application at `https://nymphmist.example.org/` and the DAV server under `https://nymphmist.example.org/dav/`. Every request is then same-origin: no CORS configuration, no preflight request before each DAV request, and a Content Security Policy that forbids every other origin (`connect-src 'self'`).
 
@@ -114,7 +114,7 @@ Edit `/srv/nymphmist/config.json`:
 - The file holds no secret, and must not: it is public.
 - A browser that installs the site as an application takes its name from another file, `manifest.json`. If you gave the site a title of its own, change `name` and `short_name` there too, and keep that file, like `config.json`, when you update.
 
-The application checks the file at each start and, if it is invalid, says which setting is wrong instead of starting. Every setting is described in the specification, [7.6](../docs/spec/07-sign-in-and-discovery.md).
+The application checks the file at each start and, if it is invalid, says which setting is wrong instead of starting. Every setting is described in the specification, [7.6](../docs/development/spec/07-sign-in-and-discovery.md).
 
 ## Step 3 - Prepare the DAV server
 
@@ -177,7 +177,7 @@ Browsers have the new version as soon as they load the page again: they revalida
 
 ## Other setups
 
-- **Application and DAV server on different origins**: possible; the costs are listed in the specification, [8.3](../docs/spec/08-deployment.md#83-alternative-cross-origin-with-cors). Three places must agree:
+- **Application and DAV server on different origins**: possible; the costs are listed in the specification, [8.3](../docs/development/spec/08-deployment.md#83-alternative-cross-origin-with-cors). Three places must agree:
   - `config.json`: `"dav": { "mode": "pinned", "base": "https://dav.example.org/" }`, or, to let users name the server at sign-in, `"dav": { "mode": "open", "servers": ["https://dav.example.org"] }`;
   - the Content Security Policy of the application: `connect-src 'self' https://dav.example.org`, in place of `connect-src 'self'`;
   - the DAV host, which must send CORS headers: with nginx, the files `nymphmist-cors-http.conf` and `nymphmist-cors.conf` ([`nginx/`](nginx/README.md)).

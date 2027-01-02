@@ -3,7 +3,7 @@
 # SPDX-FileCopyrightText: 2026 NymphMist contributors
 #
 # Leads through the tests that only a person can make, one step at a time. It
-# reads them from docs/acceptance/for-the-owner.md, makes the checks on the
+# reads them from docs/development/acceptance/for-the-owner.md, makes the checks on the
 # server by itself, and writes down the answers. It can be left at any moment,
 # for a minute or for a week: run again, it takes up the first step that has
 # no answer yet. After "git pull", it first brings the test bed up to date.
@@ -26,7 +26,7 @@ export M4_GUIDED=1
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/../.." && pwd)
-page=${GUIDE_PAGE:-$root/docs/acceptance/for-the-owner.md}
+page=${GUIDE_PAGE:-$root/docs/development/acceptance/for-the-owner.md}
 states=${XDG_STATE_HOME:-$HOME/.local/state}
 state=$states/nymphmist-guide
 answers=$state/answers.md

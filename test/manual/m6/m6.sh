@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 NymphMist contributors
 #
-# The M6 manual acceptance (docs/acceptance/m6.md, section 5), on the stack
+# The M6 manual acceptance (docs/development/acceptance/m6.md, section 5), on the stack
 # that ../m4/m4.sh builds and runs, with the account alice; it needs Docker
 # and nothing else.
 #

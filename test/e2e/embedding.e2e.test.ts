@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 // M11: the elements in a page that is not NymphMist's (2.4). The example of
-// examples/mail, built and served as its README says, by its own server,
+// packages/elements/example, built and served as its README says, by its own server,
 // which alone knows the password.
 
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -15,7 +15,7 @@ import type { Server } from 'node:http';
 import type { Browser, BrowserContext, Page } from 'puppeteer-core';
 import { build } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mailServer } from '../../examples/mail/server.mjs';
+import { mailServer } from '../../packages/elements/example/server.mjs';
 import { dav } from '../servers/dav.js';
 import { seedAccount } from '../servers/seed.js';
 import { screenProblems } from './accessibility.js';
@@ -39,7 +39,7 @@ const put = async (path: string, type: string, ...lines: readonly string[]): Pro
 
 beforeAll(async () => {
   pages = await mkdtemp(join(tmpdir(), 'nymphmist-mail-'));
-  await build({ root: fileURLToPath(new URL('../../examples/mail', import.meta.url)), logLevel: 'error', build: { outDir: pages, emptyOutDir: true } });
+  await build({ root: fileURLToPath(new URL('../../packages/elements/example', import.meta.url)), logLevel: 'error', build: { outDir: pages, emptyOutDir: true } });
   server = mailServer({ pages, dav: new URL(stack.origin), user: { name: mona.user, password: mona.password } });
   await new Promise<void>((resolve) => {
     server.listen(0, '127.0.0.1', resolve);

@@ -5,7 +5,7 @@ import { type AllowedServers, DEFAULT_IMPORT_LIMITS, type ImportLimits, isSecure
 
 /**
  * The deployment configuration, `config.json`, served next to `index.html`
- * ([sign-in](../../../docs/spec/07-sign-in-and-discovery.md) 7.6). It is
+ * ([sign-in](../../../docs/development/spec/07-sign-in-and-discovery.md) 7.6). It is
  * validated at start; every problem is reported with the path of the
  * setting, and an unknown setting is a problem, so that a misspelt name is
  * never silently ignored.

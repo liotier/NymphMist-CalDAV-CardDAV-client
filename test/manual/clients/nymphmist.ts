@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 // NymphMist's part in "What the others make of it"
-// (docs/acceptance/for-the-owner.md): what clients.ts has seeded gets here
+// (docs/development/acceptance/for-the-owner.md): what clients.ts has seeded gets here
 // birthdays without a year and events to which people are invited, written by
 // the core Session that the interface drives, through the stack's /dav/.
 //

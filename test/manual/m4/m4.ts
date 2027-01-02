@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-// The M4 manual acceptance (docs/acceptance/m4.md, section 3): seeds the
+// The M4 manual acceptance (docs/development/acceptance/m4.md, section 3): seeds the
 // three address books of this folder on Radicale, then checks what the
 // server holds after each step a person takes in NymphMist, DAVx5 or
 // Thunderbird, so that only what needs eyes and hands is left to them.

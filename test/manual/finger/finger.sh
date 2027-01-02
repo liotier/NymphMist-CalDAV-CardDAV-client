@@ -3,7 +3,7 @@
 # SPDX-FileCopyrightText: 2026 NymphMist contributors
 #
 # What the browser of a phone does with a finger on the calendar
-# (docs/acceptance/m6.md, 5.5), on the stack that ../m4/m4.sh builds and
+# (docs/development/acceptance/m6.md, 5.5), on the stack that ../m4/m4.sh builds and
 # runs. ../guide.sh calls it when a step asks for it.
 #
 #   finger.sh watch [N]    wait for N touches, three by default, on the

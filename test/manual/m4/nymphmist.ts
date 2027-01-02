@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-// NymphMist's part of the M4 manual acceptance (docs/acceptance/m4.md,
+// NymphMist's part of the M4 manual acceptance (docs/development/acceptance/m4.md,
 // section 3), without its interface: the core Session that the interface
 // drives signs in through the stack's /dav/, makes the edits of steps G1 to
 // G5 as the "Groups…" dialog and the editor do, or says what NymphMist

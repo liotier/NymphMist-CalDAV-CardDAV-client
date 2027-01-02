@@ -4,15 +4,15 @@ What is deployed is static files alone; development needs the environment in whi
 
 ## Where to begin
 
-1. [`docs/README.md`](docs/README.md), the map of the documentation. The [specification](docs/spec/) is the contract: requirements are numbered, and tests and commits cite them. The [decision records](docs/decisions/) say why things are as they are.
-2. [`docs/spec/10-milestones.md`](docs/spec/10-milestones.md): the work, slice by slice, and what may come later.
+1. [`docs/development/`](docs/development/README.md), whose front page is the map of these documents; `docs/` itself is for users. The [specification](docs/development/spec/) is the contract: requirements are numbered, and tests and commits cite them. The [decision records](docs/development/decisions/) say why things are as they are.
+2. [`docs/development/spec/10-milestones.md`](docs/development/spec/10-milestones.md): the work, slice by slice, and what may come later.
 3. [`CLAUDE.md`](CLAUDE.md): the rules that bind whoever writes code here, person or machine.
 
 The code is in `packages/core` (protocol, synchronisation and data, without any rendering), [`packages/calendar-views`](packages/calendar-views/README.md) (the views of the calendar, a library of its own), [`packages/elements`](packages/elements/README.md) (the custom elements) and `apps/web` (the application).
 
 ## Where the project stands
 
-Milestones M0a (tooling, continuous integration, the strict Content Security Policy), M0b (the reference nginx configuration, tested in front of Radicale and Baïkal), M1 (the headless core: lossless iCalendar and vCard model, WebDAV transport, discovery and synchronisation), M2 (sign-in with diagnostics, the IndexedDB cache shared by tabs, refresh, the choice of collections), M3 (contacts, read-only), M4 (contact editing: photos, groups, address books, conflicts), M5 (calendars, read-only: month, several weeks, week, day and agenda), M6 (event editing), M7 (import and export), M8 (search, reminders, preferences on the server, languages, accessibility), M9 (free and busy times), M10 (people invited to events), M11 (the elements documented for other applications, with an example), M12 (birthdays, printing, undo, events drawn on free time, files dropped on the page) and M13 (contacts that may be the same person, found and merged), M14 (contacts and calendar that lead to each other), M15 (actions on several contacts at once) and M16 (keyboard shortcuts) are done ([acceptance records](docs/README.md)). The [packaging](docs/acceptance/packaging.md) is ready, and nothing is published yet. The translations await a reading by people who speak the languages ([`docs/translations/`](docs/translations/README.md)).
+Milestones M0a (tooling, continuous integration, the strict Content Security Policy), M0b (the reference nginx configuration, tested in front of Radicale and Baïkal), M1 (the headless core: lossless iCalendar and vCard model, WebDAV transport, discovery and synchronisation), M2 (sign-in with diagnostics, the IndexedDB cache shared by tabs, refresh, the choice of collections), M3 (contacts, read-only), M4 (contact editing: photos, groups, address books, conflicts), M5 (calendars, read-only: month, several weeks, week, day and agenda), M6 (event editing), M7 (import and export), M8 (search, reminders, preferences on the server, languages, accessibility), M9 (free and busy times), M10 (people invited to events), M11 (the elements documented for other applications, with an example), M12 (birthdays, printing, undo, events drawn on free time, files dropped on the page) and M13 (contacts that may be the same person, found and merged), M14 (contacts and calendar that lead to each other), M15 (actions on several contacts at once) and M16 (keyboard shortcuts) are done ([acceptance records](docs/development/README.md)). The [packaging](docs/development/acceptance/packaging.md) is ready, and nothing is published yet. The translations await a reading by people who speak the languages ([`docs/development/translations/`](docs/development/translations/README.md)).
 
 ## Commands
 
@@ -31,8 +31,8 @@ Node.js 22.13 or later. The integration and end-to-end tests also need nginx and
 | `npm run build` | Build the static application into `apps/web/dist` |
 | `npm run package` | Make the files of a release in `dist/`, from the application built before: the archive, the stacks, their checksums |
 | `npm run demo` | Serve the demonstration page of the calendar views, a library of its own ([`packages/calendar-views`](packages/calendar-views/README.md)) |
-| `npm run example` | Build and serve a mail client in one page that uses the elements ([`examples/mail`](examples/mail/README.md)); `NM_DAV`, `NM_USER` and `NM_PASSWORD` say whose account |
-| `npm run website:test` | Build the landing page and the documentation into `website/dist` ([ADR 0021](docs/decisions/0021-website.md)), and test them; needs Python 3.13 or later (`NM_PYTHON` names it) |
+| `npm run example` | Build and serve a mail client in one page that uses the elements ([`packages/elements/example`](packages/elements/example/README.md)); `NM_DAV`, `NM_USER` and `NM_PASSWORD` say whose account |
+| `npm run website:test` | Build the landing page and the documentation into `website/dist` ([ADR 0021](docs/development/decisions/0021-website.md)), and test them; needs Python 3.13 or later (`NM_PYTHON` names it) |
 | `npm run website:pictures` | Take the pictures of the website and of the guide again, after a change of the interface that they show |
 | `npm run licences` | Check that runtime dependencies carry licences compatible with the AGPL |
 | `npm run dev --workspace apps/web` | Development server (without the security headers, whose policy its injected scripts would break) |
@@ -61,4 +61,4 @@ A pull request of Dependabot for one of the images deserves a release of its own
 
 ## Licence
 
-[AGPL-3.0-or-later](LICENSE) ([ADR 0012](docs/decisions/0012-licence.md)). Code borrowed from others keeps its notice, and is recorded in `AUTHORS`.
+[AGPL-3.0-or-later](LICENSE) ([ADR 0012](docs/development/decisions/0012-licence.md)). Code borrowed from others keeps its notice, and is recorded in `AUTHORS`.

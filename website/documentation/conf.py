@@ -24,15 +24,17 @@ release = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))['versi
 version = release
 
 extensions = ['myst_parser', 'sphinx_rtd_theme']
-root_doc = 'docs/guide/index'
+root_doc = 'docs/README'
 include_patterns = [
-    'docs/guide/**.md',
-    'docs/spec/*.md',
-    'docs/decisions/*.md',
-    'docs/ns/index.md',
-    'docs/translations/README.md',
+    'docs/*.md',
+    'docs/development/README.md',
+    'docs/development/spec/*.md',
+    'docs/development/decisions/*.md',
+    'docs/development/ns/index.md',
+    'docs/development/translations/README.md',
     'deploy/**.md',
     'packages/elements/README.md',
+    'packages/elements/example/README.md',
     'packages/calendar-views/README.md',
     'ACCESSIBILITY.md',
     'CHANGELOG.md',
@@ -63,24 +65,23 @@ html_context = {
 # The order of the site. It is written here, since GitHub would show it as code
 # in the files themselves.
 CONTENTS = {
-    'docs/guide/index': [
-        ('Using it', ['first-steps', 'calendar', 'contacts', 'shortcuts', 'troubleshooting', '../../ACCESSIBILITY']),
-        ('Running it', ['../../deploy/README', '../../deploy/caddy/README', '../../deploy/nginx/README', '../../deploy/compose/README', '../../CHANGELOG']),
-        ('Taking part', ['../translations/README', '../../packages/elements/README', '../../packages/calendar-views/README', '../../CONTRIBUTING', 'how-it-is-made']),
+    'docs/README': [
+        ('Using it', ['first-steps', 'calendar', 'contacts', 'shortcuts', 'troubleshooting', '../ACCESSIBILITY']),
+        ('Running it', ['../deploy/README', '../deploy/caddy/README', '../deploy/nginx/README', '../deploy/compose/README', '../CHANGELOG']),
+        ('Development', ['development/README']),
     ],
-    'docs/guide/how-it-is-made': [
-        ('Specification', ['../spec/*']),
-        ('Decision records', ['../decisions/*']),
-        ('XML namespace', ['../ns/index']),
+    'docs/development/README': [
+        ('Taking part', ['../../CONTRIBUTING', 'translations/README', '../../packages/elements/README', '../../packages/elements/example/README', '../../packages/calendar-views/README', 'ns/index']),
+        ('Specification', ['spec/*']),
+        ('Decision records', ['decisions/*']),
     ],
 }
 
 
 def contents(docname):
-    """The tables of contents of a page: in the margin alone for the first page, which has its own links."""
-    hidden = ':hidden:\n' if docname == root_doc else ''
+    """The tables of contents of a page: in the margin alone, since each of these pages has links of its own."""
     return ''.join(
-        f'\n```{{toctree}}\n:caption: {caption}\n:maxdepth: 1\n:glob:\n{hidden}\n' + '\n'.join(pages) + '\n```\n'
+        f'\n```{{toctree}}\n:caption: {caption}\n:maxdepth: 1\n:glob:\n:hidden:\n\n' + '\n'.join(pages) + '\n```\n'
         for caption, pages in CONTENTS.get(docname, [])
     )
 

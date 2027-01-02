@@ -1,6 +1,6 @@
 # Reference nginx configuration
 
-NymphMist and Radicale on one origin: nginx serves the application and exposes Radicale under `/dav/`, with the security headers of the specification ([8.2](../../docs/spec/08-deployment.md), R-SEC-4, R-SEC-5, R-SEC-30). The principles and the steps common to every web server are in [`../README.md`](../README.md); [`../caddy/`](../caddy/README.md) does the same with Caddy.
+NymphMist and Radicale on one origin: nginx serves the application and exposes Radicale under `/dav/`, with the security headers of the specification ([8.2](../../docs/development/spec/08-deployment.md), R-SEC-4, R-SEC-5, R-SEC-30). The principles and the steps common to every web server are in [`../README.md`](../README.md); [`../caddy/`](../caddy/README.md) does the same with Caddy.
 
 These files are included unchanged by the integration and end-to-end tests (`test/servers/stack.ts`), with the nginx of Ubuntu 24.04 (1.24), and `nymphmist.conf` is checked with `nginx -t`.
 
@@ -10,7 +10,7 @@ These files are included unchanged by the integration and end-to-end tests (`tes
 | `nymphmist-headers.conf` | `server` | Content Security Policy with Trusted Types, Permissions-Policy, HSTS, `nosniff`, `no-referrer`, COOP, on every response |
 | `nymphmist-dav.conf` | `server` | `/.well-known/caldav` and `/.well-known/carddav` redirected to `/dav/`; `/dav/` proxied to the upstream `nymphmist_dav`, with `X-Script-Name` and without `WWW-Authenticate` |
 | `nymphmist-cors-http.conf` | `http` | Only when the application and the DAV server have different origins: the sites that may use the DAV server |
-| `nymphmist-cors.conf` | `server` of the DAV host | Likewise: the CORS headers for these sites ([8.3](../../docs/spec/08-deployment.md#83-alternative-cross-origin-with-cors)) |
+| `nymphmist-cors.conf` | `server` of the DAV host | Likewise: the CORS headers for these sites ([8.3](../../docs/development/spec/08-deployment.md#83-alternative-cross-origin-with-cors)) |
 | `nymphmist.conf` | `http` (`conf.d/`) | Example site: the application's host, Radicale's own host for native clients, TLS, redirection from HTTP |
 
 ## Installation
@@ -35,7 +35,7 @@ Radicale needs nothing specific: it learns its mount point from `X-Script-Name`,
 ## Rules that keep it safe
 
 - Keep `proxy_hide_header WWW-Authenticate`: without it, wrong credentials make the browser show its own password dialog (R-SIGN-2).
-- Keep the `X-Forwarded-*` headers empty under `/dav/`: with any of them, Radicale 3.5.0 and later remove `/dav` from the path a second time, and the accounts whose names begin with "dav" (david, davina...) fail with HTTP 500 ([specification 8.2](../../docs/spec/08-deployment.md)). nginx's access log records the clients' addresses.
+- Keep the `X-Forwarded-*` headers empty under `/dav/`: with any of them, Radicale 3.5.0 and later remove `/dav` from the path a second time, and the accounts whose names begin with "dav" (david, davina...) fail with HTTP 500 ([specification 8.2](../../docs/development/spec/08-deployment.md)). nginx's access log records the clients' addresses.
 - Declare no `add_header` inside a `location`: nginx would then drop every header of `nymphmist-headers.conf` for that location.
 - Keep the upstream fixed: the proxy must never forward to an address taken from the request (R-SEC-30).
 - Do not log the `Authorization` header. The default log formats record the user name only.

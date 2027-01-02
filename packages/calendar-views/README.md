@@ -4,7 +4,7 @@ Calendar views as custom elements, built with [Lit](https://lit.dev/): weeks (a 
 
 They draw entries and report what the user does. They know no calendar protocol or file format, store nothing, send no request and never touch the address bar. Recurrences are expanded, and times put on the wall clock to display, before the entries reach them.
 
-This package is the calendar of NymphMist, kept apart so that it can serve elsewhere ([ADR 0008](../../docs/decisions/0008-calendar-view-component.md)). It is not published yet, and its interfaces may still change.
+This package is the calendar of NymphMist, kept apart so that it can serve elsewhere ([ADR 0008](../../docs/development/decisions/0008-calendar-view-component.md)). It is not published yet, and its interfaces may still change.
 
 ## What they do
 

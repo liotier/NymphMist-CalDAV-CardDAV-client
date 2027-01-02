@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 NymphMist contributors
 #
-# The M4 manual acceptance (docs/acceptance/m4.md, section 3), on the
+# The M4 manual acceptance (docs/development/acceptance/m4.md, section 3), on the
 # machine that runs the stack; it needs Docker and nothing else.
 #
 #   m4.sh up [ADDRESS...]  build and start the stack, with the account alice;
@@ -24,7 +24,7 @@
 #                          G3, G4, G5, D1, D2, D3, T2, C2
 #   m4.sh calendars        create the calendars of the M5 review around the
 #                          present week, and print what to look for
-#                          (docs/acceptance/m5.md, section 6)
+#                          (docs/development/acceptance/m5.md, section 6)
 #   m4.sh show             the groups as the server holds them now
 #   m4.sh dump             save the stored cards in a new folder here
 #   m4.sh down             stop the stack and delete everything it made

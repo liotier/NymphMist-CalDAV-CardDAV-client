@@ -8,7 +8,7 @@
  * other's changes, and that a version of the application leaves alone the
  * settings it does not know. A setting at its default has no text.
  *
- * The names and the texts are documented in `docs/ns/index.md`: other
+ * The names and the texts are documented in `docs/development/ns/index.md`: other
  * programs may read them, and later versions must.
  */
 

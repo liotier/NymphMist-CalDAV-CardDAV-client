@@ -1,6 +1,6 @@
 # NymphMist elements
 
-The calendar and the contacts of [NymphMist](../../README.md) as custom elements, for applications that have their own pages: a mail client, a portal, a tool for one team. They read and write a CalDAV and CardDAV server through the [headless core](../core). The application of NymphMist is itself a thin host around them ([ADR 0002](../../docs/decisions/0002-headless-core-and-web-components.md)); a smaller one, a mail client in one page, is in [`examples/mail`](../../examples/mail).
+The calendar and the contacts of [NymphMist](../../README.md) as custom elements, for applications that have their own pages: a mail client, a portal, a tool for one team. They read and write a CalDAV and CardDAV server through the [headless core](../core). The application of NymphMist is itself a thin host around them ([ADR 0002](../../docs/development/decisions/0002-headless-core-and-web-components.md)); a smaller one, a mail client in one page, is in [`packages/elements/example`](example).
 
 They are not published yet, and their interfaces may still change. What this page says is checked against the code by a test (`test/documentation.test.ts`).
 
@@ -36,7 +36,7 @@ One `Session` serves every element of the page; it holds the only state there is
 
 | Option | |
 |---|---|
-| `base` | The address of the DAV server. Of another origin than the page, it must [allow it](../../docs/spec/07-sign-in-and-discovery.md) (CORS). In its place, `servers` lets the user name one of those allowed |
+| `base` | The address of the DAV server. Of another origin than the page, it must [allow it](../../docs/development/spec/07-sign-in-and-discovery.md) (CORS). In its place, `servers` lets the user name one of those allowed |
 | `fetch` | Sends every request. A host adds its own authentication here |
 | `xml` | `domXmlParser`, in a page |
 | `cache` | Where what was read is kept: `indexedDbCacheProvider(indexedDB)`; in memory otherwise |
@@ -276,7 +276,7 @@ Give `nm-calendar`, `nm-contacts` and `nm-contact-list` a height: their content 
 
 - **Ask before it removes** an element that has a form: `if (await calendar.requestLeave()) calendar.remove()`. The user is asked whether to lose what they typed. Closing the page asks by itself.
 - **Allow what they need** in its [content security policy](https://www.w3.org/TR/CSP3/): `script-src` and `style-src` need no `'unsafe-inline'`; `connect-src` the DAV server; `img-src data: blob:` for the photos of contacts; under `require-trusted-types-for 'script'`, `trusted-types lit-html nymphmist-xml`.
-- **Run in a recent browser**: Firefox 153 or Chromium 144, or later ([ADR 0006](../../docs/decisions/0006-browser-support-policy.md)).
+- **Run in a recent browser**: Firefox 153 or Chromium 144, or later ([ADR 0006](../../docs/development/decisions/0006-browser-support-policy.md)).
 
 ## Undo
 
