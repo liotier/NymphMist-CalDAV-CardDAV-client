@@ -98,6 +98,28 @@ describe.each(targets)('the calendar views alone, in $label', (target) => {
     await page.close();
   });
 
+  it('draws all the same where an attribute holds no locale, hour cycle or time zone (R-EMB-1)', async () => {
+    const page = await open('view=month&day=2027-03-04');
+    const drawn = await page.evaluate(async () => {
+      const words: Record<string, boolean> = {};
+      for (const name of ['calendar-weeks', 'calendar-days', 'calendar-agenda', 'calendar-results', 'calendar-picker']) {
+        const element = document.createElement(name) as HTMLElement & { updateComplete: Promise<boolean> };
+        for (const [attribute, value] of [['locale', 'en_GB'], ['hour-cycle', '24'], ['time-zone', 'Nowhere/Land']] as const) element.setAttribute(attribute, value);
+        document.body.append(element);
+        await element.updateComplete;
+        // Without an attribute again, which Lit hands on as null.
+        for (const attribute of ['locale', 'hour-cycle', 'time-zone']) element.removeAttribute(attribute);
+        await element.updateComplete;
+        words[name] = (element.shadowRoot?.textContent ?? '').trim() !== '';
+        element.remove();
+      }
+      return words;
+    });
+    expect(drawn).toEqual({ 'calendar-weeks': true, 'calendar-days': true, 'calendar-agenda': true, 'calendar-results': true, 'calendar-picker': true });
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
   it('keeps today legible among the days of a neighbouring month, whatever the date (R-UX-10)', async () => {
     const page = await open('view=month&day=2027-03-04');
     const shown = await page.evaluate(async () => {

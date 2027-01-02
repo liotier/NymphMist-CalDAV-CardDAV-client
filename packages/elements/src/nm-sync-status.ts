@@ -157,20 +157,28 @@ export class NmSyncStatus extends LitElement {
     this.#slowTimer = undefined;
   }
 
+  #running(): boolean {
+    const state = this.#state.state;
+    return state?.status === 'signed-in' && state.sync.running;
+  }
+
   protected override willUpdate(changed: PropertyValues<this>): void {
     super.willUpdate(changed);
-    const state = this.#state.state;
-    const running = state?.status === 'signed-in' && state.sync.running;
-    if (running && this.#slowTimer === undefined && !this.slow) {
-      this.#slowTimer = setTimeout(() => {
+    if (this.#running()) return;
+    this.slow = false;
+    this.asked = false;
+  }
+
+  protected override updated(changed: PropertyValues<this>): void {
+    super.updated(changed);
+    if (!this.#running()) {
+      clearTimeout(this.#slowTimer);
+      this.#slowTimer = undefined;
+    } else if (!this.slow) {
+      this.#slowTimer ??= setTimeout(() => {
         this.#slowTimer = undefined;
         this.slow = true;
       }, PROGRESS_DELAY_MS);
-    } else if (!running) {
-      clearTimeout(this.#slowTimer);
-      this.#slowTimer = undefined;
-      this.slow = false;
-      this.asked = false;
     }
   }
 

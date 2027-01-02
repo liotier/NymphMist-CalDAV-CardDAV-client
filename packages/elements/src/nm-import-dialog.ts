@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { Formats } from '@nymphmist/calendar-views';
 import {
   asDavError,
   chosenItems,
@@ -20,7 +19,7 @@ import {
   type SkippedItem,
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from 'lit';
-import { browserRegion, browserTimeZone, displayLocale, hourCycleOf, issueTexts } from './calendar-format.js';
+import { defaultZone, displayFormats, issueTexts } from './calendar-format.js';
 import { collectionName, sortCollections } from './collection-format.js';
 import { controlStyles } from './control-styles.js';
 import { diagnose } from './diagnosis.js';
@@ -598,9 +597,8 @@ export class NmImportDialog extends LitElement {
   #timeFormat(t: Messages): (item: ImportItem) => string {
     const state = this.#state.state;
     const preferences = state?.status === 'signed-in' ? state.calendarPreferences : undefined;
-    const region = this.locale ?? browserRegion();
-    const formats = new Formats(displayLocale(t.locale, region), preferences?.hourCycle ?? hourCycleOf(region));
-    const zone = preferences?.timeZone ?? this.timeZone ?? browserTimeZone();
+    const formats = displayFormats({ hourCycle: preferences?.hourCycle }, t, this.locale);
+    const zone = preferences?.timeZone ?? defaultZone(this.timeZone);
     return ({ time }) => {
       if (time === undefined) return '';
       const at = (ms: number) => Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(time.kind === 'instant' ? zone : 'UTC').toPlainDateTime();

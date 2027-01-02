@@ -513,8 +513,14 @@ export class NmShell extends LitElement {
   #fetch(section: Section): void {
     if (this.#fetched === section) return;
     this.#fetched = section;
-    defineLater(`nm-${section}`).catch((error: unknown) => {
-      this.absent = { section, error: asDavError(error) };
+    const name = `nm-${section}` as const;
+    defineLater(name).catch((error: unknown) => {
+      const absent = { section, error: asDavError(error) };
+      this.absent = absent;
+      // It is asked for again with the rest, and when the user comes back to it.
+      void customElements.whenDefined(name).then(() => {
+        if (this.absent === absent) this.absent = undefined;
+      });
     });
   }
 

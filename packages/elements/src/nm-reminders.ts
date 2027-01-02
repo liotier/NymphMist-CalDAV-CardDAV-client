@@ -164,18 +164,25 @@ export class NmReminders extends LitElement {
     if (session === undefined || state?.status !== 'signed-in') {
       this.#reminders = [];
       this.#news = [];
-      this.#withdraw(new Set());
       return;
     }
     const t = this.#messages();
     const timeZone = displayZone(state.calendarPreferences, this.timeZone);
     const formats = displayFormats(state.calendarPreferences, t, this.locale);
     this.#reminders = session.reminders(this.now, timeZone);
-    this.#withdraw(new Set(this.#reminders.map(({ id }) => id)));
     const fresh = this.#reminders.filter(({ id }) => !this.#announced.has(id));
-    if (fresh.length === 0) return;
-    this.#news = fresh.map(({ id, occurrence }) => ({ id, text: t.format('reminders.news', { title: this.#titleOf(occurrence), when: formats.when(occurrence) }) }));
-    for (const { id, at, occurrence } of fresh) {
+    if (fresh.length > 0) this.#news = fresh.map(({ id, occurrence }) => ({ id, text: t.format('reminders.news', { title: this.#titleOf(occurrence), when: formats.when(occurrence) }) }));
+  }
+
+  /** What the page shows by now, the system tells too, if the user wants it; and it withdraws what the page no longer shows. */
+  protected override updated(changed: PropertyValues<this>): void {
+    super.updated(changed);
+    this.#withdraw(new Set(this.#reminders.map(({ id }) => id)));
+    const state = this.#state.state;
+    if (state?.status !== 'signed-in') return;
+    const formats = displayFormats(state.calendarPreferences, this.#messages(), this.locale);
+    for (const { id, at, occurrence } of this.#reminders) {
+      if (this.#announced.has(id)) continue;
       const system = state.applicationPreferences.reminders === 'system' && at >= this.#since - NEWS_MS;
       const withdraw = system
         ? notify({

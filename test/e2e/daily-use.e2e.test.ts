@@ -294,7 +294,8 @@ describe.each(targets)('$label', (target) => {
   });
 
   it('says that a part of it cannot be fetched, and shows the other (9.4, R-EMB-8)', async () => {
-    const { page } = await openApplication(context, applicationUrl, { prepare: prepare(methods, { missing: /define-calendar-/u }) });
+    const files = { missing: /define-calendar-/u };
+    const { page } = await openApplication(context, applicationUrl, { prepare: prepare(methods, files) });
     const alice = server.accounts.find(({ user }) => user === 'alice');
     await submitForm(page, { username: 'alice', password: alice?.password ?? '' });
     const alert = await page.waitForSelector(`${SHELL}main .alert`);
@@ -304,5 +305,11 @@ describe.each(targets)('$label', (target) => {
     await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot?.querySelector('nm-contact-list')?.shadowRoot?.querySelector('[role="option"]') != null);
     await open(page, 'Ada Lovelace');
     expect(await page.$(`${SHELL}main .alert`)).toBeNull();
+
+    // It is asked for again when the user comes back to it, and the message goes as it comes.
+    files.missing = /^$/u;
+    await page.evaluate(() => { location.hash = '#calendar'; });
+    await page.waitForSelector(`${SHELL}nm-calendar >>> h2`);
+    await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('main .alert') === null);
   });
 });

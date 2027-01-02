@@ -286,8 +286,7 @@ export class NmSignIn extends LitElement {
     if (this.reauthenticate) {
       const state = await this.#whileSlow(() => session.reauthenticate(password));
       if (state.status === 'signed-in' && state.reauthentication === undefined) {
-        form.reset();
-        this.#signedIn();
+        this.#signedIn(form);
       } else if (state.status === 'signed-in' && state.reauthentication?.status === 'failed' && state.reauthentication.error.kind === 'unauthorized') {
         await this.#selectPassword();
       }
@@ -321,7 +320,7 @@ export class NmSignIn extends LitElement {
 
     const state = await this.#whileSlow(() => session.signIn({ username, password }, options));
     if (state.status === 'signed-in') {
-      this.#signedIn();
+      this.#signedIn(form);
     } else if (state.status === 'failed' && state.error.kind === 'unauthorized') {
       await this.#selectPassword();
     }
@@ -342,7 +341,9 @@ export class NmSignIn extends LitElement {
     }
   }
 
-  #signedIn(): void {
+  /** A host may hide the form rather than remove it: the password does not stay there. */
+  #signedIn(form: HTMLFormElement): void {
+    form.reset();
     this.dispatchEvent(new Event('nm-signed-in', { bubbles: true, composed: true }));
   }
 

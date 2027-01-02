@@ -63,9 +63,12 @@ describe.each(targets)('$label', (target) => {
   it('signs in by typing a user name and a password, and shows the collections found (M2, 7.3)', async () => {
     const methods: string[] = [];
     const { page, errors } = await openApplication(browser, applicationUrl, { prepare: prepare(methods) });
+    const password = await page.waitForSelector('nm-shell >>> nm-sign-in >>> input[name=password]');
     await typeCredentials(page, alice.user, alice.password);
     const screen = await outcome(page);
     expect(screen.alert).toEqual([]);
+    // A host may hide the form and not remove it: the password is no longer there (R-SEC-10).
+    await expect.poll(() => password?.evaluate(({ value }) => value)).toBe('');
     expect(screen.account).toBe(`Signed in as ${alice.user}`);
     expect(screen.collections).toEqual(ALICE_COLLECTIONS);
     expect(methods.filter((method) => WRITE_METHODS.has(method))).toEqual([]);

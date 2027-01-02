@@ -249,14 +249,15 @@ export class NmContactList extends LitElement {
   declare visible: number;
 
   readonly #state = new SessionController(this);
-  readonly #said = new SaidOnceDrawn(this);
+  readonly #said = new SaidOnceDrawn(this, () => (this.#state.state?.status === 'signed-in' ? this.#count() : undefined));
   #english: Messages | undefined;
   #rowHeight = 0;
   #frame: number | undefined;
   #resize: ResizeObserver | undefined;
   /** The listbox the resize observer watches. */
   #observed: HTMLElement | null = null;
-  #rows: readonly ContactRow[] = [];
+  /** What is listed, found before each drawing: the handlers go by what the user saw when they acted. `undefined` while the contacts are loading. */
+  #listing: ContactListing | undefined;
   /** A finger on a contact, which begins to choose several if it rests there. */
   #touch: { readonly x: number; readonly y: number; readonly timer: ReturnType<typeof setTimeout>; held: boolean } | undefined;
   readonly #facts = new WeakMap<ContactListing, ListingFacts>();
@@ -298,11 +299,12 @@ export class NmContactList extends LitElement {
     if (this.chosen === undefined) this.active = undefined;
     // Another query: back to its first contacts.
     if (changed.has('search') || changed.has('group')) this.first = 0;
+    this.#listing = this.#list();
   }
 
   protected override updated(changed: PropertyValues<this>): void {
     super.updated(changed);
-    const list = this.#list();
+    const list = this.#listbox();
     if (list !== null && (changed.has('search') || changed.has('group'))) list.scrollTop = 0;
     if (list !== this.#observed) {
       if (this.#observed !== null) this.#resize?.unobserve(this.#observed);
@@ -318,45 +320,49 @@ export class NmContactList extends LitElement {
     const state = this.#state.state;
     const { chosen } = this;
     if (chosen === undefined || chosen.size === 0 || state?.status !== 'signed-in' || !state.contactsLoaded) return;
-    const listing = this.#listing();
+    const listing = this.#listing;
     if (listing === undefined) return;
     const { ids } = this.#factsOf(listing);
     const kept = new Set([...chosen].filter((id) => ids.has(id)));
     if (kept.size < chosen.size) this.#pick(kept);
   }
 
-  /** The listing of the current query, `undefined` while the directory is not loaded. */
-  #listing(): ContactListing | undefined {
+  #messages(): Messages {
+    return this.messages ?? (this.#english ??= new Messages());
+  }
+
+  /** What the current query lists; `undefined` while the directory is not loaded. */
+  #list(): ContactListing | undefined {
     const state = this.#state.state;
     const directory = this.session?.contacts;
     if (state?.status !== 'signed-in' || directory === undefined) return undefined;
-    const t = this.messages ?? (this.#english ??= new Messages());
-    return directory.list({
+    const listing = directory.list({
       preferences: state.contactPreferences,
-      locale: t.locale,
+      locale: this.#messages().locale,
       search: this.search,
       ...(this.group === undefined ? {} : { group: this.group }),
     });
+    return state.contactsLoaded || listing.total > 0 ? listing : undefined;
   }
 
   override render() {
-    const t = this.messages ?? (this.#english ??= new Messages());
+    const t = this.#messages();
     const state = this.#state.state;
     if (state?.status !== 'signed-in') return nothing;
-    const listing = this.#listing();
-    const ready = listing !== undefined && (state.contactsLoaded || listing.total > 0);
-    const count = ready ? this.#count(t, listing) : t.format('contact-list.loading');
-    return html`<div class="head"><p class="count">${count}</p>${this.#said.region(count)}<slot name="actions"></slot></div>
-      ${ready ? this.#renderList(t, state, listing) : nothing}`;
+    return html`<div class="head"><p class="count">${this.#count()}</p>${this.#said.region()}<slot name="actions"></slot></div>
+      ${this.#listing === undefined ? nothing : this.#renderList(t, state, this.#listing)}`;
   }
 
-  #count(t: Messages, { count, total }: ContactListing): string {
+  /** How many contacts are listed, or chosen. */
+  #count(): string {
+    const t = this.#messages();
+    if (this.#listing === undefined) return t.format('contact-list.loading');
     if (this.chosen !== undefined) return t.format('contacts.several.count', { count: this.chosen.size });
+    const { count, total } = this.#listing;
     return count === total ? t.format('contact-list.count', { count: total }) : t.format('contact-list.filtered', { count, total });
   }
 
   #renderList(t: Messages, state: SignedIn, listing: ContactListing) {
-    this.#rows = listing.rows;
     const books = new Map(state.collections.filter((c) => c.kind === 'addressbook').map((c) => [hrefKey(c.url), c]));
     const active = this.#activeIndex();
     const last = Math.min(listing.rows.length, this.first + this.visible + 2 * OVERSCAN);
@@ -459,12 +465,17 @@ export class NmContactList extends LitElement {
     return this.#rows.findIndex((row) => row.kind === 'contact' && row.entry.id === active);
   }
 
-  #list(): HTMLElement | null {
+  /** The rows as they are drawn. */
+  get #rows(): readonly ContactRow[] {
+    return this.#listing?.rows ?? [];
+  }
+
+  #listbox(): HTMLElement | null {
     return this.renderRoot.querySelector<HTMLElement>('.list');
   }
 
   #measure(): void {
-    const list = this.#list();
+    const list = this.#listbox();
     const probe = this.renderRoot.querySelector<HTMLElement>('.probe');
     if (list === null || probe === null) return;
     const height = probe.getBoundingClientRect().height;
@@ -476,7 +487,7 @@ export class NmContactList extends LitElement {
     if (this.#frame !== undefined) return;
     this.#frame = requestAnimationFrame(() => {
       this.#frame = undefined;
-      const list = this.#list();
+      const list = this.#listbox();
       if (list === null || this.#rowHeight === 0) return;
       this.first = Math.floor(list.scrollTop / this.#rowHeight);
       this.visible = Math.ceil(list.clientHeight / this.#rowHeight) + 1;
@@ -599,7 +610,7 @@ export class NmContactList extends LitElement {
   #clicked(event: MouseEvent): void {
     const index = this.#indexAt(event);
     if (index === undefined) return;
-    this.#list()?.focus();
+    this.#listbox()?.focus();
     // The finger that has just begun to choose several leaves.
     const held = this.#touch?.held === true;
     this.#touch = undefined;
@@ -670,7 +681,7 @@ export class NmContactList extends LitElement {
 
   /** Scrolls so that row `index` is in view. */
   #reveal(index: number): void {
-    const list = this.#list();
+    const list = this.#listbox();
     if (list === null || this.#rowHeight === 0) return;
     const top = index * this.#rowHeight;
     const bottom = top + this.#rowHeight;

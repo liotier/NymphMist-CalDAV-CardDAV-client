@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { Formats, type HourCycle, type Weekday } from '@nymphmist/calendar-views';
+import type { Formats, HourCycle, Weekday } from '@nymphmist/calendar-views';
 import {
   askedAgain,
   type DavError,
@@ -40,7 +40,7 @@ import { css, html, LitElement, nothing, type PropertyValues, type TemplateResul
 import { live } from 'lit/directives/live.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { clashesWith, clashText } from './availability.js';
-import { alarmText, answerText, browserRegion, browserTimeZone, displayLocale, hourCycleOf, repeatTexts, schedulingText, weekdayName } from './calendar-format.js';
+import { alarmText, answerText, defaultZone, displayFormats, repeatTexts, schedulingText, weekdayName } from './calendar-format.js';
 import { collectionName } from './collection-format.js';
 import { cssProperty } from './directives/css-property.js';
 import {
@@ -589,7 +589,7 @@ export class NmEventEditor extends LitElement implements Operating {
       return html`${noticePanel(t, this)}
         <div class="actions"><button type="button" class="cancel" @click=${this.#close}>${t.format('editor.cancel')}</button></div>`;
     }
-    const formats = new Formats(this.locale ?? displayLocale(t.locale, browserRegion()), this.hourCycle ?? hourCycleOf(browserRegion()));
+    const formats = displayFormats(this, t, this.locale);
     const busy = this.working !== 'no';
     return html`<form novalidate @submit=${this.#submitted} aria-labelledby="editor-heading">
         <h2 id="editor-heading">${this.#heading(t, task)}</h2>
@@ -635,7 +635,7 @@ export class NmEventEditor extends LitElement implements Operating {
   /** When a time is, in milliseconds since 1970; `undefined` for one that cannot be. */
   #instants(time: DraftTime): { readonly from: number; readonly to: number } | undefined {
     if (endsTooEarly(time, this.#names)) return undefined;
-    const timeZone = this.timeZone ?? browserTimeZone();
+    const timeZone = defaultZone(this.timeZone);
     const span = time.allDay ? time : wallClockIn(time, timeZone, this.#names);
     const instant = (wall: Temporal.PlainDateTime): number => wall.toZonedDateTime(timeZone).epochMilliseconds;
     return span && { from: instant(span.start), to: instant(span.end) };
@@ -643,7 +643,7 @@ export class NmEventEditor extends LitElement implements Operating {
 
   #busyPeople(t: Messages, people: readonly DraftPerson[], formats: Formats) {
     const own = this.task?.kind === 'edit' && this.#initial !== undefined ? this.#instants(this.#initial.time) : undefined;
-    const texts = busyPeopleTexts(this.#busyTimes.answers, people, own && { start: own.from / 1000, end: own.to / 1000, tentative: false }, t, formats, this.timeZone ?? browserTimeZone());
+    const texts = busyPeopleTexts(this.#busyTimes.answers, people, own && { start: own.from / 1000, end: own.to / 1000, tentative: false }, t, formats, defaultZone(this.timeZone));
     return telling(texts.length === 0 ? nothing : texts.map((text) => html`<p>${text}</p>`), { name: 'busy-people' });
   }
 
@@ -836,7 +836,7 @@ export class NmEventEditor extends LitElement implements Operating {
     const { session, task } = this;
     const state = this.#state.state;
     if (transparent || state?.status !== 'signed-in' || session?.events === undefined || this.unfinished.size > 0 || endsTooEarly(time, this.#names)) return undefined;
-    const timeZone = this.timeZone ?? browserTimeZone();
+    const timeZone = defaultZone(this.timeZone);
     const span = time.allDay ? time : wallClockIn(time, timeZone, this.#names);
     if (span === undefined) return undefined;
     // The event itself, wherever it is edited: its copy is another one.
@@ -850,7 +850,7 @@ export class NmEventEditor extends LitElement implements Operating {
   }
 
   #zonesOf(t: Messages, time: DraftTime, formats: Formats) {
-    const timeZone = this.timeZone ?? browserTimeZone();
+    const timeZone = defaultZone(this.timeZone);
     const here = wallClockIn(time, timeZone, this.#names);
     const elsewhere = here !== undefined && !(here.start.equals(time.start) && here.end.equals(time.end));
     return html`<div class="fields">
@@ -902,7 +902,7 @@ export class NmEventEditor extends LitElement implements Operating {
       this.#set({ time: asWholeDays(time) });
       return;
     }
-    const timeZone = this.timeZone ?? browserTimeZone();
+    const timeZone = defaultZone(this.timeZone);
     const from = state?.status === 'signed-in' ? state.calendarPreferences.businessFrom : 9;
     const usual = hoursOf(newEventTime(time.start.toPlainDate(), Temporal.Now.plainDateTimeISO(timeZone), from, draftZone(timeZone)));
     this.#set({ time: withHours(time, this.#hours ?? usual) });
@@ -1012,7 +1012,7 @@ export class NmEventEditor extends LitElement implements Operating {
     const control = `alarm-${String(key)}`;
     return html`<div class="item" role="group" aria-label=${t.format('event-editor.alarm', { position })}>
       ${parts === undefined
-        ? html`<span>${alarmText(alarm, t, formats, this.timeZone ?? browserTimeZone())}</span>`
+        ? html`<span>${alarmText(alarm, t, formats, defaultZone(this.timeZone))}</span>`
         : html`${this.#control(t, control, t.format('event-editor.alarm.amount'), String(parts.amount), (text) => {
               const amount = readNumber(text, 0);
               if (amount !== undefined) this.#setAlarm(key, { ...parts, amount });
@@ -1177,7 +1177,7 @@ export class NmEventEditor extends LitElement implements Operating {
       <p id="question-explanation">${t.format(edit.choices === undefined ? 'conflict.explanation' : 'conflict.again')}</p>
       ${conflicts.map((conflict) => {
         const { operation, field, mine, several } = conflict;
-        const said = (side: 'mine' | 'theirs') => conflictText(conflict, side, draft.time, t, formats, this.timeZone ?? browserTimeZone());
+        const said = (side: 'mine' | 'theirs') => conflictText(conflict, side, draft.time, t, formats, defaultZone(this.timeZone));
         const radio = (choice: EventChoice, text: string) =>
           html`<label
             ><input
@@ -1326,7 +1326,7 @@ export class NmEventEditor extends LitElement implements Operating {
 
   /** The day on which an event starts, in the zone of the display. */
   #dayOf({ time }: EventDraft): Temporal.PlainDate {
-    return (wallClockIn(time, this.timeZone ?? browserTimeZone(), this.#names)?.start ?? time.start).toPlainDate();
+    return (wallClockIn(time, defaultZone(this.timeZone), this.#names)?.start ?? time.start).toPlainDate();
   }
 
   #saved(detail: EventSavedDetail): void {

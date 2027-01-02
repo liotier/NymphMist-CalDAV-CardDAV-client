@@ -76,7 +76,7 @@ Among the hours, an entry shows its title, then its times, then its place, in as
 | `calendar-results` | `sections` (`{ heading, entries }`, in the order to show), in place of `entries` | entry open |
 | `calendar-picker` | `range` (days to mark), `firstDay` | day change |
 
-Common properties: `entries`, `day` (the chosen day), `locale`, `hourCycle` (`'h12'` or `'h23'`), `timeZone` (only to tell the present), `text` (the words, English by default; see [`src/text.ts`](src/text.ts)). The date picker takes no entries and no hour cycle.
+Common properties: `entries`, `day` (the chosen day), `locale`, `hourCycle` (`'h12'` or `'h23'`), `timeZone` (only to tell the present), `text` (the words, English by default; see [`src/text.ts`](src/text.ts)). Without a locale or a time zone, those of the browser apply; what is no locale, hour cycle or time zone, as an attribute may hold (`en_GB`), counts as absent. The date picker takes no entries and no hour cycle.
 
 | Event | Detail |
 |---|---|

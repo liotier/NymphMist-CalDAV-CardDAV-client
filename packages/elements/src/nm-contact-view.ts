@@ -18,7 +18,7 @@ import {
   type SignedIn,
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from 'lit';
-import { answerText, browserRegion, displayFormats, displayLocale, displayZone, entryOf, statusTexts, titleOf } from './calendar-format.js';
+import { answerText, defaultRegion, displayFormats, displayLocale, displayZone, entryOf, statusTexts, titleOf } from './calendar-format.js';
 import { collectionName, safeColor } from './collection-format.js';
 import { controlStyles } from './control-styles.js';
 import {
@@ -517,7 +517,7 @@ export class NmContactView extends LitElement {
       case 'related':
         return this.#link(safeLinkUrl(field.text, WEB), field.text);
       case 'date':
-        return field.date === undefined ? html`<bdi>${field.text}</bdi>` : formatPartialDate(field.date, displayLocale(t.locale, this.locale ?? browserRegion()));
+        return field.date === undefined ? html`<bdi>${field.text}</bdi>` : formatPartialDate(field.date, displayLocale(t.locale, defaultRegion(this.locale)));
       case 'note':
         return html`<p class="note" dir="auto">${field.text}</p>`;
       case 'binary':

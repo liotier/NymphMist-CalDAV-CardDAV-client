@@ -24,7 +24,7 @@ import {
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { live } from 'lit/directives/live.js';
-import { browserRegion, displayLocale } from './calendar-format.js';
+import { defaultRegion, displayLocale } from './calendar-format.js';
 import { collectionName } from './collection-format.js';
 import { type MapLinks, propertyCaption, propertyHeading, telephoneText } from './contact-format.js';
 import { formStyles } from './form-styles.js';
@@ -362,7 +362,7 @@ export class NmDuplicates extends LitElement {
       this.merging = { ...merging, choices: new Map([...merging.choices, [property, choice]]) };
     };
     const values = merging.kept === 0 ? [kept, other] : [other, kept];
-    const text = (value: ItemValue) => valueText(t, value, compared, displayLocale(t.locale, this.locale ?? browserRegion()));
+    const text = (value: ItemValue) => valueText(t, value, compared, displayLocale(t.locale, defaultRegion(this.locale)));
     return html`<fieldset>
       <legend>${t.format('conflict.field', { field: propertyHeading(property, t) })}</legend>
       ${values.map((value, side) =>

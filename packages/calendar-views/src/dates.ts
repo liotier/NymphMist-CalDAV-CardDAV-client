@@ -4,6 +4,7 @@
 // Dates of the views: the days each one shows, and what the locale says of
 // the week.
 
+import { usableLocale } from './format.js';
 import type { CalendarRange, Weekday } from './model.js';
 
 /** Days since 1 January 1970, negative before: comparing and subtracting these is much cheaper than Temporal's arithmetic. */
@@ -59,7 +60,7 @@ export function daysOf(range: CalendarRange): Temporal.PlainDate[] {
 
 /** The first day of the week and the weekend, as the region of the locale has them. */
 export function weekOf(locale: string): { readonly firstDay: Weekday; readonly weekend: readonly Weekday[] } {
-  const { firstDay, weekend } = new Intl.Locale(locale).getWeekInfo();
+  const { firstDay, weekend } = new Intl.Locale(usableLocale(locale)).getWeekInfo();
   return { firstDay: firstDay as Weekday, weekend: weekend as Weekday[] };
 }
 

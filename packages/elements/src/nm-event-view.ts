@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { Formats, type HourCycle } from '@nymphmist/calendar-views';
+import type { HourCycle } from '@nymphmist/calendar-views';
 import { asDavError, type ContactEntry, type DavError, type EventAttachment, type EventRecord, hrefKey, isShown, type NamedContact, type Occurrence, type Participant, readableAddress, safeLinkUrl, sameAddress, type Session } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
-import { alarmText, attendeeText, browserRegion, browserTimeZone, displayLocale, entryOf, hourCycleOf, issueTexts, participantName, recurrenceTexts, statusTexts, titleOf } from './calendar-format.js';
+import { alarmText, attendeeText, defaultZone, displayFormats, entryOf, issueTexts, participantName, recurrenceTexts, statusTexts, titleOf } from './calendar-format.js';
 import { themeStyles } from './control-styles.js';
 import { collectionName, safeColor } from './collection-format.js';
 import { mailLink, messageLink } from './contact-format.js';
@@ -257,8 +257,8 @@ export class NmEventView extends LitElement {
     const { occurrence, details, recurrence } = record;
     const state = this.#state.state;
     if (state?.status !== 'signed-in') return nothing;
-    const formats = new Formats(this.locale ?? displayLocale(t.locale, browserRegion()), this.hourCycle ?? hourCycleOf(browserRegion()));
-    const timeZone = this.timeZone ?? browserTimeZone();
+    const formats = displayFormats(this, t, this.locale);
+    const timeZone = defaultZone(this.timeZone);
     const calendar = state.collections.find((collection) => hrefKey(collection.url) === occurrence.collection);
     const entry = entryOf(occurrence, calendar, t);
     const zone = details.start?.type === 'zoned' ? details.start.tzid : undefined;

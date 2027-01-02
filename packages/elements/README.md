@@ -42,6 +42,7 @@ One `Session` serves every element of the page; it holds the only state there is
 | `cache` | Where what was read is kept: `indexedDbCacheProvider(indexedDB)`; in memory otherwise |
 | `tabs` | `webTabs(navigator.locks, new BroadcastChannel(name))` lets the tabs of a user share one refresh |
 | `credentialStore` | Keeps the password between two loads of the page. Without it, nothing is kept |
+| `onDiagnostic` | Is told of what goes wrong where nobody waits for an answer: a cache that no longer writes, a listener that throws. `console.warn` will do; the password is never in it |
 
 **Signing in.** Three ways:
 
@@ -67,6 +68,8 @@ Properties that many have in common:
 | `timeZone` | `time-zone` | The time zone of the display, as an IANA name; the browser's otherwise. The user's own choice, in the preferences, comes first |
 | `hourCycle` | `hour-cycle` | `h12` or `h23`; that of the locale otherwise |
 | `shortcuts` | `shortcuts` | The host has the keys of the commands ([below](#keyboard-shortcuts)): the buttons name theirs |
+
+What names no locale, time zone or hour cycle counts as absent.
 
 ### `nm-calendar`
 
@@ -240,9 +243,9 @@ They bubble and cross shadow roots, so that a host may listen on `document`; `nm
 | `nm-contact-select` | `{ id }` | A contact was chosen in the list, or none |
 | `nm-contact-open` | `{ id, keyboard }` | The chosen contact was opened, by Enter or a click |
 | `nm-contacts-choose` | `{ contacts }` | Other contacts are chosen, among several: a `Set` of keys; `undefined` once the user ends the choice |
-| `nm-contact-saved` | `{ id, merged, stale }` | A contact was written |
+| `nm-contact-saved` | `{ id, merged, stale, change }` | A contact was written; `session.undo(change)` takes it back |
 | `nm-contact-closed` | | The form was left without saving |
-| `nm-event-saved` | `EventSavedDetail` | An event was written |
+| `nm-event-saved` | `EventSavedDetail` | An event was written; its `change` too can be taken back |
 | `nm-event-closed` | | The form was left without saving |
 | `nm-card-request` | `{ contact }` | The user wants to see the card of somebody in the event; `nm-calendar` shows it |
 | `nm-contact-request` | `{ contact }` or `{ person }` | The user wants to see a contact among the others, by its key, or to make one of somebody, `{ name, email }` |

@@ -341,6 +341,16 @@ export class NmContacts extends LitElement {
 
   protected override updated(changed: PropertyValues<this>): void {
     super.updated(changed);
+    if (changed.has('mode') && this.mode.kind !== 'view') {
+      defineLater(this.mode.kind === 'duplicates' ? 'nm-duplicates' : 'nm-contact-editor').catch((error: unknown) => {
+        if (this.mode.kind === 'duplicates') {
+          this.pane = 'list';
+          this.#focusOn = '.duplicates';
+        }
+        this.mode = { kind: 'view' };
+        this.notice = failureNotice(error);
+      });
+    }
     // Another contact is read from its top.
     if (changed.has('selected')) this.renderRoot.querySelector('.contact > div')?.scrollTo(0, 0);
     // The list is where the user went back to, when only one of the two fits.
@@ -375,16 +385,6 @@ export class NmContacts extends LitElement {
     const directory = this.session?.contacts;
     if (group !== undefined && directory !== undefined && directory.members(group, this.#messages().locale) === undefined) {
       this.group = undefined;
-    }
-    if (changed.has('mode') && this.mode.kind !== 'view') {
-      defineLater(this.mode.kind === 'duplicates' ? 'nm-duplicates' : 'nm-contact-editor').catch((error: unknown) => {
-        if (this.mode.kind === 'duplicates') {
-          this.pane = 'list';
-          this.#focusOn = '.duplicates';
-        }
-        this.mode = { kind: 'view' };
-        this.notice = failureNotice(error);
-      });
     }
   }
 
@@ -465,7 +465,7 @@ export class NmContacts extends LitElement {
           </div>
         </div>
       </div>
-      ${noticePanel(t, this, this.#undo)}${this.#said.region('')}
+      ${noticePanel(t, this, this.#undo)}${this.#said.region()}
     </div>`;
   }
 

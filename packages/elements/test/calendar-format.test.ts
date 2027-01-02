@@ -32,6 +32,13 @@ describe('The locale of dates (R-UX-21)', () => {
     expect(new Intl.Locale(locale).language).toBe('en');
   });
 
+  it.each(['en', 'fr', 'pt', 'tr', 'zh'])('stays the same where the calendar, in %s, hands it on to what it is made of', (language) => {
+    for (const region of ['en-US', 'en-FR', 'en-IS', 'fr', 'de-AT', 'pt-BR', 'zh-TW', 'not a tag']) {
+      const locale = displayLocale(language, region);
+      expect(displayLocale(language, locale)).toBe(locale);
+    }
+  });
+
   it('takes the clock of the region', () => {
     expect(hourCycleOf('en-US')).toBe('h12');
     expect(hourCycleOf('fr-FR')).toBe('h23');

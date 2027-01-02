@@ -132,6 +132,25 @@ describe.each(targets)('the elements in the page of another application (M11), i
     expect(errors).toEqual([]);
   });
 
+  it('draws the calendar as if an attribute that holds no locale or time zone were not there (R-EMB-1)', async () => {
+    const { page, errors } = await open();
+    await page.$eval('nm-calendar', (calendar) => {
+      const { session } = calendar as HTMLElement & { session: unknown };
+      const others = [{}, { locale: 'en_GB', 'time-zone': 'Nowhere/Land' }].map((attributes) => {
+        const other = Object.assign(document.createElement('nm-calendar'), { session });
+        for (const [name, value] of Object.entries(attributes)) other.setAttribute(name, value);
+        return other;
+      });
+      calendar.replaceWith(...others);
+    });
+    for (const which of [':not([locale])', '[locale]']) await page.waitForSelector(`nm-calendar${which} >>> .view >>> ::-p-text(Fission)`);
+    const [without, nonsense] = await page.$$eval('nm-calendar', (calendars) =>
+      calendars.map(({ shadowRoot }) => [shadowRoot?.querySelector('h2'), shadowRoot?.querySelector('.view')?.shadowRoot].map((part) => part?.textContent)),
+    );
+    expect(nonsense).toEqual(without);
+    expect(errors).toEqual([]);
+  });
+
   it('takes no key of it: the shortcuts belong to the application alone (R-UX-16, R-EMB-4)', async () => {
     const { page, errors } = await open();
     const before = await page.$eval('nm-calendar >>> .toolbar', (bar) => bar.textContent);
