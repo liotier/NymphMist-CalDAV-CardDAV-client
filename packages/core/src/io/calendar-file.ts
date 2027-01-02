@@ -16,11 +16,11 @@ import { notifiedOf } from '../calendar/scheduling.js';
 import { readEvents, type EventVersion } from '../calendar/series.js';
 import { formatTime } from '../calendar/values.js';
 import { ZoneNames, zoneName } from '../calendar/zones.js';
-import { parseComponent, sameName, serialise, type Component, type Property } from '../model/content-line.js';
+import { MAX_DEPTH, parseComponent, sameName, serialise, type Component, type Property } from '../model/content-line.js';
 import { component, findProperties, firstProperty, insertChild, parameterValues, property } from '../model/edit.js';
 import { decodeText, encodeText } from '../model/text.js';
 import { cutCalendars, refold, type Block } from './blocks.js';
-import { DEFAULT_IMPORT_LIMITS, ImportError, type ImportedTime, type ImportFile, type ImportItem, type ImportOptions, type SkippedItem, type SkipReason } from './item.js';
+import { DEFAULT_IMPORT_LIMITS, guarded, ImportError, type ImportedTime, type ImportFile, type ImportItem, type ImportOptions, type SkippedItem, type SkipReason } from './item.js';
 
 /** The messages that carry whole events (RFC 5546 section 1.4). The others answer, cancel or refuse one. */
 const WITH_EVENTS: ReadonlySet<string> = new Set(['', 'PUBLISH', 'REQUEST']);
@@ -29,17 +29,26 @@ const REASONS: ReadonlyMap<string, SkipReason> = new Map([
   ['VJOURNAL', 'journal'],
 ]);
 
-/** An event of the file, and the zones defined beside it. */
+/** What a calendar of the file says of all that it holds. */
+interface Surroundings {
+  /** Why none of it is an event to import, whatever the event says. */
+  readonly refused: SkipReason | undefined;
+  readonly scale: Property | undefined;
+  /** The zones that it defines, by name. */
+  readonly zones: ReadonlyMap<string, Component>;
+}
+
+/** An event of the file, and the calendar that it is in. */
 interface Found {
   readonly event: Component;
   readonly line: number;
-  readonly zones: readonly Component[];
-  readonly scale: Property | undefined;
+  readonly calendar: Surroundings;
 }
 
-function read(block: Pick<Block, 'lines'>): Component | undefined {
+/** A component to be put in a calendar, which is then no deeper than a stored object may be; `undefined` when it cannot be read. */
+function read({ lines, closed }: Block): Component | undefined {
   try {
-    return parseComponent(refold(block.lines).join('\n'));
+    return closed ? parseComponent(refold(lines).join('\n'), { maxDepth: MAX_DEPTH - 1 }) : undefined;
   } catch {
     return undefined;
   }
@@ -47,8 +56,22 @@ function read(block: Pick<Block, 'lines'>): Component | undefined {
 
 /** The properties of the calendar itself, those that can be read. */
 function headOf(lines: readonly string[]): Component {
-  const whole = read({ lines: ['BEGIN:VCALENDAR', ...lines, 'END:VCALENDAR'] });
-  return whole ?? component('VCALENDAR');
+  try {
+    return parseComponent(refold(['BEGIN:VCALENDAR', ...lines, 'END:VCALENDAR']).join('\n'));
+  } catch {
+    return component('VCALENDAR');
+  }
+}
+
+function surroundingsOf(head: Component, blocks: readonly Block[]): Surroundings {
+  const zones = new Map<string, Component>();
+  for (const block of blocks) {
+    const zone = block.name === 'VTIMEZONE' ? read(block) : undefined;
+    // Of two definitions of one name, the first counts.
+    if (zone !== undefined && !zones.has(zoneName(zone))) zones.set(zoneName(zone), zone);
+  }
+  const isMessage = !WITH_EVENTS.has(text(head, 'METHOD')?.toUpperCase() ?? '');
+  return { refused: text(head, 'VERSION') === '1.0' ? 'old-format' : isMessage ? 'message' : undefined, scale: firstProperty(head, 'CALSCALE'), zones };
 }
 
 const text = (target: Component | undefined, name: string): string | undefined => {
@@ -83,35 +106,45 @@ function completed(event: Component, uid: string, now: Date): Component {
   return result;
 }
 
+/** How many definitions are made for one file: thirty years in thirty zones need fewer, and each takes some milliseconds (R-SEC-24). */
+const MOST_DEFINITIONS = 1_000;
+
 /** Definitions of zones made from the platform's database (R-DATA-31); the events of one year share one, since making it takes longer than reading them. */
 class MadeDefinitions {
   readonly #names: ZoneNames;
   readonly #now: number;
-  readonly #made = new Map<string, Component | undefined>();
+  readonly #made = new Map<string, Component>();
 
   constructor(names: ZoneNames, now: Date) {
     this.#names = names;
     this.#now = Math.floor(now.getTime() / 1000);
   }
 
+  /** `undefined` for a name that the platform does not know, and once enough are made: the event then keeps the name alone, as the file has it. */
   find(tzid: string, start: number): Component | undefined {
+    const id = this.#names.find(tzid)?.id;
+    if (id === undefined) return undefined;
     const { year } = civilOf(dayOfWall(start));
     const key = `${String(year)} ${tzid}`;
-    if (!this.#made.has(key)) {
-      const id = this.#names.find(tzid)?.id;
+    let definition = this.#made.get(key);
+    if (definition === undefined && this.#made.size < MOST_DEFINITIONS) {
       // A day earlier covers every zone.
-      this.#made.set(key, id === undefined ? undefined : zoneDefinition(tzid, id, wallOf(dayOf(year, 1, 1)) - DAY_SECONDS, this.#now));
+      definition = zoneDefinition(tzid, id, wallOf(dayOf(year, 1, 1)) - DAY_SECONDS, this.#now);
+      this.#made.set(key, definition);
     }
-    return this.#made.get(key);
+    return definition;
   }
 }
 
-/** The definitions of the zones that events name: those of the file, else made. */
+/** The definitions of the zones that events name: those of their calendars, else made. */
 function definitionsFor(events: readonly Found[], made: MadeDefinitions): Component[] {
-  const start = Math.min(...events.flatMap(({ event }) => readStart(event)?.wall ?? []));
-  return [...new Set(events.flatMap(({ event }) => [...tzidsOf(event)]))].flatMap(
-    (tzid) => events.flatMap(({ zones }) => zones).find((zone) => zoneName(zone) === tzid.trim()) ?? made.find(tzid, start) ?? [],
-  );
+  const named = new Map<string, Component | undefined>();
+  let start = Number.POSITIVE_INFINITY;
+  for (const { event, calendar } of events) {
+    start = Math.min(start, readStart(event)?.wall ?? start);
+    for (const tzid of tzidsOf(event)) named.set(tzid, named.get(tzid) ?? calendar.zones.get(tzid.trim()));
+  }
+  return [...named].flatMap(([tzid, definition]) => definition ?? made.find(tzid, start) ?? []);
 }
 
 function timeOf(version: EventVersion, recurring: boolean): ImportedTime {
@@ -141,17 +174,16 @@ function notifiedAtCreation(events: readonly Component[], me: readonly string[])
 }
 
 /** Why an event or another component is left out whatever it says; none for an event to read. */
-function reasonFor(block: Block, head: Component): SkipReason | undefined {
-  if (text(head, 'VERSION') === '1.0') return 'old-format';
-  if (block.name !== 'VEVENT') return REASONS.get(block.name) ?? 'other';
-  return WITH_EVENTS.has(text(head, 'METHOD')?.toUpperCase() ?? '') ? undefined : 'message';
+function reasonFor({ name }: Block, { refused }: Surroundings): SkipReason | undefined {
+  return name === 'VEVENT' || refused === 'old-format' ? refused : (REASONS.get(name) ?? 'other');
 }
 
 /** An event with its occurrences changed on their own, which share its UID. */
 interface FoundGroup {
   /** Whether the file gave the UID. */
   readonly named: boolean;
-  readonly found: Found[];
+  /** By what tells an occurrence from the others, in the order of the file. */
+  readonly found: Map<string, Found>;
 }
 
 /** A file of calendars while it is read, one calendar after the other. */
@@ -164,6 +196,8 @@ class CalendarReader {
   readonly #skipped: SkippedItem[] = [];
   /** The events by UID, in the order of the file. */
   readonly #groups = new Map<string, FoundGroup>();
+  /** How many they are, each occurrence changed on its own being one. */
+  #count = 0;
   #name: string | undefined;
 
   constructor(options: ImportOptions) {
@@ -176,58 +210,57 @@ class CalendarReader {
   read({ head: lines, blocks }: ReturnType<typeof cutCalendars>[number]): void {
     const head = headOf(lines);
     this.#name ??= text(head, 'NAME') ?? text(head, 'X-WR-CALNAME');
-    const [definitions, others] = [blocks.filter(({ name }) => name === 'VTIMEZONE'), blocks.filter(({ name }) => name !== 'VTIMEZONE')];
-    const zones = definitions.flatMap((block) => (block.closed ? (read(block) ?? []) : []));
-    for (const block of others) {
-      const reason = reasonFor(block, head) ?? this.#readEvent(block, zones, firstProperty(head, 'CALSCALE'));
+    const calendar = surroundingsOf(head, blocks);
+    for (const block of blocks) {
+      if (block.name === 'VTIMEZONE') continue;
+      const reason = reasonFor(block, calendar) ?? guarded(() => this.#readEvent(block, calendar));
       if (reason !== undefined) this.#skipped.push({ reason, title: titleOf(block), line: block.line });
     }
   }
 
   /** Keeps an event, or says why not. */
-  #readEvent(block: Block, zones: readonly Component[], scale: Property | undefined): SkipReason | undefined {
-    const event = block.closed ? read(block) : undefined;
+  #readEvent(block: Block, calendar: Surroundings): SkipReason | undefined {
+    const event = read(block);
     if (event === undefined) return 'unreadable';
     if (readStart(event) === undefined) return 'incomplete';
     const given = firstProperty(event, 'UID')?.value.trim() ?? '';
     const uid = given === '' ? this.#newUid() : given;
-    this.#keep(this.#groupOf(uid, given !== ''), event, { event: completed(event, uid, this.#options.now), line: block.line, zones, scale });
+    this.#keep(this.#groupOf(uid, given !== ''), event, { event: completed(event, uid, this.#options.now), line: block.line, calendar });
     return undefined;
   }
 
   #groupOf(uid: string, named: boolean): FoundGroup {
-    const known = this.#groups.get(uid);
-    if (known !== undefined) return known;
-    if (this.#groups.size >= this.#limit) throw new ImportError('too-many', `The file holds more than ${String(this.#limit)} events`);
-    const group: FoundGroup = { named, found: [] };
-    this.#groups.set(uid, group);
+    let group = this.#groups.get(uid);
+    if (group === undefined) this.#groups.set(uid, (group = { named, found: new Map() }));
     return group;
   }
 
   /** Of two versions of one occurrence, the later one stays; `event` is the candidate as it is in the file. */
   #keep({ found }: FoundGroup, event: Component, candidate: Found): void {
     const key = recurrenceKey(event);
-    const at = found.findIndex((other) => recurrenceKey(other.event) === key);
-    const other = found[at];
-    if (other === undefined) {
-      found.push(candidate);
-      return;
-    }
-    const later = compareVersions(event, other.event) >= 0;
+    const other = found.get(key);
+    if (other === undefined && ++this.#count > this.#limit) throw new ImportError('too-many', `The file holds more than ${String(this.#limit)} events`);
+    const later = other === undefined || compareVersions(event, other.event) >= 0;
     const dropped = later ? other : candidate;
-    this.#skipped.push({ reason: 'repeated', title: text(dropped.event, 'SUMMARY'), line: dropped.line });
-    if (later) found[at] = candidate;
+    if (dropped !== undefined) this.#skipped.push({ reason: 'repeated', title: text(dropped.event, 'SUMMARY'), line: dropped.line });
+    if (later) found.set(key, candidate);
   }
 
   /** An object to create for each UID. */
   done(): ImportFile {
-    const items = [...this.#groups].flatMap(([uid, group]) => this.#itemOf(uid, group) ?? []);
+    const items: ImportItem[] = [];
+    for (const [uid, { named, found }] of this.#groups) {
+      const events = [...found.values()];
+      const item = guarded(() => this.#itemOf(uid, named, events));
+      if (typeof item === 'object') items.push(item);
+      else this.#skipped.push({ reason: item, title: text(events[0]?.event, 'SUMMARY'), line: events[0]?.line ?? 1 });
+    }
     return { kind: 'calendar', name: this.#name, items, skipped: this.#skipped.sort((a, b) => a.line - b.line) };
   }
 
-  #itemOf(uid: string, { named, found }: FoundGroup): ImportItem | undefined {
+  #itemOf(uid: string, named: boolean, found: readonly Found[]): ImportItem | SkipReason {
     const events = found.map(({ event }) => event);
-    const scale = found.find((item) => item.scale !== undefined)?.scale;
+    const scale = found.find(({ calendar }) => calendar.scale !== undefined)?.calendar.scale;
     const calendar = component('VCALENDAR', [
       property('VERSION', '2.0'),
       property('PRODID', encodeText(this.#options.product)),
@@ -237,10 +270,7 @@ class CalendarReader {
     ]);
     const [series] = readEvents(calendar, this.#names);
     const shown = series?.master ?? series?.overrides[0];
-    if (series === undefined || shown === undefined) {
-      this.#skipped.push({ reason: 'incomplete', title: text(events[0], 'SUMMARY'), line: found[0]?.line ?? 1 });
-      return undefined;
-    }
+    if (series === undefined || shown === undefined) return 'incomplete';
     const notified = notifiedAtCreation(events, this.#options.me);
     return {
       uid,

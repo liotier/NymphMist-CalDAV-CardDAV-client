@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { findProperties, firstProperty, parseComponent, readContact, type Contact } from '../../src/index.js';
-import { fixture, lines, onlyItem, readFixture, readText } from './support.js';
+import { fixture, inTime, lines, many, onlyItem, readFixture, readText } from './support.js';
 
 const card21 = (...content: string[]): string => lines('BEGIN:VCARD', 'VERSION:2.1', ...content, 'END:VCARD');
 const contact = (text: string | undefined): Contact => readContact(parseComponent(text ?? ''));
@@ -176,5 +176,39 @@ describe('the details of vCard 2.1', () => {
 
   it('gives a property it does not know a name that vCard 4.0 allows', () => {
     expect(convert4('X-THING;WORK:a;b', 'MYPROP:c')).toContain('X-THING;TYPE=WORK:a;b\r\nX-MYPROP:c\r\n');
+  });
+});
+
+describe('a file made to stop the application (R-SEC-24)', () => {
+  const GOOD = lines('BEGIN:VCARD', 'VERSION:3.0', 'UID:good', 'FN:Good', 'N:Good;;;;', 'END:VCARD');
+
+  it.each([
+    ['a value that goes on for 16,000 lines', card21('FN:Endless', `NOTE;ENCODING=QUOTED-PRINTABLE:${many(16_000, () => 'caf=C3=A9 '.repeat(7)).join('=\r\n')}`)],
+    ['a value that encodes nothing and should', card21('FN:Endless', `NOTE;ENCODING=QUOTED-PRINTABLE:${'é=C3=A9'.repeat(200_000)}`)],
+    ['labels that are of no address', card21('FN:Endless', ...many(15_000, (i) => `LABEL;HOME:${String(i)}`), ...many(15_000, (i) => `ADR;WORK:;;${String(i)}`))],
+    ['a line with types by the hundred thousand', card21('FN:Endless', `TEL${';HOME'.repeat(200_000)}:1`)],
+    ['a card of 3.0 without what it requires', lines('BEGIN:VCARD', 'N:Endless', ...many(50_000, (i) => `X-A:${String(i)}`), 'END:VCARD')],
+    ['a card of 3.0 with nicknames by the hundred thousand', lines('BEGIN:VCARD', 'VERSION:3.0', 'FN:Endless', ...many(2, () => `NICKNAME:${many(70_000, (i) => `n${String(i)}`).join(',')}`), 'END:VCARD')],
+  ])('takes %s, and the others', (_, text) => {
+    const file = inTime(() => readText(text + GOOD));
+    expect(file.items.map(({ title }) => title)).toEqual(['Endless', 'Good']);
+    for (const { text: written, text4 } of file.items) for (const one of [written, text4 ?? written]) expect(contact(one).formattedName).toMatch(/Endless|Good/u);
+  });
+
+  it('reads the value that went on for so many lines, whole', () => {
+    const [item] = readText(card21('FN:Endless', `NOTE;ENCODING=QUOTED-PRINTABLE:${many(3_000, (i) => `caf=C3=A9 ${String(i)}`).join('=\r\n')}`)).items;
+    expect(contact(item?.text).fields.find(({ kind }) => kind === 'note')?.text).toBe(many(3_000, (i) => `café ${String(i)}`).join(''));
+  });
+
+  it('gives each address the label of its place, once, in the order of the file (R-DATA-11)', () => {
+    const text = card21('FN:X', 'LABEL;HOME:first home', 'LABEL;WORK:first work', 'LABEL;HOME:second home', 'ADR;WORK:;;1 Work', 'ADR;HOME:;;1 Home', 'ADR;HOME:;;2 Home', 'ADR;HOME:;;3 Home', 'LABEL:nowhere');
+    const addresses = findProperties(parseComponent(onlyItem(readText(text)).text4 ?? ''), 'ADR');
+    expect(addresses.map(({ value, parameters }) => [value.replaceAll(';', ''), parameters.find(({ name }) => name === 'LABEL')?.values[0]])).toEqual([
+      ['1 Work', 'first work'],
+      ['1 Home', 'first home'],
+      ['2 Home', 'second home'],
+      ['3 Home', undefined],
+      ['', 'nowhere'],
+    ]);
   });
 });

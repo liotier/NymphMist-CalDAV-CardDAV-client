@@ -76,6 +76,10 @@ export default defineConfig(
           selector: ":matches(Program, Program > ExportNamedDeclaration) > VariableDeclaration[kind!='const']",
           message: 'R-ARCH-3: no module-level mutable state in the core.',
         },
+        {
+          selector: 'CallExpression[callee.property.name=/^(?:push|unshift|splice|toSpliced|concat|max|min|fromCharCode|fromCodePoint)$/] > SpreadElement',
+          message: 'R-SEC-24: each item goes on the stack, which an array as long as the data makes it overflows; use addAll(), reduce() or an array literal.',
+        },
       ],
     },
   },

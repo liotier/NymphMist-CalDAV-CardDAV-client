@@ -8,7 +8,8 @@ import { describe, expect, it } from 'vitest';
 import { readEvents } from '../../src/calendar/series.js';
 import { ZoneNames } from '../../src/calendar/zones.js';
 import { findComponents, firstProperty, ImportError, parseComponent } from '../../src/index.js';
-import { fixture, lines, NOW, onlyItem, options, PRODUCT, readFixture, readText, when } from './support.js';
+import { guarded } from '../../src/io/item.js';
+import { fixture, inTime, lines, many, NOW, onlyItem, options, PRODUCT, readFixture, readText, when } from './support.js';
 
 const event = (...content: string[]): string => lines('BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', ...content, 'END:VEVENT', 'END:VCALENDAR');
 
@@ -154,6 +155,75 @@ describe('what is not imported (R-DATA-43)', () => {
 
   it('accepts a calendar with nothing in it: there is nothing to import', () => {
     expect(readText(lines('BEGIN:VCALENDAR', 'VERSION:2.0', 'END:VCALENDAR'))).toMatchObject({ items: [], skipped: [] });
+  });
+});
+
+describe('a file made to stop the application (R-SEC-24, R-DATA-43)', () => {
+  /** A calendar of these components, which are too many to be arguments of a function one by one. */
+  const calendar = (...parts: readonly (readonly string[])[]): string => ['BEGIN:VCALENDAR', 'VERSION:2.0', ...parts.flat(), 'END:VCALENDAR', ''].join('\r\n');
+  const vevent = (...content: string[]): string[] => ['BEGIN:VEVENT', ...content, 'END:VEVENT'];
+  const zone = (tzid: string): string[] => ['BEGIN:VTIMEZONE', `TZID:${tzid}`, 'BEGIN:STANDARD', 'DTSTART:19700101T000000', 'TZOFFSETFROM:+0100', 'TZOFFSETTO:+0100', 'END:STANDARD', 'END:VTIMEZONE'];
+  const GOOD = vevent('UID:good', 'SUMMARY:Good', 'DTSTART:20270101T100000Z', 'DTEND:20270101T110000Z');
+
+  it('takes an event with 16,000 occurrences changed on their own, each of them twice', () => {
+    const series = vevent('UID:a', 'DTSTART:20270101T100000Z', 'RRULE:FREQ=SECONDLY');
+    const changed = many(16_000, (i) => vevent('UID:a', `RECURRENCE-ID:x${String(i % 8_000)}`, 'DTSTART:20270101T100000Z', `SUMMARY:${String(i)}`)).flat();
+    const file = inTime(() => readText(calendar(series, changed, GOOD)));
+    expect(file.items.map(({ uid }) => uid)).toEqual(['a', 'good']);
+    expect(findComponents(parseComponent(file.items[0]?.text ?? ''), 'VEVENT')).toHaveLength(8_001);
+    expect(file.skipped).toHaveLength(8_000);
+  });
+
+  it('counts each occurrence changed on its own as an event (R-DATA-46)', () => {
+    const text = calendar(GOOD, many(3, (i) => vevent('UID:good', `RECURRENCE-ID:2027010${String(i + 1)}T100000Z`, 'DTSTART:20270101T120000Z')).flat());
+    expect(readText(text, { limits: { bytes: 10_000, items: 4 } }).items).toHaveLength(1);
+    expect(() => readText(text, { limits: { bytes: 10_000, items: 3 } })).toThrow(ImportError);
+  });
+
+  it('takes as many zones as there are occurrences, and gives the event those it names', () => {
+    const changed = many(4_000, (i) => vevent('UID:a', `RECURRENCE-ID:x${String(i)}`, `DTSTART;TZID=z${String(i)}:20270101T100000`)).flat();
+    const file = inTime(() => readText(calendar(many(4_000, (i) => zone(`z${String(i)}`)).flat(), changed, GOOD)));
+    expect(file.items.map(({ text }) => findComponents(parseComponent(text), 'VTIMEZONE').length)).toEqual([4_000, 0]);
+  });
+
+  it('takes the zone that the calendar of the event defines, not one of the same name elsewhere in the file', () => {
+    const other = zone('Here').map((line) => line.replace('+0100', '+0500'));
+    const file = readText(calendar(other, GOOD) + calendar(zone('Here'), vevent('UID:a', 'DTSTART;TZID=Here:20270101T100000')));
+    expect(file.items.map(when)).toEqual(['2027-01-01T10:00Z 2027-01-01T11:00Z', '2027-01-01T09:00Z 2027-01-01T09:00Z']);
+  });
+
+  it('takes as many properties of the calendar as there are events', () => {
+    const file = inTime(() => readText(calendar(many(15_000, (i) => `X-A:${String(i)}`), many(15_000, (i) => vevent(`UID:${String(i)}`, 'DTSTART:20270101')).flat(), GOOD)));
+    expect(file.items).toHaveLength(15_001);
+  });
+
+  it('reads the others when one is nested deeper than what it would be stored in', () => {
+    const nested = (depth: number): string[] => vevent('UID:deep', 'SUMMARY:Deep', 'DTSTART:20270101T100000Z', ...many(depth, () => 'BEGIN:X-A'), ...many(depth, () => 'END:X-A'));
+    // VCALENDAR and VEVENT are two of the sixteen levels.
+    expect(readText(calendar(nested(14), GOOD)).items.map(({ text }) => parseComponent(text).name)).toEqual(['VCALENDAR', 'VCALENDAR']);
+    expect(readText(calendar(nested(15), GOOD))).toMatchObject({ items: [{ uid: 'good' }], skipped: [{ reason: 'unreadable', title: 'Deep', line: 3 }] });
+  });
+
+  it('reads the others when one has a duration beyond time', () => {
+    const file = readText(calendar(vevent('UID:endless', 'DTSTART;TZID=Europe/Paris:20270101T100000', 'DURATION:P999999999D'), GOOD));
+    expect(file.items.map(({ uid, issues }) => [uid, issues])).toEqual([
+      ['endless', ['end']],
+      ['good', undefined],
+    ]);
+  });
+
+  it('holds back what fails for a reason that nothing foresaw, and nothing else', () => {
+    expect(guarded(() => 7)).toBe(7);
+    expect(
+      guarded(() => {
+        throw new RangeError('Out-of-bounds date');
+      }),
+    ).toBe('unreadable');
+    expect(() =>
+      guarded(() => {
+        throw new ImportError('too-many', 'The file holds more than 1 events');
+      }),
+    ).toThrow(ImportError);
   });
 });
 

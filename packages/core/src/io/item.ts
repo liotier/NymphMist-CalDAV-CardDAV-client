@@ -90,6 +90,20 @@ export class ImportError extends Error {
   }
 }
 
+/**
+ * What reading one item of a file gives. An item that fails for a reason that
+ * nothing here foresaw is one that cannot be read, and takes no other with it
+ * (R-DATA-43).
+ */
+export function guarded<T>(read: () => T): T | 'unreadable' {
+  try {
+    return read();
+  } catch (error) {
+    if (error instanceof ImportError) throw error;
+    return 'unreadable';
+  }
+}
+
 export interface ImportOptions extends WriteStamp {
   /** The user's addresses, to tell their own meetings (R-DATA-47). */
   readonly me: readonly string[];

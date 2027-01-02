@@ -16,7 +16,7 @@
 ## 9.2 Code
 
 - TypeScript in strict mode ([ADR 0007](../decisions/0007-typescript-and-tooling.md)); the emitted JavaScript is standard ECMAScript modules.
-- Lint rules enforcing R-SEC-1, R-SEC-22 and, in the core, the absence of rendering dependencies, of direct platform access and of module-level mutable state (`eslint.config.js`). R-SEC-3 is enforced by construction: links built from data go through the core's `safeLinkUrl`.
+- Lint rules enforcing R-SEC-1, R-SEC-22 and, in the core, the absence of rendering dependencies, of direct platform access, of module-level mutable state and of arrays spread into the arguments of a call (`eslint.config.js`): each item goes on the stack, which overflows from about a hundred thousand on, and the length of an array is often for whoever wrote the data to say (R-SEC-24). `addAll` adds items one by one. R-SEC-3 is enforced by construction: links built from data go through the core's `safeLinkUrl`.
 - Every source file starts with an SPDX licence identifier ([ADR 0012](../decisions/0012-licence.md)). Code borrowed from other projects keeps its copyright notice and is listed in `AUTHORS`.
 - A documentation comment stands just above what it describes. `npm run lint` finds those that an addition has cut off from it (`scripts/check-comments.mjs`).
 

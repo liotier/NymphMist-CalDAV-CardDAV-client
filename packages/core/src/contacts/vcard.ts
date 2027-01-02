@@ -15,6 +15,7 @@
  * every field a contact contains.
  */
 
+import { addAll } from '../lists.js';
 import { sameName, type Component, type Property } from '../model/content-line.js';
 import { parameterValues } from '../model/edit.js';
 import { decodeText, splitValue } from '../model/text.js';
@@ -348,19 +349,19 @@ export const addressesOf = (children: Component['children']): readonly Property[
   children.filter((child): child is Property => child.kind === 'property' && sameName(child.name, 'ADR'));
 
 /**
- * Whether a copy still says what one of the addresses does. A server that
- * does not know its name takes the value for text, and escapes its semicolons
- * and its line breaks (Radicale, through vobject): what Samsung wrote is that
- * text, decoded.
+ * Tells whether a copy still says what one of the addresses does. A server
+ * that does not know its name takes the value for text, and escapes its
+ * semicolons and its line breaks (Radicale, through vobject): what Samsung
+ * wrote is that text, decoded.
  */
-export function repeatsOneOf(addresses: readonly Property[], copy: Property): boolean {
+export function repeatsOneOf(addresses: readonly Property[]): (copy: Property) => boolean {
   const parts = (value: string): string =>
     components(value)
       .slice(0, 7)
       .map((part) => part.join(' ').replace(/[\s,]+/gu, ' ').trim())
       .join(';');
   const known = new Set(addresses.map(({ value }) => parts(value)));
-  return known.has(parts(copy.value)) || known.has(parts(decodeText(copy.value)));
+  return ({ value }) => known.has(parts(value)) || known.has(parts(decodeText(value)));
 }
 
 function imageOf(property: Property): ContactImage {
@@ -405,9 +406,10 @@ export function appleLabels(card: Component): Map<string, string> {
 
 /** A contact while its card is read, line after line. */
 interface Gathered {
-  readonly card: Component;
   /** Apple's labels, by property group. */
   readonly labels: ReadonlyMap<string, string>;
+  /** Whether the card has an address, which the copies of Samsung repeat. */
+  readonly hasAddress: boolean;
   version?: string;
   uid?: string;
   formattedName?: string;
@@ -420,7 +422,7 @@ interface Gathered {
   readonly roles: string[];
   readonly photos: ContactImage[];
   readonly logos: ContactImage[];
-  readonly categories: string[];
+  readonly categories: Set<string>;
   readonly members: string[];
   readonly fields: ContactField[];
 }
@@ -475,7 +477,12 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
       else into.fields.push(field(property, 'text', NO_LABEL, components(property.value).flat().join(' ')));
     },
   ],
-  ['NICKNAME', ({ nicknames }, { value }) => void nicknames.push(...list(value))],
+  [
+    'NICKNAME',
+    ({ nicknames }, { value }) => {
+      addAll(nicknames, list(value));
+    },
+  ],
   [
     'ORG',
     (into, property) => {
@@ -503,7 +510,7 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
   [
     'CATEGORIES',
     ({ categories }, { value }) => {
-      for (const category of list(value)) if (!categories.includes(category)) categories.push(category);
+      for (const category of list(value)) categories.add(category);
     },
   ],
   [
@@ -562,7 +569,7 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
 /** The families of properties whose name implies a label, and whatever has no name of ours. */
 const readOther: Reader = (into, property) => {
   const key = upper(property.name);
-  if (TECHNICAL_PROPERTIES.has(key) || (isAddressCopy(property) && addressesOf(into.card.children).length > 0)) return;
+  if (TECHNICAL_PROPERTIES.has(key) || (isAddressCopy(property) && into.hasAddress)) return;
   if (MESSAGING.has(key)) {
     addField(into, property, 'messaging', decodeUriValue(text(property.value)).trim(), MESSAGING.get(key));
   } else if (LINKS.has(key)) {
@@ -584,7 +591,8 @@ export function readContact(card: Component): Contact {
   if (!sameName(card.name, 'VCARD')) {
     throw new TypeError(`Expected a VCARD, found ${card.name}`);
   }
-  const into: Gathered = { card, labels: appleLabels(card), phonetic: {}, nicknames: [], titles: [], roles: [], photos: [], logos: [], categories: [], members: [], fields: [] };
+  const hasAddress = addressesOf(card.children).length > 0;
+  const into: Gathered = { labels: appleLabels(card), hasAddress, phonetic: {}, nicknames: [], titles: [], roles: [], photos: [], logos: [], categories: new Set(), members: [], fields: [] };
   for (const child of card.children) {
     if (child.kind === 'property') (READERS.get(upper(child.name)) ?? readOther)(into, child);
   }
@@ -607,7 +615,7 @@ export function readContact(card: Component): Contact {
     gender,
     photos,
     logos,
-    categories,
+    categories: [...categories],
     members,
     fields,
   };

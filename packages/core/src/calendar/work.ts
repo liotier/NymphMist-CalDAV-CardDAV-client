@@ -73,14 +73,3 @@ export class SharedWork {
     }
   }
 }
-
-/** The index of the first item that `holds`, in a list where all those after it do too; its length when none does. */
-export function firstIndex<T>(list: readonly T[], holds: (item: T) => boolean): number {
-  let [low, high] = [0, list.length];
-  while (low < high) {
-    const middle = Math.floor((low + high) / 2);
-    if (holds(list[middle] as T)) high = middle;
-    else low = middle + 1;
-  }
-  return low;
-}

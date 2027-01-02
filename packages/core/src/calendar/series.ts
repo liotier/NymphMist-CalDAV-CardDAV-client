@@ -7,6 +7,7 @@
 // occurrence its RECURRENCE-ID names (RFC 5545 section 3.8.4.4); an
 // invitation to one occurrence may hold an override alone.
 
+import { firstIndex } from '../lists.js';
 import type { Component, Property } from '../model/content-line.js';
 import { findComponents, findProperties, firstProperty, parameterValues } from '../model/edit.js';
 import { decodeText, splitValue } from '../model/text.js';
@@ -16,7 +17,7 @@ import { expandRule, recur, type Expansion } from './expand.js';
 import { readAnswers } from './people.js';
 import { parseRule, type RecurrenceRule } from './rule.js';
 import { readDuration, readPeriod, readTime, type TimeValue } from './values.js';
-import { firstIndex, MAX_OCCURRENCES, MAX_WORK, OutOfWork, Work } from './work.js';
+import { MAX_OCCURRENCES, MAX_WORK, OutOfWork, Work } from './work.js';
 import { ObjectZones, UTC, type Zone, type ZoneNames } from './zones.js';
 
 /** What the user has to be told about an event, since what is shown of it may be wrong or incomplete. */

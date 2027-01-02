@@ -15,6 +15,7 @@
  * does not name, are never touched.
  */
 
+import { addAll } from '../lists.js';
 import { sameName, type Component, type Property } from '../model/content-line.js';
 import { component, firstProperty, parameterValues, property as newProperty, withParameter, withValue } from '../model/edit.js';
 import { matchItems } from '../model/match.js';
@@ -536,7 +537,7 @@ class Plan {
       }
     }
     const list = this.#additions.get(anchor) ?? [];
-    list.push(labelled.property, ...labelled.lines);
+    addAll(list, [labelled.property, ...labelled.lines]);
     this.#additions.set(anchor, list);
     this.#changes++;
   }
@@ -606,10 +607,10 @@ class Plan {
 
     const children: (Property | Component)[] = [];
     this.#card.children.forEach((child, index) => {
-      if (!this.#removals.has(index)) children.push(...(this.#replacements.get(index) ?? this.#unedited(child, kept)));
-      children.push(...(this.#additions.get(index) ?? []));
+      if (!this.#removals.has(index)) addAll(children, this.#replacements.get(index) ?? this.#unedited(child, kept));
+      addAll(children, this.#additions.get(index) ?? []);
     });
-    children.push(...(this.#additions.get(-1) ?? []));
+    addAll(children, this.#additions.get(-1) ?? []);
     return { ...this.#card, children: this.#addressTouched ? withoutOldCopies(children) : children };
   }
 
@@ -635,8 +636,8 @@ class Plan {
 
 /** Without the copies of addresses that the card no longer has (R-DATA-15): an address that the user corrects or takes out does not stay behind, unseen. */
 function withoutOldCopies(children: Component['children']): Component['children'] {
-  const addresses = addressesOf(children);
-  return children.filter((child) => child.kind !== 'property' || !isAddressCopy(child) || repeatsOneOf(addresses, child));
+  const repeats = repeatsOneOf(addressesOf(children));
+  return children.filter((child) => child.kind !== 'property' || !isAddressCopy(child) || repeats(child));
 }
 
 /** An edit while it is replayed on another version of its card. */

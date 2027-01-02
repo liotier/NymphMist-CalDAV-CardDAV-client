@@ -9,6 +9,7 @@
 // change, and one that occurs twice is the first of the two (RFC 5545
 // section 3.3.5); Temporal calls this "compatible".
 
+import { firstIndex } from '../lists.js';
 import type { Component } from '../model/content-line.js';
 import { findComponents, findProperties, firstProperty } from '../model/edit.js';
 import { decodeText } from '../model/text.js';
@@ -17,7 +18,7 @@ import { expandRule, type Expansion } from './expand.js';
 import { parseRule, type RecurrenceRule } from './rule.js';
 import { readOffset, readTime, type TimeValue } from './values.js';
 import { WINDOWS_ZONES } from './windows-zones.js';
-import { firstIndex, MAX_WORK, Work } from './work.js';
+import { MAX_WORK, Work } from './work.js';
 
 /**
  * The clocks of a place. Both conversions hold for any time, however far: an

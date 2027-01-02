@@ -59,6 +59,7 @@ import { type AllowedServers, readServer } from '../dav/server.js';
 import { DavTransport, type Credentials } from '../dav/transport.js';
 import type { XmlParser } from '../dav/xml.js';
 import { deleteObject, recreateObject, updateObject, writtenUrl, type Written } from '../dav/objects.js';
+import { addAll } from '../lists.js';
 import { files, merging } from './later.js';
 import { type LeftAlone, severalAtOnce, type SeveralOptions, type SeveralOutcome, type SeveralReport } from './several.js';
 import { createVersion, currentObject, deleteVersion, moveBack, onVersion, sameText, withLineEnds, type DeleteOutcome, type MoveOutcome } from '../dav/writes.js';
@@ -1575,8 +1576,8 @@ export class Session {
       for (const [collection, { upserts = [], removals = [] }] of changes) {
         const all = waiting.get(collection) ?? { upserts: [], removals: [] };
         waiting.set(collection, all);
-        all.upserts.push(...upserts);
-        all.removals.push(...removals);
+        addAll(all.upserts, upserts);
+        addAll(all.removals, removals);
       }
       if (performance.now() - last >= FOLLOW_MS) applying ??= apply();
     };
