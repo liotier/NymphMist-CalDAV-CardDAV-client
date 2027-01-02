@@ -30,18 +30,21 @@ cd "$work"
 radicale=$!
 trap 'cd /; kill "$radicale"; rm -rf "$work"' EXIT
 
-# The recipe takes for granted that Radicale answers, and that Caddy may have
-# port 443. Once, something else on a runner held it: say what, and wait.
+# The recipe takes for granted that Radicale answers.
 curl -sS --noproxy '*' -o /dev/null --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:5232/ || {
 	cat "$work/radicale.log" >&2
 	exit 1
 }
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-	held=$(sudo ss -Htanp exclude time-wait 'sport = :443')
-	[ -n "$held" ] || break
+# It also takes for granted that Caddy may have port 443. On some machines of
+# GitHub, a program of theirs ("outbound-proxy") holds that of 127.0.0.2, hence
+# not every address is free: Caddy then keeps to 127.0.0.1, where the test looks.
+held=$(sudo ss -Hltnp 'sport = :443')
+if [ -n "$held" ]; then
 	echo "port 443 is held: $held" >&2
-	sleep 4
-done
+	printf '{\n\tdefault_bind 127.0.0.1\n}\n' | cat - /etc/caddy/Caddyfile >"$work/Caddyfile"
+	sudo cp "$work/Caddyfile" /etc/caddy/Caddyfile
+	sudo systemctl restart caddy
+fi
 
 sh "$root/test/deploy/recipe.sh" "$1" "$2"
 

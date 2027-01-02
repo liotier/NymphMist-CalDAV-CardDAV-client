@@ -8,7 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { DavTransport, discover, hrefKey, MemoryStore, refresh, type CollectionInfo } from '../../src/index.js';
-import { fakeFetch, type RecordedRequest } from '../support/fake-fetch.js';
+import { fakeFetch } from '../support/fake-fetch.js';
 import { nodeXmlParser } from '../support/node-xml.js';
 
 const DIRECTORY = new URL('../../../../test/fixtures/recorded/radicale/', import.meta.url);
@@ -47,7 +47,7 @@ function replay(edit: Edit = (_target, text) => text) {
     const text = readFileSync(new URL(exchange.file, DIRECTORY), 'utf8');
     responses.set(shape(exchange.method, exchange.path, exchange.depth, exchange.body), { exchange, text });
   }
-  return fakeFetch((request: RecordedRequest) => {
+  return fakeFetch((request) => {
     const path = new URL(request.url).pathname;
     const found = responses.get(shape(request.method, path, request.headers.get('Depth'), request.body));
     if (found === undefined) {

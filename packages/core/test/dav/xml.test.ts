@@ -12,7 +12,6 @@ import {
   textOf,
   xml,
   XmlError,
-  type XmlElementSpec,
   type XmlParser,
 } from '../../src/index.js';
 import { nodeXmlParser } from '../support/node-xml.js';
@@ -107,7 +106,7 @@ describe('XML building (R-PROTO-2)', () => {
   });
 
   it('serialises a deep specification without exhausting the stack', () => {
-    let spec: XmlElementSpec = xml(D('leaf'), ['x']);
+    let spec = xml(D('leaf'), ['x']);
     for (let i = 0; i < 100_000; i += 1) {
       spec = xml(D('n'), [spec]);
     }

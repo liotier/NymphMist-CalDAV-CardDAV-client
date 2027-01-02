@@ -7,7 +7,7 @@ import type { ShownAlarm } from './alarms.js';
 import { DAY_SECONDS } from './civil.js';
 import { nearestOccurrences } from './search.js';
 import { ownAnswer } from './people.js';
-import { occurrencesOf, type EventSeries, type EventVersion, type SeriesOccurrence, type SeriesRange } from './series.js';
+import { occurrencesOf, type EventSeries, type SeriesOccurrence, type SeriesRange } from './series.js';
 import type { DurationValue, TimeValue } from './values.js';
 import type { Zone } from './zones.js';
 
@@ -60,7 +60,7 @@ export function alarmsOf(series: EventSeries, { from, to, display }: SeriesRange
       if (alarm.trigger.kind !== 'absolute') continue;
       const at = instantOf(alarm.trigger.at, display);
       if (at < from || at >= to) continue;
-      const { coming, past } = nearestOccurrences(series, at, display, (other: EventVersion) => other === version);
+      const { coming, past } = nearestOccurrences(series, at, display, (other) => other === version);
       const occurrence = coming[0] ?? past[0];
       if (occurrence !== undefined) add(at, occurrence, alarm);
     }
