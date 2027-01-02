@@ -153,7 +153,7 @@ describe('Session.saveContact (R-PROTO-31, R-PROTO-32, R-UX-2 to R-UX-5)', () =>
     expect((await session.contact(ADA))?.contact?.fields.find((f) => f.property === 'NOTE')?.text).toBe('Mathematician');
   });
 
-  it('asks for the password again on a 401, and keeps the edit to save again (R-SIGN-10)', async () => {
+  it('asks for the password again on a 401, and keeps the edit to save again (R-SEC-13, R-SIGN-10)', async () => {
     const { session, state } = await ready();
     const edit = await editing(session);
     state.password = 'changed';

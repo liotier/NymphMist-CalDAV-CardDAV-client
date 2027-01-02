@@ -33,8 +33,9 @@ export function workerStarter(url: string): () => Worker {
 
 /**
  * Reads files in a Web Worker of their own (R-DATA-46), ended with the
- * reading or when it is aborted. Where a worker cannot be started, the file
- * is read on the page: slower for the user, but read.
+ * reading or when it is aborted. Where a worker cannot be started, or its
+ * script cannot be had, as in a tab older than the files on the server, the
+ * file is read on the page: slower for the user, but read.
  */
 export function workerReader(start: () => Worker): ImportReader {
   return async (file, options, signal) => {
@@ -66,9 +67,11 @@ export function workerReader(start: () => Worker): ImportReader {
     worker.addEventListener('messageerror', () => {
       reject(new Error('The answer of the worker could not be read'));
     });
-    worker.addEventListener('error', (event) => {
+    worker.addEventListener('error', (event: Event & { readonly message?: string }) => {
       event.preventDefault();
-      reject(new Error(event.message === '' ? 'The worker failed' : event.message));
+      // A script that fails says how, were it with an empty message; one that could not be had is told by a plain event.
+      if (event.message === undefined) resolve(readOnPage(file, options, signal));
+      else reject(new Error(event.message === '' ? 'The worker failed' : event.message));
     });
     try {
       worker.postMessage({ file, options } satisfies ImportRequest);

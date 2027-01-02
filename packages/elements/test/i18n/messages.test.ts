@@ -122,6 +122,10 @@ describe.each(CATALOGUES)('the catalogue in $language (R-UX-20, R-UX-23, ADR 001
     }
   });
 
+  it('holds no markup, which nothing renders', () => {
+    expect(KEYS.filter((key) => /\{[#/]/u.test((catalogue as Sources)[key]))).toEqual([]);
+  });
+
   it('writes no em dash, no double space and no space at the end of a line', () => {
     for (const key of KEYS) expect(textOf(catalogue[key]), key).not.toMatch(/\u2014|[ \u00A0\u202F]{2}| $/mu);
   });

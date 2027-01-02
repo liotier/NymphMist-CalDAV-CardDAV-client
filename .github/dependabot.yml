@@ -3,6 +3,14 @@
 
 # Automated update pull requests (R-SEC-50).
 version: 2
+
+multi-ecosystem-groups:
+  # The Radicale of the stack and that of the tests, in one pull request: a
+  # test holds them to be the same, and each would fail without the other.
+  radicale:
+    schedule:
+      interval: weekly
+
 updates:
   - package-ecosystem: npm
     directory: /
@@ -27,6 +35,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      actions:
+        update-types: [minor, patch]
   # The images that ours is made from, and that of Radicale. Each is pinned by
   # digest: a tag that its maintainers build again is thus an update too (8.7).
   - package-ecosystem: docker
@@ -35,8 +46,26 @@ updates:
       interval: weekly
   - package-ecosystem: docker-compose
     directory: /deploy/compose
+    patterns: ['*']
+    multi-ecosystem-group: radicale
+  - package-ecosystem: pip
+    directory: /test/servers/radicale
+    patterns: ['*']
+    multi-ecosystem-group: radicale
+  # What the tests alone use. Baïkal is not there: Dependabot has no eye for
+  # the archive that the tests take, whose version is looked at before a
+  # release (CONTRIBUTING.md).
+  - package-ecosystem: docker-compose
+    directory: /test/deploy
     schedule:
       interval: weekly
+  - package-ecosystem: pip
+    directory: /test/reference
+    schedule:
+      interval: weekly
+    groups:
+      reference:
+        patterns: ['*']
   # The tools of the documentation site (ADR 0021).
   - package-ecosystem: pip
     directory: /website/documentation

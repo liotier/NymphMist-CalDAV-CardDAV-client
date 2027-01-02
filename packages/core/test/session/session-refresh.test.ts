@@ -193,7 +193,7 @@ describe('Session refresh (R-PROTO-20, R-PROTO-22, R-ARCH-5)', () => {
     expect(server.requests.filter((request) => WRITES.has(request.method))).toEqual([]);
   });
 
-  it('lists the home set once when nothing changed, and fetches only what did (R-PROTO-22)', async () => {
+  it('lists the home set once when nothing changed, without discovering it again, and fetches only what did (R-PROTO-10, R-PROTO-22)', async () => {
     const server = world();
     const { session: s } = session(server.fetch);
     await s.signIn(ALICE());

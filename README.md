@@ -83,7 +83,7 @@ A first candidate, [0.1.0-rc.1](https://github.com/liotier/NymphMist-CalDAV-Card
 
 ## Looking further
 
-How to use it: the [user guide](docs/README.md), which is also [on the web](https://liotier.github.io/NymphMist-CalDAV-CardDAV-client/documentation/). How it is made, and why: the [development documents](docs/development/README.md), which hold the specification, the decisions and the evidence. To embed the calendar or the contacts in an application of your own: the [elements](packages/elements/README.md). To change NymphMist: [CONTRIBUTING.md](CONTRIBUTING.md).
+How to use it: the [user guide](docs/README.md), which is also [on the web](https://liotier.github.io/NymphMist-CalDAV-CardDAV-client/documentation/). How it is made, and why: the [development documents](docs/development/README.md), which hold the specification, the decisions and the evidence. To embed the calendar or the contacts in an application of your own: the [elements](packages/elements/README.md). To change NymphMist: [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability: [SECURITY.md](SECURITY.md).
 
 ## Heritage
 

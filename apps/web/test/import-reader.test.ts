@@ -73,6 +73,14 @@ describe('workerReader (R-DATA-46)', () => {
     expect(worker.terminated).toBe(1);
   });
 
+  it('reads the file on the page when the script of the worker cannot be had', async () => {
+    const worker = new FakeWorker(() => undefined);
+    const reading = started(worker)(card, options, signal());
+    worker.dispatchEvent(new Event('error', { cancelable: true }));
+    await expect(reading).resolves.toMatchObject({ items: [{ uid: '1' }] });
+    expect(worker.terminated).toBe(1);
+  });
+
   it('reads the file on the page where no worker can be started', async () => {
     const reader = workerReader(() => {
       throw new TypeError('Policy "nymphmist-worker" disallowed');

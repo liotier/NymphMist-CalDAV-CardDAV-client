@@ -19,8 +19,8 @@ async function provideAxe(page: Page): Promise<void> {
 
 /**
  * What is wrong with what the page shows, its open shadow roots included, one
- * line each: what axe-core finds against WCAG 2.2 level AA (R-UX-10), and what
- * does not line up (R-UX-42).
+ * line each: what axe-core finds against WCAG 2.2 level AA (R-UX-10), what
+ * does not line up (R-UX-42), and the words of a size of their own (R-UX-40).
  */
 export async function screenProblems(page: Page): Promise<string[]> {
   await provideAxe(page);
@@ -28,7 +28,7 @@ export async function screenProblems(page: Page): Promise<string[]> {
     const { violations } = await (window as unknown as { axe: typeof axe }).axe.run(document, { runOnly: { type: 'tag', values: tags } });
     return violations.flatMap((violation) => violation.nodes.map((node) => `${violation.id}: ${JSON.stringify(node.target)} ${node.failureSummary ?? ''}`));
   }, TAGS);
-  return [...problems, ...(await outOfLine(page))];
+  return [...problems, ...(await outOfLine(page)), ...(await otherSizes(page))];
 }
 
 /**
@@ -222,7 +222,7 @@ export async function stickingOut(page: Page): Promise<string[]> {
     const visit = (root: ParentNode, place: string) => {
       for (const element of root.querySelectorAll('*')) {
         const name = `${place}${element.localName}${[...element.classList].map((c) => `.${c}`).join('')}`;
-        if (/^calendar-/u.test(element.localName)) continue;
+        if (element.localName.startsWith('calendar-')) continue;
         if (element.checkVisibility({ visibilityProperty: true })) {
           const { left, right, width: own, height } = element.getBoundingClientRect();
           const style = getComputedStyle(element);
@@ -237,6 +237,31 @@ export async function stickingOut(page: Page): Promise<string[]> {
     const over = document.documentElement.scrollWidth - width;
     if (over > 0) found.push(`the page scrolls ${String(over)} px`);
     return found;
+  });
+}
+
+/**
+ * Words of another size than the three of R-UX-40, in our elements. The page
+ * around them is that of their host, and the views of the calendar keep the
+ * sizes of their library.
+ */
+export async function otherSizes(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const found = new Set<string>();
+    const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const visit = (root: ParentNode, place: string) => {
+      for (const element of root.querySelectorAll('*')) {
+        if (element.localName.startsWith('calendar-')) continue;
+        const name = `${place}${element.localName}${[...element.classList].map((c) => `.${c}`).join('')}`;
+        const field = element.matches('select, textarea, input:not([type="checkbox"], [type="radio"], [type="color"], [type="file"])');
+        const words = field || [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim() !== '');
+        const size = Number.parseFloat(getComputedStyle(element).fontSize) / rem;
+        if (root !== document && words && element.checkVisibility({ visibilityProperty: true }) && ![1.25, 0.875, 0.75].includes(size)) found.add(`${name}: ${String(size)} rem`);
+        if (element.shadowRoot !== null) visit(element.shadowRoot, `${name} > `);
+      }
+    };
+    visit(document, '');
+    return [...found];
   });
 }
 

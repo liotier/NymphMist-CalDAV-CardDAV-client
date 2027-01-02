@@ -61,9 +61,10 @@ services:
       # IPv4 only: the Compose network has no IPv6 unless you enable it. No
       # port is published: Caddy is the only way in.
       - --hosts=0.0.0.0:5232
-      # One "name:hash" line per person. The kind of hash is named: Radicale
-      # 3.9.3 detects bcrypt only when an account has one as it starts, and
-      # answers 500 to the first account made later.
+      # One of the servers that Radicale recommends: its own is for trials.
+      - --server-type=cheroot
+      # One "name:hash" line per person. The kind of hash is named: no weaker
+      # one is accepted.
       - --auth-type=htpasswd
       - --auth-htpasswd-filename=/var/lib/radicale/users
       - --auth-htpasswd-encryption=bcrypt

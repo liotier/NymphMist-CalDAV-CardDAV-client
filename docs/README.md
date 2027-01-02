@@ -11,6 +11,7 @@ NymphMist is a web client for calendars and contacts. It reads and writes the Ca
 - [The contacts](contacts.md)
 - [Keyboard shortcuts](shortcuts.md)
 - [When something goes wrong](troubleshooting.md)
+- [Security](../SECURITY.md): how to report a vulnerability
 - [Accessibility](../ACCESSIBILITY.md)
 
 **You want to run it**

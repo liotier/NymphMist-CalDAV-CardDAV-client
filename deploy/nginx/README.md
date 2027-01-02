@@ -6,9 +6,9 @@ These files are included unchanged by the integration and end-to-end tests (`tes
 
 | File | Include in | Purpose |
 |---|---|---|
-| `nymphmist-http.conf` | `http` | `Cache-Control` per path: hashed assets immutable, other application files revalidated, DAV responses left to Radicale |
+| `nymphmist-http.conf` | `http` | `Cache-Control` per path: hashed assets immutable, other application files revalidated, DAV responses left to Radicale; the stricter policy of what Radicale sends |
 | `nymphmist-headers.conf` | `server` | Content Security Policy with Trusted Types, Permissions-Policy, HSTS, `nosniff`, `no-referrer`, COOP, on every response |
-| `nymphmist-dav.conf` | `server` | `/.well-known/caldav` and `/.well-known/carddav` redirected to `/dav/`; `/dav/` proxied to the upstream `nymphmist_dav`, with `X-Script-Name` and without `WWW-Authenticate` |
+| `nymphmist-dav.conf` | `server` | `/.well-known/caldav` and `/.well-known/carddav` redirected to `/dav/`; `/dav/` proxied to the upstream `nymphmist_dav`, with `X-Script-Name` and without `WWW-Authenticate`; Radicale's web interface left out |
 | `nymphmist-cors-http.conf` | `http` | Only when the application and the DAV server have different origins: the sites that may use the DAV server |
 | `nymphmist-cors.conf` | `server` of the DAV host | Likewise: the CORS headers for these sites ([8.3](../../docs/development/spec/08-deployment.md#83-alternative-cross-origin-with-cors)) |
 | `nymphmist.conf` | `http` (`conf.d/`) | Example site: the application's host, Radicale's own host for native clients, TLS, redirection from HTTP |
@@ -36,6 +36,7 @@ Radicale needs nothing specific: it learns its mount point from `X-Script-Name`,
 
 - Keep `proxy_hide_header WWW-Authenticate`: without it, wrong credentials make the browser show its own password dialog (R-SIGN-2).
 - Keep the `X-Forwarded-*` headers empty under `/dav/`: with any of them, Radicale 3.5.0 and later remove `/dav` from the path a second time, and the accounts whose names begin with "dav" (david, davina...) fail with HTTP 500 ([specification 8.2](../../docs/development/spec/08-deployment.md)). nginx's access log records the clients' addresses.
+- Keep `location /dav/.web` and the other `proxy_hide_header` lines: Radicale's web interface would run with the rights of the application, and a DAV server that sends security headers of its own could weaken those of this site (R-SEC-5, R-SEC-32).
 - Declare no `add_header` inside a `location`: nginx would then drop every header of `nymphmist-headers.conf` for that location.
 - Keep the upstream fixed: the proxy must never forward to an address taken from the request (R-SEC-30).
 - Do not log the `Authorization` header. The default log formats record the user name only.
@@ -43,4 +44,4 @@ Radicale needs nothing specific: it learns its mount point from `X-Script-Name`,
 
 ## Other DAV servers
 
-A SabreDAV-based server (Baïkal, among others) has no `X-Script-Name`: set its base URI to the public path and pass the path unchanged. With Baïkal's `base_uri: /dav/`, the DAV endpoint is `/dav/dav.php/`, where the well-known paths must lead. The test matrix runs Baïkal this way: [`test/servers/baikal/nginx-dav.conf`](../../test/servers/baikal/nginx-dav.conf).
+A SabreDAV-based server (Baïkal, among others) has no `X-Script-Name`: set its base URI to the public path and pass the path unchanged. With Baïkal's `base_uri: /dav/`, the DAV endpoint is `/dav/dav.php/`, where the well-known paths must lead. Pass on that endpoint alone, and not Baïkal's administration, `/dav/admin/`: keep that one at the address of native clients (R-SEC-32). The test matrix runs Baïkal this way: [`test/servers/baikal/nginx-dav.conf`](../../test/servers/baikal/nginx-dav.conf).

@@ -404,7 +404,7 @@ export class NmCollectionList extends LitElement {
     </p>`;
   }
 
-  /** From and to files (R-DATA-40 to R-DATA-52): an import needs a collection that may be written, an export one whose content is known. */
+  /** From and to files (R-DATA-40 to R-DATA-47, R-DATA-50 to R-DATA-52): an import needs a collection that may be written, an export one whose content is known. */
   #files(t: Messages, collections: readonly CollectionInfo[]) {
     const [first] = this.#exportable();
     const importable = collections.some((collection) => isSelectable(collection) && this.session?.canWrite(hrefKey(collection.url)) === true);

@@ -10,8 +10,7 @@
 |   on calendar views (packages/calendar-views)  <calendar-*>   |
 +---------------------------------------------------------------+
 | core (packages/core)        headless, no DOM rendering        |
-|   transport | discovery | sync | store | model | import/export|
-|   merge | recurrence | time zones | preferences               |
+|   session | sync | dav | model | calendar | contacts | io     |
 +---------------------------------------------------------------+
         |  same-origin HTTPS (fetch)
 +---------------------------------------------------------------+
@@ -27,18 +26,19 @@
 
 ## 2.2 Core modules
 
+Each is a folder of `packages/core/src`:
+
 | Module | Responsibility |
 |---|---|
-| `transport` | HTTP requests through an injectable `fetch`; WebDAV methods; XML request building and namespace-aware response parsing; error classification ([sign-in](07-sign-in-and-discovery.md) 7.4). |
-| `discovery` | From a starting point to a principal, its home sets and its collections ([protocol](03-protocol.md) 3.3). |
-| `sync` | Incremental synchronisation per collection: sync-collection, ctag fallback, multiget batching ([protocol](03-protocol.md) 3.4). |
-| `store` | Local cache of collections and object resources (original text, parsed form, ETag, href); IndexedDB in browsers, memory elsewhere. |
-| `model` | Lossless content-line tree of each object and its serialisation ([ADR 0013](../decisions/0013-content-line-model.md)); value decoding; editing view models for events and contacts whose edits are applied to the tree ([data model](04-data-model.md)). |
-| `calendar` | Read model of events; expansion of recurring events over a time range, with overrides and exclusions ([ADR 0018](../decisions/0018-own-recurrence-expansion.md)); resolution of TZIDs (IANA, Windows, legacy prefixes) against the platform's database, conversions, VTIMEZONE generation ([ADR 0009](../decisions/0009-time-zone-data.md)); the directory of a session's events ([features](05-features-and-ux.md) 5.1). |
-| `contacts` | Read model of vCards for display; the directory of a session's contacts: naming, sorting, search, groups ([features](05-features-and-ux.md) 5.2, [data model](04-data-model.md) 4.3). |
-| `merge` | Replay of the user's edit onto the server's current version of an object after a conflict ([features](05-features-and-ux.md) 5.5). |
+| `session` | One signed-in account, to which everything else belongs (R-ARCH-3), and all that the elements ask for: signing in, refreshes shared with the other tabs (R-ARCH-8), the choice of collections, the indexes of what is shown (R-ARCH-9), saving; and the preferences of the user, on the DAV server with a local copy (R-PROTO-50). |
+| `sync` | Incremental synchronisation per collection: sync-collection, ctag fallback, multiget batching ([protocol](03-protocol.md) 3.4); and what it fills, the local cache of collections and objects as received: IndexedDB in browsers, memory elsewhere (2.5). |
+| `dav` | HTTP requests through an injectable `fetch`; WebDAV methods; XML request building and namespace-aware response parsing; error classification ([sign-in](07-sign-in-and-discovery.md) 7.4). Discovery, from a starting point to a principal, its home sets and its collections ([protocol](03-protocol.md) 3.3). The reads and writes of objects and collections, and the protocol of a write that contacts and events share (3.5, 3.6). |
+| `model` | Lossless content-line tree of each object and its serialisation ([ADR 0013](../decisions/0013-content-line-model.md)); edits of the tree; text values ([data model](04-data-model.md)). |
+| `calendar` | Read model of events; expansion of recurring events over a time range, with overrides and exclusions ([ADR 0018](../decisions/0018-own-recurrence-expansion.md)); resolution of TZIDs (IANA, Windows, legacy prefixes) against the platform's database, conversions, VTIMEZONE generation ([ADR 0009](../decisions/0009-time-zone-data.md)); the directory of a session's events ([features](05-features-and-ux.md) 5.1); the draft that an editor works on, and what its changes write. |
+| `contacts` | Read model of vCards for display; the directory of a session's contacts: naming, sorting, search, groups ([features](05-features-and-ux.md) 5.2, [data model](04-data-model.md) 4.3); their edits; two contacts that may be the same person, found and made into one (4.11). |
 | `io` | Import and export of `.ics` and `.vcf` files. |
-| `preferences` | User preferences stored on the DAV server, with a local fallback. |
+
+An edit is a list of operations on the version that it started from (R-UX-1). After a conflict ([features](05-features-and-ux.md) 5.5), they are replayed on the version that the server has: by `calendar/edit.ts` and `contacts/edit.ts`, which `dav/writes.ts` reaches through the `save.ts` beside each. `contacts/merge.ts` is about something else, the two contacts that are one person.
 
 - **R-ARCH-5** The core exposes observable state (collections, objects in a range, sync status, errors) through a small subscription API; elements subscribe through Lit reactive controllers. The core does not depend on Lit. Every subscriber is told of each state, in the order in which they came: one that throws keeps neither the others nor the session from going on, its error being a diagnostic (R-SEC-41), and a change that one of them makes is told once the present one has been told to all.
 - **R-ARCH-9** Views of many objects read derived indexes that the session keeps in step with the cache, never the cache itself: since M3, the contact directory, one light entry per contact of the shown address books (names, organisation, first e-mail address and telephone number, categories, group members, folded search text). It is loaded from the cache at sign-in, follows each change a refresh writes, and loads a collection again when another tab announces that it changed (R-ARCH-8); loads and refreshes run one after the other, so that a load never undoes a refresh. What the session has written on the server is there at once, whether the cache has it yet or not (R-PROTO-32). A contact is read again from the cache, in full, when it is displayed, so that the photos and notes of thousands of contacts are not held in memory. Since M5, the event directory does the same for the shown calendars: for each event, its summary, location, colour, status, transparency, times, rules and overrides, from which the occurrences of the range displayed are computed on demand.
@@ -46,7 +46,7 @@
 
 ## 2.3 Elements
 
-Custom elements named `nm-*`, for example `nm-sign-in`, `nm-calendar` (toolbar, search, views, chosen event), `nm-event-view`, `nm-event-editor`, `nm-collection-list`, `nm-contacts` (search, groups, list and view), `nm-contact-list`, `nm-contact-view`, `nm-contact-editor`, `nm-conflict-dialog`, `nm-import-dialog`, `nm-preferences`, `nm-reminders`. The list is indicative; the elements are specified with the milestones. The views that `nm-calendar` shows are the `calendar-weeks`, `calendar-days`, `calendar-agenda`, `calendar-results` and `calendar-picker` of the calendar library (R-ARCH-10).
+Custom elements named `nm-*`. For the calendar: `nm-calendar` (toolbar, search, views, chosen event), `nm-event-view`, `nm-event-editor`, `nm-availability` (free times as text) and `nm-reminders`. For the contacts: `nm-contacts` (search, groups, list and view), `nm-contact-list`, `nm-contact-view`, `nm-contact-editor` and `nm-duplicates`. For both: `nm-sign-in`, `nm-collection-list`, `nm-sync-status`, `nm-import-dialog`, `nm-preferences`, `nm-shortcuts` and `nm-source-link`. A test holds this list against the code. The two editors settle a conflict (5.5) themselves. The views that `nm-calendar` shows are the `calendar-weeks`, `calendar-days`, `calendar-agenda`, `calendar-results` and `calendar-picker` of the calendar library (R-ARCH-10).
 
 `nm-calendar` takes a `Session`, and its host may add controls to it through two slots, `toolbar` and `side` (the shell puts the list of collections in the second; the refresh, which serves both parts of the workspace, is in its header). It scrolls inside the height its host gives it; where the host lets it grow with the page, as the shell does when narrow, `--nm-calendar-size` sets the height of the view. Its property `day` is the day it is on, and `nm-day-change` (detail: `day`, a `Temporal.PlainDate`) tells the host when the user moves: the shell keeps it to find the same days again after a visit to the contacts.
 
@@ -58,7 +58,7 @@ The contract as a host reads it is the [README of the elements](../../../package
 
 - **R-EMB-1** Each element works without the app shell, given a `Session` (a JavaScript property) and simple attributes. An attribute that names no locale, time zone or hour cycle counts as absent: no element stays empty because of one.
 - **R-EMB-2** Styles are encapsulated in Shadow DOM. Theming goes through documented CSS custom properties (`--nm-*`) and selected `::part()` names. No element style leaks into the host page and no host style is required. The colours are `--nm-accent-color` and `--nm-on-accent-color` (what is chosen, the main action, and the text on it), `--nm-error-color`, `--nm-link-color` and, for the shell, `--nm-frame-color`; the others derive from these and from the system colours (R-UX-41). `--nm-radius` gives the corners. The font and `color-scheme` are the host's. Properties that start with `--_` are private.
-- **R-EMB-3** Elements communicate outwards through DOM `CustomEvent`s that bubble and are composed (cross shadow boundaries), for example `nm-compose-mail` (detail: addresses, and where the element has them to propose, a subject and a body), `nm-open-url`, `nm-day-change`, `nm-event-saved`, `nm-contact-saved`. The default action (for example opening a `mailto:` URL) runs only if the host does not call `preventDefault()`.
+- **R-EMB-3** Elements communicate outwards through DOM `CustomEvent`s that bubble and are composed (cross shadow boundaries), for example `nm-compose-mail` (detail: addresses, and where the element has them to propose, a subject and a body), `nm-open-url`, `nm-day-change`, `nm-event-saved`, `nm-contact-saved`. The default action (for example opening a `mailto:` URL) runs only if the host does not call `preventDefault()`. One event goes no further than its element: `nm-card-request`, by which `nm-event-view` asks for the card of somebody (R-DATA-76). `nm-calendar`, around it, answers; a host that shows an `nm-event-view` of its own listens on it.
 - **R-EMB-4** Elements never read or write the page URL, `history`, the storage of the page or global key bindings. Routing belongs to the app shell or to the host.
 - **R-EMB-5** The host can inject its own `fetch`, its own message catalogue and locale, and its own cache. A host that knows its user already, by its own `fetch` or by a server that passes requests on, signs in with a name and no password: the session then sends and keeps none. After a 401, the state of the session says so (`reauthentication`, R-SIGN-10); that host authenticates again its own way, and tells the session.
 - **R-EMB-6** Accessibility across shadow roots: ARIA ID references (`aria-labelledby`, `aria-describedby`, `for`) cannot cross a shadow boundary, so a control and its label always live in the same shadow root.

@@ -32,8 +32,8 @@ jobs:
     env:
       IMAGE: system-images;android-34;default;x86_64
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -80,7 +80,7 @@ jobs:
       - name: What the phone said
         if: always()
         run: tail -20 test/android/out/emulator.log; timeout 60 adb logcat -d > test/android/out/logcat.txt
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: phone

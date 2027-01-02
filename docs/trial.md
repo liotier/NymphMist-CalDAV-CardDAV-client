@@ -108,4 +108,4 @@ Success is a report too: if nothing held you up, say so, with your system and yo
 Two cases apart:
 
 - **Something stands in your way**, with a keyboard, a screen reader or otherwise: there is [a form for that](https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/issues/new?template=accessibility.yml).
-- **A matter of security**: say only that you have one, and wait to be told where to send the details.
+- **A matter of security**: [report it in private](../SECURITY.md), not in an issue.

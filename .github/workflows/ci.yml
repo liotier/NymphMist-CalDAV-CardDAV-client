@@ -19,21 +19,34 @@ jobs:
   check:
     name: Lint, types, unit tests, build, licences, audit
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm test
+      # With what they execute, on the page of this run: nothing of it is a
+      # goal, but the core does not go below its floor (vitest.config.ts).
+      - run: npm run test:coverage
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: coverage
+          path: coverage
+          retention-days: 7
       - run: npm run build
       - name: Runtime licences compatible with the AGPL (R-SEC-50)
         run: npm run licences
       - name: Audit of runtime dependencies (R-SEC-50)
+        # Of the tools as well, Dependabot tells the known flaws, and proposes
+        # their correction: one that is published nowhere must not hold back a
+        # correction of what is.
         run: npm audit --omit=dev --audit-level=low
+      - name: Every package is the one that the registry signed (R-SEC-50)
+        run: npm audit signatures
 
   integration:
     # The server matrix (9.3) behind the reference nginx configuration,
@@ -43,13 +56,14 @@ jobs:
     # distribution's Caddy.
     name: Integration (Radicale and Baïkal behind nginx, Radicale behind Caddy)
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     env:
       NM_REQUIRE_BAIKAL: '1'
       NM_REQUIRE_CADDY: '1'
       NM_REQUIRE_REFERENCE: '1'
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -73,13 +87,14 @@ jobs:
     # the built application behind the reference nginx configuration.
     name: End-to-end (${{ matrix.browser }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         browser: [firefox@stable, firefox@esr, chrome@stable]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -101,6 +116,7 @@ jobs:
     # that the data survive. What is published is tested by packages.yml.
     name: Quickstart with Docker
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: deploy/compose
@@ -111,7 +127,7 @@ jobs:
       # Without the files that the recipe names, for the commands below.
       COMPOSE_FILE: compose.yaml:compose-source.yaml
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - name: Versions
         run: |
           docker version --format 'Docker Engine {{.Server.Version}}'
@@ -135,11 +151,12 @@ jobs:
     # already, and the distribution's Caddy, as its package leaves it.
     name: Quickstart with Caddy
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     env:
       NM_WITHOUT_BROWSER: '1'
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -163,11 +180,13 @@ jobs:
   everything:
     # What the rule of main requires, by this name. It runs whatever happened
     # before: a job that GitHub skips, because one before it failed, counts as
-    # passed there. Every job that checks something stands under "needs".
+    # passed there. Every job that checks something stands under "needs", which
+    # scripts/check-workflows.mjs verifies.
     name: All of CI
     if: always()
     needs: [check, integration, e2e, quickstart-docker, quickstart-caddy]
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     env:
       RESULTS: ${{ join(needs.*.result, ' ') }}
     steps:

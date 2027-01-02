@@ -24,17 +24,29 @@
 nymphmist.example.org {
 	import nymphmist-headers
 
-	# Hashed build assets are immutable; every other file of the application
-	# (index.html, config.json) is revalidated at each load; DAV responses
-	# keep the DAV server's own caching headers.
+	# Hashed build assets are immutable once they are there: one that is
+	# missing, during an update for instance, must not be missing for a year.
+	# Every other file of the application (index.html, config.json) is
+	# revalidated at each load; DAV responses keep the DAV server's own
+	# caching headers.
 	@assets path /assets/*
 	header @assets Cache-Control "public, max-age=31536000, immutable"
 	@application not path /assets/* /dav/*
 	header @application Cache-Control "no-cache"
+	handle_errors {
+		header Cache-Control "no-cache"
+	}
 
 	# Service discovery (RFC 6764 section 5): the context path is /dav/.
 	redir /.well-known/caldav /dav/ 301
 	redir /.well-known/carddav /dav/ 301
+
+	# Radicale's own web interface stays at the address of native clients.
+	# Here its scripts would have the rights of the application, whose data a
+	# browser keeps for the whole origin (R-SEC-32).
+	handle /dav/.web* {
+		respond 404
+	}
 
 	# A fixed upstream: never an open proxy (R-SEC-30). handle_path strips
 	# /dav from the path; X-Script-Name tells Radicale where it is mounted,
@@ -57,6 +69,20 @@ nymphmist.example.org {
 			header_up -X-Forwarded-Server
 			# No native authentication dialog in the browser (R-SEC-30, R-SIGN-2).
 			header_down -WWW-Authenticate
+			# What the DAV server sends is data, and never a page of this
+			# site: should a browser be made to open some of it as one, that
+			# page runs no script and has no part in the origin of the
+			# application (R-SEC-32). This comes beside the policy of the
+			# application: of two policies, browsers enforce both.
+			header_down Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; sandbox"
+			# The other headers of this site, and not those of a DAV server
+			# that sends its own (R-SEC-5): of two that differ, a browser
+			# keeps the first, the last or neither, according to the header.
+			header_down -Permissions-Policy
+			header_down -Strict-Transport-Security
+			header_down -X-Content-Type-Options
+			header_down -Referrer-Policy
+			header_down -Cross-Origin-Opener-Policy
 		}
 	}
 
@@ -76,5 +102,7 @@ dav.example.org {
 	reverse_proxy 127.0.0.1:5232 {
 		# Radicale would otherwise trust a mount point sent by the client.
 		header_up -X-Script-Name
+		# The one above, alone.
+		header_down -Strict-Transport-Security
 	}
 }
