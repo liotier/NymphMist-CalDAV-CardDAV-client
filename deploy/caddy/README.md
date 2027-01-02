@@ -7,7 +7,7 @@ The [`Caddyfile`](Caddyfile) is tested unchanged, but for its host names, folder
 | Part of the file | Purpose |
 |---|---|
 | `(nymphmist-headers)` | Content Security Policy with Trusted Types, Permissions-Policy, HSTS, `nosniff`, `no-referrer`, COOP, on every response, redirects and errors included |
-| `nymphmist.example.org` | The application: `Cache-Control` per path (hashed assets immutable, other files revalidated, DAV responses untouched), well-known redirects, `/dav/` proxied to Radicale with `X-Script-Name` and without `WWW-Authenticate`, the static files |
+| `nymphmist.example.org` | The application: `Cache-Control` per path (hashed assets immutable, other files revalidated, DAV responses untouched), well-known redirects, `/dav/` proxied to Radicale with `X-Script-Name` and without `WWW-Authenticate` nor Radicale's web interface, the static files |
 | `dav.example.org` | Radicale's own host for native clients, at the root. Not needed by NymphMist |
 
 ## Installation
@@ -53,6 +53,7 @@ Radicale needs nothing specific: it learns its mount point from `X-Script-Name`,
 - Keep `header_down -WWW-Authenticate` under `/dav/`: without it, wrong credentials make the browser show its own password dialog (R-SIGN-2).
 - Keep `header_up X-Script-Name /dav` under `/dav/` and `header_up -X-Script-Name` on the native host: Radicale must never take its mount point from the client.
 - Keep the four `header_up -X-Forwarded-...` lines under `/dav/`: with any of these headers, which Caddy adds by default, Radicale 3.5.0 and later remove `/dav` from the path a second time, and the accounts whose names begin with "dav" (david, davina...) fail with HTTP 500 ([specification 8.2](../../docs/development/spec/08-deployment.md)). To record the clients' addresses, turn Caddy's access log on.
+- Keep `handle /dav/.web*` and the other `header_down` lines under `/dav/`: Radicale's web interface would run with the rights of the application, and a DAV server that sends security headers of its own could weaken those of this site (R-SEC-5, R-SEC-32).
 - Keep `import nymphmist-headers` at the level of the site, not inside a `handle` block: there it applies to every response of the site, redirects and errors included, because Caddy sets these headers before handling the request; inside a block it would apply to that block's responses only.
 - Keep the upstream fixed: the proxy must never forward to an address taken from the request (R-SEC-30).
 - Access logs are off unless a `log` directive turns them on. When on, Caddy writes the `Authorization` header as `REDACTED` since version 2.5; do not set the global option [`log_credentials`](https://caddyserver.com/docs/caddyfile/options#log-credentials), which would write the credentials in clear.

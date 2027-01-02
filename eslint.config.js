@@ -18,6 +18,12 @@ const htmlSinkSyntax = [
     message: HTML_SINK_MESSAGE,
   },
 ];
+// R-QA-1: the browser is never asked for its name, nor for what it alone has.
+const browserNames = ['userAgent', 'userAgentData', 'appName', 'appVersion', 'vendor'].map((property) => ({ object: 'navigator', property, message: 'R-QA-1: look for the function, not for the name of the browser.' }));
+const vendorPrefixes = [
+  { selector: 'TemplateElement[value.raw=/(?:^|[\\s:;{(])-(?:webkit|moz|ms|o)-/]', message: 'R-QA-1: no vendor prefix in a style sheet.' },
+  { selector: 'MemberExpression > Identifier.property[name=/^(?:webkit|moz|ms)[A-Z]/]', message: 'R-QA-1: no function that one engine alone has.' },
+];
 const unsafeLitDirectives = {
   group: ['lit/directives/unsafe-*', 'lit-html/directives/unsafe-*'],
   message: 'R-SEC-1: unsafe Lit directives are forbidden.',
@@ -43,8 +49,8 @@ export default defineConfig(
       // R-SEC-22: no super-linear backtracking on untrusted input.
       'regexp/no-super-linear-backtracking': 'error',
       'regexp/no-super-linear-move': 'error',
-      'no-restricted-properties': ['error', ...htmlSinkProperties],
-      'no-restricted-syntax': ['error', ...htmlSinkSyntax],
+      'no-restricted-properties': ['error', ...htmlSinkProperties, ...browserNames],
+      'no-restricted-syntax': ['error', ...htmlSinkSyntax, ...vendorPrefixes],
       'no-restricted-imports': ['error', { patterns: [unsafeLitDirectives, styleAttributeDirectives] }],
     },
   },
@@ -72,6 +78,7 @@ export default defineConfig(
       'no-restricted-syntax': [
         'error',
         ...htmlSinkSyntax,
+        ...vendorPrefixes,
         {
           selector: ":matches(Program, Program > ExportNamedDeclaration) > VariableDeclaration[kind!='const']",
           message: 'R-ARCH-3: no module-level mutable state in the core.',

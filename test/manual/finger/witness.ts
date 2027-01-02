@@ -121,6 +121,7 @@ function watch(slip: number): void {
       scrollers = around.filter((element) => element === document.scrollingElement || element.scrollHeight > element.clientHeight).map((element) => [`${element.localName}${element.className === '' ? '' : `.${element.className.split(' ')[0] ?? ''}`}`, element, element.scrollTop]);
       before = places();
       const program = document.querySelector<HTMLScriptElement>('script[type="module"]')?.src ?? '';
+      // eslint-disable-next-line no-restricted-properties -- It says where the report was made; nothing depends on it.
       seen = { browser: navigator.userAgent, screen: size(), program: program.slice(program.lastIndexOf('/') + 1), drawable: grid.classList.contains('creatable'), on: under(event as PointerEvent), events: [], scrolled: {}, lasted: 0, went: 0, late: 0 };
       look(grid);
     }

@@ -4,8 +4,9 @@
 // M7 acceptance on the server matrix: the invitations of Outlook, Google and
 // Apple are imported at the right times, and a calendar and an address book
 // exported, then imported into an empty collection, are equivalent to the
-// originals (R-DATA-40 to R-DATA-51). Servers rewrite what they are given:
-// what is compared is what each object says, and when its events take place.
+// originals (R-DATA-40 to R-DATA-47, R-DATA-50, R-DATA-51). Servers rewrite
+// what they are given: what is compared is what each object says, and when its
+// events take place.
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';

@@ -4,7 +4,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
-import { SECURITY_HEADERS } from './security-headers.js';
+import { PAGE_POLICY, SECURITY_HEADERS } from './security-headers.js';
 
 const root = (path: string): string => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 const { version } = JSON.parse(root('package.json')) as { readonly version: string };
@@ -33,6 +33,18 @@ ${root('node_modules/cldr-core/LICENSE').trim()}
   },
 };
 
+// The policy of the page itself (R-SEC-8), before anything that loads. Not in
+// the page of the development server, whose own scripts it would forbid.
+const CHARSET = '<meta charset="utf-8">';
+const policy: Plugin = {
+  name: 'nymphmist-policy',
+  apply: 'build',
+  transformIndexHtml(html) {
+    if (!html.includes(CHARSET)) this.error(`index.html has no ${CHARSET}, which the policy of the page follows.`);
+    return html.replace(CHARSET, `${CHARSET}\n    <meta http-equiv="Content-Security-Policy" content="${PAGE_POLICY}">`);
+  },
+};
+
 export default defineConfig({
   // The version of the whole (CHANGELOG.md), shown beside the source (R-SIGN-21).
   define: { NYMPHMIST_VERSION: JSON.stringify(version) },
@@ -45,7 +57,7 @@ export default defineConfig({
     assetsInlineLimit: 0,
     license: { fileName: LICENCES },
   },
-  plugins: [notices],
+  plugins: [notices, policy],
   // The worker of the imports is a module, like the application.
   worker: { format: 'es' },
   // The built application is what the end-to-end tests exercise (9.3); the

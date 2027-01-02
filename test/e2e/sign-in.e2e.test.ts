@@ -60,9 +60,14 @@ describe.each(targets)('$label', (target) => {
     await browser.close();
   });
 
-  it('signs in by typing a user name and a password, and shows the collections found (M2, 7.3)', async () => {
+  it('signs in by typing a user name and a password, and shows the collections found (M2, 7.3, R-SEC-11)', async () => {
     const methods: string[] = [];
     const { page, errors } = await openApplication(browser, applicationUrl, { prepare: prepare(methods) });
+    // What the password manager of the browser looks for (R-SEC-11).
+    for (const [name, token] of [['username', 'username'], ['password', 'current-password']] as const) {
+      const field = await page.waitForSelector(`nm-shell >>> nm-sign-in >>> input[name="${name}"]`);
+      expect(await field?.evaluate((input) => input.getAttribute('autocomplete'))).toBe(token);
+    }
     await typeCredentials(page, alice.user, alice.password);
     const screen = await outcome(page);
     expect(screen.alert).toEqual([]);

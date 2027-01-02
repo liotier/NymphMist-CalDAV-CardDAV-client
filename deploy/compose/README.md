@@ -52,7 +52,7 @@ Then:
 
 - the application is at `http://localhost:8080/`;
 - Radicale, for native clients on this machine (Thunderbird, for instance), is at `http://localhost:8081/`;
-- Radicale's own web interface is at `http://localhost:8081/.web/`; NymphMist creates address books and calendars, and imports `.vcf` and `.ics` files, by itself.
+- Radicale's own web interface is at `http://localhost:8081/.web/`, and only there; NymphMist creates address books and calendars, and imports `.vcf` and `.ics` files, by itself.
 
 These ports listen on the loopback interface only: no other machine reaches them. `http://localhost` is a [secure context](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts) for browsers, so the application works there without HTTPS.
 
@@ -111,7 +111,7 @@ curl -fL -o compose.yaml https://github.com/liotier/NymphMist-CalDAV-CardDAV-cli
 docker compose up --detach --wait
 ```
 
-Open `http://localhost:8080/` and sign in with an account of Radicale. Radicale needs no change: NymphMist tells it at each request that it is seen under `/dav/`, and its other clients go on as before.
+Open `http://localhost:8080/` and sign in with an account of Radicale. Radicale needs no change: NymphMist tells it at each request that it is seen under `/dav/`, and its other clients go on as before. Its web interface is not served under `/dav/`, where it would run with the rights of the application: keep the address that it has.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -152,7 +152,7 @@ docker compose pull
 docker compose up --detach --wait
 ```
 
-The image holds the application and the configuration of its web server, which therefore always fit each other. Read the [change log](../../CHANGELOG.md) all the same; what an administrator has to do is said first. Browsers pick the new version up when the page is loaded: a tab that stays open goes on with the former one.
+The image holds the application and the configuration of its web server, which therefore always fit each other. Read the [change log](../../CHANGELOG.md) all the same; what an administrator has to do is said first. Browsers pick the new version up when the page is loaded: a tab that stays open goes on with the former one, and one left at the sign-in form asks to be reloaded.
 
 Radicale's version is written in `compose.yaml`, which names the one that the tests of this repository passed with: fetch that file again to follow it. `docker image prune` removes the images no longer used.
 
@@ -174,7 +174,25 @@ With this repository in hand, [`compose-source.yaml`](compose-source.yaml), adde
 docker compose -f compose.yaml -f compose-source.yaml up --build --detach --wait
 ```
 
-The [`Dockerfile`](Dockerfile) builds the application with Node.js 22, then puts it in Caddy 2.11.9. [`caddyfile.sh`](caddyfile.sh) derives its configuration from [`../caddy/Caddyfile`](../caddy/Caddyfile): the two host names and Radicale's address become settings, and it fails rather than guess if the reference changes.
+The [`Dockerfile`](Dockerfile) builds the application in the official image of Node.js, then puts it in that of Caddy. [`caddyfile.sh`](caddyfile.sh) derives its configuration from [`../caddy/Caddyfile`](../caddy/Caddyfile): the two host names and Radicale's address become settings, and it fails rather than guess if the reference changes.
+
+## What the image holds
+
+[Caddy](https://hub.docker.com/_/caddy), from its official image, which is based on Alpine Linux, and the files of NymphMist. Two lists say what that amounts to, for whoever follows the flaws of each component:
+
+- for Caddy and Alpine Linux, the one that Docker publishes with that image, in [SPDX](https://spdx.dev/) format. The last `FROM` line of the [`Dockerfile`](Dockerfile) names the image; for Caddy 2.11.9, for instance:
+
+  ```bash
+  docker buildx imagetools inspect caddy:2.11.9-alpine --format '{{ json .SBOM }}'
+  ```
+
+- for NymphMist, `sbom.json` in the [archive of the same version](../README.md#step-1---get-the-application).
+
+From 0.1.0 on, a signed [statement](https://docs.github.com/en/actions/concepts/security/artifact-attestations) says which commit and which workflow made the image. GitHub's [command-line tool](https://cli.github.com/) verifies it, once signed in:
+
+```bash
+gh attestation verify oci://ghcr.io/liotier/nymphmist:latest --repo liotier/NymphMist-CalDAV-CardDAV-client
+```
 
 ## How it is tested
 
@@ -192,5 +210,5 @@ At every change, CI builds the image for amd64 and arm64, starts both stacks by 
 
 ## Messages in the logs
 
-- **Radicale: "The built-in server is meant for local testing, not for production"**. Radicale 3.9 logs this when it runs its built-in HTTP server, and its 3.9.3 image contains no other ([`[server] type`](https://radicale.org/v3.html#configuration) `cheroot` or `hypercorn` need extras the image lacks); Radicale's [current Dockerfile](https://github.com/Kozea/Radicale/blob/master/Dockerfile) adds `cheroot`, which a later version of this stack can use. Here the built-in server receives only Caddy's requests, which carry at most 20 MB, while Caddy faces the network and handles TLS.
+- **Radicale, at its first start: "Storage location ... does not exist, creating now"**: expected, its volume is empty.
 - **Caddy, during the trial: "HTTP/2 skipped because it requires TLS"**: expected on `http://localhost`.

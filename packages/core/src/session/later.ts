@@ -14,7 +14,7 @@ async function fetched<T>(part: Promise<T>): Promise<T> {
   }
 }
 
-/** Import and export (R-DATA-40 to R-DATA-52). */
+/** Import and export (R-DATA-40 to R-DATA-47, R-DATA-50 to R-DATA-52). */
 export const files = () => fetched(import('../io/files.js'));
 
 /** `readImportFile`, for a page that reads a file itself, without a worker. */

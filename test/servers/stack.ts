@@ -46,6 +46,19 @@ const USERS = ['alice', 'bob', 'carol', 'many', 'dave', 'erin', 'fiona', 'gina',
  */
 export const BUSY_TIMES = { owner: 'jane', own: 'plans', reader: 'karl', shared: 'jane-is-busy' } as const;
 const REALM = 'NymphMist test';
+/**
+ * What the Radicale of the tests sends of its own accord, as any DAV server
+ * may: those of the reference configuration must stand in their place
+ * (R-SEC-5).
+ */
+export const UPSTREAM_HEADERS: Readonly<Record<string, string>> = {
+  'Content-Security-Policy': 'default-src *',
+  'Permissions-Policy': 'camera=*',
+  'Strict-Transport-Security': 'max-age=0',
+  'X-Content-Type-Options': 'none',
+  'Referrer-Policy': 'unsafe-url',
+  'Cross-Origin-Opener-Policy': 'unsafe-none',
+};
 
 export interface Account extends Credentials {
   /** Paths as the application sees them, through nginx. */
@@ -269,7 +282,12 @@ database_path = ${shares}
 collection_by_map = True
 
 [web]
-type = none
+type = internal
+
+[headers]
+${Object.entries(UPSTREAM_HEADERS)
+  .map(([name, value]) => `${name} = ${value}`)
+  .join('\n')}
 
 [logging]
 level = warning

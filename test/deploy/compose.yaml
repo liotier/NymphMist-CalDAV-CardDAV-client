@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 NymphMist contributors
+#
+# Two programs of other people that the tests of the packages start, and that
+# nothing published contains. Pinned by digest, and here rather than where
+# they are used, for Dependabot to see them and to propose their updates.
+
+name: nymphmist-test
+
+services:
+  # A registry, for the rehearsal of the publication (packages.yml).
+  registry:
+    image: registry:3@sha256:b16f50434f3fc0f545c4b340b166b0d80f229c027859729bff1407396d006586
+    ports:
+      - '127.0.0.1:5000:5000'
+
+  # Portainer, in which portainer.sh pastes our stack. It commands Docker.
+  portainer:
+    image: portainer/portainer-ce:lts@sha256:5f54937b7cd8db38d917f529153ad77bdd79752fc6beef9b34b45c6ef305ab9f
+    command: [--http-enabled]
+    ports:
+      - '127.0.0.1:9000:9000'
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock

@@ -5,17 +5,35 @@
 // the built empty application renders under the policy of R-SEC-4, Trusted
 // Types included, with no violation (R-SEC-6, R-SEC-7). The headers
 // themselves are tested in test/integration/proxy.integration.test.ts.
+// The same holds behind a web server that sends none, by the policy that the
+// page carries (R-SEC-8).
 
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import type { Browser } from 'puppeteer-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
+import { serveFolder } from './static.js';
 
 const targets = await browserTargets();
 const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { readonly version: string };
-const applicationUrl = `${referenceServer().origin}/`;
+const bare = await serveFolder(fileURLToPath(new URL('../../apps/web/dist', import.meta.url)), {});
+afterAll(() => bare.close());
 
-describe.each(targets)('$label', (target) => {
+const servers = [
+  { served: 'the reference configuration', applicationUrl: `${referenceServer().origin}/` },
+  { served: 'a web server that sends no header (R-SEC-8)', applicationUrl: `${bare.origin}/` },
+];
+
+it('carries its policy before anything that loads (R-SEC-8)', async () => {
+  const response = await fetch(bare.origin);
+  expect(response.headers.get('Content-Security-Policy')).toBeNull();
+  const page = await response.text();
+  expect(page).toMatch(/<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; [^"]*trusted-types lit-html nymphmist-worker nymphmist-xml">/);
+  expect(page.slice(0, page.indexOf('<meta http-equiv='))).not.toMatch(/<(?:base|body|link|script|style)\b/);
+});
+
+describe.each(targets.flatMap((target) => servers.map((server) => ({ target, ...server, label: target.label }))))('$label, behind $served', ({ target, applicationUrl }) => {
   let browser: Browser;
 
   beforeAll(async () => {

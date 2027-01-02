@@ -39,6 +39,7 @@ include_patterns = [
     'ACCESSIBILITY.md',
     'CHANGELOG.md',
     'CONTRIBUTING.md',
+    'SECURITY.md',
 ]
 exclude_patterns = ['**/node_modules']
 
@@ -66,7 +67,7 @@ html_context = {
 # in the files themselves.
 CONTENTS = {
     'docs/README': [
-        ('Using it', ['first-steps', 'calendar', 'contacts', 'shortcuts', 'troubleshooting', '../ACCESSIBILITY']),
+        ('Using it', ['first-steps', 'calendar', 'contacts', 'shortcuts', 'troubleshooting', '../SECURITY', '../ACCESSIBILITY']),
         ('Running it', ['trial', '../deploy/README', '../deploy/caddy/README', '../deploy/nginx/README', '../deploy/compose/README', '../CHANGELOG']),
         ('Development', ['development/README']),
     ],

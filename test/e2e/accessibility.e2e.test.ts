@@ -224,7 +224,7 @@ describe.each(targets)('$label', (target) => {
     return found;
   }
 
-  it('finds nothing against WCAG 2.2 AA on any screen, and nothing out of line (R-UX-10, R-UX-42)', async () => {
+  it('finds nothing against WCAG 2.2 AA on any screen, nothing out of line, and three sizes of text (R-UX-10, R-UX-40, R-UX-42)', async () => {
     const { page, errors } = await opened();
     await submitForm(page, { username: hedy.user, password: 'wrong' });
     await outcome(page);
@@ -252,7 +252,7 @@ describe.each(targets)('$label', (target) => {
   it.each([
     ['wide', 1280, 900],
     ['narrow', 360, 640],
-  ])('names, shows and keeps in sight every stop of the Tab key, %s (R-UX-10, WCAG 2.2, 2.4.7 and 2.4.11)', async (_name, width, height) => {
+  ])('names, shows and keeps in sight every stop of the Tab key, %s (R-UX-10, R-EMB-6, WCAG 2.2, 2.4.7 and 2.4.11)', async (_name, width, height) => {
     const { page } = await opened({ width, height });
     const problems = async () => {
       const stops = await tabStops(page);

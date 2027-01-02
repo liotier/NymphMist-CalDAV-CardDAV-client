@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 NymphMist contributors
+
+# The actions of the workflows are locked to a commit, in actions.lock
+# (R-SEC-50). GitHub does not start a workflow that uses another one, and only
+# the list of its runs says so. This workflow uses none, hence always starts:
+# GitHub's own tool compares the lock with the workflows and with the commits
+# that it names, and when something is amiss, prints the correction, for
+# whoever cannot run it ("Keeping up to date" in CONTRIBUTING.md).
+
+name: Lock of the actions
+
+on:
+  push:
+    paths: ['.github/workflows/**']
+  pull_request:
+    paths: ['.github/workflows/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lock:
+    name: The lock names what the workflows use
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Fetch the commit
+        run: |
+          git init --quiet
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch --quiet --depth 1 origin "$GITHUB_SHA"
+          git checkout --quiet FETCH_HEAD
+      - run: gh extension install github/gh-actions-lock --pin v0.5.1
+      - run: gh actions-lock --verify
+      - name: The correction, for "git apply"
+        if: failure()
+        run: |
+          gh actions-lock --no-interactive
+          git add --all
+          {
+            echo '```diff'
+            git diff --cached
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"

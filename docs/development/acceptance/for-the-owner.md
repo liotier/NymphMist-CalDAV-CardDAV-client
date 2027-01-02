@@ -28,7 +28,7 @@ The browser tests do the same at every change, in two versions of Firefox and in
 
 ## What only the owner can decide
 
-- **When NymphMist is announced.** The branch is merged into `main` then, not before; so wait Dependabot, which [works on the default branch](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference), the page that documents the preferences ([`docs/development/ns`](../ns/index.md)), to be published from there, and the updates of the images by pull requests.
+- **When NymphMist is announced.** Nothing in the repository waits for it: what was to be merged into `main` at that moment has been there since 2 January 2027, and the website ([ADR 0021](../decisions/0021-website.md)) and the pull requests of Dependabot with it.
 - **What comes after**: ["Later"](../spec/10-milestones.md#later) gives an opinion on each candidate, for the owner to contradict.
 - **When 0.1.0 is published.** The [candidate](https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/releases/tag/v0.1.0-rc.1) is out, and went from the tag to a sign-in without a hitch ([packaging](packaging.md)). What it awaits is somebody who tries it.
 

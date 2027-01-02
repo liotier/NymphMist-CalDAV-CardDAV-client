@@ -5,15 +5,17 @@
 // serves the application with the headers of R-SEC-4 and R-SEC-5, and
 // exposes each DAV server of the matrix under /dav/ on the same origin:
 // hrefs carry the prefix, the well-known paths redirect, and 401 responses
-// carry no WWW-Authenticate (R-SEC-30, R-SIGN-2). The reference Caddyfile
-// (deploy/caddy/) passes the same tests in front of Radicale, when Caddy is
-// installed.
+// carry no WWW-Authenticate (R-SEC-30, R-SIGN-2). Nothing else of the DAV
+// server is there: neither its web interface (R-SEC-32) nor its own security
+// headers (R-SEC-5). The reference Caddyfile (deploy/caddy/) passes the same
+// tests in front of Radicale, when Caddy is installed.
 
 import { readFile } from 'node:fs/promises';
+import { request } from 'node:http';
 import { describe, expect, inject, it } from 'vitest';
-import { SECURITY_HEADERS } from '../../apps/web/security-headers.js';
+import { CONTENT_SECURITY_POLICY, DAV_POLICY, SECURITY_HEADERS } from '../../apps/web/security-headers.js';
 import { dav, elementTexts, hrefs, PROPFIND_HOMES } from '../servers/dav.js';
-import type { Account, DavServer } from '../servers/stack.js';
+import { UPSTREAM_HEADERS, type Account, type DavServer } from '../servers/stack.js';
 
 const { servers, caddy } = inject('stack');
 
@@ -40,11 +42,35 @@ function account(server: DavServer, user: string): Account {
   return found;
 }
 
-function expectSecurityHeaders(response: Response): void {
-  for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+/** Each of them once: a second value would show after a comma. */
+function expectSecurityHeaders(response: Response, policies = [CONTENT_SECURITY_POLICY]): void {
+  for (const [name, value] of Object.entries({ ...SECURITY_HEADERS, 'Content-Security-Policy': policies.join(', ') })) {
     expect(response.headers.get(name), name).toBe(value);
   }
   expect(response.headers.get('Strict-Transport-Security')).toBe(STRICT_TRANSPORT_SECURITY);
+}
+
+/** On what the DAV server sends: a second policy, and nothing of its own (R-SEC-5, R-SEC-32). */
+function expectDavHeaders(response: Response): void {
+  expectSecurityHeaders(response, [CONTENT_SECURITY_POLICY, DAV_POLICY]);
+}
+
+/** GET of a path sent as it is written, which fetch() would tidy up first. */
+function getRaw(origin: string, path: string): Promise<{ readonly status: number; readonly body: string }> {
+  const { hostname, port } = new URL(origin);
+  return new Promise((resolve, reject) => {
+    request({ hostname, port, path, timeout: 15_000 }, (response) => {
+      let body = '';
+      response.setEncoding('utf8');
+      response.on('data', (chunk: string) => (body += chunk));
+      response.on('end', () => {
+        resolve({ status: response.statusCode ?? 0, body });
+      });
+      response.on('error', reject);
+    })
+      .on('error', reject)
+      .end();
+  });
 }
 
 describe.each(applicationFronts)('the application served by the reference $proxy configuration (R-SEC-4, R-SEC-5)', ({ proxy, server }) => {
@@ -74,6 +100,15 @@ describe.each(applicationFronts)('the application served by the reference $proxy
   it('sends the headers on errors as well', async () => {
     const response = await fetch(`${origin}/does-not-exist`);
     expect(response.status).toBe(404);
+    expectSecurityHeaders(response);
+  });
+
+  // A browser that asks for an asset in the middle of an update must not
+  // remember for a year that there is none.
+  it('has an asset that is missing asked for again', async () => {
+    const response = await fetch(`${origin}/assets/index-missing.js`);
+    expect(response.status).toBe(404);
+    expect(response.headers.get('Cache-Control')).toBe('no-cache');
     expectSecurityHeaders(response);
   });
 
@@ -112,7 +147,7 @@ describe.each(fronts)('$server.name behind the reference $proxy configuration', 
     const anonymous = await dav(url(server.contextPath), { method: 'PROPFIND', headers: { Depth: '0' } });
     expect(anonymous.status).toBe(401);
     expect(anonymous.headers.get('WWW-Authenticate')).toBeNull();
-    expectSecurityHeaders(anonymous);
+    expectDavHeaders(anonymous);
 
     const wrong = await dav(url(server.contextPath), {
       method: 'PROPFIND',
@@ -173,6 +208,7 @@ describe.each(fronts)('$server.name behind the reference $proxy configuration', 
     const response = await dav(url(`${alice.addressbookHome}contacts/contact-v4.vcf`), { method: 'GET', credentials: alice });
     expect(response.status).toBe(200);
     expect(response.headers.get('ETag')).not.toBeNull();
+    expectDavHeaders(response);
     const text = await response.text();
     expect(text).toContain('FN:Ada Lovelace');
     expect(text).toContain('UID:urn:uuid:3e7b1c9a-2d4f-4a6e-8b0c-1f5d7a9e3b05');
@@ -202,6 +238,52 @@ describe.each(fronts)('$server.name behind the reference $proxy configuration', 
     expect(await own.text()).toContain('Bob contacts');
     const ownCard = await dav(url(`${bob.addressbookHome}contacts/contact-bob.vcf`), { method: 'GET', credentials: bob });
     expect(await ownCard.text()).toContain('Grace Hopper');
+  });
+});
+
+describe.each(fronts.filter((front) => front.server.name === 'radicale'))("what Radicale has besides DAV, behind $proxy", ({ server }) => {
+  const INTERFACE = '<title>Radicale Web Interface</title>';
+
+  // Every way of writing that address, those that the web server tidies up
+  // and those that it passes on as they are.
+  it.each([
+    '/dav/.web',
+    '/dav/.web/',
+    '/dav/.web/js/main.js',
+    '/dav//.web/',
+    '//dav/.web/',
+    '/dav/./.web/',
+    '/dav/alice/../.web/',
+    '/dav/alice/%2E%2E/.web/',
+    '/dav/%2Eweb/',
+    '/dav%2F.web/',
+    '/dav/.web%2F',
+    '/dav/.web/?/',
+  ])('does not serve its web interface at %s (R-SEC-32)', async (path) => {
+    expect((await getRaw(server.origin, path)).status).toBe(404);
+  });
+
+  it.each(['/dav/.WEB/', '/dav/%252Eweb/', '/dav/.web;/', '/dav/.%77eb/'])('nor at %s, whoever answers', async (path) => {
+    const { status, body } = await getRaw(server.origin, path);
+    expect(status).toBeGreaterThanOrEqual(400);
+    expect(body).not.toContain(INTERFACE);
+  });
+
+  it('serves it on its own host (control)', async () => {
+    const own = await dav(new URL('.web/', server.upstream).href, { method: 'GET' });
+    expect(own.status).toBe(200);
+    expect(await own.text()).toContain(INTERFACE);
+  });
+
+  it('replaces its security headers by those of the application (R-SEC-5)', async () => {
+    const alice = account(server, 'alice');
+    const proxied = await dav(new URL(alice.principal, server.origin).href, { method: 'PROPFIND', headers: { Depth: '0' }, credentials: alice });
+    expect(proxied.status).toBe(207);
+    expectDavHeaders(proxied);
+
+    // Control: without the proxy, those are the ones that arrive.
+    const direct = await dav(new URL('alice/', server.upstream).href, { method: 'PROPFIND', headers: { Depth: '0' }, credentials: alice });
+    for (const [name, value] of Object.entries(UPSTREAM_HEADERS)) expect(direct.headers.get(name), name).toBe(value);
   });
 });
 

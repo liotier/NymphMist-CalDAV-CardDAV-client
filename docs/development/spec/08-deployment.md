@@ -3,7 +3,7 @@
 ## 8.1 What is deployed
 
 - The application: a folder of static files produced by the build (`index.html`, JavaScript modules, style sheets, images, message catalogues, time-zone data, `config.json`, `manifest.json`). The last one, a [web application manifest](https://www.w3.org/TR/appmanifest/), lets the browsers that offer it install the site as an application, with an icon and a window of its own (M12). Nothing else changes: there is no service worker, so it needs the network to start, like any tab (5.3).
-- A reverse-proxy configuration that serves those files, exposes the DAV server on the same origin, and sends the security headers (R-SEC-4, R-SEC-5).
+- A reverse-proxy configuration that serves those files, exposes the DAV server on the same origin, and sends the security headers (R-SEC-4, R-SEC-5). Behind a web server that sends none, the page still has the policy that it carries itself (R-SEC-8).
 
 Nothing else: no database, no application server, no state ([ADR 0005](../decisions/0005-no-server-state-same-origin-proxy.md)), and no program of ours, not even an optional one ([ADR 0020](../decisions/0020-feed-fetcher.md)).
 
@@ -33,18 +33,22 @@ The front page shows Caddy alone, in both its recipes, since those who host a DA
 
 | File | Context | Content |
 |---|---|---|
-| `nymphmist-http.conf` | http | `map` of `Cache-Control`: hashed assets immutable, other application files revalidated, DAV responses untouched |
+| `nymphmist-http.conf` | http | `map` of `Cache-Control`: hashed assets immutable once they are there, other application files and missing assets revalidated, DAV responses untouched; `map` of the second policy, that of DAV responses (R-SEC-32) |
 | `nymphmist-headers.conf` | server | the headers of R-SEC-4 and R-SEC-5 on every response, errors and redirects included; `server_tokens off` |
-| `nymphmist-dav.conf` | server | well-known redirects (relative, `absolute_redirect off`); `/dav/` proxied to the upstream `nymphmist_dav` with `X-Script-Name`, `WWW-Authenticate` hidden |
+| `nymphmist-dav.conf` | server | well-known redirects (relative, `absolute_redirect off`); `/dav/` proxied to the upstream `nymphmist_dav` with `X-Script-Name`, without `WWW-Authenticate` nor the security headers of the DAV server; nothing at `/dav/.web` |
 | `nymphmist.conf` | http | example site: TLS, both host names, upstream; `nginx -t` checks it |
 
 Its essentials, abridged:
 
 ```nginx
-map $uri $nm_cache_control {
-    ~^/assets/  "public, max-age=31536000, immutable";
-    ~^/dav/     "";                                   # an empty value adds no header
-    default     "no-cache";
+map "$status:$uri" $nm_cache_control {
+    "~^(?:200|206|304):/assets/"  "public, max-age=31536000, immutable";
+    "~^[0-9]+:/dav/"              "";                 # an empty value adds no header
+    default                       "no-cache";
+}
+map $uri $nm_dav_policy {
+    ~^/dav/  "default-src 'none'; frame-ancestors 'none'; sandbox";
+    default  "";
 }
 
 server {
@@ -53,6 +57,7 @@ server {
     root /srv/nymphmist;
 
     add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types lit-html nymphmist-worker nymphmist-xml" always;
+    add_header Content-Security-Policy $nm_dav_policy always;    # beside the first (R-SEC-32)
     add_header Cache-Control $nm_cache_control always;
     # ... Permissions-Policy, Strict-Transport-Security, X-Content-Type-Options,
     # Referrer-Policy, Cross-Origin-Opener-Policy (R-SEC-5)
@@ -61,10 +66,12 @@ server {
     location = /.well-known/caldav  { return 301 /dav/; }
     location = /.well-known/carddav { return 301 /dav/; }
 
+    location /dav/.web { return 404; }                # not Radicale's web interface (R-SEC-32)
     location /dav/ {
         proxy_pass         http://nymphmist_dav/;     # trailing slash strips /dav
         proxy_set_header   X-Script-Name /dav;        # also overwrites a client's value
         proxy_hide_header  WWW-Authenticate;          # no browser dialog (R-SEC-30)
+        proxy_hide_header  Strict-Transport-Security; # nor the other headers of R-SEC-5
         proxy_set_header   X-Forwarded-For "";        # no X-Forwarded-* (see below)
         # ... Host, X-Forwarded-Host, -Proto and -Server emptied, client_max_body_size
     }
@@ -75,11 +82,13 @@ server {
 
 nginx does not merge `add_header` across levels: a `location` declaring its own `add_header` loses the server's, so the reference files declare none in locations.
 
-In the Caddyfile, the same rules are `header` directives at the level of the site, which Caddy applies before handling the request, so that redirects and error responses carry them; `handle_path /dav/*` strips the prefix, `header_up X-Script-Name /dav` sets the mount point and replaces a client's value, `header_up -X-Forwarded-For` (and `-Host`, `-Proto`, `-Server`) removes the headers that Caddy adds by default, and `header_down -WWW-Authenticate` removes the challenge. The tests check these behaviours rather than assume them, with the Caddy of the test runner's distribution (2.6.2 on Ubuntu 24.04).
+In the Caddyfile, the same rules are `header` directives at the level of the site, which Caddy applies before handling the request, so that redirects and error responses carry them; `handle_path /dav/*` strips the prefix, `header_up X-Script-Name /dav` sets the mount point and replaces a client's value, `header_up -X-Forwarded-For` (and `-Host`, `-Proto`, `-Server`) removes the headers that Caddy adds by default, and `header_down -WWW-Authenticate` removes the challenge. `header_down` also replaces the DAV server's own policy by that of R-SEC-32 and removes its other security headers (R-SEC-5); `handle /dav/.web*` refuses its web interface; and `handle_errors` corrects `Cache-Control` for an asset that is missing. The tests check these behaviours rather than assume them, with the Caddy of the test runner's distribution (2.6.2 on Ubuntu 24.04).
 
-For a SabreDAV-based server such as Baïkal, the proxy passes the path unchanged and the server's base URI is set to the public path: with Baïkal's `base_uri: /dav/`, its DAV endpoint is `/dav/dav.php/`, which is also where the well-known paths must lead. The test matrix runs Baïkal this way (`test/servers/baikal/nginx-dav.conf`).
+For a SabreDAV-based server such as Baïkal, the proxy passes the path unchanged and the server's base URI is set to the public path: with Baïkal's `base_uri: /dav/`, its DAV endpoint is `/dav/dav.php/`, which is also where the well-known paths must lead, and the only one that is passed on (R-SEC-32). The test matrix runs Baïkal this way (`test/servers/baikal/nginx-dav.conf`).
 
 **Where authentication happens matters.** If Radicale authenticates (htpasswd, LDAP, IMAP...), nothing more is needed. If nginx authenticates and passes the user to Radicale (`http_x_remote_user`), the `/dav/` location must authenticate identically and must overwrite any `X-Remote-User` header sent by the client.
+
+**Password guessing is held back where passwords are checked**, for the address of native clients must be protected as well, and NymphMist adds no way in that it does not have: Radicale delays its refusals ([`delay`](https://radicale.org/v3.html#delay), one second on average, by default) and answers a few requests at a time. The reference configurations set no limit of their own on the requests to `/dav/`, which would count them all: a first synchronisation sends many at once. An administrator who wants to block an address after some refusals finds them in the access log of the web server, which has the clients' addresses (status 401).
 
 ## 8.3 Alternative: cross-origin with CORS
 
@@ -113,15 +122,16 @@ A program that would have fetched published calendars for the browser. It was wr
 
 `deploy/compose/` holds one image and two stacks, for Docker Compose and for Portainer. (A stack that built the image on the spot was moved forward after M3, at the owner's request; the published image and the second stack came with the packaging, 8.7.)
 
-- **One image**, `ghcr.io/liotier/nymphmist`: the application, served by Caddy with a Caddyfile derived at build time from the reference one (8.2). Only the two host names and Radicale's address change, which become environment variables, and the build fails if the reference no longer contains what it replaces. No image of Radicale is ours: NymphMist bundles no DAV server (N1).
-- **With Radicale** (`compose.yaml`): beside ours, the image that the Radicale project publishes, at the version of the test stack. Without any setting, the application is served at `http://localhost:8080/` (a secure context) and Radicale's host for native clients at `http://localhost:8081/`, both on the loopback interface only; four variables give the public host names and ports, and Caddy obtains the certificates.
+- **One image**, `ghcr.io/liotier/nymphmist`: the application, served by Caddy with a Caddyfile derived at build time from the reference one (8.2). Only the two host names and Radicale's address change, which become environment variables, and the build fails if the reference no longer contains what it replaces. The image says by itself whether Caddy answers (`HEALTHCHECK`), which `docker compose up --wait` waits for. No image of Radicale is ours: NymphMist bundles no DAV server (N1).
+- **With Radicale** (`compose.yaml`): beside ours, the image that the Radicale project publishes, at the version of the test stack: Dependabot changes both in one pull request, and a test holds them equal. Without any setting, the application is served at `http://localhost:8080/` (a secure context) and Radicale's host for native clients at `http://localhost:8081/`, both on the loopback interface only; four variables give the public host names and ports, and Caddy obtains the certificates.
 - **Alone** (`compose-alone.yaml`): for a Radicale that runs in a container already, whose network it joins, behind the web server that is there. It speaks plain HTTP, under any host name. Radicale only: Baïkal is mounted differently (3.8), and only the nginx configuration is tested with it.
+- **The latest version, unless told otherwise.** `docker compose pull` then brings the corrections of what the image is made from, which a number in the file would hide from whoever never edits it. `latest` only moves to a version that was fetched and tried once published (8.7), and `NYMPHMIST_VERSION` holds the stack to one.
 - **Each stack is one file.** Portainer takes one that is pasted, and mounts files by a relative path in its [Business Edition](https://docs.portainer.io/user/docker/stacks/add#relative-path-volumes) only. Radicale therefore takes its settings from its command line and keeps its accounts in its volume. ([Inline configurations](https://docs.docker.com/reference/compose-file/configs/), planned first, would have asked for a recent Compose and brought nothing more.)
 - **No default account.** The operator creates the accounts with the `htpasswd` of the Radicale image, hashed with bcrypt; Radicale takes them into account at once, and publishes no port (R-SEC-30).
 - **Least privilege.** The containers run as unprivileged users, with a read-only file system, no capability and `no-new-privileges`.
 - **From the source**: `compose-source.yaml`, added to either, builds the image from the checkout.
 
-Radicale 3.9 logs that its built-in server is meant for testing; its 3.9.3 image contains no other. Behind Caddy, which alone faces the network, this is accepted until an image ships the `cheroot` server.
+Radicale is served there by [cheroot](https://cheroot.cherrypy.dev/), one of the servers that it recommends, which its image has held since 3.9.4. Until then the stack ran the one that Radicale has of its own, [meant for local testing](https://radicale.org/v3.html#type), behind Caddy, which alone faces the network. The test matrix (9.3) keeps the latter: it is what Radicale runs with unless told otherwise.
 
 ## 8.7 Releases
 
@@ -134,12 +144,13 @@ Planned on 2026-12-24 with the owner, made on 2027-01-01, to be published before
 | A DAV server and a web server exist | The archive: the built application and the reference configurations for Caddy and nginx (8.2); no Node.js, no container, no second proxy behind the first |
 | Development | The build from the source |
 
-- **The archive**, `nymphmist.tar.gz`, holds the folder to serve, the configurations and guides that go with it, the licence, the change log and a bill of materials in CycloneDX format (R-SEC-51). In the folder to serve, `licences.txt` gives the notices of everything that is in the application, for whoever passes it on. The name of the file says no version, so that one address always leads to the latest; the folder inside says it, and so does the application, beside the link to its source (R-SIGN-21).
-- **The same commit gives the same archive**, byte for byte: CI makes it twice, in different folders, time zones and permissions (R-SEC-51). The image is not held to that, for its layers carry dates; but CI verifies that it serves the very files of the archive.
+- **The archive**, `nymphmist.tar.gz`, holds the folder to serve, the configurations and guides that go with it, the licence, the change log and a bill of materials in CycloneDX format (R-SEC-51), that of the application. The image adds the application to the official image of Caddy and nothing else: for Caddy and for Alpine Linux, under it, the bill is the one that Docker [publishes with that image](../../../deploy/compose/README.md#what-the-image-holds). In the folder to serve, `licences.txt` gives the notices of everything that is in the application, for whoever passes it on. The name of the file says no version, so that one address always leads to the latest; the folder inside says it, and so does the application, beside the link to its source (R-SIGN-21).
+- **The same commit gives the same archive**, byte for byte: CI makes it twice, in different folders, time zones and permissions (R-SEC-51). That holds for the npm of Node.js 22: a later one words the bill of materials otherwise, and changes nothing else. The image is not held to that, for its layers carry dates; but CI verifies that it serves the very files of the archive.
 - **What is published is what was tested.** At every push, CI plays the commands of each guide, from nothing to a sign-in in a browser: both stacks, the first one also pasted into Portainer Community Edition through its programming interface, and the archive behind the Caddy of the distribution; the image on amd64 and on arm64, each on a machine of its kind. On a tag, the files and images that passed are published, not built again. They are then fetched as anyone would fetch them, and the guides played once more; only then do they become the latest.
+- **Where it was made.** On a tag, GitHub signs a statement of the commit and of the workflow that made the files and the image ([attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations)), which `gh attestation verify` checks. The checksums stand beside the files: they tell a damaged file, not a forged one. The statement goes to a public log that forgets nothing, hence for what is published alone; no rehearsal is possible, and nothing waits for it, so that its failure takes nothing from a version.
 - **Versions** follow [Semantic Versioning](https://semver.org/) from the administrator's side: before 1.0.0, a new second number says that something may have to be done by hand, and the [change log](../../../CHANGELOG.md) says what. A version is never published twice, and a candidate (`-rc.1`) never becomes the latest.
 - **Keeping the image current.** The images we build on are official ones, rebuilt under the same tag when their own base changes ([library definition files](https://github.com/docker-library/official-images#library-definition-files)): a tag alone would hide those updates. Pinned by digest, a tag that is rebuilt [gets a pull request](https://github.com/dependabot/dependabot-core/blob/main/docker/lib/dependabot/docker/update_checker.rb) from Dependabot, which CI tests; a release follows its merge, with a new third number. (The plan had the merge itself publish an image. Two images would then have borne one version, and nobody could have said which one runs.) Dependabot reads its configuration on the [default branch](https://docs.github.com/en/code-security/dependabot/dependabot-version-updates/configuring-dependabot-version-updates), hence only once the work is merged there.
 
 How a version is released: [CONTRIBUTING.md](../../../CONTRIBUTING.md#releasing).
 
-Later: a configuration for Traefik; signed [attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations) of where the files and the image were built.
+Later: a configuration for Traefik.

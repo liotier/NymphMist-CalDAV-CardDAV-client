@@ -45,3 +45,7 @@ RUN caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile \
 # ports below 1024 inside the container, and /data and /config, where it
 # keeps certificates and state, are writable by every user.
 USER nymphmist
+# Is Caddy there, with its configuration ? Asked where it is administered, an
+# address that only the container reaches: those of the sites are settings.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --start-interval=1s \
+	CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]

@@ -66,7 +66,7 @@ Each milestone is a vertical slice sized for one implementation session, two at 
 
 ## M7 - Import and export
 
-- R-DATA-40 to R-DATA-52: single items and whole collections, previews, duplicate policy, scheduling on import (R-DATA-47), Windows and legacy TZIDs, vCard 2.1, Web Worker for large files.
+- R-DATA-40 to R-DATA-47 and R-DATA-50 to R-DATA-52: single items and whole collections, previews, duplicate policy, scheduling on import (R-DATA-47), Windows and legacy TZIDs, vCard 2.1, Web Worker for large files.
 - **Accepted when** the fixture invitations from Outlook, Google and Apple import with correct times, and a calendar and an address book exported then imported into an empty collection are equivalent to the originals.
 - **Accepted on 2027-01-01**: evidence in [the acceptance record](../acceptance/m7.md).
 
