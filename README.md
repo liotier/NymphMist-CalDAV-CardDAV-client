@@ -79,11 +79,11 @@ Tasks are deliberately out of scope - but never damaged.
 
 ## Status
 
-Not released yet: the interface may still change, and there is no package to download. It works, and every change is tested in Firefox and Chromium, in front of Radicale and Baïkal; Safari is not supported.
+A first candidate, [0.1.0-rc.1](https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/releases/tag/v0.1.0-rc.1), is there to be tried, as an archive and as an image: its page says how. The interface may still change until 0.1.0. It works, and every change is tested in Firefox and Chromium, in front of Radicale and Baïkal; Safari is not supported.
 
 ## Looking further
 
-How to use it: the [user guide](docs/README.md). How it is made, and why: the [development documents](docs/development/README.md), which hold the specification, the decisions and the evidence. To embed the calendar or the contacts in an application of your own: the [elements](packages/elements/README.md). To change NymphMist: [CONTRIBUTING.md](CONTRIBUTING.md).
+How to use it: the [user guide](docs/README.md), which is also [on the web](https://liotier.github.io/NymphMist-CalDAV-CardDAV-client/documentation/). How it is made, and why: the [development documents](docs/development/README.md), which hold the specification, the decisions and the evidence. To embed the calendar or the contacts in an application of your own: the [elements](packages/elements/README.md). To change NymphMist: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Heritage
 
