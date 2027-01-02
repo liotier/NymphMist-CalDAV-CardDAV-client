@@ -32,6 +32,8 @@ export const es: Translation = {
     'Borra los calendarios y los contactos guardados en este navegador, y cierra la sesión en todas las pestañas de esta aplicación. Aconsejable en un equipo compartido.',
   'shell.forget.done': 'Se han borrado los datos guardados en este navegador.',
   'shell.forget.failed': 'No se han podido borrar los datos guardados en este navegador.',
+  'shell.failed': 'La aplicación no ha podido iniciarse.',
+  'shell.failed.advice': 'Vuelva a cargar la página; si el problema persiste, avise a quien administra este sitio.',
 
   'sign-in.heading': 'Iniciar sesión',
   'sign-in.username': 'Nombre de usuario',
@@ -96,6 +98,14 @@ export const es: Translation = {
   'diagnosis.policy.advice': 'Avise a quien administra este sitio.',
   'diagnosis.policy.explanation':
     'El navegador bloqueó la petición: la directiva connect-src de la cabecera Content-Security-Policy de este sitio debe incluir el origen del servidor DAV (especificación, sección 8.3).',
+  'diagnosis.storage': 'Este navegador no ha podido usar los datos que guarda para esta aplicación.',
+  'diagnosis.storage.advice': 'Vuelva a cargar la página; si el problema persiste, libere espacio en este dispositivo.',
+  'diagnosis.storage.explanation': 'La base de datos local (IndexedDB) no se puede usar: está llena, se ha borrado o no está permitida aquí.',
+  'diagnosis.not-loaded': 'No se ha podido cargar esta parte de la aplicación.',
+  'diagnosis.not-loaded.advice': 'Vuelva a cargar la página e inténtelo de nuevo.',
+  'diagnosis.not-loaded.explanation': 'Uno de sus archivos no ha llegado: ha fallado la red, o el sitio se ha actualizado después de abrir esta página.',
+  'diagnosis.signed-out': 'Su sesión está cerrada.',
+  'diagnosis.signed-out.advice': 'Inicie sesión e inténtelo de nuevo.',
   'diagnosis.other': 'Se ha producido un error inesperado.',
   'diagnosis.other.advice': 'Inténtelo de nuevo; si el problema persiste, avise a quien administra este sitio.',
   'diagnosis.other.explanation': 'Un error que la aplicación no clasifica; las líneas siguientes ayudan a informar del fallo.',
@@ -103,6 +113,7 @@ export const es: Translation = {
   'detail.status': 'Estado HTTP: {$status}',
   'detail.content-type': 'Tipo de contenido: {$type}',
   'detail.error': 'Error: {$kind}, {$message}',
+  'detail.address': 'La dirección anterior puede contener su nombre de usuario: quítelo antes de enviar estas líneas a alguien.',
 
   'collections.heading': 'Sus calendarios y libretas de direcciones',
   'collections.address-books': 'Libretas de direcciones',
@@ -477,6 +488,8 @@ one {{{$count} evento de {$name} no se puede leer, y no se muestra.}}
   'calendar.issue.unknown-zone': 'Su zona horaria es desconocida: la hora mostrada puede ser errónea.',
   'calendar.issue.rule': 'No se ha podido leer su repetición: solo se muestra su primera fecha.',
   'calendar.issue.incomplete': 'Se repite demasiado a menudo: algunas de sus fechas no se muestran.',
+  'calendar.issue.end': 'No se ha podido leer su final: solo se muestra su comienzo.',
+  'calendar.issue.same-uid': 'No se muestran otros eventos con el mismo identificador.',
 
   'event-view.loading': 'Cargando…',
   'event-view.missing': 'Este evento ha cambiado o se ha eliminado. Cierre esta ventana para ver el calendario tal como está ahora.',
@@ -1020,7 +1033,6 @@ one {{Se ha apartado una pareja, por ser dos personas distintas.}}
   'editor.save': 'Guardar',
   'editor.cancel': 'Cancelar',
   'editor.saving': 'Guardando…',
-  'editor.not-fetched': 'No se ha podido cargar esta parte de la aplicación. Vuelva a cargar la página e inténtelo de nuevo.',
   'editor.error': 'No se ha guardado el contacto.',
   'editor.error.too-large': 'El contacto es mayor de lo que acepta esta libreta de direcciones.',
   'editor.error.changing': 'El contacto no deja de cambiar en el servidor. Inténtelo de nuevo dentro de un momento.',

@@ -3,6 +3,7 @@
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { expect } from 'vitest';
 import { readImportFile, type ImportItem, type ImportOptions, type ReadFile } from '../../src/index.js';
 
 export const NOW = new Date('2026-12-24T12:00:00Z');
@@ -39,4 +40,14 @@ export function when({ time }: ImportItem): string {
   if (time === undefined) return '';
   const iso = (ms: number): string => new Date(ms).toISOString().replace(/:00\.000Z$/u, time.kind === 'instant' ? 'Z' : '');
   return `${iso(time.start)} ${iso(time.end)}`;
+}
+
+export const many = <T>(count: number, make: (i: number) => T): T[] => Array.from({ length: count }, (_, i) => make(i));
+
+/** Runs what once took a minute or never ended, for files of this size, and now takes well under a second; test machines are slow. */
+export function inTime<T>(run: () => T): T {
+  const began = performance.now();
+  const result = run();
+  expect(performance.now() - began).toBeLessThan(5_000);
+  return result;
 }

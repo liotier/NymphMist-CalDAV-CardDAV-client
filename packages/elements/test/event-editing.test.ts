@@ -5,7 +5,7 @@
 // each other, reminders as an amount and a unit (R-DATA-27), the repetitions
 // that a start allows (R-DATA-26), and addresses.
 
-import { emptyDraft, ZoneNames, type DraftTime, type DraftZone, type RepeatPattern } from '@nymphmist/core';
+import { emptyDraft, type DraftTime, type DraftZone, type RepeatPattern } from '@nymphmist/core';
 import { describe, expect, it } from 'vitest';
 import {
   ALARM_RELATIONS,
@@ -18,7 +18,6 @@ import {
   completeUrl,
   dayChoices,
   draftZone,
-  endsTooEarly,
   hoursOf,
   lastDay,
   newEventTime,
@@ -40,7 +39,6 @@ const at = (text: string) => Temporal.PlainDateTime.from(text);
 const day = (text: string) => Temporal.PlainDate.from(text);
 const PARIS: DraftZone = { type: 'zoned', tzid: 'Europe/Paris' };
 const FLOATING: DraftZone = { type: 'floating' };
-const names = new ZoneNames();
 
 function timed(start: string, end: string, startZone: DraftZone = PARIS, endZone = startZone): DraftTime {
   return { allDay: false, start: at(start), end: at(end), startZone, endZone };
@@ -115,16 +113,6 @@ describe('dates that follow each other', () => {
   it('hours that do not fit the days leave an hour', () => {
     const hours = hoursOf(timed('2027-03-04T22:00', '2027-03-05T02:00'));
     expect(text(withHours(whole('2027-03-04T00:00', '2027-03-05T00:00'), hours))).toBe('2027-03-04T22:00/2027-03-04T23:00');
-  });
-
-  it('an end before the start is found, across zones too', () => {
-    expect(endsTooEarly(timed('2027-03-04T09:00', '2027-03-04T08:59'), names)).toBe(true);
-    expect(endsTooEarly(timed('2027-03-04T09:00', '2027-03-04T09:00'), names)).toBe(false);
-    expect(endsTooEarly(whole('2027-03-04T00:00', '2027-03-04T00:00'), names)).toBe(true);
-    // From Paris to New York: it lands before it left, on the clocks alone.
-    const flight = timed('2027-03-04T10:00', '2027-03-04T09:30', PARIS, { type: 'zoned', tzid: 'America/New_York' });
-    expect(endsTooEarly(flight, names)).toBe(false);
-    expect(endsTooEarly({ ...flight, startZone: flight.endZone, endZone: PARIS }, names)).toBe(true);
   });
 
   it('a zone goes through the value of an option, whatever its name', () => {

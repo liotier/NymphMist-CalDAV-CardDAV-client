@@ -36,6 +36,8 @@ export const tr: Translation = {
     'Bu tarayıcıda tutulan takvimleri ve kişileri siler ve bu uygulamanın bütün sekmelerinde oturumu kapatır. Paylaşılan bir bilgisayarda önerilir.',
   'shell.forget.done': 'Bu tarayıcıda tutulan veriler silindi.',
   'shell.forget.failed': 'Bu tarayıcıda tutulan veriler silinemedi.',
+  'shell.failed': 'Uygulama başlatılamadı.',
+  'shell.failed.advice': 'Sayfayı yeniden yükleyin; sorun sürerse bu sitenin yöneticisine bildirin.',
 
   'sign-in.heading': 'Oturum açın',
   'sign-in.username': 'Kullanıcı adı',
@@ -100,6 +102,14 @@ export const tr: Translation = {
   'diagnosis.policy.advice': 'Bu sitenin yöneticisine bildirin.',
   'diagnosis.policy.explanation':
     'Tarayıcı isteği engelledi: bu sitenin Content-Security-Policy başlığındaki connect-src yönergesi DAV sunucusunun kökenini içermelidir (belirtim, bölüm 8.3).',
+  'diagnosis.storage': 'Bu tarayıcı, bu uygulama için sakladığı verileri kullanamadı.',
+  'diagnosis.storage.advice': 'Sayfayı yeniden yükleyin; sorun sürerse bu cihazda yer açın.',
+  'diagnosis.storage.explanation': 'Yerel veritabanı (IndexedDB) kullanılamıyor: dolu, silinmiş veya burada izinli değil.',
+  'diagnosis.not-loaded': 'Uygulamanın bu bölümü alınamadı.',
+  'diagnosis.not-loaded.advice': 'Sayfayı yeniden yükleyip tekrar deneyin.',
+  'diagnosis.not-loaded.explanation': 'Dosyalarından biri gelmedi: ağ çalışmadı veya site bu sayfa açıldıktan sonra güncellendi.',
+  'diagnosis.signed-out': 'Oturumunuz kapalı.',
+  'diagnosis.signed-out.advice': 'Oturum açın, sonra yeniden deneyin.',
   'diagnosis.other': 'Beklenmedik bir sorun oluştu.',
   'diagnosis.other.advice': 'Yeniden deneyin; sorun sürerse bu sitenin yöneticisine bildirin.',
   'diagnosis.other.explanation': 'Uygulamanın sınıflandıramadığı bir hata; aşağıdaki satırlar hata bildiriminde işe yarar.',
@@ -108,6 +118,7 @@ export const tr: Translation = {
   'detail.status': 'HTTP durumu: {$status}',
   'detail.content-type': 'İçerik türü: {$type}',
   'detail.error': 'Hata: {$kind}, {$message}',
+  'detail.address': 'Yukarıdaki adres kullanıcı adınızı içerebilir: bu satırları başkasına iletmeden önce onu silin.',
 
   'collections.heading': 'Takvimleriniz ve adres defterleriniz',
   'collections.address-books': 'Adres defterleri',
@@ -483,6 +494,8 @@ one {{{$name} takvimindeki {$count} etkinlik okunamıyor ve gösterilmiyor.}}
   'calendar.issue.unknown-zone': 'Saat dilimi bilinmiyor: gösterilen saat yanlış olabilir.',
   'calendar.issue.rule': 'Yinelemesi okunamadı: yalnızca ilk tarihi gösteriliyor.',
   'calendar.issue.incomplete': 'Çok sık yineleniyor: bazı tarihleri gösterilmiyor.',
+  'calendar.issue.end': 'Bitişi okunamadı: yalnızca başlangıcı gösteriliyor.',
+  'calendar.issue.same-uid': 'Aynı tanımlayıcıyı taşıyan diğer etkinlikler gösterilmiyor.',
 
   'event-view.loading': 'Yükleniyor…',
   'event-view.missing': 'Bu etkinlik değişti veya silindi. Takvimin şimdiki durumunu görmek için bu pencereyi kapatın.',
@@ -1041,7 +1054,6 @@ one {{Bir çift, iki ayrı kişi olarak kenara ayrıldı.}}
   'editor.save': 'Kaydet',
   'editor.cancel': 'İptal',
   'editor.saving': 'Kaydediliyor…',
-  'editor.not-fetched': 'Uygulamanın bu bölümü alınamadı. Sayfayı yeniden yükleyip tekrar deneyin.',
   'editor.error': 'Kişi kaydedilmedi.',
   'editor.error.too-large': 'Kişi, bu adres defterinin kabul ettiğinden daha büyük.',
   'editor.error.changing': 'Kişi sunucuda sürekli değişiyor. Birazdan yeniden deneyin.',

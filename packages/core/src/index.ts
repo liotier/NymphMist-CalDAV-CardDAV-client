@@ -290,6 +290,7 @@ export { EventDirectory, eventEntryOf, type EventEntry, type EventQuery, type Ev
 export {
   askedAgain,
   emptyDraft,
+  endsTooEarly,
   eventOperations,
   isRescheduled,
   sameValue,
@@ -356,7 +357,7 @@ export { kindOfFile, readImportFile, type ReadFile } from './io/read.js';
 export { chosenItems, countPlan, importSteps, planImport, type Duplicate, type DuplicatePolicy, type ImportChoices, type ImportPlan, type ImportStep, type PlanCounts } from './io/plan.js';
 export { writeImport, type ImportFailure, type ImportProgress, type ImportReport } from './io/write.js';
 export { contentKey } from './io/compare.js';
-export { fetchRest, fileReader } from './session/later.js';
+export { fetchedPart, fetchRest, fileReader } from './session/later.js';
 export { fileNameOf } from './io/file-name.js';
 export { exportCalendar, exportContacts, exportInvitation, type ExportedFile, type ExportOptions } from './io/export.js';
 
@@ -376,7 +377,10 @@ export {
   type EventChange,
   type EventChangeStart,
   type EventRecord,
+  type Created,
   type UndoableChange,
+  type WithChange,
+  type Diagnostic,
   type CredentialStore,
   type KeptCredentials,
   type MembershipOutcome,

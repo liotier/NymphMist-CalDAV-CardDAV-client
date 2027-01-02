@@ -16,6 +16,7 @@ import {
   type SeveralReport,
   type SortOrder,
   type UndoableChange,
+  type WithChange,
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { live } from 'lit/directives/live.js';
@@ -35,7 +36,7 @@ import type { ContactSavedDetail, NmContactEditor } from './nm-contact-editor.js
 import type { ContactOpenDetail, ContactsChooseDetail, ContactSelectDetail, NmContactList } from './nm-contact-list.js';
 import type { NmContactView } from './nm-contact-view.js';
 import type { NmDuplicates } from './nm-duplicates.js';
-import { NOT_FETCHED, noticePanel, noticeStyles, operate, stoppable, UndoController, type Notice, type Progress } from './operation.js';
+import { failureNotice, noticePanel, noticeStyles, operate, stoppable, UndoController, type Notice, type Progress } from './operation.js';
 import { requestEvent, type NewContact } from './requests.js';
 import { SessionController } from './session-controller.js';
 import { type Command, enter, keyOf, press, tipOf } from './shortcuts.js';
@@ -340,6 +341,16 @@ export class NmContacts extends LitElement {
 
   protected override updated(changed: PropertyValues<this>): void {
     super.updated(changed);
+    if (changed.has('mode') && this.mode.kind !== 'view') {
+      defineLater(this.mode.kind === 'duplicates' ? 'nm-duplicates' : 'nm-contact-editor').catch((error: unknown) => {
+        if (this.mode.kind === 'duplicates') {
+          this.pane = 'list';
+          this.#focusOn = '.duplicates';
+        }
+        this.mode = { kind: 'view' };
+        this.notice = failureNotice(error);
+      });
+    }
     // Another contact is read from its top.
     if (changed.has('selected')) this.renderRoot.querySelector('.contact > div')?.scrollTo(0, 0);
     // The list is where the user went back to, when only one of the two fits.
@@ -374,16 +385,6 @@ export class NmContacts extends LitElement {
     const directory = this.session?.contacts;
     if (group !== undefined && directory !== undefined && directory.members(group, this.#messages().locale) === undefined) {
       this.group = undefined;
-    }
-    if (changed.has('mode') && this.mode.kind !== 'view') {
-      defineLater(this.mode.kind === 'duplicates' ? 'nm-duplicates' : 'nm-contact-editor').catch(() => {
-        if (this.mode.kind === 'duplicates') {
-          this.pane = 'list';
-          this.#focusOn = '.duplicates';
-        }
-        this.mode = { kind: 'view' };
-        this.notice = NOT_FETCHED;
-      });
     }
   }
 
@@ -465,7 +466,7 @@ export class NmContacts extends LitElement {
           </div>
         </div>
       </div>
-      ${noticePanel(t, this, this.#undo)}${this.#said.region('')}
+      ${noticePanel(t, this, this.#undo)}${this.#said.region()}
     </div>`;
   }
 
@@ -861,8 +862,10 @@ export class NmContacts extends LitElement {
       this.renderRoot.querySelector<NmDuplicates>('nm-duplicates:defined')?.focusHeading();
       return;
     }
-    if (this.working !== 'no' || !(await this.#mayLeave())) return;
+    if (this.working !== 'no') return;
+    // Before the editor is asked to close: what its save says stays there.
     this.notice = undefined;
+    if (!(await this.#mayLeave())) return;
     this.selected = undefined;
     this.mode = { kind: 'duplicates' };
     this.pane = 'contact';
@@ -919,13 +922,13 @@ export class NmContacts extends LitElement {
     }
     const name = this.#nameOf(ids[0] ?? '');
     await operate(this, async () => {
-      const { left, ended } = await session.changeGroups(ids, [...changes.values()]);
+      const { left, ended, change } = await session.changeGroups(ids, [...changes.values()]);
       const [failure] = left;
       const cause = ended ?? failure?.cause;
       if (cause !== undefined) throw cause;
       this.notice =
         failure === undefined
-          ? { message: 'contacts.groups.saved', args: { name }, alert: false, undo: session.lastChange }
+          ? { message: 'contacts.groups.saved', args: { name }, alert: false, undo: change }
           : { message: failure.reason === 'read-only' || failure.reason === 'stale' ? `editor.refused.${failure.reason}` : 'contacts.gone', alert: true };
     });
   }
@@ -954,8 +957,9 @@ export class NmContacts extends LitElement {
   // ----- Several contacts (R-PROTO-45) -----
 
   async #startChoosing(): Promise<void> {
-    if (this.working !== 'no' || !(await this.#mayLeave())) return;
+    if (this.working !== 'no') return;
     this.notice = undefined;
+    if (!(await this.#mayLeave())) return;
     this.chosen = new Set();
     this.pane = 'list';
     await this.updateComplete;
@@ -978,19 +982,19 @@ export class NmContacts extends LitElement {
   /** The list has begun already: an editor that the user does not leave takes the choice back. */
   async #severalChosen({ detail: { contacts } }: CustomEvent<ContactsChooseDetail>): Promise<void> {
     if (contacts !== undefined && this.chosen === undefined) {
+      this.notice = undefined;
       if (!(await this.#mayLeave())) {
         const list = this.#list();
         if (list !== null) list.chosen = undefined;
         return;
       }
-      this.notice = undefined;
       this.pane = 'list';
     }
     this.chosen = contacts;
   }
 
   /** Runs an action on several contacts, then says what was done, what was not and why; those of whom it was not stay chosen. */
-  async #actOnSeveral(ids: readonly string[], done: MessageKey, action: (options: ReturnType<typeof stoppable>) => Promise<SeveralReport>, args: MessageArguments = {}): Promise<void> {
+  async #actOnSeveral(ids: readonly string[], done: MessageKey, action: (options: ReturnType<typeof stoppable>) => Promise<WithChange<SeveralReport>>, args: MessageArguments = {}): Promise<void> {
     const { session } = this;
     const t = this.#messages();
     const names = new Map(ids.map((id) => [id, this.#nameOf(id)]));
@@ -1011,7 +1015,7 @@ export class NmContacts extends LitElement {
         args: nothingDone ? {} : { ...args, count: report.done.length },
         alert: left.length > 0,
         ...(error === undefined ? {} : { error, advice: report.ended !== undefined }),
-        undo: session?.lastChange,
+        undo: report.change,
         left,
       };
       const listed = session?.contacts;
@@ -1058,7 +1062,7 @@ export class NmContacts extends LitElement {
       const outcome = await session.setMembership(id, group, false);
       // The button that had the focus is there only for a member.
       this.#focusOn = '.contact-actions button';
-      this.notice = outcome.status === 'gone' ? { message: 'contacts.gone', alert: true } : { message: 'contacts.groups.removed', args: { name, group }, alert: false, undo: session.lastChange };
+      this.notice = outcome.status === 'gone' ? { message: 'contacts.gone', alert: true } : { message: 'contacts.groups.removed', args: { name, group }, alert: false, undo: outcome.change };
     });
   }
 
@@ -1092,7 +1096,7 @@ export class NmContacts extends LitElement {
       }
       const outcome = await session.deleteContact(start.collection, start.object);
       if (outcome.status === 'deleted') {
-        this.notice = { message: 'contacts.deleted', args: { name }, alert: false, undo: session.lastChange };
+        this.notice = { message: 'contacts.deleted', args: { name }, alert: false, undo: outcome.change };
         this.#gone(id);
       } else {
         // Nothing deleted: the view shows the newer version (R-UX-7).
@@ -1132,7 +1136,7 @@ export class NmContacts extends LitElement {
           case 'moved': {
             const moved = hrefKey(writtenUrl(outcome.written));
             const listed = session.contacts?.get(moved) !== undefined;
-            this.notice = { message: listed ? 'contacts.moved' : 'contacts.moved.hidden', args: { name, book: targetName }, alert: false, undo: session.lastChange };
+            this.notice = { message: listed ? 'contacts.moved' : 'contacts.moved.hidden', args: { name, book: targetName }, alert: false, undo: outcome.change };
             if (!listed) this.#gone(id);
             else if (this.selected === id) {
               this.selected = moved;
@@ -1158,11 +1162,11 @@ export class NmContacts extends LitElement {
   }
 
   #saved(event: CustomEvent<ContactSavedDetail>): void {
-    const { id, merged, stale } = event.detail;
+    const { id, merged, stale, change } = event.detail;
     this.mode = { kind: 'view' };
     this.selected = id;
     this.#focusOn = '.contact-actions button';
-    this.notice = { message: stale ? 'contacts.saved.stale' : merged ? 'contacts.saved.merged' : 'contacts.saved', alert: false, undo: this.session?.lastChange };
+    this.notice = { message: stale ? 'contacts.saved.stale' : merged ? 'contacts.saved.merged' : 'contacts.saved', alert: false, undo: change };
   }
 
   /** The contact is back as it was, and shown; one that had been created is gone. Of several, none is shown in the place of another. */
@@ -1197,17 +1201,19 @@ export class NmContacts extends LitElement {
   /**
    * Asks before unsaved changes of the editor are lost (5.4): resolves true
    * at once without any, else true when the user discards them and false
-   * when the user keeps editing.
+   * when the user keeps editing. A save under way is waited for.
    */
   requestLeave(): Promise<boolean> {
     return this.#mayLeave();
   }
 
-  /** Whether the contact pane may change: always, unless the editor holds changes the user wants to keep (5.4), or a merge failed meanwhile. */
+  /** Whether the contact pane may change: always, unless the editor holds changes the user wants to keep (5.4), or what was being written failed. */
   async #mayLeave(): Promise<boolean> {
-    if (this.mode.kind === 'view') return true;
+    const { mode } = this;
+    if (mode.kind === 'view') return true;
     const leave = (await this.#open()?.requestLeave()) ?? true;
-    if (leave) this.mode = { kind: 'view' };
+    // Meanwhile it may have closed by itself, and another one opened.
+    if (leave && this.mode === mode) this.mode = { kind: 'view' };
     return leave;
   }
 
@@ -1226,11 +1232,11 @@ export class NmContacts extends LitElement {
 
   async #chosen(event: CustomEvent<ContactSelectDetail>): Promise<void> {
     if (event.detail.id === this.selected && this.mode.kind !== 'new') return;
+    this.notice = undefined;
     if (!(await this.#mayLeave())) {
       this.#restoreSelection();
       return;
     }
-    this.notice = undefined;
     this.selected = event.detail.id;
   }
 

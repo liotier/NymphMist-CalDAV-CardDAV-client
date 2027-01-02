@@ -53,23 +53,32 @@ const READ_MS = 5000;
  */
 export class SaidOnceDrawn implements ReactiveController {
   readonly #host: ReactiveControllerHost;
+  readonly #drawn: () => string | undefined;
   #shown: string | undefined;
   #said = '';
   #timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(host: ReactiveControllerHost) {
+  /** `drawn` gives what the host shows once it is drawn, `undefined` while it shows nothing; without it, only `say` speaks. */
+  constructor(host: ReactiveControllerHost, drawn: () => string | undefined = () => undefined) {
     this.#host = host;
+    this.#drawn = drawn;
     host.addController(this);
+  }
+
+  hostUpdated(): void {
+    const shown = this.#drawn();
+    if (shown === undefined) return;
+    // What is shown at first is read with the page.
+    if (this.#shown !== undefined && shown !== this.#shown) this.say(shown);
+    this.#shown = shown;
   }
 
   hostDisconnected(): void {
     clearTimeout(this.#timer);
   }
 
-  /** The region, for the template of the host; what is shown at first is read with the page. */
-  region(shown: string): TemplateResult {
-    if (this.#shown !== undefined && shown !== this.#shown) this.say(shown);
-    this.#shown = shown;
+  /** The region, for the template of the host. */
+  region(): TemplateResult {
     return telling(this.#said === '' ? nothing : this.#said, { name: 'spoken-only' });
   }
 

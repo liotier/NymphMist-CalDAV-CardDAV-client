@@ -5,8 +5,8 @@
 // clients reorder lines, fold them elsewhere and stamp what they write, so
 // that the text of an object is rarely that of the file it came from.
 
+import { addAll } from '../lists.js';
 import { sameName, type Component, type Property } from '../model/content-line.js';
-import { parameterValues } from '../model/edit.js';
 
 /** What tells of the writing, not of the event or the contact. */
 const BOOKKEEPING: ReadonlySet<string> = new Set(['PRODID', 'VERSION', 'CALSCALE', 'DTSTAMP', 'CREATED', 'LAST-MODIFIED', 'SEQUENCE', 'REV']);
@@ -54,25 +54,22 @@ function valuesOf(name: string, written: string): readonly string[] {
   return [IN_PARTS.has(name) ? value : value.replace(/\\([;,\\])/gu, '$1')];
 }
 
-/** One key, or one for each value of a list. */
-function propertyKeys(property: Property): string[] {
-  const parameters = new Map<string, string>();
-  for (const { name } of property.parameters) {
-    const upper = name.toUpperCase();
-    if (parameters.has(upper)) continue;
-    const values = parameterValues(property, name);
+/** What precedes the value of a property: its group, its name, and the parameters that say something. */
+function headOf(property: Property): string {
+  const parameters = [...Map.groupBy(property.parameters, ({ name }) => name.toUpperCase())].map(([name, sharing]) => {
+    const values = sharing.flatMap((parameter) => parameter.values);
     // The values of TYPE are a set without case, written as one parameter or as several.
-    const value = upper === 'TYPE' ? values.flatMap((item) => item.toUpperCase().split(',')).sort().join(',') : values.join(',');
-    if (!addsNothing(upper, value)) parameters.set(upper, value);
-  }
-  const written = [...parameters].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, value]) => `;${name}=${value}`);
-  const name = property.name.toUpperCase();
-  return valuesOf(name, property.value).map((value) => `${property.group?.toLowerCase() ?? ''}.${name}${written.join('')}:${value}`);
+    return [name, name === 'TYPE' ? values.flatMap((item) => item.toUpperCase().split(',')).sort().join(',') : values.join(',')] as const;
+  });
+  const written = parameters.filter(([name, value]) => !addsNothing(name, value)).sort(([a], [b]) => (a < b ? -1 : 1));
+  return `${property.group?.toLowerCase() ?? ''}.${property.name.toUpperCase()}${written.map(([name, value]) => `;${name}=${value}`).join('')}`;
 }
 
 /** A text that two objects saying the same thing share. */
 export function contentKey(component: Component, options: CompareOptions = {}): string {
   const keys: string[] = [];
+  /** The values of properties, by what precedes them: a list may be cut into several. */
+  const values = new Map<string, string[]>();
   for (const child of component.children) {
     if (child.kind === 'component') {
       // Each client writes its own definition of a zone; its name, on the times, is what counts.
@@ -83,7 +80,11 @@ export function contentKey(component: Component, options: CompareOptions = {}): 
     if (BOOKKEEPING.has(name) || (options.ignoreUid === true && name === 'UID')) continue;
     // "N:;;;;" says no more than no N at all.
     if (/^[;,\s]*$/u.test(child.value)) continue;
-    keys.push(...propertyKeys(child));
+    const head = headOf(child);
+    const known = values.get(head);
+    if (known === undefined) values.set(head, [...valuesOf(name, child.value)]);
+    else addAll(known, valuesOf(name, child.value));
   }
+  for (const [head, list] of values) keys.push(`${head}:${list.sort().join('\n')}`);
   return keys.sort().join('\n');
 }

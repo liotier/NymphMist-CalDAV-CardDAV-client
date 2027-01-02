@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { Formats, type HourCycle, type Weekday } from '@nymphmist/calendar-views';
+import type { Formats, HourCycle, Weekday } from '@nymphmist/calendar-views';
 import {
   askedAgain,
   type DavError,
@@ -12,6 +12,7 @@ import {
   type DraftZone,
   type EditScope,
   emptyDraft,
+  endsTooEarly,
   type EventChange,
   type EventChoice,
   type EventConflict,
@@ -29,7 +30,9 @@ import {
   type StoredObject,
   timeValue,
   UNANSWERED,
+  type UndoableChange,
   wallClockIn,
+  type WithChange,
   writtenUrl,
   ZoneNames,
 } from '@nymphmist/core';
@@ -37,7 +40,7 @@ import { css, html, LitElement, nothing, type PropertyValues, type TemplateResul
 import { live } from 'lit/directives/live.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { clashesWith, clashText } from './availability.js';
-import { alarmText, answerText, browserRegion, browserTimeZone, displayLocale, hourCycleOf, repeatTexts, schedulingText, weekdayName } from './calendar-format.js';
+import { alarmText, answerText, defaultZone, displayFormats, repeatTexts, schedulingText, weekdayName } from './calendar-format.js';
 import { collectionName } from './collection-format.js';
 import { cssProperty } from './directives/css-property.js';
 import {
@@ -53,7 +56,6 @@ import {
   completed,
   dayChoices,
   draftZone,
-  endsTooEarly,
   FREQUENCIES,
   type Frequency,
   type Hours,
@@ -109,6 +111,8 @@ export interface EventSavedDetail {
   readonly merged: boolean;
   /** Written, but not read back: the next refresh reads it (R-PROTO-32). */
   readonly stale: boolean;
+  /** What `session.undo` takes back (R-UX-8); `undefined` for what it cannot. */
+  readonly change: UndoableChange | undefined;
   /** The day on which it starts, in the zone of the display. */
   readonly day: Temporal.PlainDate;
 }
@@ -359,7 +363,7 @@ export class NmEventEditor extends LitElement implements Operating {
   declare working: Operating['working'];
 
   readonly #state = new SessionController(this);
-  readonly #guard = new LeaveGuard(this, () => this.dirty);
+  readonly #guard = new LeaveGuard(this, () => this.dirty, () => this.working !== 'no');
   readonly #names = new ZoneNames();
   #english: Messages | undefined;
   #zones: ReadonlyMap<string, readonly string[]> | undefined;
@@ -398,6 +402,7 @@ export class NmEventEditor extends LitElement implements Operating {
   }
 
   #clear(): void {
+    this.#guard.closed();
     this.#initial = undefined;
     this.#repeatSetAt = undefined;
     this.#hours = undefined;
@@ -427,7 +432,9 @@ export class NmEventEditor extends LitElement implements Operating {
   /**
    * Asks before the editor is left (5.4): resolves true at once without
    * unsaved changes, else when the user confirms that the changes are
-   * discarded, and false when the user keeps editing.
+   * discarded, and false when the user keeps editing. A save under way is
+   * waited for: true once it is done, false when the user has something to
+   * read first, such as why it failed.
    */
   requestLeave(): Promise<boolean> {
     return this.#guard.request();
@@ -590,7 +597,7 @@ export class NmEventEditor extends LitElement implements Operating {
       return html`${noticePanel(t, this)}
         <div class="actions"><button type="button" class="cancel" @click=${this.#close}>${t.format('editor.cancel')}</button></div>`;
     }
-    const formats = new Formats(this.locale ?? displayLocale(t.locale, browserRegion()), this.hourCycle ?? hourCycleOf(browserRegion()));
+    const formats = displayFormats(this, t, this.locale);
     const busy = this.working !== 'no';
     return html`<form novalidate @submit=${this.#submitted} aria-labelledby="editor-heading">
         <h2 id="editor-heading">${this.#heading(t, task)}</h2>
@@ -636,7 +643,7 @@ export class NmEventEditor extends LitElement implements Operating {
   /** When a time is, in milliseconds since 1970; `undefined` for one that cannot be. */
   #instants(time: DraftTime): { readonly from: number; readonly to: number } | undefined {
     if (endsTooEarly(time, this.#names)) return undefined;
-    const timeZone = this.timeZone ?? browserTimeZone();
+    const timeZone = defaultZone(this.timeZone);
     const span = time.allDay ? time : wallClockIn(time, timeZone, this.#names);
     const instant = (wall: Temporal.PlainDateTime): number => wall.toZonedDateTime(timeZone).epochMilliseconds;
     return span && { from: instant(span.start), to: instant(span.end) };
@@ -644,7 +651,7 @@ export class NmEventEditor extends LitElement implements Operating {
 
   #busyPeople(t: Messages, people: readonly DraftPerson[], formats: Formats) {
     const own = this.task?.kind === 'edit' && this.#initial !== undefined ? this.#instants(this.#initial.time) : undefined;
-    const texts = busyPeopleTexts(this.#busyTimes.answers, people, own && { start: own.from / 1000, end: own.to / 1000, tentative: false }, t, formats, this.timeZone ?? browserTimeZone());
+    const texts = busyPeopleTexts(this.#busyTimes.answers, people, own && { start: own.from / 1000, end: own.to / 1000, tentative: false }, t, formats, defaultZone(this.timeZone));
     return telling(texts.length === 0 ? nothing : texts.map((text) => html`<p>${text}</p>`), { name: 'busy-people' });
   }
 
@@ -838,7 +845,7 @@ export class NmEventEditor extends LitElement implements Operating {
     const { session, task } = this;
     const state = this.#state.state;
     if (transparent || state?.status !== 'signed-in' || session?.events === undefined || this.unfinished.size > 0 || endsTooEarly(time, this.#names)) return undefined;
-    const timeZone = this.timeZone ?? browserTimeZone();
+    const timeZone = defaultZone(this.timeZone);
     const span = time.allDay ? time : wallClockIn(time, timeZone, this.#names);
     if (span === undefined) return undefined;
     // The event itself, wherever it is edited: its copy is another one.
@@ -852,7 +859,7 @@ export class NmEventEditor extends LitElement implements Operating {
   }
 
   #zonesOf(t: Messages, time: DraftTime, formats: Formats) {
-    const timeZone = this.timeZone ?? browserTimeZone();
+    const timeZone = defaultZone(this.timeZone);
     const here = wallClockIn(time, timeZone, this.#names);
     const elsewhere = here !== undefined && !(here.start.equals(time.start) && here.end.equals(time.end));
     // Most events are in the zone of the display: theirs is named, and the fields unfold for who needs them, or from the start for another zone.
@@ -910,7 +917,7 @@ export class NmEventEditor extends LitElement implements Operating {
       this.#set({ time: asWholeDays(time) });
       return;
     }
-    const timeZone = this.timeZone ?? browserTimeZone();
+    const timeZone = defaultZone(this.timeZone);
     const from = state?.status === 'signed-in' ? state.calendarPreferences.businessFrom : 9;
     const usual = hoursOf(newEventTime(time.start.toPlainDate(), Temporal.Now.plainDateTimeISO(timeZone), from, draftZone(timeZone)));
     this.#set({ time: withHours(time, this.#hours ?? usual) });
@@ -1020,7 +1027,7 @@ export class NmEventEditor extends LitElement implements Operating {
     const control = `alarm-${String(key)}`;
     return html`<div class="item" role="group" aria-label=${t.format('event-editor.alarm', { position })}>
       ${parts === undefined
-        ? html`<span>${alarmText(alarm, t, formats, this.timeZone ?? browserTimeZone())}</span>`
+        ? html`<span>${alarmText(alarm, t, formats, defaultZone(this.timeZone))}</span>`
         : html`${this.#control(t, control, t.format('event-editor.alarm.amount'), String(parts.amount), (text) => {
               const amount = readNumber(text, 0);
               if (amount !== undefined) this.#setAlarm(key, { ...parts, amount });
@@ -1185,7 +1192,7 @@ export class NmEventEditor extends LitElement implements Operating {
       <p id="question-explanation">${t.format(edit.choices === undefined ? 'conflict.explanation' : 'conflict.again')}</p>
       ${conflicts.map((conflict) => {
         const { operation, field, mine, several } = conflict;
-        const said = (side: 'mine' | 'theirs') => conflictText(conflict, side, draft.time, t, formats, this.timeZone ?? browserTimeZone());
+        const said = (side: 'mine' | 'theirs') => conflictText(conflict, side, draft.time, t, formats, defaultZone(this.timeZone));
         const radio = (choice: EventChoice, text: string) =>
           html`<label
             ><input
@@ -1259,30 +1266,31 @@ export class NmEventEditor extends LitElement implements Operating {
   async #create(copyOf: Parameters<Session['createEvent']>[2]): Promise<void> {
     const { session, collection } = this;
     const draft = this.#result();
+    const uid = this.#newUid;
     if (session === undefined || collection === undefined || draft === undefined) return;
     await this.#run(async () => {
-      const resource = await session.createEvent(collection, draft, copyOf, this.#newUid);
-      this.#saved({ collection, resource, created: true, merged: false, stale: session.events?.get(collection, resource) === undefined, day: this.#dayOf(draft) });
+      const { id, stale, change } = await session.createEvent(collection, draft, copyOf, uid);
+      return () => { this.#saved({ collection, resource: id, created: true, merged: false, stale, change, day: this.#dayOf(draft) }); };
     });
   }
 
   async #persist(edit: EventEdit, how: 'save' | 'recreate' = 'save'): Promise<void> {
     const { session, collection } = this;
-    if (session === undefined || collection === undefined) return;
+    const draft = this.#result();
+    if (session === undefined || collection === undefined || draft === undefined) return;
     await this.#run(async () => {
-      this.#follow(edit, await (how === 'save' ? session.saveEvent(collection, edit) : session.recreateEvent(collection, edit)));
+      const outcome = await (how === 'save' ? session.saveEvent(collection, edit) : session.recreateEvent(collection, edit));
+      return () => { this.#follow(edit, outcome, collection, draft); };
     });
   }
 
   /** What the outcome of a save asks for. */
-  #follow(edit: EventEdit, outcome: EventSaveOutcome): void {
-    const draft = this.#result();
-    const { collection } = this;
+  #follow(edit: EventEdit, outcome: WithChange<EventSaveOutcome>, collection: string, draft: EventDraft): void {
     switch (outcome.status) {
       case 'saved': {
-        if (draft === undefined || collection === undefined) return;
         const written = outcome.created ?? outcome.written;
-        this.#saved({ collection, resource: hrefKey(writtenUrl(written)), created: false, merged: outcome.merged, stale: written.status === 'stale' || outcome.written.status === 'stale', day: this.#dayOf(draft) });
+        const stale = written.status === 'stale' || outcome.written.status === 'stale';
+        this.#saved({ collection, resource: hrefKey(writtenUrl(written)), created: false, merged: outcome.merged, stale, change: outcome.change, day: this.#dayOf(draft) });
         return;
       }
       case 'conflict':
@@ -1305,20 +1313,35 @@ export class NmEventEditor extends LitElement implements Operating {
     }
   }
 
-  async #run(task: () => Promise<void>): Promise<void> {
+  /**
+   * Runs what writes the event that the form holds, then does what the
+   * outcome asks for. A host may give the editor something else to edit in
+   * the meantime: the outcome is not about that.
+   */
+  async #run(task: () => Promise<() => void>): Promise<void> {
+    const form = this.#initial;
+    const current = () => this.#initial === form;
     this.question = undefined;
     this.notice = undefined;
-    await operate(this, task, (error) => {
-      const known = ERRORS[error.kind];
-      return { message: known ?? 'event-editor.error', error, alert: true, advice: known === undefined };
-    });
+    await operate(
+      this,
+      async () => {
+        const follow = await task();
+        if (current()) follow();
+      },
+      (error) => {
+        const known = ERRORS[error.kind];
+        return { message: known ?? 'event-editor.error', error, alert: true, advice: known === undefined };
+      },
+      current,
+    );
     // What had the focus lost it while the form was inert.
-    if (this.draft !== undefined) this.#focusOn = '[type="submit"]';
+    if (current()) this.#focusOn = '[type="submit"]';
   }
 
   /** The day on which an event starts, in the zone of the display. */
   #dayOf({ time }: EventDraft): Temporal.PlainDate {
-    return (wallClockIn(time, this.timeZone ?? browserTimeZone(), this.#names)?.start ?? time.start).toPlainDate();
+    return (wallClockIn(time, defaultZone(this.timeZone), this.#names)?.start ?? time.start).toPlainDate();
   }
 
   #saved(detail: EventSavedDetail): void {
@@ -1327,7 +1350,6 @@ export class NmEventEditor extends LitElement implements Operating {
   }
 
   #close(): void {
-    this.#guard.closed();
     this.#clear();
     this.dispatchEvent(new CustomEvent('nm-event-closed', { bubbles: true, composed: true }));
   }

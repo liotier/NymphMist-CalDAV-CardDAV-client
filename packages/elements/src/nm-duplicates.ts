@@ -24,7 +24,7 @@ import {
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { live } from 'lit/directives/live.js';
-import { browserRegion, displayLocale } from './calendar-format.js';
+import { defaultRegion, displayLocale } from './calendar-format.js';
 import { collectionName } from './collection-format.js';
 import { type MapLinks, propertyCaption, propertyHeading, telephoneText } from './contact-format.js';
 import { formStyles } from './form-styles.js';
@@ -35,7 +35,7 @@ import { thumbnail, thumbnailStyles, valueText } from './item-values.js';
 import { anew, telling } from './live-region.js';
 import { focusedElement, letGo, ModalDialogs } from './modal-dialogs.js';
 import type { ContactPreview } from './nm-contact-view.js';
-import { type Notice, noticePanel, noticeStyles, operate, UndoController } from './operation.js';
+import { failureNotice, type Notice, noticePanel, noticeStyles, operate, UndoController } from './operation.js';
 import { SessionController } from './session-controller.js';
 
 /** One of the two contacts, in the order in which they are shown. */
@@ -362,7 +362,7 @@ export class NmDuplicates extends LitElement {
       this.merging = { ...merging, choices: new Map([...merging.choices, [property, choice]]) };
     };
     const values = merging.kept === 0 ? [kept, other] : [other, kept];
-    const text = (value: ItemValue) => valueText(t, value, compared, displayLocale(t.locale, this.locale ?? browserRegion()));
+    const text = (value: ItemValue) => valueText(t, value, compared, displayLocale(t.locale, defaultRegion(this.locale)));
     return html`<fieldset>
       <legend>${t.format('conflict.field', { field: propertyHeading(property, t) })}</legend>
       ${values.map((value, side) =>
@@ -402,15 +402,19 @@ export class NmDuplicates extends LitElement {
     const pair = this.#pairs()[this.at];
     if (session === undefined || pair === undefined || this.working !== 'no') return;
     this.notice = undefined;
-    const starts = await Promise.all(pair.ids.map((id) => session.startEdit(id)));
-    const [one, other] = starts.map((start) => (start.status === 'editable' ? start.editing : undefined));
-    if (one === undefined || other === undefined) {
-      const refused = starts.find((start) => start.status === 'refused');
-      if (refused !== undefined) this.notice = { message: `editor.refused.${refused.reason}`, alert: true };
-      return;
+    try {
+      const starts = await Promise.all(pair.ids.map((id) => session.startEdit(id)));
+      const [one, other] = starts.map((start) => (start.status === 'editable' ? start.editing : undefined));
+      if (one === undefined || other === undefined) {
+        const refused = starts.find((start) => start.status === 'refused');
+        if (refused !== undefined) this.notice = { message: `editor.refused.${refused.reason}`, alert: true };
+        return;
+      }
+      const [weight, otherWeight] = [one, other].map(({ object }) => weightOf(parseComponent(object.text))) as [number, number];
+      this.merging = { pair: [one, other], kept: otherWeight > weight ? 1 : 0, choices: new Map() };
+    } catch (error) {
+      this.notice = failureNotice(error);
     }
-    const [weight, otherWeight] = [one, other].map(({ object }) => weightOf(parseComponent(object.text))) as [number, number];
-    this.merging = { pair: [one, other], kept: otherWeight > weight ? 1 : 0, choices: new Map() };
   };
 
   readonly #keepBoth = (event: Event): void => {
@@ -431,7 +435,7 @@ export class NmDuplicates extends LitElement {
       switch (outcome.status) {
         case 'merged':
           this.#merged = ids;
-          this.notice = { message: 'duplicates.merged', args: { name: this.#nameOf(outcome.id) }, alert: false, undo: session.lastChange };
+          this.notice = { message: 'duplicates.merged', args: { name: this.#nameOf(outcome.id) }, alert: false, undo: outcome.change };
           break;
         case 'changed':
           this.notice = { message: 'duplicates.changed', alert: true };

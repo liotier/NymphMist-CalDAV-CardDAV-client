@@ -57,7 +57,7 @@ export function readShownAlarms(event: Component): readonly ShownAlarm[] {
   return alarms.flatMap((component) => {
     const alarm = readAlarm(component);
     if (alarm === undefined || (alarm.action !== 'DISPLAY' && alarm.action !== 'AUDIO')) return [];
-    const seen = [acknowledgedAt(component, 'ACKNOWLEDGED'), thunderbird].filter((at) => at !== undefined);
-    return [{ trigger: alarm.trigger, acknowledged: seen.length === 0 ? undefined : Math.max(...seen) }];
+    const [latest] = [acknowledgedAt(component, 'ACKNOWLEDGED'), thunderbird].filter((at) => at !== undefined).sort((a, b) => b - a);
+    return [{ trigger: alarm.trigger, acknowledged: latest }];
   });
 }

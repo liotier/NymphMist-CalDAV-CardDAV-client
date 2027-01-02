@@ -8,10 +8,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { civilOf, DAY_SECONDS, dayOf, wallToDate, wallToDateTime, weekdayOf } from '../../src/calendar/civil.js';
-import { expandRule, MAX_OCCURRENCES } from '../../src/calendar/expand.js';
+import { expandRule } from '../../src/calendar/expand.js';
 import { parseRule, RuleError } from '../../src/calendar/rule.js';
-import { occurrencesOf, readEvents, type EventSeries } from '../../src/calendar/series.js';
+import { occurrencesOf, readEvents, RecurrenceSet, type EventSeries } from '../../src/calendar/series.js';
 import { readTime } from '../../src/calendar/values.js';
+import { MAX_OCCURRENCES } from '../../src/calendar/work.js';
 import { UTC, ZoneNames } from '../../src/calendar/zones.js';
 import { parseComponent } from '../../src/model/content-line.js';
 
@@ -226,7 +227,10 @@ describe('rules that cannot be read', () => {
 
 describe('pathological rules are bounded (R-SEC-24)', () => {
   const month = { from: wall('20261130T000000'), to: wall('20270111T000000'), allDay: false };
-  it.each([
+  const upTo = (count: number): string => Array.from({ length: count }, (_, i) => String(i)).join(',');
+  const times = (count: number, value: string): string => Array.from({ length: count }, () => value).join(',');
+  const everySecond = `BYHOUR=${upTo(24)};BYMINUTE=${upTo(60)};BYSECOND=${upTo(60)}`;
+  const RULES: readonly (readonly [rule: string, start: string, count: number, incomplete: boolean])[] = [
     ['FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30', '20200101T090000', 0, false],
     ['FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30;COUNT=5', '00010101T090000', 0, true],
     ['FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=31', '20200101T090000', 0, false],
@@ -235,8 +239,20 @@ describe('pathological rules are bounded (R-SEC-24)', () => {
     ['FREQ=SECONDLY;BYMINUTE=0;COUNT=999999999', '20200101T090000', 0, true],
     ['FREQ=MINUTELY;BYMONTH=2;BYMONTHDAY=31', '19700101T000000', 0, false],
     ['FREQ=YEARLY;INTERVAL=999999999', '20200101T000000', 0, false],
+    ['FREQ=MONTHLY;INTERVAL=12000000', '20200101T000000', 0, false],
+    ['FREQ=MONTHLY;INTERVAL=999999999', '20200101T000000', 0, false],
     ['RSCALE=CHINESE;FREQ=MONTHLY;COUNT=999999', '00010101T000000', 0, true],
-  ])('%s from %s', (rule, start, count, incomplete) => {
+    // The years of this calendar have twelve months or thirteen, which have to be counted.
+    ['RSCALE=CHINESE;FREQ=MONTHLY;INTERVAL=3', '00010101T000000', 0, true],
+    ['RSCALE=CHINESE;FREQ=MONTHLY;INTERVAL=5000', '20200101T000000', 0, false],
+    ['RSCALE=CHINESE;FREQ=MONTHLY;INTERVAL=999999999', '20200101T000000', 0, false],
+    ['RSCALE=CHINESE;FREQ=YEARLY;INTERVAL=999999999', '20200101T000000', 0, false],
+    // Not one of thirty million times is made before it is asked for.
+    [`FREQ=YEARLY;BYDAY=MO,TU,WE,TH,FR,SA,SU;${everySecond}`, '20200101T000000', MAX_OCCURRENCES, true],
+    [`FREQ=DAILY;${everySecond};BYSETPOS=1,-1`, '20200101T000000', 84, false],
+    [`FREQ=MONTHLY;BYHOUR=${times(732, '9')};BYMINUTE=${times(732, '+5')};BYSECOND=${times(732, '60')}`, '20200101T000000', 2, false],
+  ];
+  it.each(RULES.map((row) => [`${row[0].slice(0, 60)} from ${row[1]}`, ...row] as const))('%s', (_what, rule, start, count, incomplete) => {
     const began = performance.now();
     const found = expandRule(parseRule(rule), wall(start), month);
     expect({ count: found.walls.length, incomplete: found.incomplete }).toEqual({ count, incomplete });
@@ -244,10 +260,37 @@ describe('pathological rules are bounded (R-SEC-24)', () => {
     expect(performance.now() - began).toBeLessThan(2_000);
   });
 
+  it('a value repeated in a list counts once', () => {
+    const { byHour, bySecond, byMonth, byDay } = parseRule('FREQ=YEARLY;BYHOUR=7,+7,07;BYSECOND=59,60;BYMONTH=3,03;BYDAY=MO,1MO,MO');
+    expect({ byHour, bySecond, byMonth, byDay: byDay.length }).toEqual({ byHour: [7], bySecond: [59], byMonth: ['3'], byDay: 2 });
+  });
+
   it('an old daily event costs no more than a new one', () => {
     const { walls } = expandRule(parseRule('FREQ=DAILY'), wall('19000101T090000'), month);
     expect(walls).toHaveLength(42);
     expect(walls[0]).toBe(month.from + 9 * 3600);
     expect((walls.at(-1) ?? 0) + DAY_SECONDS).toBeGreaterThan(month.to);
+  });
+});
+
+describe('what an edit asks of a recurrence set', () => {
+  const set = (...lines: string[]): RecurrenceSet => new RecurrenceSet(event('DTSTART:20200101T090000', ...lines));
+
+  it('whether it holds a time, and whether it certainly lacks it', () => {
+    const daily = set('RRULE:FREQ=DAILY', 'RDATE:20270102T120000');
+    expect(['20270102T090000', '20270102T120000', '20270102T100000'].map((text) => [daily.holds(wall(text)), daily.lacks(wall(text))])).toEqual([[true, false], [true, false], [false, true]]);
+  });
+
+  it('a rule that takes too much to follow is not said to lack anything, and costs no more when it is asked again (R-SEC-24)', () => {
+    const began = performance.now();
+    const endless = set('RRULE:FREQ=SECONDLY;BYMINUTE=0;BYSECOND=0;COUNT=999999999');
+    for (let hour = 10; hour < 24; hour++) {
+      const time = wall(`20270102T${String(hour)}3000`);
+      expect([endless.holds(time), endless.lacks(time)]).toEqual([false, false]);
+    }
+    expect(endless.countBefore(wall('20270102T000000'))).toBeUndefined();
+    expect(endless.remains()).toBe(true);
+    expect(endless.endsBefore(wall('20270102T000000'))).toBe(false);
+    expect(performance.now() - began).toBeLessThan(2_000);
   });
 });

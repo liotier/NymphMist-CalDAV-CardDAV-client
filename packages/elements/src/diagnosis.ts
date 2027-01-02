@@ -13,11 +13,15 @@ import type { Messages } from './i18n/messages.js';
 export interface Diagnosis {
   readonly message: MessageKey;
   readonly advice: MessageKey;
-  readonly explanation: MessageKey;
+  /** None where the message and the advice say it all, to an administrator too. */
+  readonly explanation: MessageKey | undefined;
 }
 
-type Topic = 'unauthorized' | 'forbidden' | 'cors' | 'network' | 'timeout' | 'no-service' | 'unexpected' | 'server-error' | 'refused' | 'moved' | 'policy' | 'other';
+type Topic =
+  | 'unauthorized' | 'forbidden' | 'cors' | 'network' | 'timeout' | 'no-service' | 'unexpected' | 'server-error' | 'refused' | 'moved' | 'policy'
+  | 'storage' | 'not-loaded' | 'signed-out' | 'other';
 
+/** Without a default: a kind that is new has to be given its words. */
 function topicOf(error: DavError): Topic {
   switch (error.kind) {
     case 'unauthorized':
@@ -29,6 +33,9 @@ function topicOf(error: DavError): Topic {
     case 'server-error':
     case 'refused':
     case 'moved':
+    case 'storage':
+    case 'not-loaded':
+    case 'signed-out':
       return error.kind;
     case 'not-found':
     case 'not-supported':
@@ -36,7 +43,11 @@ function topicOf(error: DavError): Topic {
     case 'unexpected-response':
     case 'unexpected-status':
       return 'unexpected';
-    default:
+    case 'conflict':
+    case 'precondition-failed':
+    case 'too-large':
+    case 'aborted':
+    case 'internal':
       return 'other';
   }
 }
@@ -49,14 +60,14 @@ export interface Circumstances {
   readonly blocked?: boolean;
 }
 
-/** The diagnosis of a failed sign-in, one per row of the table of 7.4. */
+/** The diagnosis of a failure, one per row of the tables of 7.4. */
 export function diagnose(error: DavError, { open = false, blocked = false }: Circumstances = {}): Diagnosis {
   const topic = blocked && error.kind === 'network' ? 'policy' : topicOf(error);
   return {
     message: `diagnosis.${topic}`,
     advice: open && (topic === 'cors' || topic === 'network' || topic === 'no-service') ? `diagnosis.${topic}.advice.open` : `diagnosis.${topic}.advice`,
-    // A wrong password needs no explanation for an administrator.
-    explanation: topic === 'unauthorized' ? 'diagnosis.unauthorized.advice' : `diagnosis.${topic}.explanation`,
+    // A wrong password needs none, nor does a session that has ended.
+    explanation: topic === 'unauthorized' || topic === 'signed-out' ? undefined : `diagnosis.${topic}.explanation`,
   };
 }
 

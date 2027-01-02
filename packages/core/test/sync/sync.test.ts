@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   DavError,
   DavTransport,
@@ -141,9 +141,12 @@ describe('sync-collection (3.4 steps 1, 2 and 4)', () => {
             )
           : multiget({ b: '2' })(request, undefined),
     });
+    const compared = vi.spyOn(store, 'etags');
     const result = await syncCollection(dav, store, book({ syncToken: 'next' }));
     expect(result).toMatchObject({ fetched: 1, removed: 1, tokenReset: false });
     expect(await contents(store)).toEqual({ a: etag('a'), b: etag('b', '2') });
+    // The store reads a record whole, photo included: it is asked for the members reported, and for no other.
+    expect(compared.mock.calls).toEqual([[key, ['a', 'b', 'c', 'never-known'].map((name) => hrefKey(`${BOOK_URL}${name}.vcf`))]]);
     expect(requestedHrefs(requests[1] ?? { url: '', method: '', headers: new Headers(), body: undefined, init: {} })).toEqual([`${BOOK}b.vcf`]);
   });
 

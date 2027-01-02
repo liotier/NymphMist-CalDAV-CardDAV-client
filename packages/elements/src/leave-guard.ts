@@ -8,20 +8,28 @@ import type { Messages } from './i18n/messages.js';
 /**
  * Keeps the unsaved changes of an editor from being lost unasked (5.4):
  * when a host is about to remove it, when its user cancels, and when the
- * page is closed, where the browser asks in its own words.
+ * page is closed, where the browser asks in its own words. Changes that are
+ * on their way to the server are not asked about: whoever wants the editor
+ * gone waits until it is known what became of them.
  */
 export class LeaveGuard implements ReactiveController {
   readonly #host: ReactiveControllerHost;
   readonly #dirty: () => boolean;
+  readonly #saving: () => boolean;
   #asking = false;
   #answer: ((leave: boolean) => void) | undefined;
   readonly #beforeUnload = (event: BeforeUnloadEvent): void => {
-    if (this.#dirty()) event.preventDefault();
+    if (this.#dirty() || this.#saving()) event.preventDefault();
   };
 
-  constructor(host: ReactiveControllerHost, dirty: () => boolean) {
+  /**
+   * @param dirty whether the form holds changes not saved
+   * @param saving whether a save is under way; the host renders again when it ends
+   */
+  constructor(host: ReactiveControllerHost, dirty: () => boolean, saving: () => boolean) {
     this.#host = host;
     this.#dirty = dirty;
+    this.#saving = saving;
     host.addController(this);
   }
 
@@ -31,17 +39,27 @@ export class LeaveGuard implements ReactiveController {
 
   hostDisconnected(): void {
     window.removeEventListener('beforeunload', this.#beforeUnload);
+    // The editor is gone: nobody can answer any more, and nothing is left to leave.
+    this.#settle(true);
+  }
+
+  hostUpdated(): void {
+    // The save did not close the editor: it says why, which the user is to read first.
+    if (!this.#asking && !this.#saving()) this.#settle(false);
   }
 
   /**
    * Resolves true at once without unsaved changes, else when the user
    * confirms that the changes are discarded, and false when the user keeps
-   * editing.
+   * editing. While a save is under way nothing is asked: true once it is
+   * done, false when it failed or has a question of its own. Of two
+   * requests, the later one is granted.
    */
   request(): Promise<boolean> {
-    if (!this.#dirty()) return Promise.resolve(true);
+    const saving = this.#saving();
+    if (!saving && !this.#dirty()) return Promise.resolve(true);
     this.#answer?.(false);
-    this.#ask(true);
+    if (!saving) this.#ask(true);
     return new Promise((resolve) => {
       this.#answer = resolve;
     });
@@ -54,7 +72,7 @@ export class LeaveGuard implements ReactiveController {
     return false;
   }
 
-  /** The editor closes: whoever waits for it may go on. */
+  /** The form is gone, saved or not: whoever waits for that may go on. */
   closed(): void {
     this.#settle(true);
   }
@@ -81,7 +99,7 @@ export class LeaveGuard implements ReactiveController {
   #settle(leave: boolean): void {
     this.#answer?.(leave);
     this.#answer = undefined;
-    this.#ask(false);
+    if (this.#asking) this.#ask(false);
   }
 
   #ask(asking: boolean): void {

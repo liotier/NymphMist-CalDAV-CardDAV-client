@@ -87,10 +87,11 @@ export const DEFAULT_MAX_RESPONSE_BYTES = 50 * 1000 * 1000;
 export class DavTransport {
   /** The DAV base, with a trailing slash. */
   readonly base: URL;
-  readonly #options: TransportOptions;
+  readonly #options: Omit<TransportOptions, 'credentials'>;
+  /** What is sent of the credentials, which are not kept beside it. */
   readonly #authorization: string | undefined;
 
-  constructor(options: TransportOptions) {
+  constructor({ credentials, ...options }: TransportOptions) {
     const base = new URL(options.base);
     if (!base.pathname.endsWith('/')) {
       base.pathname += '/';
@@ -107,7 +108,7 @@ export class DavTransport {
     }
     this.base = base;
     this.#options = options;
-    this.#authorization = options.credentials === undefined ? undefined : basicAuthorization(options.credentials);
+    this.#authorization = credentials && basicAuthorization(credentials);
   }
 
   /** Resolves a URL against the DAV base and checks that it stays on its origin. */

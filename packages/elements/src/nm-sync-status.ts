@@ -6,7 +6,7 @@ import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { displayFormats, displayZone, momentText } from './calendar-format.js';
 import { collectionName } from './collection-format.js';
 import { controlStyles } from './control-styles.js';
-import { diagnose, technicalDetail } from './diagnosis.js';
+import { failureDetails, failureText } from './failure.js';
 import { icon } from './icons.js';
 import { Messages } from './i18n/messages.js';
 import { telling } from './live-region.js';
@@ -157,20 +157,28 @@ export class NmSyncStatus extends LitElement {
     this.#slowTimer = undefined;
   }
 
+  #running(): boolean {
+    const state = this.#state.state;
+    return state?.status === 'signed-in' && state.sync.running;
+  }
+
   protected override willUpdate(changed: PropertyValues<this>): void {
     super.willUpdate(changed);
-    const state = this.#state.state;
-    const running = state?.status === 'signed-in' && state.sync.running;
-    if (running && this.#slowTimer === undefined && !this.slow) {
-      this.#slowTimer = setTimeout(() => {
+    if (this.#running()) return;
+    this.slow = false;
+    this.asked = false;
+  }
+
+  protected override updated(changed: PropertyValues<this>): void {
+    super.updated(changed);
+    if (!this.#running()) {
+      clearTimeout(this.#slowTimer);
+      this.#slowTimer = undefined;
+    } else if (!this.slow) {
+      this.#slowTimer ??= setTimeout(() => {
         this.#slowTimer = undefined;
         this.slow = true;
       }, PROGRESS_DELAY_MS);
-    } else if (!running) {
-      clearTimeout(this.#slowTimer);
-      this.#slowTimer = undefined;
-      this.slow = false;
-      this.asked = false;
     }
   }
 
@@ -206,9 +214,7 @@ export class NmSyncStatus extends LitElement {
           </div>`
           : html`<div class="failure">
             <p>${t.format('sync.failed')}</p>
-            <p>${t.format(diagnose(failure).message)}</p>
-            <p>${t.format(diagnose(failure).advice)}</p>
-            ${asOf}
+            ${failureText(t, failure)} ${asOf}
           </div>`;
     return html`
       <div class="bar">
@@ -218,15 +224,7 @@ export class NmSyncStatus extends LitElement {
         ${telling(running && this.slow ? t.format('sync.progress') : nothing)}
       </div>
       <div part="news">${telling(news)}
-      ${failure === undefined
-        ? nothing
-        : html`<details>
-            <summary>${t.format('common.details')}</summary>
-            <p>${t.format(diagnose(failure).explanation)}</p>
-            <ul>
-              ${technicalDetail(failure, t).map((line) => html`<li>${line}</li>`)}
-            </ul>
-          </details>`}</div>
+      ${failure === undefined ? nothing : failureDetails(t, failure)}</div>
     `;
   }
 

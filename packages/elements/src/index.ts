@@ -37,7 +37,8 @@ export {
   type MapLinks,
 } from './contact-format.js';
 export { defineLater, defineRest, type LaterElement } from './later.js';
-export { diagnose, technicalDetail, type Diagnosis } from './diagnosis.js';
+export { type Circumstances, diagnose, technicalDetail, type Diagnosis } from './diagnosis.js';
+export { failureDetails, failureText } from './failure.js';
 export { cssProperty } from './directives/css-property.js';
 export { en, type MessageKey } from './i18n/en.js';
 export { chooseLanguage, directionOf, type Language, LANGUAGES, loadMessages } from './i18n/languages.js';

@@ -36,6 +36,8 @@ export const fi: Translation = {
     'Poistaa tähän selaimeen tallennetut kalenterit ja yhteystiedot ja kirjaa ulos sovelluksen kaikki välilehdet. Suositeltavaa jaetulla tietokoneella.',
   'shell.forget.done': 'Tähän selaimeen tallennetut tiedot poistettiin.',
   'shell.forget.failed': 'Tähän selaimeen tallennettuja tietoja ei voitu poistaa.',
+  'shell.failed': 'Sovellus ei voinut käynnistyä.',
+  'shell.failed.advice': 'Lataa sivu uudelleen; jos ongelma jatkuu, kerro siitä tämän sivuston ylläpitäjälle.',
 
   'sign-in.heading': 'Kirjaudu sisään',
   'sign-in.username': 'Käyttäjätunnus',
@@ -102,6 +104,14 @@ export const fi: Translation = {
   'diagnosis.policy.advice': 'Kerro asiasta tämän sivuston ylläpitäjälle.',
   'diagnosis.policy.explanation':
     'Selain esti pyynnön: sivuston Content-Security-Policy-otsakkeen connect-src-määreessä on mainittava DAV-palvelimen alkuperä (määrittely, luku 8.3).',
+  'diagnosis.storage': 'Selain ei voinut käyttää tietoja, joita se säilyttää tätä sovellusta varten.',
+  'diagnosis.storage.advice': 'Lataa sivu uudelleen; jos ongelma jatkuu, vapauta tilaa tästä laitteesta.',
+  'diagnosis.storage.explanation': 'Paikallista tietokantaa (IndexedDB) ei voi käyttää: se on täynnä, se on tyhjennetty tai sitä ei sallita täällä.',
+  'diagnosis.not-loaded': 'Tätä sovelluksen osaa ei voitu noutaa.',
+  'diagnosis.not-loaded.advice': 'Lataa sivu uudelleen ja yritä sitten uudelleen.',
+  'diagnosis.not-loaded.explanation': 'Yksi tiedostoista ei tullut perille: verkko petti tai sivusto on päivitetty tämän sivun avaamisen jälkeen.',
+  'diagnosis.signed-out': 'Olet kirjautunut ulos.',
+  'diagnosis.signed-out.advice': 'Kirjaudu sisään ja yritä sitten uudelleen.',
   'diagnosis.other': 'Jotain odottamatonta meni vikaan.',
   'diagnosis.other.advice': 'Yritä uudelleen; jos ongelma jatkuu, kerro siitä tämän sivuston ylläpitäjälle.',
   'diagnosis.other.explanation': 'Virhe, jota sovellus ei osaa luokitella; alla olevat rivit auttavat vikailmoituksen teossa.',
@@ -110,6 +120,7 @@ export const fi: Translation = {
   'detail.status': 'HTTP-tila: {$status}',
   'detail.content-type': 'Sisältötyyppi: {$type}',
   'detail.error': 'Virhe: {$kind}, {$message}',
+  'detail.address': 'Yllä oleva osoite voi sisältää käyttäjätunnuksesi: poista se, ennen kuin lähetät nämä rivit eteenpäin.',
 
   'collections.heading': 'Omat kalenterit ja osoitekirjat',
   'collections.address-books': 'Osoitekirjat',
@@ -485,6 +496,8 @@ one {{{$count} tapahtumaa kalenterissa {$name} ei voi lukea, eikä sitä näytet
   'calendar.issue.unknown-zone': 'Sen aikavyöhykettä ei tunneta: näytetty aika voi olla väärä.',
   'calendar.issue.rule': 'Sen toistoa ei voitu lukea: vain ensimmäinen päivämäärä näytetään.',
   'calendar.issue.incomplete': 'Se toistuu liian usein: kaikkia päivämääriä ei näytetä.',
+  'calendar.issue.end': 'Sen loppua ei voitu lukea: vain alku näytetään.',
+  'calendar.issue.same-uid': 'Muita tapahtumia, joilla on sama tunniste, ei näytetä.',
 
   'event-view.loading': 'Ladataan…',
   'event-view.missing': 'Tapahtuma on muuttunut tai poistettu. Sulje ikkuna, niin näet kalenterin nykyisellään.',
@@ -1045,7 +1058,6 @@ one {{Yksi pari on jätetty sivuun kahtena eri henkilönä.}}
   'editor.save': 'Tallenna',
   'editor.cancel': 'Peruuta',
   'editor.saving': 'Tallennetaan…',
-  'editor.not-fetched': 'Tätä sovelluksen osaa ei voitu noutaa. Lataa sivu uudelleen ja yritä sitten uudelleen.',
   'editor.error': 'Yhteystietoa ei tallennettu.',
   'editor.error.too-large': 'Yhteystieto on suurempi kuin osoitekirja hyväksyy.',
   'editor.error.changing': 'Yhteystieto muuttuu jatkuvasti palvelimella. Yritä hetken kuluttua uudelleen.',

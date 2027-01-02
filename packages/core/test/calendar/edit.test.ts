@@ -6,7 +6,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { eventOperations, wallClockIn, type DraftTime, type EventDraft, type SingleField } from '../../src/calendar/draft.js';
+import { emptyDraft, endsTooEarly, eventOperations, wallClockIn, type DraftTime, type DraftZone, type EventDraft, type SingleField } from '../../src/calendar/draft.js';
 import { deleteEvent, editScopes, newEvent, openDraft, putBack, replayEvent, type EventChoice, type EventTarget, type EventWrite } from '../../src/calendar/edit.js';
 import type { RepeatPattern } from '../../src/calendar/pattern.js';
 import { occurrencesOf, readEvents, type EventSeries } from '../../src/calendar/series.js';
@@ -485,6 +485,40 @@ describe('all occurrences (R-DATA-25)', () => {
   });
 });
 
+describe('an event made to stop the application, edited all the same (R-SEC-24)', () => {
+  it('keeps the duration that could not be read, as long as nobody changes its time (R-DATA-2)', () => {
+    const text = readFileSync(new URL('hostile/duration-beyond-time.ics', FIXTURES), 'utf8');
+    const target: EventTarget = { ...all, uid: 'hostile-4@nymphmist.test' };
+    expect(changes(text, withoutZones(edit(text, target, { summary: 'Lunch' }).text))).toEqual(['-SUMMARY:Endless duration', '+SUMMARY:Lunch']);
+    const moved = edit(text, target, { time: time('2027-01-05T11:00', '2027-01-05T12:00') }).text;
+    expect(moved).toContain('DTSTART;TZID=Europe/Paris:20270105T110000');
+    expect(moved).not.toContain('P999999999D');
+  });
+
+  it('loses neither an occurrence changed on its own nor an exception, for want of time to see whether its rule gives them', () => {
+    const text = calendar(
+      ['UID:one', 'DTSTAMP:20260101T000000Z', 'DTSTART;TZID=Europe/Paris:20200105T100000', 'DURATION:PT1H', 'RRULE:FREQ=SECONDLY;BYMINUTE=0;BYSECOND=0;COUNT=999999999', 'EXDATE;TZID=Europe/Paris:20270119T100000', 'SUMMARY:Endless'],
+      ['UID:one', 'DTSTAMP:20260101T000000Z', 'RECURRENCE-ID;TZID=Europe/Paris:20270112T100000', 'DTSTART;TZID=Europe/Paris:20270112T150000', 'DURATION:PT1H', 'SUMMARY:Changed'],
+    );
+    const edited = edit(text, all, { time: time('2020-01-05T11:00', '2020-01-05T12:00') });
+    expect(edited.dropped).toBe(0);
+    expect(edited.text).toContain('EXDATE;TZID=Europe/Paris:20270119T110000');
+    expect(edited.text).toContain('RECURRENCE-ID;TZID=Europe/Paris:20270112T110000');
+  });
+
+  it('shows no occurrence that the user had removed, when its exceptions are too many to be compared with the new repetition', () => {
+    const removed = Array.from({ length: 300 }, (_, i) => `${Temporal.PlainDate.from('2026-03-01').add({ days: i }).toString().replaceAll('-', '')}T100000`);
+    const text = calendar(['UID:one', 'DTSTAMP:20260101T000000Z', 'DTSTART;TZID=Europe/Paris:20000101T100000', 'DURATION:PT1H', 'RRULE:FREQ=DAILY;COUNT=9999', `EXDATE;TZID=Europe/Paris:${removed.join(',')}`, 'SUMMARY:Old']);
+    // More occurrences than are ever listed: each exception asks for a count from the first one on.
+    const began = performance.now();
+    const edited = edit(text, all, { repeat: weekly([0, 1, 2, 3, 4], { type: 'count', count: 9_999 }) }).text;
+    expect(performance.now() - began).toBeLessThan(5_000);
+    expect(edited).toContain('BYDAY=MO,TU,WE,TH,FR');
+    expect(list([edited], '20260301T000000', '20261226T000000')).toEqual([]);
+    expect(list([edited], '20261228T000000', '20270102T000000')).toHaveLength(5);
+  });
+});
+
 describe('an occurrence and those that follow (R-DATA-25)', () => {
   it('become a series of their own', () => {
     const { text, created } = edit(WEEKLY, occurrence('20270119T100000'.replace('0119', '0126'), 'following'), { location: 'Room 5' });
@@ -855,6 +889,37 @@ describe('every rule of the recurrence fixtures', () => {
     const limit = wall(to) - 31 * 24 * HOUR;
     const originals = (object: Component, shift: number) => (occurrences([object], to) ?? []).map(({ original: value }) => value + shift).filter((value) => value < limit);
     expect(originals(moved.calendar, 0)).toEqual(originals(object, 7 * 24 * HOUR));
+  });
+});
+
+describe('An event that ends before it starts (R-DATA-28)', () => {
+  const NEW_YORK: DraftZone = { type: 'zoned', tzid: 'America/New_York' };
+  const timed = (start: string, end: string, startZone: DraftZone = paris, endZone = startZone): DraftTime => ({ allDay: false, start: at(start), end: at(end), startZone, endZone });
+  /** Found before the event is written, and refused when it is. */
+  const tooEarly = (time: DraftTime): boolean => {
+    const early = endsTooEarly(time, write.names);
+    const written = () => newEvent(emptyDraft(time), { ...write, uid: 'new-1' });
+    if (early) expect(written).toThrow(RangeError);
+    else expect(written).not.toThrow();
+    return early;
+  };
+
+  it('is found, across zones too', () => {
+    expect(tooEarly(timed('2027-03-04T09:00', '2027-03-04T08:59'))).toBe(true);
+    expect(tooEarly(timed('2027-03-04T09:00', '2027-03-04T09:00'))).toBe(false);
+    expect(tooEarly({ ...timed('2027-03-04', '2027-03-04'), allDay: true })).toBe(true);
+    expect(tooEarly({ ...timed('2027-03-04', '2027-03-05'), allDay: true })).toBe(false);
+    // From Paris to New York: it lands before it left, on the clocks alone.
+    expect(tooEarly(timed('2027-03-04T10:00', '2027-03-04T09:30', paris, NEW_YORK))).toBe(false);
+    expect(tooEarly(timed('2027-03-04T10:00', '2027-03-04T09:30', NEW_YORK, paris))).toBe(true);
+  });
+
+  it('is found in the hour that the clocks skip', () => {
+    // On 28 March 2027 there is no half past two in Paris: it is read as half past three.
+    expect(tooEarly(timed('2027-03-28T02:30', '2027-03-28T03:15'))).toBe(true);
+    expect(tooEarly(timed('2027-03-28T02:59', '2027-03-28T03:05'))).toBe(true);
+    expect(tooEarly(timed('2027-03-28T02:30', '2027-03-28T03:30'))).toBe(false);
+    expect(tooEarly(timed('2027-03-28T01:30', '2027-03-28T03:15'))).toBe(false);
   });
 });
 

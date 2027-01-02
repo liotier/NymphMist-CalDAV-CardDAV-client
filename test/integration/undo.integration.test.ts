@@ -66,33 +66,34 @@ describe.each(servers.map((server) => [server.name, server] as const))('undo on 
       if (started.status !== 'ready') throw new Error(started.reason);
       return started.change;
     };
-    const save = async (edit: (draft: EventDraft) => EventDraft): Promise<void> => {
+    const save = async (edit: (draft: EventDraft) => EventDraft): Promise<UndoableChange | undefined> => {
       const started = await change(0);
       const draft = session.openEvent(started, 'all');
       if (draft === undefined) throw new Error('No draft');
       const outcome = await session.saveEvent(collection, { base: started.object, target: { uid: started.uid, original: started.original, scope: 'all' }, operations: eventOperations(draft, edit(draft)), splitUid: crypto.randomUUID() });
       expect(outcome.status).toBe('saved');
+      return outcome.change;
     };
-    const last = (): UndoableChange => {
-      if (session.lastChange === undefined) throw new Error('Nothing to take back');
-      return session.lastChange;
+    const undo = (made: UndoableChange | undefined) => {
+      if (made === undefined) throw new Error('Nothing to take back');
+      return session.undo(made);
     };
 
     // An hour later, then back.
-    await save((draft) => ({ ...draft, time: { ...draft.time, start: draft.time.start.add({ hours: 1 }), end: draft.time.end.add({ hours: 1 }) } }));
+    const later = await save((draft) => ({ ...draft, time: { ...draft.time, start: draft.time.start.add({ hours: 1 }), end: draft.time.end.add({ hours: 1 }) } }));
     expect(await kept(event)).not.toEqual(eventBefore);
-    expect(await session.undo(last())).toBe('undone');
+    expect(await undo(later)).toBe('undone');
     expect(await kept(event)).toEqual(eventBefore);
     expect(await text(event)).toMatch(/^SEQUENCE:2\r?$/mu);
 
     // One occurrence, then the whole series, deleted.
-    await session.deleteEvent(await change(1), 'this');
+    const one = await session.deleteEvent(await change(1), 'this');
     expect(occurrences()).toHaveLength(2);
-    expect(await session.undo(last())).toBe('undone');
+    expect(await undo(one.change)).toBe('undone');
     expect(await kept(event)).toEqual(eventBefore);
-    await session.deleteEvent(await change(0), 'all');
+    const all = await session.deleteEvent(await change(0), 'all');
     expect(await text(event)).toBe('status 404');
-    expect(await session.undo(last())).toBe('undone');
+    expect(await undo(all.change)).toBe('undone');
     expect(await kept(event)).toEqual(eventBefore);
     // As the next refresh finds it, too.
     await session.refresh();
@@ -105,28 +106,26 @@ describe.each(servers.map((server) => [server.name, server] as const))('undo on 
       return started.editing;
     };
     const { object } = await contact();
-    await session.deleteContact(hrefKey(book), object);
+    const deleted = await session.deleteContact(hrefKey(book), object);
     expect(await text(card)).toBe('status 404');
-    expect(await session.undo(last())).toBe('undone');
+    expect(await undo(deleted.change)).toBe('undone');
     expect(await kept(card)).toEqual(cardBefore);
     const { items, object: base } = await contact();
-    await session.saveContact(hrefKey(book), { base, operations: editOperations(items, items.map((item) => (item.property === 'FN' ? { ...item, parts: [['L. Meitner']] } : item))) });
+    const renamed = await session.saveContact(hrefKey(book), { base, operations: editOperations(items, items.map((item) => (item.property === 'FN' ? { ...item, parts: [['L. Meitner']] } : item))) });
     expect(await kept(card)).toContain('FN:L. Meitner');
-    expect(await session.undo(last())).toBe('undone');
+    expect(await undo(renamed.change)).toBe('undone');
     expect(await kept(card)).toEqual(cardBefore);
 
     // Someone else's version is never written over.
-    await session.saveContact(hrefKey(book), { base: (await contact()).object, operations: editOperations(items, items.map((item) => (item.property === 'FN' ? { ...item, parts: [['Lise']] } : item))) });
-    const mine = last();
+    const mine = await session.saveContact(hrefKey(book), { base: (await contact()).object, operations: editOperations(items, items.map((item) => (item.property === 'FN' ? { ...item, parts: [['Lise']] } : item))) });
     await dav(card.href, { method: 'PUT', credentials: dave, body: (await text(card)).replace(/^FN:.*$/mu, 'FN:Theirs'), headers: { 'Content-Type': 'text/vcard' } });
-    expect(await session.undo(mine)).toBe('changed');
+    expect(await undo(mine.change)).toBe('changed');
     expect(await kept(card)).toContain('FN:Theirs');
 
     // Whoever the server has told of the change would have to be told again.
     if ((await session.schedules()) === true) {
       const guest = { name: 'Lise Meitner', address: 'mailto:lise@example.org', role: 'REQ-PARTICIPANT', answer: 'NEEDS-ACTION' };
-      await save((draft) => ({ ...draft, people: [guest] }));
-      expect(session.lastChange).toBeUndefined();
+      expect(await save((draft) => ({ ...draft, people: [guest] }))).toBeUndefined();
     }
   });
 });

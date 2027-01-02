@@ -122,13 +122,9 @@ describe('draft items (M4)', () => {
 
 /** Physical lines of the properties that are neither the edited ones nor maintained. */
 function untouched(base: Component, edited: ReadonlySet<number>): string[] {
-  const out: string[] = [];
-  base.children.forEach((child, index) => {
-    if (child.kind !== 'property' || edited.has(index)) return;
-    if (['REV', 'PRODID'].includes(child.name.toUpperCase())) return;
-    out.push(...(child.raw ?? []));
-  });
-  return out;
+  return base.children.flatMap((child, index) =>
+    child.kind !== 'property' || edited.has(index) || ['REV', 'PRODID'].includes(child.name.toUpperCase()) ? [] : (child.raw ?? []),
+  );
 }
 
 function isSubsequence(needles: readonly string[], haystack: readonly string[]): boolean {

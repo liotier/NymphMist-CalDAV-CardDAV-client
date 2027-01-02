@@ -35,6 +35,8 @@ export const nl: Translation = {
     "Wist de agenda's en contacten die in deze browser worden bewaard, en meldt alle tabbladen van deze toepassing af. Aan te raden op een gedeelde computer.",
   'shell.forget.done': 'De gegevens in deze browser zijn gewist.',
   'shell.forget.failed': 'De gegevens in deze browser konden niet worden gewist.',
+  'shell.failed': 'De toepassing kon niet starten.',
+  'shell.failed.advice': 'Laad de pagina opnieuw; als het probleem blijft, meld dit dan aan de beheerder van deze site.',
 
   'sign-in.heading': 'Aanmelden',
   'sign-in.username': 'Gebruikersnaam',
@@ -100,6 +102,14 @@ export const nl: Translation = {
   'diagnosis.policy.advice': 'Meld dit aan de beheerder van deze site.',
   'diagnosis.policy.explanation':
     'De browser heeft het verzoek geblokkeerd: de instructie connect-src in de header Content-Security-Policy van deze site moet de oorsprong van de DAV-server noemen (specificatie, paragraaf 8.3).',
+  'diagnosis.storage': 'Deze browser kon de gegevens die hij voor deze toepassing bewaart, niet gebruiken.',
+  'diagnosis.storage.advice': 'Laad de pagina opnieuw; als het probleem blijft, maak dan ruimte vrij op dit apparaat.',
+  'diagnosis.storage.explanation': 'De lokale database (IndexedDB) is niet bruikbaar: ze is vol, is gewist of is hier niet toegestaan.',
+  'diagnosis.not-loaded': 'Dit deel van de toepassing kon niet worden opgehaald.',
+  'diagnosis.not-loaded.advice': 'Laad de pagina opnieuw, en probeer het nog eens.',
+  'diagnosis.not-loaded.explanation': 'Een van de bestanden is niet aangekomen: het netwerk faalde, of de site is bijgewerkt nadat deze pagina werd geopend.',
+  'diagnosis.signed-out': 'U bent afgemeld.',
+  'diagnosis.signed-out.advice': 'Meld u aan en probeer het opnieuw.',
   'diagnosis.other': 'Er is iets onverwachts misgegaan.',
   'diagnosis.other.advice': 'Probeer het opnieuw; als het probleem blijft, meld dit dan aan de beheerder van deze site.',
   'diagnosis.other.explanation': 'Een fout die de toepassing niet kan indelen; de regels hieronder helpen bij een foutmelding.',
@@ -108,6 +118,7 @@ export const nl: Translation = {
   'detail.status': 'HTTP-status: {$status}',
   'detail.content-type': 'Inhoudstype: {$type}',
   'detail.error': 'Fout: {$kind}, {$message}',
+  'detail.address': 'Het adres hierboven kan uw gebruikersnaam bevatten: verwijder die voordat u deze regels doorgeeft.',
 
   'collections.heading': "Uw agenda's en adresboeken",
   'collections.address-books': 'Adresboeken',
@@ -485,6 +496,8 @@ one {{{$count} afspraak in {$name} is onleesbaar, en wordt niet getoond.}}
   'calendar.issue.unknown-zone': 'De tijdzone is niet bekend: de getoonde tijd kan onjuist zijn.',
   'calendar.issue.rule': 'De herhaling kon niet worden gelezen: alleen de eerste datum wordt getoond.',
   'calendar.issue.incomplete': 'De afspraak herhaalt zich te vaak: niet alle datums worden getoond.',
+  'calendar.issue.end': 'Het einde kon niet worden gelezen: alleen het begin wordt getoond.',
+  'calendar.issue.same-uid': 'Andere afspraken met dezelfde identificatiecode worden niet getoond.',
 
   'event-view.loading': 'Bezig met laden…',
   'event-view.missing': 'Deze afspraak is gewijzigd of verwijderd. Sluit dit venster om de agenda te zien zoals die nu is.',
@@ -1053,7 +1066,6 @@ one {{Eén paar is terzijde gelegd, als twee verschillende mensen.}}
   'editor.save': 'Opslaan',
   'editor.cancel': 'Annuleren',
   'editor.saving': 'Bezig met opslaan…',
-  'editor.not-fetched': 'Dit deel van de toepassing kon niet worden opgehaald. Laad de pagina opnieuw, en probeer het nog eens.',
   'editor.error': 'Het contact is niet opgeslagen.',
   'editor.error.too-large': 'Het contact is groter dan dit adresboek toestaat.',
   'editor.error.changing': 'Het contact verandert steeds op de server. Probeer het zo dadelijk opnieuw.',

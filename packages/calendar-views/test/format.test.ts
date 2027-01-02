@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { describe, expect, it } from 'vitest';
-import { Formats } from '../src/format.js';
+import { describe, expect, it, vi } from 'vitest';
+import { Formats, type HourCycle } from '../src/format.js';
 import type { CalendarEntry } from '../src/model.js';
 
 function entry(when: string): CalendarEntry {
@@ -15,6 +15,31 @@ const plain = (text: string) => text.replaceAll(/[\s,]/gu, ' ').split(' ').filte
 
 describe('Formats (R-UX-21)', () => {
   const british = new Formats('en-GB');
+
+  it('writes as the browser does where an attribute holds no locale, and on the clock of the locale where it holds no hour cycle', () => {
+    const meeting = entry('2027-03-04T14:00/2027-03-04T15:30');
+    const own = new Formats(navigator.language);
+    for (const locale of ['en_GB', '', 'not a locale', undefined]) {
+      const formats = new Formats(locale);
+      expect(formats.locale).toBe(navigator.language);
+      expect(formats.when(meeting)).toBe(own.when(meeting));
+    }
+    // Lit gives null for an attribute taken away.
+    for (const cycle of ['24', 'H23', '', null]) {
+      const formats = new Formats('en-GB', cycle as HourCycle);
+      expect(formats.hourCycle).toBeUndefined();
+      expect(formats.times(meeting)).toBe(british.times(meeting));
+    }
+  });
+
+  it('writes in the locale of Intl where the browser itself names none', () => {
+    vi.stubGlobal('navigator', { language: 'en-US@posix' });
+    try {
+      expect(new Formats(undefined).locale).toBe(new Intl.DateTimeFormat().resolvedOptions().locale);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 
   it('writes the times of an entry once each, and its day once', () => {
     expect(plain(british.when(entry('2027-03-04T09:00/2027-03-04T10:30')))).toBe('Thu 4 March 09:00-10:30');

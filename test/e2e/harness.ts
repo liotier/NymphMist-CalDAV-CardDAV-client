@@ -6,6 +6,9 @@
 // reference nginx configuration (test/servers/, started by Vitest).
 
 import { Browser as BrowserName, getInstalledBrowsers } from '@puppeteer/browsers';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer, { type Browser, type BrowserContext, type Page } from 'puppeteer-core';
 import { inject } from 'vitest';
@@ -54,6 +57,19 @@ export interface LaunchOptions {
   readonly timeZone?: string;
   /** The user prefers a dark theme. */
   readonly dark?: boolean;
+  /** The user lets no site keep anything: "Block all cookies", which is about all of its storage. */
+  readonly keepsNothing?: boolean;
+}
+
+/** Firefox: all cookies, and the storage that goes with them. */
+const KEEP_NOTHING = { 'network.cookie.cookieBehavior': 2 } as const;
+
+/** Chromium: a profile whose user has chosen so, removed with the browser. */
+async function profileKeepingNothing(): Promise<string> {
+  const profile = await mkdtemp(join(tmpdir(), 'nymphmist-profile-'));
+  await mkdir(join(profile, 'Default'));
+  await writeFile(join(profile, 'Default', 'Preferences'), JSON.stringify({ profile: { default_content_setting_values: { cookies: 2 } } }));
+  return profile;
 }
 
 export async function launch(target: BrowserTarget, options: LaunchOptions = {}): Promise<Browser> {
@@ -64,17 +80,22 @@ export async function launch(target: BrowserTarget, options: LaunchOptions = {})
     if (options.withoutLocalNetworkChecks === true) args.push('--disable-features=LocalNetworkAccessChecks');
     if (options.dark === true) args.push('--blink-settings=preferredColorScheme=0');
   }
-  return puppeteer.launch({
+  const profile = options.keepsNothing === true && target.browser === 'chrome' ? await profileKeepingNothing() : undefined;
+  const preferences = { ...(options.dark === true ? { 'layout.css.prefers-color-scheme.content-override': 0 } : {}), ...(options.keepsNothing === true ? KEEP_NOTHING : {}) };
+  const browser = await puppeteer.launch({
     browser: target.browser,
     executablePath: target.executablePath,
     protocol: 'webDriverBiDi',
     headless: true,
     args,
-    ...(options.dark === true && target.browser === 'firefox' ? { extraPrefsFirefox: { 'layout.css.prefers-color-scheme.content-override': 0 } } : {}),
+    ...(target.browser === 'firefox' ? { extraPrefsFirefox: preferences } : {}),
+    ...(profile === undefined ? {} : { userDataDir: profile }),
     // File names in UTF-8, as on a desktop: without a locale, as in a container
     // or a CI job, Chromium saves "Comité.vcf" under the name "download".
     env: { ...process.env, LC_CTYPE: 'C.UTF-8', TZ: options.timeZone ?? 'UTC' },
   });
+  if (profile !== undefined) browser.process()?.once('exit', () => void rm(profile, { recursive: true, force: true }));
+  return browser;
 }
 
 /** The reference deployment in front of Radicale, always present. */
@@ -145,4 +166,13 @@ export async function openApplication(...[browser, url, options = {}]: [Paramete
 
 export async function violations(page: Page): Promise<Violation[]> {
   return page.evaluate(() => window.nmViolations ?? []);
+}
+
+/** From now on, the browser gives the page nothing of what it keeps in its database, as when the disk is full or the file is damaged. */
+export async function breakDatabase(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    IDBDatabase.prototype.transaction = () => {
+      throw new DOMException('The database is damaged', 'UnknownError');
+    };
+  });
 }

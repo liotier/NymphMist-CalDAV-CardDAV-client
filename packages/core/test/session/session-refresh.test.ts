@@ -109,9 +109,9 @@ function world() {
       await state.gate;
       return members('/dav/alice/contacts/', state.cards, 'vcf');
     }),
-    'REPORT /dav/alice/contacts/': authenticated(multiget(state.cards, card, 'card:address-data')),
+    'REPORT /dav/alice/contacts/': authenticated((request, signal) => multiget(state.cards, card, 'card:address-data')(request, signal)),
     'PROPFIND /dav/alice/work/': authenticated(() => members('/dav/alice/work/', state.events, 'ics')),
-    'REPORT /dav/alice/work/': authenticated(multiget(state.events, event, 'c:calendar-data')),
+    'REPORT /dav/alice/work/': authenticated((request, signal) => multiget(state.events, event, 'c:calendar-data')(request, signal)),
   });
   return { state, ...fake };
 }
@@ -315,7 +315,7 @@ describe('Re-authentication (R-SIGN-10)', () => {
     server.state.cards = { ann: '1', bob: '1', eve: '1' };
     const accepted = signedIn(await s.reauthenticate('changed elsewhere'));
     expect(accepted.reauthentication).toBeUndefined();
-    expect(credentials.value).toEqual(ALICE('changed elsewhere'));
+    expect(credentials.value).toEqual({ ...ALICE('changed elsewhere'), server: BASE });
     await s.refresh();
     expect(signedIn(s.state).sync.error).toBeUndefined();
     expect(signedIn(s.state).revision).toBe(2);
@@ -462,6 +462,7 @@ describe('Tabs (R-ARCH-8)', () => {
     const gate = Promise.withResolvers<undefined>();
     server.state.gate = gate.promise;
     server.requests.length = 0;
+    const before = signedIn(two.session.state).revision;
     const first = one.session.refresh();
     await vi.waitFor(() => {
       expect(described(server.requests)).toContain('PROPFIND /dav/alice/contacts/ 1');
@@ -475,11 +476,11 @@ describe('Tabs (R-ARCH-8)', () => {
     // After the first tab's refresh, the second finds nothing left to fetch.
     expect(described(server.requests).slice(2)).toEqual(['REPORT /dav/alice/contacts/ 1', 'PROPFIND /dav/alice/ 1']);
 
-    const before = signedIn(two.session.state).revision;
     await vi.waitFor(() => {
-      expect(signedIn(two.session.state).revision).toBe(before + 1);
+      expect(two.session.contacts?.get(hrefKey(`${ORIGIN}/dav/alice/contacts/ann.vcf`))?.formattedName).toBe('ann 2');
     });
-    expect(tabs.announced).toContainEqual({ type: 'changed', cache: (await cache.open(new URL(BASE), 'alice')).name });
+    expect(signedIn(two.session.state).revision).toBe(before + 1);
+    expect(tabs.announced.at(-1)).toEqual({ type: 'changed', cache: (await cache.open(new URL(BASE), 'alice')).name, collections: [CONTACTS] });
   });
 
   it('follows the choice of collections made in another tab', async () => {
@@ -576,6 +577,28 @@ describe('Tabs (R-ARCH-8)', () => {
     } finally {
       sender.close();
       receiver.close();
+    }
+  });
+
+  it('works alone where the browser, told to keep nothing for the site, refuses its locks (R-ARCH-7)', async () => {
+    const channel = new BroadcastChannel('nymphmist-test');
+    const denied = new DOMException('The request was denied.', 'SecurityError');
+    try {
+      const refusing = { request: () => Promise.reject(denied) } as unknown as LockManager;
+      expect(await webTabs(refusing, channel).exclusive('a', () => Promise.resolve('done'))).toBe('done');
+      // What the task itself throws is no refusal, whatever it is: it must not run twice.
+      const granting = { request: (_name: string, callback: () => unknown) => callback() } as unknown as LockManager;
+      let runs = 0;
+      const failing = webTabs(granting, channel).exclusive('a', () => {
+        runs += 1;
+        return Promise.reject(denied);
+      });
+      await expect(failing).rejects.toBe(denied);
+      expect(runs).toBe(1);
+      const gone = { request: () => Promise.reject(new DOMException('The document is not active.', 'InvalidStateError')) } as unknown as LockManager;
+      await expect(webTabs(gone, channel).exclusive('a', () => Promise.resolve('done'))).rejects.toThrow('not active');
+    } finally {
+      channel.close();
     }
   });
 

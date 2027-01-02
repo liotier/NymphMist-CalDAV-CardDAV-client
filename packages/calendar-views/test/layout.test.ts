@@ -58,6 +58,18 @@ describe('the lanes of a week', () => {
     expect(layOutRow([entry('before', '2027-02-27/2027-03-01'), entry('after', '2027-03-08T00:00/2027-03-08T01:00')], MONDAY, 7)).toEqual([]);
   });
 
+  it('puts thousands of entries of one day in order, in the time of a few (R-SEC-24)', () => {
+    const count = 20_000;
+    const start = Temporal.PlainDateTime.from('2027-03-02T00:00');
+    const end = Temporal.PlainDateTime.from('2027-03-02T12:00');
+    const entries = Array.from({ length: count }, (_, i): CalendarEntry => ({ id: String(i), title: '', start, end, allDay: false }));
+    const began = performance.now();
+    const segments = layOutRow([...entries, entry('trip', '2027-03-01/2027-03-04')], MONDAY, 7);
+    // Each used to look for its place from the first lane on: two hundred million steps.
+    expect(performance.now() - began).toBeLessThan(1_000);
+    expect(segments.map(({ lane }) => lane)).toEqual(Array.from({ length: count + 1 }, (_, lane) => lane));
+  });
+
   it('never gives two entries the same lane on the same day', () => {
     // A pseudo-random sequence, the same at every run (Park and Miller).
     let seed = 1;

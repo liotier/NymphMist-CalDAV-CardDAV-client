@@ -278,7 +278,7 @@ export abstract class CalendarView extends LitElement {
   }
 
   protected get formats(): Formats {
-    return (this.#formats ??= new Formats(this.locale ?? navigator.language, this.hourCycle));
+    return (this.#formats ??= new Formats(this.locale, this.hourCycle));
   }
 
   /** Whether the end of a line is on the left. */

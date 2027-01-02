@@ -34,6 +34,8 @@ export const fr: Translation = {
     'Efface les calendriers et les contacts conservés sur ce navigateur, et déconnecte tous les onglets de cette application. Conseillé sur un ordinateur partagé.',
   'shell.forget.done': 'Les données conservées sur ce navigateur ont été effacées.',
   'shell.forget.failed': "Les données conservées sur ce navigateur n'ont pas pu être effacées.",
+  'shell.failed': "L'application n'a pas pu démarrer.",
+  'shell.failed.advice': "Rechargez la page\u202F; si le problème persiste, prévenez l'administrateur de ce site.",
 
   'sign-in.heading': 'Connexion',
   'sign-in.username': "Nom d'utilisateur",
@@ -99,6 +101,14 @@ export const fr: Translation = {
   'diagnosis.policy.advice': "Prévenez l'administrateur de ce site.",
   'diagnosis.policy.explanation':
     "Le navigateur a bloqué la requête\u00A0: la directive connect-src de l'en-tête Content-Security-Policy de ce site doit nommer l'origine du serveur DAV (spécification, section 8.3).",
+  'diagnosis.storage': "Ce navigateur n'a pas pu utiliser les données qu'il conserve pour cette application.",
+  'diagnosis.storage.advice': 'Rechargez la page\u202F; si le problème persiste, libérez de la place sur cet appareil.',
+  'diagnosis.storage.explanation': "La base de données locale (IndexedDB) est inutilisable\u00A0: elle est pleine, a été effacée ou n'est pas permise ici.",
+  'diagnosis.not-loaded': "Cette partie de l'application n'a pas pu être chargée.",
+  'diagnosis.not-loaded.advice': 'Rechargez la page, puis réessayez.',
+  'diagnosis.not-loaded.explanation': "L'un de ses fichiers n'est pas arrivé\u00A0: le réseau a fait défaut, ou le site a été mis à jour depuis l'ouverture de cette page.",
+  'diagnosis.signed-out': 'Votre session est fermée.',
+  'diagnosis.signed-out.advice': 'Connectez-vous, puis réessayez.',
   'diagnosis.other': "Une erreur inattendue s'est produite.",
   'diagnosis.other.advice': "Réessayez\u202F; si le problème persiste, prévenez l'administrateur de ce site.",
   'diagnosis.other.explanation': "Une erreur que l'application ne sait pas classer\u202F; les lignes ci-dessous aideront à la signaler.",
@@ -106,6 +116,7 @@ export const fr: Translation = {
   'detail.status': 'Statut HTTP\u00A0: {$status}',
   'detail.content-type': 'Type de contenu\u00A0: {$type}',
   'detail.error': 'Erreur\u00A0: {$kind}, {$message}',
+  'detail.address': "L'adresse ci-dessus peut contenir votre nom d'utilisateur\u00A0: retirez-le avant de transmettre ces lignes.",
 
   'collections.heading': "Vos calendriers et carnets d'adresses",
   'collections.address-books': "Carnets d'adresses",
@@ -482,6 +493,8 @@ one {{{$count} événement de {$name} est illisible, et n'est pas affiché.}}
   'calendar.issue.unknown-zone': "Son fuseau horaire est inconnu\u00A0: l'heure affichée est peut-être fausse.",
   'calendar.issue.rule': "Sa répétition n'a pas pu être lue\u00A0: seule sa première date est affichée.",
   'calendar.issue.incomplete': 'Il se répète trop souvent\u00A0: certaines de ses dates ne sont pas affichées.',
+  'calendar.issue.end': "Sa fin n'a pas pu être lue\u00A0: seul son début est affiché.",
+  'calendar.issue.same-uid': "D'autres événements sous le même identifiant ne sont pas affichés.",
 
   'event-view.loading': 'Chargement…',
   'event-view.missing': "Cet événement a changé ou a été supprimé. Fermez cette fenêtre pour voir le calendrier tel qu'il est à présent.",
@@ -1037,7 +1050,6 @@ one {{Une paire a été écartée, comme deux personnes différentes.}}
   'editor.save': 'Enregistrer',
   'editor.cancel': 'Annuler',
   'editor.saving': 'Enregistrement…',
-  'editor.not-fetched': "Cette partie de l'application n'a pas pu être chargée. Rechargez la page, puis réessayez.",
   'editor.error': "Le contact n'a pas été enregistré.",
   'editor.error.too-large': "Le contact est plus gros que ce que ce carnet d'adresses accepte.",
   'editor.error.changing': 'Le contact ne cesse de changer sur le serveur. Réessayez dans un moment.',

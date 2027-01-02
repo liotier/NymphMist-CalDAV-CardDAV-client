@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
-
-afterEach(() => {
-  vi.doUnmock('../../src/contacts/merge.js');
-  vi.resetModules();
-});
+import { describe, expect, it } from 'vitest';
+import { fetchedPart } from '../../src/session/later.js';
 
 describe('what the session fetches later (R-EMB-8)', () => {
   it('has the files and the merge at hand for a host that asks for them', async () => {
@@ -15,12 +11,10 @@ describe('what the session fetches later (R-EMB-8)', () => {
     expect(await fileReader()).toBe(readImportFile);
   });
 
-  it('fails as an operation does without the network when a part cannot be had', async () => {
-    vi.resetModules();
-    vi.doMock('../../src/contacts/merge.js', () => {
-      throw new TypeError('error loading dynamically imported module');
-    });
-    const { merging } = await import('../../src/session/later.js');
-    await expect(merging()).rejects.toMatchObject({ name: 'DavError', kind: 'network' });
+  it.each([
+    ['cannot be had', new TypeError('error loading dynamically imported module'), { name: 'DavError', kind: 'not-loaded' }],
+    ['has a defect of its own', new RangeError('a defect'), { name: 'RangeError' }],
+  ])('says so when a part %s (7.4)', async (_case, thrown, expected) => {
+    await expect(fetchedPart(Promise.reject(thrown))).rejects.toMatchObject(expected);
   });
 });

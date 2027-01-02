@@ -12,7 +12,7 @@
  */
 
 import { listCollections, PROPERTY, vcardVersion, type CollectionInfo } from '../dav/discovery.js';
-import { DavError, kindForStatus, type DavErrorKind } from '../dav/errors.js';
+import { asDavError, DavError, kindForStatus, type DavErrorKind } from '../dav/errors.js';
 import { hrefKey, isWithin } from '../dav/href.js';
 import { isSuccess, type MultiStatus } from '../dav/multistatus.js';
 import { dataProperty, multigetBody, syncCollectionBody } from '../dav/requests.js';
@@ -73,7 +73,7 @@ export interface RefreshResult {
 const MAX_SYNC_ROUNDS = 1000;
 
 /** Failures that every other collection would meet too: the refresh ends there. */
-const FOR_ALL: ReadonlySet<DavErrorKind> = new Set(['unauthorized', 'aborted', 'network', 'cors']);
+const FOR_ALL: ReadonlySet<DavErrorKind> = new Set(['unauthorized', 'aborted', 'network', 'cors', 'storage']);
 
 /**
  * A refresh (R-PROTO-22): one PROPFIND per home set, then synchronisation of
@@ -81,8 +81,8 @@ const FOR_ALL: ReadonlySet<DavErrorKind> = new Set(['unauthorized', 'aborted', '
  * itself does not keep the others from being synchronised.
  *
  * @throws DavError when the listing fails, or a collection does for a reason
- *   that holds for all: no connection, credentials refused, or a server that
- *   lets a second collection time out
+ *   that holds for all: no connection, credentials refused, a store that
+ *   takes nothing, or a server that lets a second collection time out
  */
 export async function refresh(
   transport: DavTransport,
@@ -98,8 +98,9 @@ export async function refresh(
     if (collection.busyOnly || (options.filter !== undefined && !options.filter(collection))) continue;
     try {
       results.push(await syncCollection(transport, store, collection, options));
-    } catch (error) {
-      if (!(error instanceof DavError) || FOR_ALL.has(error.kind)) throw error;
+    } catch (thrown) {
+      const error = asDavError(thrown);
+      if (FOR_ALL.has(error.kind)) throw error;
       if (error.kind === 'timeout' && failures.some((failure) => failure.error.kind === 'timeout')) throw error;
       failures.push({ collection: hrefKey(collection.url), error });
     }
@@ -253,7 +254,8 @@ async function viaSyncCollection(
   const reported = await reportedChanges(transport, collection, state?.syncToken ?? '', options);
   if (reported === undefined) return undefined;
   const { changed, removed, full, token, tokenReset } = reported;
-  const known = await store.etags(hrefKey(collection.url));
+  // A report since a token names all that there is to compare; the rest of the collection stays unread.
+  const known = await store.etags(hrefKey(collection.url), full ? undefined : [...changed.keys(), ...removed]);
   const removals = full ? [...known.keys()].filter((member) => !changed.has(member)) : [...removed].filter((member) => known.has(member));
   const taken = await takeChanges(transport, store, collection, options, { known, changed: changed.values(), removals, syncToken: token });
   return { ...taken, method: 'sync-collection', tokenReset };

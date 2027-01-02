@@ -8,13 +8,18 @@ const KEY = 'nymphmist.credentials';
 /**
  * Credentials kept in `sessionStorage` for the lifetime of the tab, so that a
  * reload does not sign the user out (R-SEC-10, ADR 0014). A storage that
- * refuses to write (disabled, full) leaves the credentials in memory only.
+ * refuses to write (full, or blocked by the user) leaves the credentials in
+ * memory only.
+ *
+ * @param storage asked for at each use: where the user blocks the data of the
+ *   site, the property `sessionStorage` itself throws
+ *   (https://html.spec.whatwg.org/multipage/webstorage.html#dom-sessionstorage)
  */
-export function tabCredentialStore(storage: Storage): CredentialStore {
+export function tabCredentialStore(storage: () => Storage): CredentialStore {
   return {
     load() {
       try {
-        const value: unknown = JSON.parse(storage.getItem(KEY) ?? 'null');
+        const value: unknown = JSON.parse(storage().getItem(KEY) ?? 'null');
         if (isCredentials(value)) {
           return kept(value);
         }
@@ -26,14 +31,14 @@ export function tabCredentialStore(storage: Storage): CredentialStore {
     },
     save(credentials) {
       try {
-        storage.setItem(KEY, JSON.stringify(kept(credentials)));
+        storage().setItem(KEY, JSON.stringify(kept(credentials)));
       } catch {
         // Memory only for this tab.
       }
     },
     clear() {
       try {
-        storage.removeItem(KEY);
+        storage().removeItem(KEY);
       } catch {
         // Nothing stored.
       }

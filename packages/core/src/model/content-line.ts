@@ -20,6 +20,8 @@
 // - names keep their case; comparisons ignore it.
 // Blank lines carry no content line and are dropped.
 
+import { addAll } from '../lists.js';
+
 /** A property parameter. */
 export interface Parameter {
   /** Name as received; compare with {@link sameName}. TYPE for nameless parameters. */
@@ -67,12 +69,14 @@ export class ContentLineError extends Error {
   }
 }
 
+/** How deep components may be nested in an object. */
+export const MAX_DEPTH = 16;
+
 export interface ParseOptions {
-  /** Maximum nesting of components; deeper input is refused. Default 16. */
+  /** Maximum nesting of components; deeper input is refused. {@link MAX_DEPTH} by default. */
   readonly maxDepth?: number;
 }
 
-const DEFAULT_MAX_DEPTH = 16;
 const CR = 13;
 const LF = 10;
 const SPACE = 32;
@@ -319,7 +323,7 @@ class Nesting {
  * not a sequence of well-nested components.
  */
 export function parseComponents(text: string, options: ParseOptions = {}): Component[] {
-  const nesting = new Nesting(options.maxDepth ?? DEFAULT_MAX_DEPTH);
+  const nesting = new Nesting(options.maxDepth ?? MAX_DEPTH);
   for (const logical of logicalLines(text)) nesting.add(new LineReader(logical).read(), logical);
   return nesting.finish();
 }
@@ -404,21 +408,21 @@ function linesOf(property: Property): readonly string[] {
 function emit(lines: string[], component: Component): void {
   // Iterative, so that nesting depth never touches the call stack.
   const stack: { component: Component; next: number }[] = [{ component, next: 0 }];
-  lines.push(...(component.begin ?? [`BEGIN:${component.name}`]));
+  addAll(lines, component.begin ?? [`BEGIN:${component.name}`]);
   for (;;) {
     const frame = stack.at(-1);
     if (frame === undefined) return;
     const child = frame.component.children[frame.next];
     if (child === undefined) {
-      lines.push(...(frame.component.end ?? [`END:${frame.component.name}`]));
+      addAll(lines, frame.component.end ?? [`END:${frame.component.name}`]);
       stack.pop();
       continue;
     }
     frame.next++;
     if (child.kind === 'property') {
-      lines.push(...linesOf(child));
+      addAll(lines, linesOf(child));
     } else {
-      lines.push(...(child.begin ?? [`BEGIN:${child.name}`]));
+      addAll(lines, child.begin ?? [`BEGIN:${child.name}`]);
       stack.push({ component: child, next: 0 });
     }
   }
