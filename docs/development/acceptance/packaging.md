@@ -26,4 +26,4 @@ Made on 2027-01-01. The first candidate, [0.1.0-rc.1](https://github.com/liotier
 ## What is left
 
 1. **The candidate tried by somebody** other than CI, then the owner's word for 0.1.0, as [CONTRIBUTING.md](../../../CONTRIBUTING.md#releasing) says.
-2. **The front page** builds from the source until 0.1.0, a candidate being no "latest", and turns to what is published in the commit that follows it; the three remarks "Until 0.1.0 is released" of the guides go in the commit of that release, since the archive holds them.
+2. **The front page** builds from the source until 0.1.0, a candidate being no "latest", and turns to what is published in the commit that follows it; the three remarks "Until 0.1.0 is released" of the guides go in the commit of that release, since the archive holds them. [The page for testers](../../trial.md), whose commands name the candidate, then goes too, or turns to 0.1.0.
