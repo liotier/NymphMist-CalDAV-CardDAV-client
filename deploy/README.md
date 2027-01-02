@@ -67,6 +67,12 @@ sudo mkdir -p /srv/nymphmist && sudo cp -r site/. /srv/nymphmist/
 
 Besides `site/`, the folder to serve, the archive holds the configurations for Caddy and nginx that go with this version, their guides, the licences and a list of the dependencies (`sbom.json`, in [CycloneDX](https://cyclonedx.org/) format).
 
+The checksums come from the same place as the archive: they tell a damaged file, not a forged one. For that, GitHub signs a [statement](https://docs.github.com/en/actions/concepts/security/artifact-attestations) of where each file was made, from 0.1.0 on, which its [command-line tool](https://cli.github.com/) verifies, once signed in:
+
+```bash
+gh attestation verify nymphmist.tar.gz --repo liotier/NymphMist-CalDAV-CardDAV-client
+```
+
 ### Building it yourself
 
 You need Git and Node.js 22.13 or later, on any machine:
@@ -93,7 +99,7 @@ The application is now in `apps/web/dist/`. Copy that folder's content to the se
 rsync -a --delete apps/web/dist/ server.example.org:/srv/nymphmist/
 ```
 
-`npm run package` then makes the same archive as that of a release, in `dist/`: from the same commit, the very same bytes.
+`npm run package` then makes the same archive as that of a release, in `dist/`: from the same commit, with Node.js 22 on Linux, the very same bytes. (The npm of a later Node.js words `sbom.json` otherwise, and changes nothing else.)
 
 ## Step 2 - Configure the application
 

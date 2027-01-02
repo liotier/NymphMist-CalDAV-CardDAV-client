@@ -13,21 +13,21 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 stack=${1:-$here/../../deploy/compose/compose.yaml}
-portainer=nymphmist-test-portainer
 api=http://127.0.0.1:9000/api
 export NM_USER=alice NM_PASSWORD=wonderland
 work=$(mktemp -d)
 umask 077
 
+tools() { docker compose --file "$here/compose.yaml" "$@"; }
 clean() {
-	docker rm --force --volumes $portainer >/dev/null 2>&1 || true
+	tools down --volumes >/dev/null 2>&1 || true
 	docker compose --project-name pasted down --volumes >/dev/null 2>&1 || true
 	rm -rf "$work"
 }
 trap clean EXIT
 fail() {
 	echo "not ok - $*" >&2
-	docker logs $portainer 2>&1 | tail -20 >&2
+	tools logs --tail 20 portainer >&2
 	exit 1
 }
 
@@ -39,12 +39,11 @@ call() {
 	curl -sS --fail-with-body -X "$method" -H "Authorization: Bearer ${token:-}" "$@" "$api$path"
 }
 
-docker run --detach --name $portainer --publish 127.0.0.1:9000:9000 \
-	--volume /var/run/docker.sock:/var/run/docker.sock portainer/portainer-ce:lts --http-enabled >/dev/null
+tools up --detach portainer
 curl -sS -o /dev/null --retry 60 --retry-delay 1 --retry-all-errors "$api/system/status"
 jq -n --arg secret "$(openssl rand -hex 16)" '{Username: "admin", Password: $secret}' >"$work/administrator.json"
 # Whoever starts it reads in its log what the first administrator has to show.
-setup=$(docker logs $portainer 2>&1 | sed -n 's/^setup_token=//p')
+setup=$(tools logs --no-log-prefix portainer | sed -n 's/^setup_token=//p')
 call POST /users/admin/init -H "X-Setup-Token: $setup" --json "@$work/administrator.json" >/dev/null || fail 'an administrator'
 token=$(call POST /auth --json "@$work/administrator.json" | jq -r .jwt)
 environment=$(call POST /endpoints -F Name=local -F EndpointCreationType=1 | jq -r .Id)

@@ -35,6 +35,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      actions:
+        update-types: [minor, patch]
   # The images that ours is made from, and that of Radicale. Each is pinned by
   # digest: a tag that its maintainers build again is thus an update too (8.7).
   - package-ecosystem: docker

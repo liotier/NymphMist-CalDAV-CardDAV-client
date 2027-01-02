@@ -28,15 +28,28 @@ jobs:
   archive:
     name: Files of the release
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      # Without the cache of the other jobs: what is published is made from
+      # the commit, and from what npm sends, alone.
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: npm
-      - name: The tag is the version
+      - name: The tag is the version, of a commit of main
         if: startsWith(github.ref, 'refs/tags/')
-        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+          place=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+          case $place in
+            identical | behind) ;;
+            *)
+              echo "::error::This commit is not in main ($place): what is published comes from there."
+              exit 1
+              ;;
+          esac
       - run: npm ci --ignore-scripts
       - run: npm run build
       - run: npm run package
@@ -52,6 +65,7 @@ jobs:
     name: Image and stacks (${{ matrix.architecture }})
     needs: archive
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -79,6 +93,14 @@ jobs:
           docker build --build-arg VERSION="$(node -p 'require("./package.json").version')" --tag "$IMAGE:latest" --file deploy/compose/Dockerfile .
       - name: The application of the image is that of the archive
         run: sh test/deploy/same-site.sh "$IMAGE:latest" dist/nymphmist.tar.gz
+      # Kept before the tests start programs of other people beside it, one of
+      # which commands Docker. It is published only if they pass.
+      - run: docker save "$IMAGE:latest" | gzip >image-${{ matrix.architecture }}.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image-${{ matrix.architecture }}
+          path: image-${{ matrix.architecture }}.tar.gz
+          retention-days: 7
       - name: A browser
         if: matrix.architecture == 'amd64'
         run: |
@@ -91,17 +113,12 @@ jobs:
       - name: The stack with Radicale, pasted into Portainer
         if: matrix.architecture == 'amd64'
         run: sh test/deploy/portainer.sh dist/compose.yaml
-      - run: docker save "$IMAGE:latest" | gzip >image-${{ matrix.architecture }}.tar.gz
-      - uses: actions/upload-artifact@v7
-        with:
-          name: image-${{ matrix.architecture }}
-          path: image-${{ matrix.architecture }}.tar.gz
-          retention-days: 7
 
   caddy:
     name: Archive behind Caddy
     needs: archive
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -138,12 +155,13 @@ jobs:
     name: Rehearsal of the publication
     needs: image
     runs-on: ubuntu-24.04
-    services:
-      registry:
-        image: registry:3
-        ports: ['5000:5000']
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      - name: A registry
+        run: |
+          docker compose --file test/deploy/compose.yaml up --detach registry
+          curl -sS -o /dev/null --retry 30 --retry-delay 1 --retry-all-errors http://localhost:5000/v2/
       - uses: actions/download-artifact@v8
         with:
           pattern: image-*
@@ -158,11 +176,13 @@ jobs:
   everything:
     # What the rule of main requires, by this name. It runs whatever happened
     # before: a job that GitHub skips, because one before it failed, counts as
-    # passed there. Every job that checks something stands under "needs".
+    # passed there. Every job that checks something stands under "needs", which
+    # scripts/check-workflows.mjs verifies.
     name: All of the packages
     if: always()
     needs: [archive, image, caddy, rehearsal]
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     env:
       RESULTS: ${{ join(needs.*.result, ' ') }}
     steps:
@@ -173,6 +193,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [archive, image, caddy, rehearsal]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: write
       packages: write
@@ -214,10 +235,52 @@ jobs:
           fi
           gh release upload "$GITHUB_REF_NAME" dist/nymphmist.tar.gz dist/compose.yaml dist/compose-alone.yaml dist/SHA256SUMS
 
+  attest:
+    # A signed statement of the commit and the workflow that made these files
+    # and this image (8.7). Apart from the rest, and nothing waits for it: it
+    # tells where a version comes from, and a failure here takes nothing from
+    # the version. It is public, and nobody can take it back.
+    name: Say where it was made
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      attestations: write
+      id-token: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dist/
+      - uses: actions/attest@v4
+        with:
+          subject-checksums: dist/SHA256SUMS
+      - run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - id: image
+        run: echo "digest=$(docker buildx imagetools inspect "$IMAGE:${GITHUB_REF_NAME#v}" --format '{{.Manifest.Digest}}')" >>"$GITHUB_OUTPUT"
+      - uses: actions/attest@v4
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: As anyone may verify it
+        run: |
+          cd dist
+          for file in nymphmist.tar.gz compose.yaml compose-alone.yaml; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY"
+          done
+          gh attestation verify "oci://$IMAGE:${GITHUB_REF_NAME#v}" --repo "$GITHUB_REPOSITORY"
+
   published:
     name: Use what was published
     needs: publish
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -246,6 +309,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-')
     needs: published
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write
       packages: write

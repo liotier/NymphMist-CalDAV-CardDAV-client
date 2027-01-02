@@ -66,8 +66,8 @@ The [InfCloud study](../research/infcloud-study.md) found, among others: event t
 
 ### Supply chain
 
-- **R-SEC-50** Few runtime dependencies, each justified in a decision record or in the dependency list of the milestone that introduces it. Lockfile committed; no dependency runs a program of its own while it is installed (`ignore-scripts`); automated update pull requests; `npm audit` or OSV scanning and CodeQL in continuous integration; licences checked for AGPL compatibility.
-- **R-SEC-51** Release builds are reproducible from the tagged source and published with a software bill of materials.
+- **R-SEC-50** Few runtime dependencies, each justified in a decision record or in the dependency list of the milestone that introduces it. Lockfile committed; no dependency runs a program of its own while it is installed (`ignore-scripts`), and each is the one that the npm registry signed (`npm audit signatures`); automated update pull requests; CodeQL in continuous integration; licences checked for AGPL compatibility. A known flaw of what is published stops continuous integration (`npm audit`); one of a tool is told by [Dependabot's alerts](https://docs.github.com/en/code-security/dependabot/dependabot-alerts/about-dependabot-alerts), which are on for this repository, with a pull request that corrects it. What a tag or a version names can be replaced by whoever takes the account of its author: the actions of the workflows are therefore locked to a commit (`.github/workflows/actions.lock`), and images, those that the tests start included, are pinned by digest.
+- **R-SEC-51** Release builds are reproducible from the tagged source and published with a software bill of materials, which lists the runtime dependencies: what the browser runs. `package-lock.json` names the tools that build it, and the image that ours is made from has a bill of its own (8.7). From 0.1.0 on, a signed statement says which commit and which workflow made what is published (8.7).
 
 ### Embedding
 

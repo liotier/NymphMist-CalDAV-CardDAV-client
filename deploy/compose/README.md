@@ -174,7 +174,25 @@ With this repository in hand, [`compose-source.yaml`](compose-source.yaml), adde
 docker compose -f compose.yaml -f compose-source.yaml up --build --detach --wait
 ```
 
-The [`Dockerfile`](Dockerfile) builds the application with Node.js 22, then puts it in Caddy 2.11.9. [`caddyfile.sh`](caddyfile.sh) derives its configuration from [`../caddy/Caddyfile`](../caddy/Caddyfile): the two host names and Radicale's address become settings, and it fails rather than guess if the reference changes.
+The [`Dockerfile`](Dockerfile) builds the application in the official image of Node.js, then puts it in that of Caddy. [`caddyfile.sh`](caddyfile.sh) derives its configuration from [`../caddy/Caddyfile`](../caddy/Caddyfile): the two host names and Radicale's address become settings, and it fails rather than guess if the reference changes.
+
+## What the image holds
+
+[Caddy](https://hub.docker.com/_/caddy), from its official image, which is based on Alpine Linux, and the files of NymphMist. Two lists say what that amounts to, for whoever follows the flaws of each component:
+
+- for Caddy and Alpine Linux, the one that Docker publishes with that image, in [SPDX](https://spdx.dev/) format. The last `FROM` line of the [`Dockerfile`](Dockerfile) names the image; for Caddy 2.11.9, for instance:
+
+  ```bash
+  docker buildx imagetools inspect caddy:2.11.9-alpine --format '{{ json .SBOM }}'
+  ```
+
+- for NymphMist, `sbom.json` in the [archive of the same version](../README.md#step-1---get-the-application).
+
+From 0.1.0 on, a signed [statement](https://docs.github.com/en/actions/concepts/security/artifact-attestations) says which commit and which workflow made the image. GitHub's [command-line tool](https://cli.github.com/) verifies it, once signed in:
+
+```bash
+gh attestation verify oci://ghcr.io/liotier/nymphmist:latest --repo liotier/NymphMist-CalDAV-CardDAV-client
+```
 
 ## How it is tested
 
