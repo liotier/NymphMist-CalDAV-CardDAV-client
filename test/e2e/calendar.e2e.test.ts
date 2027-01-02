@@ -12,12 +12,13 @@ import { gzipSync } from 'node:zlib';
 import type { Browser, BrowserContext, Page } from 'puppeteer-core';
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { LANGUAGES } from '../../packages/elements/src/i18n/languages.js';
+import { escapeXml } from '../servers/dav.js';
 import { provideManyEvents } from '../servers/many-events.js';
 import { seedAccount } from '../servers/seed.js';
 import { screenProblems } from './accessibility.js';
 import { clean, open as openContact, refreshed, waitForCount } from './contact-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
-import { applicationUrl, multistatus, outcome, prepare, propstat, submitForm, WRITE_METHODS } from './sign-in-helpers.js';
+import { applicationUrl, multistatus, outcome, prepare, propstat, submitForm, WRITE_METHODS, type Interception } from './sign-in-helpers.js';
 
 const targets = await browserTargets();
 const server = referenceServer();
@@ -35,6 +36,8 @@ const BUDGET_MS = 3000;
 /** What the first screen should weigh, and what it cannot weigh but by mistake (9.4). */
 const TARGET_BYTES = 200_000;
 const LIMIT_BYTES = 300_000;
+/** What a view may take with events made to stop it (R-SEC-24): generous, since test machines are slow. */
+const HOSTILE_MS = 2000;
 
 const CALENDAR = 'nm-shell >>> nm-calendar >>> ';
 const EVENT = `${CALENDAR}dialog[open] nm-event-view >>> `;
@@ -185,13 +188,13 @@ describe.each(targets)('$label', (target) => {
     expect(methods.filter((method) => WRITE_METHODS.has(method))).toEqual([]);
   });
 
-  /** Signs erin in, at the week of 16 December 2026, with the refresh over. */
-  async function start(url = applicationUrl) {
+  /** Signs erin in, with the refresh over. */
+  async function start(url = applicationUrl, interception: Interception = {}) {
     const requested: string[] = [];
     const { page, errors } = await openApplication(context, url, {
       prepare: async (opened) => {
         opened.on('request', (request) => requested.push(request.url()));
-        await prepare(methods)(opened);
+        await prepare(methods, interception)(opened);
       },
     });
     await page.setViewport({ width: 1280, height: 820 });
@@ -200,6 +203,7 @@ describe.each(targets)('$label', (target) => {
     return { page, errors, requested };
   }
 
+  /** Signs erin in, at the week of 16 December 2026. */
   async function calendar() {
     const started = await start();
     await goTo(started.page, '2026-12-16');
@@ -529,6 +533,43 @@ describe.each(targets)('$label', (target) => {
     const elsewhere = requested.filter((url) => new URL(url).origin !== server.origin && !url.startsWith('data:font/woff2'));
     expect(elsewhere).toEqual([]);
     expect(await violations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it('shows the other events beside those made to stop it, in every view and at once (R-SEC-24)', async () => {
+    // Radicale refuses some of them; other servers, and those who write to them, do not.
+    const objects = await Promise.all(
+      ['duration-beyond-time', 'months-apart', 'every-second', 'alarms-far-apart', 'changing-zone'].map(async (name) => {
+        const text = await readFile(new URL(`../fixtures/hostile/${name}.ics`, import.meta.url), 'utf8');
+        return propstat(`${erin.calendarHome}hostile/${name}.ics`, `<d:getetag>"1"</d:getetag><c:calendar-data>${escapeXml(text)}</c:calendar-data>`);
+      }),
+    );
+    const answer = multistatus(`${objects.join('')}<d:sync-token>https://nymphmist.test/sync/1</d:sync-token>`);
+    const { page, errors } = await start(applicationUrl, { dav: (method, path) => (method === 'REPORT' && path === `${erin.calendarHome}hostile/` ? answer : undefined) });
+    const durations: [string, number][] = [];
+    for (const view of ['month', 'weeks', 'week', 'day', 'agenda']) {
+      // From the click to the frame that shows the view, at a day of the stand-up.
+      const ms = await page.evaluate(async (name) => {
+        const calendar = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar');
+        const began = performance.now();
+        calendar?.shadowRoot?.querySelector<HTMLElement>(`.view-${name}`)?.click();
+        if (calendar != null) Object.assign(calendar, { day: Temporal.PlainDate.from('2027-01-06') });
+        await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+        return performance.now() - began;
+      }, view);
+      durations.push([view, ms]);
+      await expect.poll(async () => (await entries(page)).join('\n'), { message: view }).toContain('Endless alarms');
+      expect((await entries(page)).join('\n'), view).toContain('Stand-up');
+      // Every second of a year is more than can be computed: that event is counted, not silently left out.
+      expect(clean(await page.$eval(`${CALENDAR}.unreadable`, (said) => said.textContent)), view).toBe('1 event in Hostile cannot be read, and is not shown.');
+    }
+    console.info(`${target.label}, with events made to stop it: ${durations.map(([view, ms]) => `${view} ${ms.toFixed(0)}`).join(', ')} ms.`);
+    for (const [view, ms] of durations) expect(ms, view).toBeLessThan(HOSTILE_MS);
+
+    await press(page, '.view-week');
+    await expect.poll(async () => (await entries(page)).filter((name) => name.includes('Endless')).length).toBeGreaterThan(5);
+    await openEvent(page, 'Endless duration');
+    expect(await page.$eval(`${EVENT}.issue`, (issue) => issue.textContent)).toContain('Its end could not be read');
     expect(errors).toEqual([]);
   });
 
