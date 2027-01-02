@@ -21,7 +21,7 @@ curl -fL https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/releases/lat
 cd nymphmist-*/
 sudo mkdir -p /srv/nymphmist && sudo cp -r site/. /srv/nymphmist/
 sed 's/example\.org/YOUR.DOMAIN/' caddy/Caddyfile | sudo tee -a /etc/caddy/Caddyfile > /dev/null
-sudo systemctl reload caddy
+caddy reload --config /etc/caddy/Caddyfile
 ```
 
 Until 0.1.0 is released, that address leads nowhere: take the archive from the page of a [candidate](https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/releases), or build the application, as the [Quickstart](../../README.md#quickstart) does.
@@ -32,21 +32,17 @@ Until 0.1.0 is released, that address leads nowhere: take the archive from the p
 2. Get and configure the application as described in [`../README.md`](../README.md) (steps 1 and 2), into `/srv/nymphmist/`.
 3. Copy the content of [`Caddyfile`](Caddyfile) into `/etc/caddy/Caddyfile`, or next to your other sites in it. Replace `nymphmist.example.org` and `dav.example.org` with your host names, `/srv/nymphmist` with the application's folder, and `127.0.0.1:5232`, twice, with Radicale's address. The `dav.example.org` site, the last block of the file, gives Radicale an address for telephones and desktop programs: leave it out if they already have one.
 4. Make sure both host names point at the server and that ports 80 and 443 are open: Caddy needs them to obtain the certificates ([automatic HTTPS](https://caddyserver.com/docs/automatic-https)).
-5. Check the file, then reload Caddy:
+5. Check the file, then have Caddy read it:
 
    ```bash
    caddy validate --config /etc/caddy/Caddyfile
    ```
 
    ```bash
-   sudo systemctl reload caddy
+   caddy reload --config /etc/caddy/Caddyfile
    ```
 
-   It takes a second or two. Rarely, it never comes back ([others have met this](https://caddy.community/t/systemctl-reload-caddy-command-is-stuck/24797), and the cause is not known): interrupt it with Ctrl+C, then start Caddy again, which cuts its sites off for a moment:
-
-   ```bash
-   sudo systemctl restart caddy
-   ```
+   Where Caddy cannot do what the file says, for instance because another web server holds port 443, this command gives the reason, and Caddy goes on as before. `systemctl reload caddy` does the same work, but with Caddy 2.6.2 it then waits for ever without a word.
 
 6. Check the result with the commands of [step 5](../README.md#step-5---check).
 

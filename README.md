@@ -33,7 +33,7 @@ cd NymphMist-CalDAV-CardDAV-client
 npm ci && npm run build
 sudo mkdir -p /srv/nymphmist && sudo cp -r apps/web/dist/. /srv/nymphmist/
 sed 's/example\.org/YOUR.DOMAIN/' deploy/caddy/Caddyfile | sudo tee -a /etc/caddy/Caddyfile > /dev/null
-sudo systemctl reload caddy
+caddy reload --config /etc/caddy/Caddyfile
 ```
 
 Caddy then serves two sites:

@@ -122,13 +122,13 @@ jobs:
           npm run browsers -- firefox@stable
       - name: The archive, as its guide says
         run: NM_RELEASE="file://$PWD/dist" sh test/deploy/caddy.sh deploy/caddy/README.md 'In five commands'
-        # It takes a few seconds. Once, the reload of Caddy never came back.
+        # It takes a minute at most: a failure must not last for hours.
         timeout-minutes: 5
       - &caddy-logs
         name: Logs
         if: failure()
         run: |
-          systemctl list-jobs --no-pager
+          sudo ss -tanp 'sport = :80 or sport = :443'
           systemctl status caddy --no-pager || true
           sudo journalctl --unit caddy --no-pager | tail -50
 

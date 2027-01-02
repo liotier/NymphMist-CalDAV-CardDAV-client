@@ -151,11 +151,11 @@ jobs:
           node scripts/install-servers.mjs radicale
       - name: The recipe, and a look from outside
         run: sh test/deploy/caddy.sh README.md 'Add it to the DAV server you have'
-        # It takes a few seconds. Once, the reload of Caddy never came back.
+        # It takes a minute at most: a failure must not last for hours.
         timeout-minutes: 5
       - name: Logs
         if: failure()
         run: |
-          systemctl list-jobs --no-pager
+          sudo ss -tanp 'sport = :80 or sport = :443'
           systemctl status caddy --no-pager || true
           sudo journalctl --unit caddy --no-pager | tail -50
