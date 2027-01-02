@@ -243,7 +243,7 @@ describe.each(targets)('Duplicate contacts, in $label', (target) => {
     await page.waitForSelector(`${DUPLICATES} dialog[open]`);
     await put(`${PEOPLE}m-curie.vcf`, CURIE.replace('END:VCARD', 'TITLE:Professor\r\nEND:VCARD'));
     await click(page, '.confirm-merge');
-    await heard(page, 'Someone changed or deleted one of the two meanwhile, so nothing was merged. Check them, then merge them again if you still want to.');
+    await heard(page, 'One of the two was changed or deleted elsewhere meanwhile, so nothing was merged. Check them, then merge them again if you still want to.');
     expect(await lines(`${PEOPLE}marie.vcf`)).not.toContain('EMAIL:marie@example.org');
     expect((await get(`${PEOPLE}m-curie.vcf`)).status).toBe(200);
 

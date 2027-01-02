@@ -15,8 +15,8 @@ export const de: Translation = {
   'common.working': 'In Arbeit…',
   'common.undo': 'Rückgängig machen',
   'common.undone': 'Die Änderung wurde rückgängig gemacht.',
-  'common.undo.changed': 'Inzwischen hat jemand noch etwas geändert, daher wurde nichts rückgängig gemacht.',
-  'common.undo.partly': 'Nicht alles wurde rückgängig gemacht: Einen Teil hat inzwischen jemand geändert, er blieb, wie er ist.',
+  'common.undo.changed': 'Inzwischen wurde anderswo noch etwas geändert, daher wurde nichts rückgängig gemacht.',
+  'common.undo.partly': 'Nicht alles wurde rückgängig gemacht: Ein Teil wurde inzwischen anderswo geändert und blieb, wie er ist.',
   'source-link.label': 'Quellcode',
   'accessibility-link.label': 'Barrierefreiheit',
 
@@ -546,7 +546,7 @@ one {{{$count} Termin in {$name} ist nicht lesbar und wird nicht angezeigt.}}
   'event.delete.cancel': 'Behalten',
   'event.delete.reply': 'Absage an die Organisation senden: {$people}',
   'event.delete.changed':
-    'Jemand hat diesen Termin inzwischen geändert, daher wurde nichts gelöscht. Prüfen Sie ihn und löschen Sie ihn dann erneut, wenn Sie es noch möchten.',
+    'Dieser Termin wurde inzwischen anderswo geändert, daher wurde nichts gelöscht. Prüfen Sie ihn und löschen Sie ihn dann erneut, wenn Sie es noch möchten.',
   'event.deleted': '{$name} wurde gelöscht.',
   'event.deleted.this': 'Ein Termin der Serie {$name} wurde gelöscht.',
   'event.deleted.following': '{$name} wurde ab diesem Termin gelöscht.',
@@ -557,8 +557,8 @@ one {{{$count} Termin in {$name} ist nicht lesbar und wird nicht angezeigt.}}
   'event.move.confirm': 'Verschieben',
   'event.move.cancel': 'Hier lassen',
   'event.move.changed':
-    'Jemand hat diesen Termin inzwischen geändert, daher wurde nichts verschoben. Prüfen Sie ihn und verschieben Sie ihn dann erneut, wenn Sie es noch möchten.',
-  'event.move.gone': 'Jemand hat diesen Termin inzwischen gelöscht: Es gab nichts zu verschieben.',
+    'Dieser Termin wurde inzwischen anderswo geändert, daher wurde nichts verschoben. Prüfen Sie ihn und verschieben Sie ihn dann erneut, wenn Sie es noch möchten.',
+  'event.move.gone': 'Dieser Termin wurde inzwischen anderswo gelöscht: Es gab nichts zu verschieben.',
   'event.move.copied': '{$name} wurde nach {$target} kopiert, konnte aber nicht aus {$calendar} entfernt werden: Der Termin steht jetzt in beiden Kalendern.',
   'event.move.refused': '{$target} hat diesen Termin abgelehnt, vielleicht weil er dort bereits steht. Es wurde nichts verschoben.',
   'event.moved': '{$name} wurde nach {$calendar} verschoben.',
@@ -576,7 +576,7 @@ one {{Löscht {$count} einzeln geänderten Termin der Serie: Er hat in der neuen
   'event.place.busy': 'Die letzte Änderung wird noch gespeichert. Versuchen Sie es gleich noch einmal.',
   'event.place.organizer': 'Nur wer {$name} organisiert, kann den Zeitpunkt ändern.',
   'event.place.changed':
-    'Jemand hat diesen Termin inzwischen geändert, daher wurde er belassen, wie er jetzt ist. Prüfen Sie ihn und ändern Sie ihn dann erneut, wenn Sie es noch möchten.',
+    'Dieser Termin wurde inzwischen anderswo geändert, daher wurde er belassen, wie er jetzt ist. Prüfen Sie ihn und ändern Sie ihn dann erneut, wenn Sie es noch möchten.',
   'event.placed': 'Neuer Zeitpunkt für {$name}: {$when}.',
   'event.placed.this': 'Neuer Zeitpunkt für diesen Termin der Serie {$name}: {$when}.',
   'event.placed.following': '{$name} wurde ab diesem Termin geändert. Sein neuer Zeitpunkt: {$when}.',
@@ -584,7 +584,7 @@ one {{Löscht {$count} einzeln geänderten Termin der Serie: Er hat in der neuen
   'event.created': 'Der Termin wurde in {$calendar} angelegt.',
   'event.created.hidden': 'Der Termin wurde in {$calendar} angelegt; dieser Kalender wird nicht angezeigt.',
   'event.saved': 'Der Termin wurde gespeichert.',
-  'event.saved.merged': 'Der Termin wurde gespeichert, zusammen mit den Änderungen, die jemand anderes inzwischen vorgenommen hat.',
+  'event.saved.merged': 'Der Termin wurde gespeichert, zusammen mit den Änderungen, die inzwischen anderswo vorgenommen wurden.',
   'event.saved.stale':
     'Der Termin wurde gespeichert, konnte aber noch nicht erneut vom Server gelesen werden: Die nächste Aktualisierung zeigt ihn, wie er dort ist.',
   'event.refused.missing': 'Dieser Termin wurde geändert oder gelöscht. Der Kalender zeigt ihn, wie er jetzt ist.',
@@ -762,12 +762,12 @@ one {{{$count} gefunden.}}
   'event-editor.error.partial':
     'Die Termine ab diesem wurden gespeichert, aber der Server hat nicht mitgeteilt, ob er die bisherige Serie davor beendet hat: Einige sind möglicherweise doppelt vorhanden. Speichern Sie erneut, um den Vorgang abzuschließen.',
   'event-editor.discard.question': 'Ihre Änderungen an diesem Termin verwerfen?',
-  'event-editor.conflict.heading': 'Jemand anderes hat diesen Termin geändert',
+  'event-editor.conflict.heading': 'Dieser Termin wurde anderswo geändert',
   'event-editor.conflict.nothing': 'nichts',
   'event-editor.deleted.heading': 'Dieser Termin wurde anderswo gelöscht',
   'event-editor.gone.heading': 'Diesen Termin der Serie gibt es nicht mehr',
   'event-editor.gone.explanation':
-    'Jemand hat ihn gelöscht oder die Wiederholung geändert, während Sie ihn bearbeitet haben. Behalten Sie Ihre Fassung als eigenen Termin oder verwerfen Sie sie.',
+    'Während Sie ihn bearbeitet haben, wurde er anderswo gelöscht oder seine Wiederholung geändert. Behalten Sie Ihre Fassung als eigenen Termin oder verwerfen Sie sie.',
   'event-editor.gone.keep': 'Als neuen Termin behalten',
   'event-editor.drops.heading': 'Einige Termine der Serie würden verloren gehen',
   'event-editor.drops.explanation': `.input {$count :number}
@@ -880,7 +880,7 @@ one {{{$count} Mal}}
   'contacts.delete.confirm': 'Löschen',
   'contacts.delete.cancel': 'Behalten',
   'contacts.delete.changed':
-    'Jemand hat diesen Kontakt inzwischen geändert, daher wurde nichts gelöscht. Prüfen Sie ihn und löschen Sie ihn dann erneut, wenn Sie es noch möchten.',
+    'Dieser Kontakt wurde inzwischen anderswo geändert, daher wurde nichts gelöscht. Prüfen Sie ihn und löschen Sie ihn dann erneut, wenn Sie es noch möchten.',
   'contacts.deleted': '{$name} wurde gelöscht.',
   'contacts.move': 'Verschieben nach…',
   'contacts.move.hint': 'Diesen Kontakt in ein anderes Adressbuch verschieben',
@@ -894,8 +894,8 @@ one {{Der Kontakt verlässt die Gruppe {$groups}, die zu {$book} gehört.}}
   'contacts.move.confirm': 'Verschieben',
   'contacts.move.cancel': 'Hier lassen',
   'contacts.move.changed':
-    'Jemand hat diesen Kontakt inzwischen geändert, daher wurde nichts verschoben. Prüfen Sie ihn und verschieben Sie ihn dann erneut, wenn Sie es noch möchten.',
-  'contacts.move.gone': 'Jemand hat diesen Kontakt inzwischen gelöscht: Es gab nichts zu verschieben.',
+    'Dieser Kontakt wurde inzwischen anderswo geändert, daher wurde nichts verschoben. Prüfen Sie ihn und verschieben Sie ihn dann erneut, wenn Sie es noch möchten.',
+  'contacts.move.gone': 'Dieser Kontakt wurde inzwischen anderswo gelöscht: Es gab nichts zu verschieben.',
   'contacts.move.copied':
     '{$name} wurde nach {$target} kopiert, konnte aber nicht aus {$book} entfernt werden: Der Kontakt steht jetzt in beiden Adressbüchern.',
   'contacts.move.refused': '{$target} hat diesen Kontakt abgelehnt, vielleicht weil er dort bereits steht. Es wurde nichts verschoben.',
@@ -910,7 +910,7 @@ one {{Der Kontakt verlässt die Gruppe {$groups}, die zu {$book} gehört.}}
   'contacts.groups.saved': 'Die Gruppen von {$name} wurden gespeichert.',
   'contacts.groups.remove': 'Aus {$group} entfernen',
   'contacts.groups.removed': '{$name} wurde aus {$group} entfernt.',
-  'contacts.gone': 'Jemand hat diesen Kontakt inzwischen gelöscht.',
+  'contacts.gone': 'Dieser Kontakt wurde inzwischen anderswo gelöscht.',
   'contacts.moved': '{$name} wurde nach {$book} verschoben.',
   'contacts.moved.hidden': '{$name} wurde nach {$book} verschoben; dieses Adressbuch wird in der Liste nicht angezeigt.',
   'contacts.several': 'Mehrere Kontakte auswählen',
@@ -927,7 +927,7 @@ one {{Der Kontakt verlässt die Gruppe {$groups}, die zu {$book} gehört.}}
   'contacts.several.moved': 'Nach {$book} verschobene Kontakte: {$count :number}',
   'contacts.several.saved': 'Kontakte, deren Gruppen gespeichert wurden: {$count :number}',
   'contacts.several.left': 'Nicht erledigt und weiterhin ausgewählt:',
-  'contacts.several.left.changed': 'Inzwischen von jemand anderem geändert: {$names}',
+  'contacts.several.left.changed': 'Inzwischen anderswo geändert: {$names}',
   'contacts.several.left.missing': 'Nicht mehr vorhanden: {$names}',
   'contacts.several.left.read-only': 'In einem schreibgeschützten Adressbuch: {$names}',
   'contacts.several.left.stale': 'Werden erneut vom Server gelesen, gleich noch einmal versuchen: {$names}',
@@ -963,9 +963,9 @@ one {{Ein Paar wurde beiseitegelegt, als zwei verschiedene Personen.}}
   'duplicates.merge.confirm': 'Zusammenführen',
   'duplicates.merge.cancel': 'Abbrechen',
   'duplicates.merged': 'Die beiden Kontakte sind jetzt einer: {$name}.',
-  'duplicates.changed': 'Inzwischen hat jemand einen der beiden geändert oder gelöscht, daher wurde nichts zusammengeführt. Prüfen Sie die beiden und führen Sie sie dann erneut zusammen, wenn Sie das noch möchten.',
+  'duplicates.changed': 'Inzwischen wurde einer der beiden anderswo geändert oder gelöscht, daher wurde nichts zusammengeführt. Prüfen Sie die beiden und führen Sie sie dann erneut zusammen, wenn Sie das noch möchten.',
   'duplicates.both': 'Der zusammengeführte Kontakt wurde gespeichert, aber der andere konnte nicht gelöscht werden: Beide sind noch da. Führen Sie sie erneut zusammen, um es abzuschließen.',
-  'duplicates.both.changed': 'Der zusammengeführte Kontakt wurde gespeichert, aber inzwischen hat jemand den anderen geändert, daher wurde dieser nicht gelöscht. Prüfen Sie beide und führen Sie sie dann erneut zusammen.',
+  'duplicates.both.changed': 'Der zusammengeführte Kontakt wurde gespeichert, aber der andere wurde inzwischen anderswo geändert und daher nicht gelöscht. Prüfen Sie beide und führen Sie sie dann erneut zusammen.',
 
   'editor.heading.new': 'Neuer Kontakt',
   'editor.heading.edit': '{$name} bearbeiten',
@@ -1049,9 +1049,9 @@ one {{Ein Paar wurde beiseitegelegt, als zwei verschiedene Personen.}}
   'editor.discard.confirm': 'Änderungen verwerfen',
   'editor.discard.keep': 'Weiter bearbeiten',
 
-  'conflict.heading': 'Jemand anderes hat diesen Kontakt geändert',
+  'conflict.heading': 'Dieser Kontakt wurde anderswo geändert',
   'conflict.explanation': 'Diese Felder wurden seit Beginn Ihrer Bearbeitung sowohl hier als auch anderswo geändert. Wählen Sie für jedes, was bleiben soll.',
-  'conflict.again': 'Jemand hat diese Felder noch einmal geändert, während Sie gewählt haben. Es wurde noch nichts gespeichert: Wählen Sie erneut.',
+  'conflict.again': 'Diese Felder wurden anderswo noch einmal geändert, während Sie gewählt haben. Es wurde noch nichts gespeichert: Wählen Sie erneut.',
   'conflict.kept': `.input {$count :number}
 .match $count
 0 {{Die anderswo vorgenommenen Änderungen an anderen Feldern bleiben erhalten.}}
@@ -1067,7 +1067,7 @@ one {{Ihre andere Änderung und die anderswo vorgenommenen Änderungen an andere
   'conflict.cancel': 'Zurück zur Bearbeitung',
   'conflict.recreate.heading': 'Dieser Kontakt wurde anderswo gelöscht',
   'conflict.recreate.explanation':
-    'Jemand hat ihn gelöscht, während Sie ihn bearbeitet haben. Legen Sie ihn mit Ihren Änderungen neu an oder verwerfen Sie sie.',
+    'Er wurde gelöscht, während Sie ihn bearbeitet haben. Legen Sie ihn mit Ihren Änderungen neu an oder verwerfen Sie sie.',
   'conflict.recreate': 'Neu anlegen',
   'conflict.discard': 'Meine Änderungen verwerfen',
 

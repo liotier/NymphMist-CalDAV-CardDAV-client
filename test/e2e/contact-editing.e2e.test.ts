@@ -411,7 +411,7 @@ describe.each(targets)('$label', (target) => {
     await (await button(page, 'Save')).click();
 
     const text = await dialogText(page);
-    expect(text).toContain('Someone else changed this contact');
+    expect(text).toContain('This contact was changed elsewhere');
     expect(text).toContain('Yours: +33 6 00 00 00 12 (mobile)');
     expect(text).toContain('Elsewhere: +33 6 00 00 00 22 (mobile)');
     const chooseMine = async (): Promise<void> => {
@@ -539,7 +539,7 @@ describe.each(targets)('$label', (target) => {
     await (await button(page, 'Delete', 'contacts')).click();
     await page.waitForFunction(`${CONTACTS}?.querySelector('dialog[open] .confirm-delete') != null`);
     await (await page.waitForSelector('nm-shell >>> nm-contacts >>> dialog[open] .confirm-delete'))?.click();
-    await notice(page, 'Someone changed this contact meanwhile, so nothing was deleted. Check it, then delete it again if you still want to.');
+    await notice(page, 'This contact was changed elsewhere meanwhile, so nothing was deleted. Check it, then delete it again if you still want to.');
     expect((await onServer(HENRI)).status).toBe(200);
 
     // The newer version is the one now shown, and deleted when confirmed again.

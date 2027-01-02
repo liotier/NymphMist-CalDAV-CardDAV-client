@@ -18,8 +18,8 @@ export const pl: Translation = {
   'common.working': 'Trwa praca…',
   'common.undo': 'Cofnij',
   'common.undone': 'Zmiana została cofnięta.',
-  'common.undo.changed': 'Ktoś w międzyczasie wprowadził inną zmianę, więc niczego nie cofnięto.',
-  'common.undo.partly': 'Nie wszystko zostało cofnięte: ktoś w międzyczasie zmienił część danych i tę część pozostawiono bez zmian.',
+  'common.undo.changed': 'W międzyczasie wprowadzono gdzie indziej inną zmianę, więc niczego nie cofnięto.',
+  'common.undo.partly': 'Nie wszystko zostało cofnięte: część danych zmieniono w międzyczasie gdzie indziej i tę część pozostawiono bez zmian.',
 
   'source-link.label': 'Kod źródłowy',
   'accessibility-link.label': 'Dostępność',
@@ -573,7 +573,7 @@ few {{{$count} wydarzeń w {$name} nie można odczytać i nie są one wyświetla
   'event.delete.confirm': 'Usuń',
   'event.delete.cancel': 'Zachowaj',
   'event.delete.reply': 'Powiadom organizatora ({$people}) o odmowie',
-  'event.delete.changed': 'Ktoś w międzyczasie zmienił to wydarzenie, więc niczego nie usunięto. Sprawdź je, a potem usuń ponownie, jeśli nadal tego chcesz.',
+  'event.delete.changed': 'To wydarzenie zmieniono w międzyczasie gdzie indziej, więc niczego nie usunięto. Sprawdź je, a potem usuń ponownie, jeśli nadal tego chcesz.',
   'event.deleted': 'Usunięto {$name}.',
   'event.deleted.this': 'Usunięto jedno wystąpienie {$name}.',
   'event.deleted.following': 'Usunięto {$name}, począwszy od tego wystąpienia.',
@@ -584,8 +584,8 @@ few {{{$count} wydarzeń w {$name} nie można odczytać i nie są one wyświetla
   'event.move.confirm': 'Przenieś',
   'event.move.cancel': 'Pozostaw tutaj',
   'event.move.changed':
-    'Ktoś w międzyczasie zmienił to wydarzenie, więc niczego nie przeniesiono. Sprawdź je, a potem przenieś ponownie, jeśli nadal tego chcesz.',
-  'event.move.gone': 'Ktoś w międzyczasie usunął to wydarzenie: nie było czego przenosić.',
+    'To wydarzenie zmieniono w międzyczasie gdzie indziej, więc niczego nie przeniesiono. Sprawdź je, a potem przenieś ponownie, jeśli nadal tego chcesz.',
+  'event.move.gone': 'To wydarzenie usunięto w międzyczasie gdzie indziej: nie było czego przenosić.',
   'event.move.copied': 'Skopiowano {$name} do {$target}, ale nie udało się usunąć z {$calendar}: wydarzenie jest teraz w obu kalendarzach.',
   'event.move.refused': '{$target} odrzuca to wydarzenie, być może dlatego, że już je zawiera. Niczego nie przeniesiono.',
   'event.moved': 'Przeniesiono {$name} do {$calendar}.',
@@ -604,7 +604,7 @@ few {{Usuwa {$count} wystąpienia, które zmieniono osobno: nie pasują do noweg
   'event.place.busy': 'Ostatnia zmiana jest jeszcze zapisywana. Spróbuj ponownie za chwilę.',
   'event.place.organizer': 'Tylko organizator może zmienić termin {$name}.',
   'event.place.changed':
-    'Ktoś w międzyczasie zmienił to wydarzenie, więc pozostawiono je w obecnym stanie. Sprawdź je, a potem zmień ponownie, jeśli nadal tego chcesz.',
+    'To wydarzenie zmieniono w międzyczasie gdzie indziej, więc pozostawiono je w obecnym stanie. Sprawdź je, a potem zmień ponownie, jeśli nadal tego chcesz.',
   'event.placed': 'Nowy termin {$name}: {$when}.',
   'event.placed.this': 'Nowy termin tego wystąpienia {$name}: {$when}.',
   'event.placed.following': 'Zmieniono {$name}, począwszy od tego wystąpienia; jego nowy termin: {$when}.',
@@ -612,7 +612,7 @@ few {{Usuwa {$count} wystąpienia, które zmieniono osobno: nie pasują do noweg
   'event.created': 'Utworzono wydarzenie w kalendarzu {$calendar}.',
   'event.created.hidden': 'Utworzono wydarzenie w kalendarzu {$calendar}, który nie jest wyświetlany.',
   'event.saved': 'Zapisano wydarzenie.',
-  'event.saved.merged': 'Zapisano wydarzenie wraz ze zmianami wprowadzonymi w międzyczasie przez kogoś innego.',
+  'event.saved.merged': 'Zapisano wydarzenie wraz ze zmianami wprowadzonymi w międzyczasie gdzie indziej.',
   'event.saved.stale': 'Zapisano wydarzenie, ale nie udało się go jeszcze ponownie odczytać z serwera: następne odświeżenie pokaże je w tamtejszej postaci.',
   'event.refused.missing': 'To wydarzenie zmieniło się lub zostało usunięte. Kalendarz pokazuje jego obecny stan.',
   'event.refused.read-only': 'Ten kalendarz jest tylko do odczytu.',
@@ -814,12 +814,12 @@ few {{Znaleziono: {$count}.}}
   'event-editor.error.partial':
     'Zapisano wystąpienia od tego począwszy, ale serwer nie potwierdził zakończenia poprzedniej serii: niektóre mogą występować podwójnie. Zapisz ponownie, aby dokończyć zmianę.',
   'event-editor.discard.question': 'Odrzucić twoje zmiany w tym wydarzeniu?',
-  'event-editor.conflict.heading': 'Ktoś inny zmienił to wydarzenie',
+  'event-editor.conflict.heading': 'To wydarzenie zmieniono gdzie indziej',
   'event-editor.conflict.nothing': 'nic',
   'event-editor.deleted.heading': 'To wydarzenie usunięto gdzie indziej',
   'event-editor.gone.heading': 'Tego wystąpienia już nie ma',
   'event-editor.gone.explanation':
-    'Ktoś je usunął albo zmienił powtarzanie wydarzenia podczas twojej edycji. Zachowaj swoją wersję jako osobne wydarzenie albo ją odrzuć.',
+    'Podczas twojej edycji usunięto je gdzie indziej albo zmieniono powtarzanie wydarzenia. Zachowaj swoją wersję jako osobne wydarzenie albo ją odrzuć.',
   'event-editor.gone.keep': 'Zachowaj jako nowe wydarzenie',
   'event-editor.drops.heading': 'Niektóre wystąpienia zostałyby utracone',
   'event-editor.drops.explanation': `.input {$count :number}
@@ -1072,7 +1072,7 @@ few {{{$count} razy}}
     'Usunąć {$name} z książki {$book}? Kontakt zostanie usunięty na serwerze, dla wszystkich urządzeń i programów, które korzystają z tej książki adresowej.',
   'contacts.delete.confirm': 'Usuń',
   'contacts.delete.cancel': 'Zachowaj',
-  'contacts.delete.changed': 'Ktoś w międzyczasie zmienił ten kontakt, więc niczego nie usunięto. Sprawdź go, a potem usuń ponownie, jeśli nadal tego chcesz.',
+  'contacts.delete.changed': 'Ten kontakt zmieniono w międzyczasie gdzie indziej, więc niczego nie usunięto. Sprawdź go, a potem usuń ponownie, jeśli nadal tego chcesz.',
   'contacts.deleted': 'Usunięto {$name}.',
   'contacts.move': 'Przenieś do…',
   'contacts.move.hint': 'Przenieś ten kontakt do innej książki adresowej',
@@ -1087,8 +1087,8 @@ few {{Kontakt opuszcza grupy {$groups}, które należą do {$book}.}}
   'contacts.move.confirm': 'Przenieś',
   'contacts.move.cancel': 'Pozostaw tutaj',
   'contacts.move.changed':
-    'Ktoś w międzyczasie zmienił ten kontakt, więc niczego nie przeniesiono. Sprawdź go, a potem przenieś ponownie, jeśli nadal tego chcesz.',
-  'contacts.move.gone': 'Ktoś w międzyczasie usunął ten kontakt: nie było czego przenosić.',
+    'Ten kontakt zmieniono w międzyczasie gdzie indziej, więc niczego nie przeniesiono. Sprawdź go, a potem przenieś ponownie, jeśli nadal tego chcesz.',
+  'contacts.move.gone': 'Ten kontakt usunięto w międzyczasie gdzie indziej: nie było czego przenosić.',
   'contacts.move.copied': 'Skopiowano {$name} do {$target}, ale nie udało się usunąć z {$book}: kontakt jest teraz w obu książkach adresowych.',
   'contacts.move.refused': '{$target} odrzuca ten kontakt, być może dlatego, że już go zawiera. Niczego nie przeniesiono.',
   'contacts.groups': 'Grupy…',
@@ -1102,7 +1102,7 @@ few {{Kontakt opuszcza grupy {$groups}, które należą do {$book}.}}
   'contacts.groups.saved': 'Zapisano grupy kontaktu {$name}.',
   'contacts.groups.remove': 'Usuń z grupy {$group}',
   'contacts.groups.removed': 'Usunięto {$name} z grupy {$group}.',
-  'contacts.gone': 'Ktoś w międzyczasie usunął ten kontakt.',
+  'contacts.gone': 'Ten kontakt usunięto w międzyczasie gdzie indziej.',
   'contacts.moved': 'Przeniesiono {$name} do {$book}.',
   'contacts.moved.hidden': 'Przeniesiono {$name} do książki {$book}, która nie jest wyświetlana na liście.',
   'contacts.several': 'Zaznacz kilka kontaktów',
@@ -1119,7 +1119,7 @@ few {{Kontakt opuszcza grupy {$groups}, które należą do {$book}.}}
   'contacts.several.moved': 'Kontakty przeniesione do {$book}: {$count :number}',
   'contacts.several.saved': 'Kontakty, których grupy zapisano: {$count :number}',
   'contacts.several.left': 'Nie wykonano, nadal zaznaczone:',
-  'contacts.several.left.changed': 'Zmienione w międzyczasie przez kogoś innego: {$names}',
+  'contacts.several.left.changed': 'Zmienione w międzyczasie gdzie indziej: {$names}',
   'contacts.several.left.missing': 'Już nie istnieją: {$names}',
   'contacts.several.left.read-only': 'W książce adresowej tylko do odczytu: {$names}',
   'contacts.several.left.stale': 'Ponownie odczytywane z serwera, spróbuj za chwilę: {$names}',
@@ -1159,9 +1159,9 @@ few {{{$count} pary odłożono jako różne osoby.}}
   'duplicates.merge.cancel': 'Anuluj',
   'duplicates.merged': 'Oba kontakty są teraz jednym: {$name}.',
   'duplicates.changed':
-    'Ktoś w międzyczasie zmienił lub usunął jeden z dwóch kontaktów, więc niczego nie scalono. Sprawdź je, a potem scal ponownie, jeśli nadal tego chcesz.',
+    'Jeden z dwóch kontaktów zmieniono lub usunięto w międzyczasie gdzie indziej, więc niczego nie scalono. Sprawdź je, a potem scal ponownie, jeśli nadal tego chcesz.',
   'duplicates.both': 'Scalony kontakt zapisano, ale drugiego nie udało się usunąć: istnieją oba. Scal je ponownie, aby dokończyć.',
-  'duplicates.both.changed': 'Scalony kontakt zapisano, ale ktoś w międzyczasie zmienił drugi, więc go nie usunięto. Sprawdź oba, a potem scal je ponownie.',
+  'duplicates.both.changed': 'Scalony kontakt zapisano, ale drugi zmieniono w międzyczasie gdzie indziej, więc go nie usunięto. Sprawdź oba, a potem scal je ponownie.',
 
   'editor.heading.new': 'Nowy kontakt',
   'editor.heading.edit': 'Edycja {$name}',
@@ -1243,9 +1243,9 @@ few {{{$count} pary odłożono jako różne osoby.}}
   'editor.discard.confirm': 'Odrzuć zmiany',
   'editor.discard.keep': 'Kontynuuj edycję',
 
-  'conflict.heading': 'Ktoś inny zmienił ten kontakt',
+  'conflict.heading': 'Ten kontakt zmieniono gdzie indziej',
   'conflict.explanation': 'Od początku twojej edycji te pola zmieniono i tutaj, i gdzie indziej. Dla każdego wybierz, co zachować.',
-  'conflict.again': 'Ktoś jeszcze raz zmienił te pola podczas twojego wyboru. Niczego jeszcze nie zapisano: wybierz ponownie.',
+  'conflict.again': 'Podczas twojego wyboru te pola zmieniono gdzie indziej jeszcze raz. Niczego jeszcze nie zapisano: wybierz ponownie.',
   'conflict.kept': `.input {$count :number}
 .match $count
 0 {{Zmiany wprowadzone gdzie indziej w innych polach są zachowywane.}}
@@ -1261,7 +1261,7 @@ few {{{$count} twoje inne zmiany i zmiany wprowadzone gdzie indziej w innych pol
   'conflict.save': 'Zapisz z tymi wyborami',
   'conflict.cancel': 'Wróć do edycji',
   'conflict.recreate.heading': 'Ten kontakt usunięto gdzie indziej',
-  'conflict.recreate.explanation': 'Ktoś go usunął podczas twojej edycji. Utwórz go ponownie z twoimi zmianami albo je odrzuć.',
+  'conflict.recreate.explanation': 'Usunięto go podczas twojej edycji. Utwórz go ponownie z twoimi zmianami albo je odrzuć.',
   'conflict.recreate': 'Utwórz ponownie',
   'conflict.discard': 'Odrzuć moje zmiany',
 

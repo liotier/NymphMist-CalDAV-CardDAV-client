@@ -189,7 +189,7 @@ describe.each(targets)('Undo (R-UX-8), in $label', (target) => {
     await put(REVIEW, review.replace('Project review', 'Theirs'));
     const theirs = await lines(REVIEW);
     await page.click(UNDO);
-    await notice(page, 'Someone made another change meanwhile, so nothing was undone.');
+    await notice(page, 'Another change was made elsewhere meanwhile, so nothing was undone.');
     expect(await lines(REVIEW)).toEqual(theirs);
     await entryCount(page, 'Theirs', 1);
   });

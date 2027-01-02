@@ -16,8 +16,8 @@ export const id: Translation = {
   'common.working': 'Sedang diproses…',
   'common.undo': 'Urungkan',
   'common.undone': 'Perubahan telah diurungkan.',
-  'common.undo.changed': 'Seseorang membuat perubahan lain sementara itu, jadi tidak ada yang diurungkan.',
-  'common.undo.partly': 'Tidak semuanya diurungkan: seseorang mengubah sebagian sementara itu, dan bagian itu dibiarkan apa adanya.',
+  'common.undo.changed': 'Perubahan lain telah dibuat di tempat lain sementara itu, jadi tidak ada yang diurungkan.',
+  'common.undo.partly': 'Tidak semuanya diurungkan: sebagian telah diubah di tempat lain sementara itu, dan bagian itu dibiarkan apa adanya.',
 
   'source-link.label': 'Kode sumber',
   'accessibility-link.label': 'Aksesibilitas',
@@ -519,7 +519,7 @@ export const id: Translation = {
   'event.delete.cancel': 'Pertahankan',
   'event.delete.reply': 'Beri tahu penyelenggara, {$people}, bahwa Anda menolak',
   'event.delete.changed':
-    'Seseorang mengubah acara ini sementara itu, jadi tidak ada yang dihapus. Periksalah, lalu hapus lagi jika Anda masih menginginkannya.',
+    'Acara ini telah diubah di tempat lain sementara itu, jadi tidak ada yang dihapus. Periksalah, lalu hapus lagi jika Anda masih menginginkannya.',
   'event.deleted': '{$name} telah dihapus.',
   'event.deleted.this': 'Satu pengulangan {$name} telah dihapus.',
   'event.deleted.following': '{$name} telah dihapus mulai dari kali itu.',
@@ -530,8 +530,8 @@ export const id: Translation = {
   'event.move.confirm': 'Pindahkan',
   'event.move.cancel': 'Tetap di sini',
   'event.move.changed':
-    'Seseorang mengubah acara ini sementara itu, jadi tidak ada yang dipindahkan. Periksalah, lalu pindahkan lagi jika Anda masih menginginkannya.',
-  'event.move.gone': 'Seseorang menghapus acara ini sementara itu: tidak ada yang dapat dipindahkan.',
+    'Acara ini telah diubah di tempat lain sementara itu, jadi tidak ada yang dipindahkan. Periksalah, lalu pindahkan lagi jika Anda masih menginginkannya.',
+  'event.move.gone': 'Acara ini telah dihapus di tempat lain sementara itu: tidak ada yang dapat dipindahkan.',
   'event.move.copied': '{$name} telah disalin ke {$target}, tetapi tidak dapat dihapus dari {$calendar}: kini kedua kalender memuatnya.',
   'event.move.refused': '{$target} menolak acara ini, mungkin karena sudah memuatnya. Tidak ada yang dipindahkan.',
   'event.moved': '{$name} telah dipindahkan ke {$calendar}.',
@@ -548,7 +548,7 @@ export const id: Translation = {
   'event.place.busy': 'Perubahan terakhir masih disimpan. Coba lagi sebentar lagi.',
   'event.place.organizer': 'Hanya penyelenggara yang dapat mengubah waktu {$name}.',
   'event.place.changed':
-    'Seseorang mengubah acara ini sementara itu, jadi dibiarkan seperti sekarang. Periksalah, lalu ubah lagi jika Anda masih menginginkannya.',
+    'Acara ini telah diubah di tempat lain sementara itu, jadi dibiarkan seperti sekarang. Periksalah, lalu ubah lagi jika Anda masih menginginkannya.',
   'event.placed': '{$name} kini berlangsung {$when}.',
   'event.placed.this': 'Pengulangan {$name} ini kini berlangsung {$when}.',
   'event.placed.following': '{$name} telah diubah mulai dari kali ini, yang kini berlangsung {$when}.',
@@ -556,7 +556,7 @@ export const id: Translation = {
   'event.created': 'Acara telah dibuat di {$calendar}.',
   'event.created.hidden': 'Acara telah dibuat di {$calendar}, yang tidak ditampilkan.',
   'event.saved': 'Acara telah disimpan.',
-  'event.saved.merged': 'Acara telah disimpan, dengan perubahan yang dibuat orang lain sementara itu.',
+  'event.saved.merged': 'Acara telah disimpan, dengan perubahan yang dibuat di tempat lain sementara itu.',
   'event.saved.stale': 'Acara telah disimpan, tetapi belum dapat dibaca ulang dari server: penyegaran berikutnya menampilkannya seperti di sana.',
   'event.refused.missing': 'Acara ini telah berubah atau dihapus. Kalender menampilkan keadaannya sekarang.',
   'event.refused.read-only': 'Kalender ini hanya dapat dibaca.',
@@ -734,12 +734,12 @@ export const id: Translation = {
   'event-editor.error.partial':
     'Pengulangan mulai dari yang ini telah disimpan, tetapi server tidak menyatakan apakah rangkaian sebelumnya telah diakhiri: sebagian mungkin ada dua kali. Simpan lagi untuk menuntaskan perubahan.',
   'event-editor.discard.question': 'Buang perubahan Anda pada acara ini?',
-  'event-editor.conflict.heading': 'Orang lain mengubah acara ini',
+  'event-editor.conflict.heading': 'Acara ini telah diubah di tempat lain',
   'event-editor.conflict.nothing': 'tidak ada',
   'event-editor.deleted.heading': 'Acara ini telah dihapus di tempat lain',
   'event-editor.gone.heading': 'Pengulangan ini sudah tidak ada',
   'event-editor.gone.explanation':
-    'Seseorang menghapusnya, atau mengubah pengulangan acara, saat Anda mengedit. Simpan versi Anda sebagai acara tersendiri, atau buang.',
+    'Saat Anda mengedit, pengulangan ini dihapus di tempat lain, atau pola pengulangan acara diubah. Simpan versi Anda sebagai acara tersendiri, atau buang.',
   'event-editor.gone.keep': 'Simpan sebagai acara baru',
   'event-editor.drops.heading': 'Sebagian pengulangan akan hilang',
   'event-editor.drops.explanation': `.input {$count :number}
@@ -850,7 +850,7 @@ export const id: Translation = {
   'contacts.delete.confirm': 'Hapus',
   'contacts.delete.cancel': 'Pertahankan',
   'contacts.delete.changed':
-    'Seseorang mengubah kontak ini sementara itu, jadi tidak ada yang dihapus. Periksalah, lalu hapus lagi jika Anda masih menginginkannya.',
+    'Kontak ini telah diubah di tempat lain sementara itu, jadi tidak ada yang dihapus. Periksalah, lalu hapus lagi jika Anda masih menginginkannya.',
   'contacts.deleted': '{$name} telah dihapus.',
   'contacts.move': 'Pindahkan ke…',
   'contacts.move.hint': 'Pindahkan kontak ini ke buku alamat lain',
@@ -863,8 +863,8 @@ export const id: Translation = {
   'contacts.move.confirm': 'Pindahkan',
   'contacts.move.cancel': 'Tetap di sini',
   'contacts.move.changed':
-    'Seseorang mengubah kontak ini sementara itu, jadi tidak ada yang dipindahkan. Periksalah, lalu pindahkan lagi jika Anda masih menginginkannya.',
-  'contacts.move.gone': 'Seseorang menghapus kontak ini sementara itu: tidak ada yang dapat dipindahkan.',
+    'Kontak ini telah diubah di tempat lain sementara itu, jadi tidak ada yang dipindahkan. Periksalah, lalu pindahkan lagi jika Anda masih menginginkannya.',
+  'contacts.move.gone': 'Kontak ini telah dihapus di tempat lain sementara itu: tidak ada yang dapat dipindahkan.',
   'contacts.move.copied': '{$name} telah disalin ke {$target}, tetapi tidak dapat dihapus dari {$book}: kini kedua buku alamat memuatnya.',
   'contacts.move.refused': '{$target} menolak kontak ini, mungkin karena sudah memuatnya. Tidak ada yang dipindahkan.',
   'contacts.groups': 'Grup…',
@@ -878,7 +878,7 @@ export const id: Translation = {
   'contacts.groups.saved': 'Grup {$name} telah disimpan.',
   'contacts.groups.remove': 'Keluarkan dari {$group}',
   'contacts.groups.removed': '{$name} telah dikeluarkan dari {$group}.',
-  'contacts.gone': 'Seseorang menghapus kontak ini sementara itu.',
+  'contacts.gone': 'Kontak ini telah dihapus di tempat lain sementara itu.',
   'contacts.moved': '{$name} telah dipindahkan ke {$book}.',
   'contacts.moved.hidden': '{$name} telah dipindahkan ke {$book}, yang tidak ditampilkan dalam daftar.',
   'contacts.several': 'Pilih beberapa kontak',
@@ -895,7 +895,7 @@ export const id: Translation = {
   'contacts.several.moved': 'Kontak dipindahkan ke {$book}: {$count :number}',
   'contacts.several.saved': 'Kontak yang grupnya disimpan: {$count :number}',
   'contacts.several.left': 'Belum dilakukan, dan masih dipilih:',
-  'contacts.several.left.changed': 'Diubah orang lain sementara itu: {$names}',
+  'contacts.several.left.changed': 'Diubah di tempat lain sementara itu: {$names}',
   'contacts.several.left.missing': 'Sudah tidak ada: {$names}',
   'contacts.several.left.read-only': 'Dalam buku alamat yang hanya dapat dibaca: {$names}',
   'contacts.several.left.stale': 'Sedang dibaca ulang dari server, coba lagi sebentar lagi: {$names}',
@@ -933,10 +933,10 @@ export const id: Translation = {
   'duplicates.merge.cancel': 'Batal',
   'duplicates.merged': 'Kedua kontak kini menjadi satu: {$name}.',
   'duplicates.changed':
-    'Seseorang mengubah atau menghapus salah satunya sementara itu, jadi tidak ada yang digabungkan. Periksalah, lalu gabungkan lagi jika Anda masih menginginkannya.',
+    'Salah satunya telah diubah atau dihapus di tempat lain sementara itu, jadi tidak ada yang digabungkan. Periksalah, lalu gabungkan lagi jika Anda masih menginginkannya.',
   'duplicates.both': 'Kontak gabungan telah disimpan, tetapi yang lain tidak dapat dihapus: keduanya ada. Gabungkan lagi untuk menuntaskannya.',
   'duplicates.both.changed':
-    'Kontak gabungan telah disimpan, tetapi seseorang mengubah yang lain sementara itu, jadi tidak dihapus. Periksa keduanya, lalu gabungkan lagi.',
+    'Kontak gabungan telah disimpan, tetapi yang lain telah diubah di tempat lain sementara itu, jadi tidak dihapus. Periksa keduanya, lalu gabungkan lagi.',
 
   'editor.heading.new': 'Kontak baru',
   'editor.heading.edit': 'Edit {$name}',
@@ -1018,9 +1018,9 @@ export const id: Translation = {
   'editor.discard.confirm': 'Buang perubahan',
   'editor.discard.keep': 'Lanjutkan mengedit',
 
-  'conflict.heading': 'Orang lain mengubah kontak ini',
+  'conflict.heading': 'Kontak ini telah diubah di tempat lain',
   'conflict.explanation': 'Kolom ini telah diubah di sini dan di tempat lain sejak Anda mulai. Pilih yang akan dipertahankan untuk masing-masing.',
-  'conflict.again': 'Seseorang mengubah kolom ini sekali lagi saat Anda memilih. Belum ada yang disimpan: pilih lagi.',
+  'conflict.again': 'Kolom ini diubah sekali lagi di tempat lain saat Anda memilih. Belum ada yang disimpan: pilih lagi.',
   'conflict.kept': `.input {$count :number}
 .match $count
 0 {{Perubahan yang dibuat di tempat lain pada kolom lain dipertahankan.}}
@@ -1034,7 +1034,7 @@ export const id: Translation = {
   'conflict.save': 'Simpan dengan pilihan ini',
   'conflict.cancel': 'Kembali mengedit',
   'conflict.recreate.heading': 'Kontak ini telah dihapus di tempat lain',
-  'conflict.recreate.explanation': 'Seseorang menghapusnya saat Anda mengedit. Buat lagi dengan perubahan Anda, atau buang perubahan itu.',
+  'conflict.recreate.explanation': 'Kontak ini dihapus saat Anda mengedit. Buat lagi dengan perubahan Anda, atau buang perubahan itu.',
   'conflict.recreate': 'Buat lagi',
   'conflict.discard': 'Buang perubahan saya',
 

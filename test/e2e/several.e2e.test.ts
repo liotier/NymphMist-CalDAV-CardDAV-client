@@ -203,7 +203,7 @@ describe.each(targets)('Several contacts at once, in $label', (target) => {
     expect((await texts(page, `${CONTACTS}dialog p`))[1]).toBe('Ada Lovelace, Lise Meitner, Marie Curie, and Vera Rubin');
     expect(await screenProblems(page)).toEqual([]);
     await press(page, `${CONTACTS}.confirm-delete`);
-    expect(await noticed(page, 'Contacts deleted: 3')).toContain('Not done, and still selected: Changed by someone else meanwhile: Marie Curie');
+    expect(await noticed(page, 'Contacts deleted: 3')).toContain('Not done, and still selected: Changed elsewhere meanwhile: Marie Curie');
     await counted(page, 'Selected: 1');
     expect([...(await everything()).keys()].filter((path) => path.endsWith('.vcf'))).toHaveLength(before.size - 3);
     expect(await screenProblems(page)).toEqual([]);

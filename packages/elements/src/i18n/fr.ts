@@ -16,8 +16,8 @@ export const fr: Translation = {
   'common.working': 'Opération en cours…',
   'common.undo': 'Annuler cette action',
   'common.undone': 'Cette action a été annulée.',
-  'common.undo.changed': "Quelqu'un a fait une autre modification entre-temps\u202F; rien n'a été annulé.",
-  'common.undo.partly': "Tout n'a pas été annulé\u00A0: quelqu'un en a modifié une partie entre-temps, qui est restée telle quelle.",
+  'common.undo.changed': "Une autre modification a été faite ailleurs entre-temps\u202F; rien n'a été annulé.",
+  'common.undo.partly': "Tout n'a pas été annulé\u00A0: une partie a été modifiée ailleurs entre-temps, et est restée telle quelle.",
   'source-link.label': 'Code source',
   'accessibility-link.label': 'Accessibilité',
 
@@ -544,7 +544,7 @@ one {{{$count} événement de {$name} est illisible, et n'est pas affiché.}}
   'event.delete.cancel': 'Le garder',
   'event.delete.reply': "Prévenir l'organisateur, {$people}, que vous déclinez",
   'event.delete.changed':
-    "Quelqu'un a modifié cet événement entre-temps\u202F; rien n'a été supprimé. Vérifiez-le, puis supprimez-le à nouveau si vous le voulez toujours.",
+    "Cet événement a été modifié ailleurs entre-temps\u202F; rien n'a été supprimé. Vérifiez-le, puis supprimez-le à nouveau si vous le voulez toujours.",
   'event.deleted': '{$name} a été supprimé.',
   'event.deleted.this': 'Une occurrence de {$name} a été supprimée.',
   'event.deleted.following': '{$name} a été supprimé à partir de cette occurrence.',
@@ -555,8 +555,8 @@ one {{{$count} événement de {$name} est illisible, et n'est pas affiché.}}
   'event.move.confirm': 'Déplacer',
   'event.move.cancel': 'Le laisser ici',
   'event.move.changed':
-    "Quelqu'un a modifié cet événement entre-temps\u202F; rien n'a été déplacé. Vérifiez-le, puis déplacez-le à nouveau si vous le voulez toujours.",
-  'event.move.gone': "Quelqu'un a supprimé cet événement entre-temps\u00A0: il n'y avait rien à déplacer.",
+    "Cet événement a été modifié ailleurs entre-temps\u202F; rien n'a été déplacé. Vérifiez-le, puis déplacez-le à nouveau si vous le voulez toujours.",
+  'event.move.gone': "Cet événement a été supprimé ailleurs entre-temps\u00A0: il n'y avait rien à déplacer.",
   'event.move.copied': "{$name} a été copié dans {$target}, mais n'a pas pu être retiré de {$calendar}\u00A0: il est maintenant dans les deux calendriers.",
   'event.move.refused': "{$target} a refusé cet événement, peut-être parce qu'il le contient déjà. Rien n'a été déplacé.",
   'event.moved': '{$name} a été déplacé dans {$calendar}.',
@@ -574,7 +574,7 @@ one {{Supprime {$count} occurrence modifiée séparément\u00A0: elle n'a pas sa
   'event.place.busy': "La dernière modification est en cours d'enregistrement. Réessayez dans un moment.",
   'event.place.organizer': "Seul son organisateur peut changer l'horaire de {$name}.",
   'event.place.changed':
-    "Quelqu'un a modifié cet événement entre-temps\u202F; il a été laissé tel qu'il est à présent. Vérifiez-le, puis modifiez-le à nouveau si vous le voulez toujours.",
+    "Cet événement a été modifié ailleurs entre-temps\u202F; il a été laissé tel qu'il est à présent. Vérifiez-le, puis modifiez-le à nouveau si vous le voulez toujours.",
   'event.placed': 'Nouvel horaire de {$name}\u00A0: {$when}.',
   'event.placed.this': 'Nouvel horaire de cette occurrence de {$name}\u00A0: {$when}.',
   'event.placed.following': '{$name} a été modifié à partir de cette occurrence, dont voici le nouvel horaire\u00A0: {$when}.',
@@ -582,7 +582,7 @@ one {{Supprime {$count} occurrence modifiée séparément\u00A0: elle n'a pas sa
   'event.created': "L'événement a été créé dans {$calendar}.",
   'event.created.hidden': "L'événement a été créé dans {$calendar}, qui n'est pas affiché.",
   'event.saved': "L'événement a été enregistré.",
-  'event.saved.merged': "L'événement a été enregistré, avec les modifications faites entre-temps par quelqu'un d'autre.",
+  'event.saved.merged': "L'événement a été enregistré, avec les modifications faites ailleurs entre-temps.",
   'event.saved.stale':
     "L'événement a été enregistré, mais n'a pas encore pu être relu depuis le serveur\u00A0: la prochaine actualisation le montrera tel qu'il y est.",
   'event.refused.missing': "Cet événement a changé ou a été supprimé. Le calendrier le montre tel qu'il est à présent.",
@@ -761,12 +761,12 @@ one {{{$count} résultat.}}
   'event-editor.error.partial':
     "Les occurrences à partir de celle-ci ont été enregistrées, mais le serveur n'a pas dit s'il avait arrêté l'ancienne série avant elles\u00A0: certaines sont peut-être en double. Enregistrez à nouveau pour terminer l'opération.",
   'event-editor.discard.question': 'Abandonner vos modifications de cet événement\u202F?',
-  'event-editor.conflict.heading': "Quelqu'un d'autre a modifié cet événement",
+  'event-editor.conflict.heading': 'Cet événement a été modifié ailleurs',
   'event-editor.conflict.nothing': 'rien',
   'event-editor.deleted.heading': 'Cet événement a été supprimé ailleurs',
   'event-editor.gone.heading': "Cette occurrence n'existe plus",
   'event-editor.gone.explanation':
-    "Quelqu'un l'a supprimée, ou a changé la répétition de l'événement, pendant que vous la modifiiez. Gardez votre version comme un événement à part, ou abandonnez-la.",
+    "Pendant que vous la modifiiez, elle a été supprimée ailleurs, ou la répétition de l'événement a été changée. Gardez votre version comme un événement à part, ou abandonnez-la.",
   'event-editor.gone.keep': 'Garder comme nouvel événement',
   'event-editor.drops.heading': 'Des occurrences seraient perdues',
   'event-editor.drops.explanation': `.input {$count :number}
@@ -880,7 +880,7 @@ one {{{$count} fois}}
   'contacts.delete.confirm': 'Supprimer',
   'contacts.delete.cancel': 'Le garder',
   'contacts.delete.changed':
-    "Quelqu'un a modifié ce contact entre-temps\u202F; rien n'a été supprimé. Vérifiez-le, puis supprimez-le à nouveau si vous le voulez toujours.",
+    "Ce contact a été modifié ailleurs entre-temps\u202F; rien n'a été supprimé. Vérifiez-le, puis supprimez-le à nouveau si vous le voulez toujours.",
   'contacts.deleted': 'Le contact {$name} a été supprimé.',
   'contacts.move': 'Déplacer vers…',
   'contacts.move.hint': "Déplacer ce contact vers un autre carnet d'adresses",
@@ -894,8 +894,8 @@ one {{Il quitte le groupe {$groups}, qui appartient à {$book}.}}
   'contacts.move.confirm': 'Déplacer',
   'contacts.move.cancel': 'Le laisser ici',
   'contacts.move.changed':
-    "Quelqu'un a modifié ce contact entre-temps\u202F; rien n'a été déplacé. Vérifiez-le, puis déplacez-le à nouveau si vous le voulez toujours.",
-  'contacts.move.gone': "Quelqu'un a supprimé ce contact entre-temps\u00A0: il n'y avait rien à déplacer.",
+    "Ce contact a été modifié ailleurs entre-temps\u202F; rien n'a été déplacé. Vérifiez-le, puis déplacez-le à nouveau si vous le voulez toujours.",
+  'contacts.move.gone': "Ce contact a été supprimé ailleurs entre-temps\u00A0: il n'y avait rien à déplacer.",
   'contacts.move.copied':
     "Le contact {$name} a été copié dans {$target}, mais n'a pas pu être retiré de {$book}\u00A0: il est maintenant dans les deux carnets d'adresses.",
   'contacts.move.refused': "{$target} a refusé ce contact, peut-être parce qu'il le contient déjà. Rien n'a été déplacé.",
@@ -910,7 +910,7 @@ one {{Il quitte le groupe {$groups}, qui appartient à {$book}.}}
   'contacts.groups.saved': 'Les groupes de {$name} ont été enregistrés.',
   'contacts.groups.remove': 'Retirer de {$group}',
   'contacts.groups.removed': 'Le contact {$name} a été retiré de {$group}.',
-  'contacts.gone': "Quelqu'un a supprimé ce contact entre-temps.",
+  'contacts.gone': 'Ce contact a été supprimé ailleurs entre-temps.',
   'contacts.moved': 'Le contact {$name} a été déplacé dans {$book}.',
   'contacts.moved.hidden': "Le contact {$name} a été déplacé dans {$book}, qui n'est pas affiché dans la liste.",
   'contacts.several': 'Sélectionner plusieurs contacts',
@@ -927,7 +927,7 @@ one {{Il quitte le groupe {$groups}, qui appartient à {$book}.}}
   'contacts.several.moved': 'Contacts déplacés vers {$book}\u00A0: {$count :number}',
   'contacts.several.saved': 'Contacts dont les groupes ont été enregistrés\u00A0: {$count :number}',
   'contacts.several.left': 'Non traités, et toujours sélectionnés\u00A0:',
-  'contacts.several.left.changed': "Modifiés entre-temps par quelqu'un d'autre\u00A0: {$names}",
+  'contacts.several.left.changed': 'Modifiés ailleurs entre-temps\u00A0: {$names}',
   'contacts.several.left.missing': 'Absents désormais\u00A0: {$names}',
   'contacts.several.left.read-only': "Dans un carnet d'adresses en lecture seule\u00A0: {$names}",
   'contacts.several.left.stale': 'En cours de relecture sur le serveur, à réessayer dans un instant\u00A0: {$names}',
@@ -963,9 +963,9 @@ one {{Une paire a été écartée, comme deux personnes différentes.}}
   'duplicates.merge.confirm': 'Fusionner',
   'duplicates.merge.cancel': 'Annuler',
   'duplicates.merged': "Les deux contacts n'en font plus qu'un\u00A0: {$name}.",
-  'duplicates.changed': "Quelqu'un a modifié ou supprimé l'un des deux entre-temps\u202F; rien n'a été fusionné. Vérifiez-les, puis fusionnez-les de nouveau si vous le voulez toujours.",
+  'duplicates.changed': "L'un des deux a été modifié ou supprimé ailleurs entre-temps\u202F; rien n'a été fusionné. Vérifiez-les, puis fusionnez-les de nouveau si vous le voulez toujours.",
   'duplicates.both': "Le contact fusionné a été enregistré, mais l'autre n'a pas pu être supprimé\u00A0: les deux sont là. Fusionnez-les de nouveau pour terminer.",
-  'duplicates.both.changed': "Le contact fusionné a été enregistré, mais quelqu'un a modifié l'autre entre-temps, qui n'a donc pas été supprimé. Vérifiez les deux, puis fusionnez-les de nouveau.",
+  'duplicates.both.changed': "Le contact fusionné a été enregistré, mais l'autre a été modifié ailleurs entre-temps, et n'a donc pas été supprimé. Vérifiez les deux, puis fusionnez-les de nouveau.",
 
   'editor.heading.new': 'Nouveau contact',
   'editor.heading.edit': 'Modifier {$name}',
@@ -1048,9 +1048,9 @@ one {{Une paire a été écartée, comme deux personnes différentes.}}
   'editor.discard.confirm': 'Abandonner les modifications',
   'editor.discard.keep': 'Continuer à modifier',
 
-  'conflict.heading': "Quelqu'un d'autre a modifié ce contact",
+  'conflict.heading': 'Ce contact a été modifié ailleurs',
   'conflict.explanation': "Ces champs ont été modifiés ici et ailleurs depuis que vous avez commencé. Choisissez ce qu'il faut garder pour chacun.",
-  'conflict.again': "Quelqu'un a encore modifié ces champs pendant que vous choisissiez. Rien n'a été enregistré pour l'instant\u00A0: choisissez à nouveau.",
+  'conflict.again': "Ces champs ont encore été modifiés ailleurs pendant que vous choisissiez. Rien n'a été enregistré pour l'instant\u00A0: choisissez à nouveau.",
   'conflict.kept': `.input {$count :number}
 .match $count
 0 {{Les modifications faites ailleurs aux autres champs sont conservées.}}
@@ -1065,7 +1065,7 @@ one {{Votre autre modification, et celles faites ailleurs aux autres champs, son
   'conflict.save': 'Enregistrer avec ces choix',
   'conflict.cancel': 'Revenir à la modification',
   'conflict.recreate.heading': 'Ce contact a été supprimé ailleurs',
-  'conflict.recreate.explanation': "Quelqu'un l'a supprimé pendant que vous le modifiiez. Recréez-le avec vos modifications, ou abandonnez-les.",
+  'conflict.recreate.explanation': 'Il a été supprimé pendant que vous le modifiiez. Recréez-le avec vos modifications, ou abandonnez-les.',
   'conflict.recreate': 'Recréer',
   'conflict.discard': 'Abandonner mes modifications',
 

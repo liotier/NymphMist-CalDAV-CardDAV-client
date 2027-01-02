@@ -491,7 +491,7 @@ describe.each(targets)('$label', (target) => {
     await otherClient(REVIEW, 'SUMMARY:Project review', 'SUMMARY:Project review (room changed)');
     await act(page, 'Delete', 'Project review');
     await confirm();
-    await notice(page, 'Someone changed this event meanwhile, so nothing was deleted. Check it, then delete it again if you still want to.');
+    await notice(page, 'This event was changed elsewhere meanwhile, so nothing was deleted. Check it, then delete it again if you still want to.');
     await entryCount(page, 'Project review (room changed)', 1);
     expect((await onServer(REVIEW)).status).toBe(200);
     await finish(started);
@@ -518,7 +518,7 @@ describe.each(targets)('$label', (target) => {
     await otherClient(REVIEW, 'LOCATION:Room 4\\, second floor', 'LOCATION:Room 5');
     await retype(page, 'Title', 'Budget review');
     await press(page, 'Save');
-    await notice(page, 'The event was saved, with the changes someone else made meanwhile.');
+    await notice(page, 'The event was saved, with the changes made elsewhere meanwhile.');
     const merged = (await onServer(REVIEW)).text;
     expect(unfold(merged)).toEqual(expect.arrayContaining(['SUMMARY:Budget review', 'LOCATION:Room 5']));
 
@@ -528,7 +528,7 @@ describe.each(targets)('$label', (target) => {
     await retype(page, 'Title', 'Annual review');
     await choose(page, 'Start time', '14:00');
     await press(page, 'Save');
-    const question = await dialogText(page, 'editor', 'Someone else');
+    const question = await dialogText(page, 'editor', 'This event was changed elsewhere');
     expect(question).toContain('Yours: Annual review');
     expect(question).toContain('Elsewhere: Steering committee');
     // Nothing is preselected, and nothing is written before the choice.
@@ -536,7 +536,7 @@ describe.each(targets)('$label', (target) => {
     expect((await onServer(REVIEW)).text).toContain('SUMMARY:Steering committee');
     await (await field(page, 'Elsewhere: Steering committee')).click();
     await press(page, 'Save with these choices');
-    await notice(page, 'The event was saved, with the changes someone else made meanwhile.');
+    await notice(page, 'The event was saved, with the changes made elsewhere meanwhile.');
     const settled = unfold((await onServer(REVIEW)).text);
     expect(settled).toEqual(expect.arrayContaining(['SUMMARY:Steering committee', 'DTSTART;TZID=Europe/Paris:20261215T140000', 'LOCATION:Room 5']));
 
@@ -554,7 +554,7 @@ describe.each(targets)('$label', (target) => {
     expect((await onServer(REVIEW)).text).toContain('SUMMARY:Board and staff');
     await (await field(page, 'Yours: My review')).click();
     await press(page, 'Save with these choices');
-    await notice(page, 'The event was saved, with the changes someone else made meanwhile.');
+    await notice(page, 'The event was saved, with the changes made elsewhere meanwhile.');
     expect((await onServer(REVIEW)).text).toContain('SUMMARY:My review');
     await finish(started);
   });
@@ -870,14 +870,14 @@ describe.each(targets)('$label', (target) => {
     const to = async (day: string) => { await drag(page, await entrySpot(page, ['Project review']), await daySpot(page, day)); };
     await otherClient(REVIEW, 'LOCATION:Room 4\\, second floor', 'LOCATION:Room 5');
     await to('2026-12-16');
-    await notice(page, 'The event was saved, with the changes someone else made meanwhile.');
+    await notice(page, 'The event was saved, with the changes made elsewhere meanwhile.');
     expect(unfold((await onServer(REVIEW)).text)).toEqual(expect.arrayContaining(['LOCATION:Room 5', 'DTSTART;TZID=Europe/Paris:20261216T100000']));
 
     const elsewhere = 'DTSTART;TZID=Europe/Paris:20261222T150000\r\nDTEND;TZID=Europe/Paris:20261222T160000';
     await otherClient(REVIEW, 'DTSTART;TZID=Europe/Paris:20261216T100000\r\nDTEND;TZID=Europe/Paris:20261216T110000', elsewhere);
     const theirs = await onServer(REVIEW);
     await to('2026-12-10');
-    await notice(page, 'Someone changed this event meanwhile, so it was left as it is now. Check it, then change it again if you still want to.');
+    await notice(page, 'This event was changed elsewhere meanwhile, so it was left as it is now. Check it, then change it again if you still want to.');
     expect(await onServer(REVIEW)).toEqual(theirs);
     await entrySpot(page, ['Project review', '22 December']);
 
@@ -887,7 +887,7 @@ describe.each(targets)('$label', (target) => {
     await to('2026-12-10');
     await noticeText(page, 'Project review now takes place Thu, 10 December');
     await press(page, 'Save');
-    await notice(page, 'The event was saved, with the changes someone else made meanwhile.');
+    await notice(page, 'The event was saved, with the changes made elsewhere meanwhile.');
     expect(unfold((await onServer(REVIEW)).text)).toEqual(expect.arrayContaining(['SUMMARY:Annual review', 'DTSTART;TZID=Europe/Paris:20261210T150000']));
 
     await dav(REVIEW, { method: 'DELETE', credentials: fiona });

@@ -14,11 +14,11 @@ The search looks into everything that a contact says: names, companies, addresse
 
 What NymphMist does not know in a contact, such as a field that a telephone added, is shown if it can be, and always kept.
 
-## Someone else changed it too
+## Changed elsewhere meanwhile
 
 ![Two values for one telephone number](../website/pictures/conflict.webp)
 
-If a telephone or another person changed the same contact while you were editing, NymphMist merges what does not clash. For a field that both changed, it shows the two values, and you choose.
+If your telephone, another program or another person changed the same contact while you were editing, NymphMist merges what does not clash. For a field that was changed on both sides, it shows the two values, and you choose.
 
 ## Several at once
 

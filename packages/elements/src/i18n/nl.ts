@@ -16,8 +16,8 @@ export const nl: Translation = {
   'common.working': 'Bezig…',
   'common.undo': 'Ongedaan maken',
   'common.undone': 'De wijziging is ongedaan gemaakt.',
-  'common.undo.changed': 'Iemand heeft intussen een andere wijziging aangebracht, dus er is niets ongedaan gemaakt.',
-  'common.undo.partly': 'Niet alles is ongedaan gemaakt: iemand heeft intussen een deel gewijzigd, en dat is gebleven zoals het is.',
+  'common.undo.changed': 'Intussen is elders een andere wijziging aangebracht, dus er is niets ongedaan gemaakt.',
+  'common.undo.partly': 'Niet alles is ongedaan gemaakt: een deel is intussen elders gewijzigd, en dat is gebleven zoals het is.',
 
   'source-link.label': 'Broncode',
   'accessibility-link.label': 'Toegankelijkheid',
@@ -548,7 +548,7 @@ one {{{$count} afspraak in {$name} is onleesbaar, en wordt niet getoond.}}
   'event.delete.cancel': 'Behouden',
   'event.delete.reply': 'De organisator, {$people}, laten weten dat u afslaat',
   'event.delete.changed':
-    'Iemand heeft deze afspraak intussen gewijzigd, dus er is niets verwijderd. Bekijk de afspraak, en verwijder die opnieuw als u dat nog wilt.',
+    'Deze afspraak is intussen elders gewijzigd, dus er is niets verwijderd. Bekijk de afspraak, en verwijder die opnieuw als u dat nog wilt.',
   'event.deleted': '{$name} is verwijderd.',
   'event.deleted.this': 'Eén keer van {$name} is verwijderd.',
   'event.deleted.following': '{$name} is vanaf die keer verwijderd.',
@@ -559,8 +559,8 @@ one {{{$count} afspraak in {$name} is onleesbaar, en wordt niet getoond.}}
   'event.move.confirm': 'Verplaatsen',
   'event.move.cancel': 'Hier laten',
   'event.move.changed':
-    'Iemand heeft deze afspraak intussen gewijzigd, dus er is niets verplaatst. Bekijk de afspraak, en verplaats die opnieuw als u dat nog wilt.',
-  'event.move.gone': 'Iemand heeft deze afspraak intussen verwijderd: er was niets te verplaatsen.',
+    'Deze afspraak is intussen elders gewijzigd, dus er is niets verplaatst. Bekijk de afspraak, en verplaats die opnieuw als u dat nog wilt.',
+  'event.move.gone': 'Deze afspraak is intussen elders verwijderd: er was niets te verplaatsen.',
   'event.move.copied': "{$name} is gekopieerd naar {$target}, maar kon niet uit {$calendar} worden verwijderd: beide agenda's bevatten de afspraak nu.",
   'event.move.refused': '{$target} heeft deze afspraak geweigerd, misschien omdat die er al in staat. Er is niets verplaatst.',
   'event.moved': '{$name} is verplaatst naar {$calendar}.',
@@ -578,7 +578,7 @@ one {{Verwijdert {$count} keer die apart was gewijzigd: die past niet in de nieu
   'event.place.busy': 'De vorige wijziging wordt nog opgeslagen. Probeer het zo dadelijk opnieuw.',
   'event.place.organizer': 'Alleen de organisator kan wijzigen wanneer {$name} plaatsvindt.',
   'event.place.changed':
-    'Iemand heeft deze afspraak intussen gewijzigd, dus die is gelaten zoals die nu is. Bekijk de afspraak, en wijzig die opnieuw als u dat nog wilt.',
+    'Deze afspraak is intussen elders gewijzigd, dus die is gelaten zoals die nu is. Bekijk de afspraak, en wijzig die opnieuw als u dat nog wilt.',
   'event.placed': '{$name} vindt nu plaats op {$when}.',
   'event.placed.this': 'Deze keer van {$name} vindt nu plaats op {$when}.',
   'event.placed.following': '{$name} is gewijzigd vanaf deze keer, die nu plaatsvindt op {$when}.',
@@ -586,7 +586,7 @@ one {{Verwijdert {$count} keer die apart was gewijzigd: die past niet in de nieu
   'event.created': 'De afspraak is gemaakt in {$calendar}.',
   'event.created.hidden': 'De afspraak is gemaakt in {$calendar}, die niet wordt getoond.',
   'event.saved': 'De afspraak is opgeslagen.',
-  'event.saved.merged': 'De afspraak is opgeslagen, met de wijzigingen die iemand anders intussen heeft aangebracht.',
+  'event.saved.merged': 'De afspraak is opgeslagen, met de wijzigingen die intussen elders zijn aangebracht.',
   'event.saved.stale': 'De afspraak is opgeslagen, maar kon nog niet opnieuw van de server worden gelezen: na het verversen ziet u die zoals die daar is.',
   'event.refused.missing': 'Deze afspraak is gewijzigd of verwijderd. De agenda toont de huidige toestand.',
   'event.refused.read-only': 'Deze agenda is alleen-lezen.',
@@ -767,12 +767,12 @@ one {{{$count} gevonden.}}
   'event-editor.error.partial':
     'De keren vanaf deze zijn opgeslagen, maar de server heeft niet gemeld of hij de vorige reeks ervoor heeft beëindigd: sommige staan er misschien twee keer. Sla opnieuw op om de wijziging af te maken.',
   'event-editor.discard.question': 'Uw wijzigingen in deze afspraak weggooien?',
-  'event-editor.conflict.heading': 'Iemand anders heeft deze afspraak gewijzigd',
+  'event-editor.conflict.heading': 'Deze afspraak is elders gewijzigd',
   'event-editor.conflict.nothing': 'niets',
   'event-editor.deleted.heading': 'Deze afspraak is elders verwijderd',
   'event-editor.gone.heading': 'Deze keer bestaat niet meer',
   'event-editor.gone.explanation':
-    'Iemand heeft deze keer verwijderd, of de herhaling gewijzigd, terwijl u aan het bewerken was. Behoud uw versie als een afzonderlijke afspraak, of gooi die weg.',
+    'Terwijl u aan het bewerken was, is deze keer elders verwijderd, of is de herhaling gewijzigd. Behoud uw versie als een afzonderlijke afspraak, of gooi die weg.',
   'event-editor.gone.keep': 'Als nieuwe afspraak behouden',
   'event-editor.drops.heading': 'Sommige keren zouden verloren gaan',
   'event-editor.drops.explanation': `.input {$count :number}
@@ -893,7 +893,7 @@ one {{{$count} keer}}
   'contacts.delete.confirm': 'Verwijderen',
   'contacts.delete.cancel': 'Behouden',
   'contacts.delete.changed':
-    'Iemand heeft dit contact intussen gewijzigd, dus er is niets verwijderd. Bekijk het, en verwijder het opnieuw als u dat nog wilt.',
+    'Dit contact is intussen elders gewijzigd, dus er is niets verwijderd. Bekijk het, en verwijder het opnieuw als u dat nog wilt.',
   'contacts.deleted': '{$name} is verwijderd.',
   'contacts.move': 'Verplaatsen naar…',
   'contacts.move.hint': 'Dit contact naar een ander adresboek verplaatsen',
@@ -906,8 +906,8 @@ one {{Het verlaat de groep {$groups}, die bij {$book} hoort.}}
 * {{Het verlaat de groepen {$groups}, die bij {$book} horen.}}`,
   'contacts.move.confirm': 'Verplaatsen',
   'contacts.move.cancel': 'Hier laten',
-  'contacts.move.changed': 'Iemand heeft dit contact intussen gewijzigd, dus er is niets verplaatst. Bekijk het, en verplaats het opnieuw als u dat nog wilt.',
-  'contacts.move.gone': 'Iemand heeft dit contact intussen verwijderd: er was niets te verplaatsen.',
+  'contacts.move.changed': 'Dit contact is intussen elders gewijzigd, dus er is niets verplaatst. Bekijk het, en verplaats het opnieuw als u dat nog wilt.',
+  'contacts.move.gone': 'Dit contact is intussen elders verwijderd: er was niets te verplaatsen.',
   'contacts.move.copied': '{$name} is gekopieerd naar {$target}, maar kon niet uit {$book} worden verwijderd: beide adresboeken bevatten het contact nu.',
   'contacts.move.refused': '{$target} heeft dit contact geweigerd, misschien omdat het er al in staat. Er is niets verplaatst.',
   'contacts.groups': 'Groepen…',
@@ -921,7 +921,7 @@ one {{Het verlaat de groep {$groups}, die bij {$book} hoort.}}
   'contacts.groups.saved': 'De groepen van {$name} zijn opgeslagen.',
   'contacts.groups.remove': 'Uit {$group} verwijderen',
   'contacts.groups.removed': '{$name} is uit {$group} verwijderd.',
-  'contacts.gone': 'Iemand heeft dit contact intussen verwijderd.',
+  'contacts.gone': 'Dit contact is intussen elders verwijderd.',
   'contacts.moved': '{$name} is verplaatst naar {$book}.',
   'contacts.moved.hidden': '{$name} is verplaatst naar {$book}, dat niet in de lijst wordt getoond.',
   'contacts.several': 'Meerdere contacten selecteren',
@@ -938,7 +938,7 @@ one {{Het verlaat de groep {$groups}, die bij {$book} hoort.}}
   'contacts.several.moved': 'Naar {$book} verplaatste contacten: {$count :number}',
   'contacts.several.saved': 'Contacten waarvan de groepen zijn opgeslagen: {$count :number}',
   'contacts.several.left': 'Niet gedaan, en nog steeds geselecteerd:',
-  'contacts.several.left.changed': 'Intussen door iemand anders gewijzigd: {$names}',
+  'contacts.several.left.changed': 'Intussen elders gewijzigd: {$names}',
   'contacts.several.left.missing': 'Niet meer aanwezig: {$names}',
   'contacts.several.left.read-only': 'In een adresboek dat u alleen mag lezen: {$names}',
   'contacts.several.left.stale': 'Worden opnieuw van de server gelezen, probeer het zo nog eens: {$names}',
@@ -977,11 +977,11 @@ one {{Eén paar is terzijde gelegd, als twee verschillende mensen.}}
   'duplicates.merge.cancel': 'Annuleren',
   'duplicates.merged': 'De twee contacten zijn nu één: {$name}.',
   'duplicates.changed':
-    'Iemand heeft een van de twee intussen gewijzigd of verwijderd, dus er is niets samengevoegd. Bekijk ze, en voeg ze opnieuw samen als u dat nog wilt.',
+    'Een van de twee is intussen elders gewijzigd of verwijderd, dus er is niets samengevoegd. Bekijk ze, en voeg ze opnieuw samen als u dat nog wilt.',
   'duplicates.both':
     'Het samengevoegde contact is opgeslagen, maar het andere kon niet worden verwijderd: beide zijn er nog. Voeg ze opnieuw samen om het af te maken.',
   'duplicates.both.changed':
-    'Het samengevoegde contact is opgeslagen, maar iemand heeft het andere intussen gewijzigd, dus dat is niet verwijderd. Bekijk beide, en voeg ze opnieuw samen.',
+    'Het samengevoegde contact is opgeslagen, maar het andere is intussen elders gewijzigd, dus dat is niet verwijderd. Bekijk beide, en voeg ze opnieuw samen.',
 
   'editor.heading.new': 'Nieuw contact',
   'editor.heading.edit': '{$name} bewerken',
@@ -1064,9 +1064,9 @@ one {{Eén paar is terzijde gelegd, als twee verschillende mensen.}}
   'editor.discard.confirm': 'Wijzigingen weggooien',
   'editor.discard.keep': 'Verder bewerken',
 
-  'conflict.heading': 'Iemand anders heeft dit contact gewijzigd',
+  'conflict.heading': 'Dit contact is elders gewijzigd',
   'conflict.explanation': 'Deze velden zijn sinds u begon zowel hier als elders gewijzigd. Kies voor elk veld wat u wilt behouden.',
-  'conflict.again': 'Iemand heeft deze velden nogmaals gewijzigd terwijl u koos. Er is nog niets opgeslagen: kies opnieuw.',
+  'conflict.again': 'Deze velden zijn elders nogmaals gewijzigd terwijl u koos. Er is nog niets opgeslagen: kies opnieuw.',
   'conflict.kept': `.input {$count :number}
 .match $count
 0 {{De wijzigingen die elders in andere velden zijn aangebracht, blijven behouden.}}
@@ -1081,7 +1081,7 @@ one {{Uw andere wijziging, en de wijzigingen die elders in andere velden zijn aa
   'conflict.save': 'Opslaan met deze keuzes',
   'conflict.cancel': 'Terug naar bewerken',
   'conflict.recreate.heading': 'Dit contact is elders verwijderd',
-  'conflict.recreate.explanation': 'Iemand heeft het verwijderd terwijl u aan het bewerken was. Maak het opnieuw met uw wijzigingen, of gooi ze weg.',
+  'conflict.recreate.explanation': 'Het is verwijderd terwijl u aan het bewerken was. Maak het opnieuw met uw wijzigingen, of gooi ze weg.',
   'conflict.recreate': 'Opnieuw maken',
   'conflict.discard': 'Mijn wijzigingen weggooien',
 
