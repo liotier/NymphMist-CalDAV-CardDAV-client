@@ -226,7 +226,8 @@ describe.each(targets)('The keyboard shortcuts, in $label', (target) => {
     await page.waitForSelector(`${EDITOR}dialog`, { hidden: true });
     await page.keyboard.type('!');
     expect(await titled()).toBe('Cadmium!');
-    // In another field, the key is for what is typed there.
+    // In another field, the key is for what is typed there; a window this large keeps the search beside the form (5.1).
+    await page.setViewport({ width: 1500, height: 900 });
     await page.type(`${CALENDAR}.search input`, 'tea');
     await key(page, 'Escape');
     await key(page, 'Escape');

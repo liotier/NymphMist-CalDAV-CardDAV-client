@@ -288,6 +288,7 @@ export class NmEventEditor extends LitElement implements Operating {
         max-inline-size: 100%;
         margin-inline-start: -0.5rem;
         padding-inline: 0.5rem;
+        align-items: baseline;
         text-align: start;
         overflow-wrap: anywhere;
       }
