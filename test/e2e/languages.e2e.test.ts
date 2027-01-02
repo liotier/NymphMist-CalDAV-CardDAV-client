@@ -85,7 +85,7 @@ describe.each(targets)('$label', (target) => {
     // The dialog, still open on the same choice, and what lies under it.
     expect(await text(one.page, `${DIALOG}h2`)).toBe('Préférences');
     expect(await one.page.$eval(`${DIALOG}select.language`, (select) => (select).value)).toBe('fr');
-    expect((await one.page.$$eval(`${DIALOG}select.language option`, (options) => options.map((option) => option.textContent.trim()))).map(clean)).toEqual(['Par défaut (English)', 'Bahasa Indonesia', 'Čeština', 'Dansk', 'Deutsch', 'English', 'Español', 'Français', 'Italiano', 'Nederlands', 'Polski', 'Português', 'Suomi', 'Svenska', 'Türkçe', 'Українська', 'فارسی', '中文']);
+    expect((await one.page.$$eval(`${DIALOG}select.language option`, (options) => options.map((option) => option.textContent.trim()))).map(clean)).toEqual(['Par défaut (English)', 'Bahasa Indonesia', 'Čeština', 'Dansk', 'Deutsch', 'English', 'Español', 'Français', 'Italiano', 'Nederlands', 'Polski', 'Português', 'Suomi', 'Svenska', 'Türkçe', 'Українська', 'فارسی', 'తెలుగు', '中文']);
     expect(await text(one.page, 'nm-shell >>> nav a')).toBe('Calendrier');
     expect(await text(one.page, 'nm-shell >>> nm-sync-status >>> button')).toBe('Actualiser');
     // The names of the days come from the browser, in the same language (R-UX-21).

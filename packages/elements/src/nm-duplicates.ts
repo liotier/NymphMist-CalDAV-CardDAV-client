@@ -238,7 +238,8 @@ export class NmDuplicates extends LitElement {
   protected override updated(changed: PropertyValues<this>): void {
     super.updated(changed);
     if (this.working === 'no') for (const resolve of this.#waiting.splice(0)) resolve();
-    if (!this.#focusWanted || this.renderRoot.querySelector('dialog') !== null) return;
+    // Until the work is done, the pairs are those of before, whose heading goes with the last of them.
+    if (!this.#focusWanted || this.working !== 'no' || this.renderRoot.querySelector('dialog') !== null) return;
     this.#focusWanted = false;
     const focused = focusedElement();
     // A button that goes with the pair gives it up too: the next pair is another question.
@@ -425,6 +426,7 @@ export class NmDuplicates extends LitElement {
     this.merging = undefined;
     await operate(this, async () => {
       const outcome = await session.mergeContacts(kept, other, mergeChoices(merging));
+      await this.#leaveLast();
       this.#focusWanted = true;
       switch (outcome.status) {
         case 'merged':
@@ -442,6 +444,11 @@ export class NmDuplicates extends LitElement {
     });
   };
 
+  /** With the last pair goes all that was shown of it, and what has the focus. */
+  async #leaveLast(): Promise<void> {
+    if (this.#pairs().length === 1) await letGo();
+  }
+
   /** Both are back, and are shown again. */
   #undone(undone: boolean): void {
     if (undone) this.#shown = this.#merged;
@@ -453,6 +460,9 @@ export class NmDuplicates extends LitElement {
     const { session } = this;
     const pair = this.#pairs()[this.at];
     if (session === undefined || pair === undefined || this.working !== 'no') return;
+    await this.#leaveLast();
+    // The button was pressed twice.
+    if (this.#pairs()[this.at]?.ids.join('\n') !== pair.ids.join('\n')) return;
     this.#focusWanted = true;
     await session.setDistinct(pair.ids);
     this.notice = { message: 'duplicates.distinct.done', alert: false };

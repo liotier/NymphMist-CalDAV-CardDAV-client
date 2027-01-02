@@ -647,6 +647,8 @@ describe.each(targets)('$label', (target) => {
       await expect.poll(async () => (await entries(page)).length).toBeGreaterThan(120);
       expect(await page.$(`${CALENDAR}.unreadable`)).toBeNull();
       await press(page, '.view-month');
+      // The view is kept by the time it is seen, not before.
+      await expect.poll(async () => (await entries(page)).length).toBe(month.length);
 
       const reloading = performance.now();
       await page.reload({ waitUntil: 'load' });
