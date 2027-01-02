@@ -7,7 +7,7 @@ import { controlStyles } from './control-styles.js';
 import { diagnose, technicalDetail } from './diagnosis.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
-import { alerting, telling } from './live-region.js';
+import { alerting, alertStyles, telling } from './live-region.js';
 import { SessionController } from './session-controller.js';
 
 /** Progress is shown only for operations longer than this (5.4). */
@@ -48,7 +48,7 @@ export class NmSignIn extends LitElement {
     slow: { state: true },
   };
 
-  static override styles = [controlStyles, css`
+  static override styles = [alertStyles, controlStyles, css`
     form {
       display: grid;
       gap: 1rem;

@@ -116,7 +116,6 @@ export const pt: Translation = {
   'collections.busy-only': '(apenas horários ocupados)',
   'collections.busy-times.refused': 'O servidor já não indica quando esta pessoa está ocupada. Talvez tenha deixado de o partilhar.',
   'collections.busy-times.failed': 'O servidor não conseguiu indicar quando esta pessoa está ocupada.',
-  'collections.choose': 'Escolha os calendários e os catálogos de endereços a mostrar. Você pode mudar isso a qualquer momento.',
   'collections.none': 'Esta conta ainda não tem calendários nem catálogos de endereços.',
   'collections.none.advice': 'Crie-os com outra aplicação, ou consulte quem cuida do servidor.',
   'collections.none.create': 'Crie um abaixo.',

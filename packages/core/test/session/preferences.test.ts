@@ -21,6 +21,7 @@ const BAIKAL = new URL('https://dav.example.org/dav.php/principals/alice/');
 const CHOSEN: Preferences = {
   calendar: {
     view: 'week',
+    narrowView: 'day',
     weeks: 6,
     timeZone: 'Asia/Tokyo',
     firstDay: 7,
@@ -30,6 +31,7 @@ const CHOSEN: Preferences = {
     hourCycle: 'h12',
     background: [hrefKey('https://dav.example.org/dav/alice/holidays/')],
     birthdays: true,
+    newEventCalendar: hrefKey('https://dav.example.org/dav/alice/work/'),
   },
   contacts: { nameOrder: 'family-first', sortBy: 'given', groupByCompany: true, distinct: [['7b1c', 'https://dav.example.org/a, b.vcf'], ['a', 'b']] },
   application: { language: 'pt-BR', refreshMinutes: 15, reminders: 'system', address: 'Alice <alice@example.org>', shortcuts: false },
@@ -40,6 +42,7 @@ describe('Preferences as text (R-PROTO-50)', () => {
   it('writes each setting as a text of its own, documented in docs/development/ns/index.md', () => {
     expect(preferenceTexts(CHOSEN, RADICALE)).toEqual({
       'calendar-view': 'week',
+      'calendar-view-narrow': 'day',
       'calendar-weeks': '6',
       'time-zone': 'Asia/Tokyo',
       'first-day': '7',
@@ -47,6 +50,7 @@ describe('Preferences as text (R-PROTO-50)', () => {
       'business-hours': '9-17',
       'background-calendars': 'holidays/',
       birthdays: 'true',
+      'new-event-calendar': 'work/',
       clock: 'h12',
       'contact-name-order': 'family-first',
       'contact-sort-by': 'given',

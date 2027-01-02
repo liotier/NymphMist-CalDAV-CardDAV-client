@@ -250,6 +250,16 @@ describe.each(targets)('$label', (target) => {
       Calendar: 'Home', Title: '', 'Start date': '2026-12-15', 'End date': '2026-12-15', 'Time zone': 'Europe/Paris', Repeats: 'Does not repeat',
     });
     expect(await focused(page)).toBe('input summary');
+    // The fields write the date as the browser does; under them, it is as in the views. Nobody needs the zone here.
+    expect(await editorText(page, '.in-words')).toMatch(/^Tue,? 15 December 2026, \d\d:00–\d\d:00$/u);
+    const folded = () => page.$eval('nm-shell >>> nm-calendar >>> nm-event-editor >>> details.zones', (details) => !details.open);
+    expect(await folded()).toBe(true);
+    // In a smaller window, what is beside the days gives way to the form.
+    const beside = () => page.$eval('nm-shell >>> nm-collection-list', (list) => list.checkVisibility());
+    await expect.poll(beside).toBe(false);
+    await page.setViewport({ width: 1500, height: 900 });
+    await expect.poll(beside).toBe(true);
+    await page.setViewport({ width: 1400, height: 900 });
     await page.keyboard.type('Choir');
     await choose(page, 'Start time', '19:00');
     await choose(page, 'End time', '21:15');
@@ -964,6 +974,14 @@ describe.each(targets)('$label', (target) => {
       await press(page, 'Save');
       await notice(page, 'The event was created in Home & choir.');
       await entryCount(page, 'Rehearsal', 1);
+      // The next one is offered the same calendar, also at another visit (5.1).
+      await page.reload();
+      await entryCount(page, 'Rehearsal', 1);
+      await press(page, 'New event', 'calendar');
+      await editorOpen(page, true);
+      expect(await (await field(page, 'Calendar')).evaluate((select) => (select as unknown as HTMLSelectElement).selectedOptions[0]?.textContent)).toBe('Home & choir');
+      await press(page, 'Cancel');
+      await editorOpen(page, false);
 
       await (await listButton(page, 'Edit the calendar Home & choir')).click();
       await listDialog(page, 'Edit the calendar Home & choir');

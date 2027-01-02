@@ -120,7 +120,6 @@ export const pl: Translation = {
   'collections.busy-only': '(tylko czas zajęty)',
   'collections.busy-times.refused': 'Serwer nie podaje już, kiedy ta osoba jest zajęta. Być może nie jest to już udostępniane.',
   'collections.busy-times.failed': 'Serwer nie mógł podać, kiedy ta osoba jest zajęta.',
-  'collections.choose': 'Wybierz kalendarze i książki adresowe do wyświetlenia. Możesz to zmienić w każdej chwili.',
   'collections.none': 'Na tym koncie nie ma jeszcze kalendarzy ani książek adresowych.',
   'collections.none.advice': 'Utwórz je w innej aplikacji albo zapytaj osobę, która prowadzi serwer.',
   'collections.none.create': 'Utwórz je poniżej.',

@@ -46,7 +46,9 @@ const tagged = (source: string, tag: string): string[] => all(source, new RegExp
 const NOT_PROPERTIES = new Set(['Temporal.PlainDate', 'calendar', 'addressbook', 'session.events', 'EventTask', 'first-day', 'source-url', 'with-cards', 'with-contacts', 'with-calendar']);
 
 describe.each(ELEMENTS)('the documentation of %s (R-EMB-1 to R-EMB-3)', (name) => {
-  const source = read(`../src/${name}.ts`);
+  const own = read(`../src/${name}.ts`);
+  // The colour of a collection is drawn by one function, for all of them.
+  const source = own.includes("from './swatch.js'") ? own + read('../src/swatch.ts') : own;
 
   it('names its properties, and no other', () => {
     const declared = [...classOf(name).elementProperties].filter(([, { state }]) => state !== true).map(([property]) => property);

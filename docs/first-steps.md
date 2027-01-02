@@ -10,7 +10,9 @@ Some sites also ask for a **server**: type its address, such as `dav.example.org
 
 ## Choose what to show
 
-The first time, NymphMist lists the calendars and the address books that it found. Tick those that you want to see; you can change this at any time in the list beside the calendar.
+NymphMist lists the calendars and the address books that it found, and shows them all. Untick those that you do not want to see; you can change this at any time. The list stands beside the calendar and, on a telephone, under it.
+
+If your account has none yet, "New calendar…" makes the first one.
 
 From there you can also create, rename, colour and delete calendars and address books. Deleting one deletes it on the server, for every device: NymphMist says how much it holds, and asks.
 

@@ -6,9 +6,8 @@ import { type ContactEntry, type EventAttachment, type EventRecord, hrefKey, isS
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { alarmText, attendeeText, browserRegion, browserTimeZone, displayLocale, entryOf, hourCycleOf, issueTexts, participantName, recurrenceTexts, statusTexts, titleOf } from './calendar-format.js';
 import { controlStyles, themeStyles } from './control-styles.js';
-import { collectionName, safeColor } from './collection-format.js';
+import { collectionName } from './collection-format.js';
 import { mailLink, messageLink } from './contact-format.js';
-import { cssProperty } from './directives/css-property.js';
 import { saveExport } from './exporting.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
@@ -18,6 +17,7 @@ import { telling } from './live-region.js';
 import { NOT_FETCHED, type Notice } from './operation.js';
 import { requestContact } from './requests.js';
 import { SessionController } from './session-controller.js';
+import { swatch } from './swatch.js';
 
 const WEB: ReadonlySet<string> = new Set(['https:', 'http:']);
 
@@ -290,7 +290,7 @@ export class NmEventView extends LitElement {
         ${calendar === undefined
           ? nothing
           : this.#row(t, 'event-view.calendar', [
-              html`<span class="swatch" part="swatch" ${cssProperty('--_collection-color', safeColor(calendar.color))}></span><bdi>${collectionName(calendar)}</bdi>
+              html`${swatch(calendar.color)}<bdi>${collectionName(calendar)}</bdi>
                 ${calendar.readOnly ? html`<span class="badge">${t.format(calendar.busyOnly ? 'collections.busy-only' : 'collections.read-only')}</span>` : nothing}`,
             ])}
       </dl>

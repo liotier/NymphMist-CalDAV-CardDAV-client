@@ -50,16 +50,6 @@ async function toggle(page: Page, name: string): Promise<void> {
   }, name);
 }
 
-/** The first-run invitation to choose (7.3). `:scope` matches nothing in a shadow root, hence the filter. */
-function hasFirstRunHint(): boolean {
-  const list = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-collection-list')?.shadowRoot;
-  return [...(list?.children ?? [])].some((child) => child.localName === 'p' && child.classList.contains('hint'));
-}
-
-async function firstRunHint(page: Page): Promise<boolean> {
-  return page.evaluate(hasFirstRunHint);
-}
-
 async function databases(page: Page): Promise<string[]> {
   return page.evaluate(async () => (await indexedDB.databases()).map((database) => database.name ?? '').filter((name) => name.startsWith('nymphmist:')));
 }
@@ -99,19 +89,14 @@ describe.each(targets)('$label', (target) => {
     await signedIn(page);
     expect(await databases(page)).toHaveLength(1);
     expect(await choice(page)).toEqual({ Contacts: true, Personal: true });
-    expect(await firstRunHint(page)).toBe(true);
 
     await toggle(page, 'Personal');
-    await page.waitForFunction(() => {
-      const list = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-collection-list')?.shadowRoot;
-      return ![...(list?.children ?? [])].some((child) => child.localName === 'p' && child.classList.contains('hint'));
-    });
+    await expect.poll(() => choice(page)).toEqual({ Contacts: true, Personal: false });
     await refreshed(page);
     await page.reload({ waitUntil: 'load' });
     await outcome(page);
     await refreshed(page);
     expect(await choice(page)).toEqual({ Contacts: true, Personal: false });
-    expect(await firstRunHint(page)).toBe(false);
 
     expect(methods.filter((method) => WRITE_METHODS.has(method))).toEqual([]);
     expect(await violations(page)).toEqual([]);

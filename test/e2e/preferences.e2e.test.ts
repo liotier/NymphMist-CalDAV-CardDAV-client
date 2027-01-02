@@ -64,9 +64,9 @@ describe.each(targets)('$label', (target) => {
     await context.close();
   });
 
-  async function signedIn(interception: Interception = {}): Promise<{ readonly page: Page; readonly errors: readonly string[] }> {
+  async function signedIn(interception: Interception = {}, width = 1280): Promise<{ readonly page: Page; readonly errors: readonly string[] }> {
     const opened = await openApplication(context, applicationUrl, { prepare: prepare(methods, interception) });
-    await opened.page.setViewport({ width: 1280, height: 900 });
+    await opened.page.setViewport({ width, height: 900 });
     await submitForm(opened.page, { username: alice.user, password: alice.password });
     expect((await outcome(opened.page)).account).toBe('Signed in as alice');
     await refreshed(opened.page);
@@ -128,6 +128,25 @@ describe.each(targets)('$label', (target) => {
     expect(methods.filter((method) => method === PREFERENCES || WRITE_METHODS.has(method))).toEqual([]);
     expect(await violations(two.page)).toEqual([]);
     expect(two.errors).toEqual([]);
+  });
+
+  it('keeps a view for each width (5.1, R-UX-30, R-PROTO-50)', async () => {
+    const pressed = (page: Page) => page.$eval(`${CALENDAR}.segments [aria-pressed="true"]`, ({ className }) => /view-(\w+)/u.exec(className)?.[1]);
+    const wide = await signedIn();
+    await (await wide.page.waitForSelector(`${CALENDAR}.view-week`))?.click();
+    await vi.waitFor(async () => { expect(await held()).toEqual({ 'calendar-view': 'week' }); }, 5000);
+    // In this tab, the week stays, however narrow it becomes.
+    await wide.page.setViewport({ width: 390, height: 780 });
+    await wide.page.waitForSelector(`${CALENDAR}.choose-date`, { visible: true });
+    expect(await pressed(wide.page)).toBe('week');
+
+    await context.close();
+    context = await browser.createBrowserContext();
+    const narrow = await signedIn({}, 390);
+    await expect.poll(() => pressed(narrow.page)).toBe('agenda');
+    await (await narrow.page.waitForSelector(`${CALENDAR}.view-day`))?.click();
+    await vi.waitFor(async () => { expect(await held()).toEqual({ 'calendar-view': 'week', 'calendar-view-narrow': 'day' }); }, 5000);
+    expect(narrow.errors).toEqual([]);
   });
 
   it('a server that refuses preferences leaves them on the browser, which the dialog says', async () => {

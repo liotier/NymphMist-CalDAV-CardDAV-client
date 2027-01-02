@@ -728,6 +728,9 @@ describe.each(targets)('$label', (target) => {
       return [...(root?.querySelectorAll('li label') ?? [])].some((label) => label.textContent.includes('Work & friends'));
     });
     expect(await listedBooks(page)).toEqual(['Scratch', 'Work & friends']);
+    // The one without a colour keeps the place of the mark, and shows none; once no book has a colour, there is no place either.
+    const marks = () => page.$$eval('nm-shell >>> nm-collection-list >>> section:has(.new-addressbook) .swatch', (found) => found.map((mark) => mark.checkVisibility({ visibilityProperty: true })));
+    expect(await marks()).toEqual([false, true]);
 
     await (await listButton(page, 'Edit the address book Work & friends')).click();
     await listDialog(page, 'Edit the address book Work & friends');
@@ -743,6 +746,7 @@ describe.each(targets)('$label', (target) => {
     await page.evaluate(`${form}.querySelector('input[type="checkbox"]').click()`);
     await (await listButton(page, 'Save')).click();
     await listNotice(page, 'The address book Clients was saved.');
+    await expect.poll(marks).toEqual([]);
     created = (await homeBooks()).find((book) => book.url === created?.url);
     expect(created).toMatchObject({ name: 'Clients', color: undefined });
     const url = created?.url ?? '';

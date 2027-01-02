@@ -116,7 +116,6 @@ export const it: Translation = {
   'collections.busy-only': '(solo orari occupati)',
   'collections.busy-times.refused': 'Il server non indica più quando questa persona è occupata. Forse ha smesso di condividerlo.',
   'collections.busy-times.failed': 'Il server non ha potuto indicare quando questa persona è occupata.',
-  'collections.choose': 'Scegliere i calendari e le rubriche da mostrare. La scelta può essere cambiata in qualsiasi momento.',
   'collections.none': 'Questo account non ha ancora né calendari né rubriche.',
   'collections.none.advice': "Crearli con un'altra applicazione, o chiedere a chi gestisce il server.",
   'collections.none.create': 'Crearne uno qui sotto.',

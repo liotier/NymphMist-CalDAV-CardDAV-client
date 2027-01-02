@@ -8,7 +8,10 @@ export type CalendarViewName = 'month' | 'weeks' | 'week' | 'day' | 'agenda';
 
 /** `undefined` stands for the default, which the display takes from the locale, the configuration or the browser. */
 export interface CalendarPreferences {
+  /** The view where there is room for days side by side. */
   readonly view: CalendarViewName | undefined;
+  /** The view where there is none, as on a telephone (R-UX-30). */
+  readonly narrowView: CalendarViewName | undefined;
   /** How many weeks the view of several weeks shows, from 2 to 8. */
   readonly weeks: number;
   /** The IANA name of the zone that times are shown in (R-DATA-32). */
@@ -25,6 +28,8 @@ export interface CalendarPreferences {
   readonly background: readonly string[];
   /** The birthdays of the contacts are shown among the events (R-DATA-72). */
   readonly birthdays: boolean;
+  /** The `hrefKey` of the calendar that the last new event went to, which the next one is offered. */
+  readonly newEventCalendar: string | undefined;
 }
 
 /** The local preference that holds the calendar preferences. */
@@ -32,6 +37,7 @@ export const CALENDAR_PREFERENCES = 'calendar-preferences';
 
 export const DEFAULT_CALENDAR_PREFERENCES: CalendarPreferences = Object.freeze({
   view: undefined,
+  narrowView: undefined,
   weeks: 4,
   timeZone: undefined,
   firstDay: undefined,
@@ -41,9 +47,12 @@ export const DEFAULT_CALENDAR_PREFERENCES: CalendarPreferences = Object.freeze({
   hourCycle: undefined,
   background: [],
   birthdays: false,
+  newEventCalendar: undefined,
 });
 
 const VIEWS: readonly unknown[] = ['month', 'weeks', 'week', 'day', 'agenda'];
+
+const viewName = (value: unknown): CalendarViewName | undefined => (VIEWS.includes(value) ? (value as CalendarViewName) : undefined);
 
 function whole(value: unknown, least: number, most: number): number | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value >= least && value <= most ? value : undefined;
@@ -61,7 +70,7 @@ export function isTimeZone(name: string): boolean {
 /** Reads stored preferences, falling back to the default for anything missing, unknown or impossible. */
 export function readCalendarPreferences(value: unknown): CalendarPreferences {
   if (typeof value !== 'object' || value === null) return DEFAULT_CALENDAR_PREFERENCES;
-  const { view, weeks, timeZone, firstDay, weekend, businessFrom, businessTo, hourCycle, background, birthdays } = value as Record<string, unknown>;
+  const { view, narrowView, weeks, timeZone, firstDay, weekend, businessFrom, businessTo, hourCycle, background, birthdays, newEventCalendar } = value as Record<string, unknown>;
   const from = whole(businessFrom, 0, 23);
   const to = whole(businessTo, 1, 24);
   const hours = from !== undefined && to !== undefined && from < to ? { businessFrom: from, businessTo: to } : {};
@@ -69,7 +78,8 @@ export function readCalendarPreferences(value: unknown): CalendarPreferences {
   return {
     ...DEFAULT_CALENDAR_PREFERENCES,
     ...hours,
-    view: VIEWS.includes(view) ? (view as CalendarViewName) : undefined,
+    view: viewName(view),
+    narrowView: viewName(narrowView),
     weeks: whole(weeks, 2, 8) ?? DEFAULT_CALENDAR_PREFERENCES.weeks,
     timeZone: typeof timeZone === 'string' && isTimeZone(timeZone) ? timeZone : undefined,
     firstDay: whole(firstDay, 1, 7),
@@ -77,5 +87,6 @@ export function readCalendarPreferences(value: unknown): CalendarPreferences {
     hourCycle: hourCycle === 'h12' || hourCycle === 'h23' ? hourCycle : undefined,
     background: Array.isArray(background) ? [...new Set(background.filter((key) => typeof key === 'string'))].sort() : [],
     birthdays: birthdays === true,
+    newEventCalendar: typeof newEventCalendar === 'string' ? newEventCalendar : undefined,
   };
 }

@@ -194,6 +194,21 @@ describe.each(targets)('$label', (target) => {
       'Address books': [],
       Calendars: [],
     });
+    // It opens where the first calendar will be, and offers to make it, then the first address book (7.3).
+    expect(await page.evaluate(() => location.hash)).toBe('#calendar');
+    const offer = 'nm-shell >>> .first';
+    expect(await page.$eval('nm-shell >>> nm-calendar >>> .first p', ({ textContent }) => textContent)).toBe('No calendar yet.');
+    expect(await page.$$('nm-shell >>> nm-calendar >>> .new-event')).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
+    await (await page.waitForSelector(offer))?.click();
+    await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-collection-list')?.shadowRoot?.querySelector('dialog[open] h3')?.textContent === 'New calendar');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.activeElement?.classList.contains('first') === true);
+    await page.evaluate(() => { location.hash = '#contacts'; });
+    await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts:defined .first') != null);
+    expect(await screenProblems(page)).toEqual([]);
+    await (await page.waitForSelector(offer))?.click();
+    await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-collection-list')?.shadowRoot?.querySelector('dialog[open] h3')?.textContent === 'New address book');
     await page.close();
   });
 

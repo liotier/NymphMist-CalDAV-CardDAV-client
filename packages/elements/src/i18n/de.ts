@@ -117,7 +117,6 @@ export const de: Translation = {
   'collections.busy-only': '(nur belegte Zeiten)',
   'collections.busy-times.refused': 'Der Server teilt nicht mehr mit, wann diese Person belegt ist. Vielleicht hat sie die Freigabe beendet.',
   'collections.busy-times.failed': 'Der Server konnte nicht mitteilen, wann diese Person belegt ist.',
-  'collections.choose': 'Wählen Sie die Kalender und Adressbücher, die angezeigt werden sollen. Sie können das jederzeit ändern.',
   'collections.none': 'In diesem Konto gibt es noch keine Kalender oder Adressbücher.',
   'collections.none.advice': 'Legen Sie sie mit einer anderen Anwendung an oder fragen Sie, wer den Server betreibt.',
   'collections.none.create': 'Legen Sie unten eines an.',

@@ -118,7 +118,6 @@ export const tr: Translation = {
   'collections.busy-only': '(yalnızca meşgul saatler)',
   'collections.busy-times.refused': 'Sunucu bu kişinin ne zaman meşgul olduğunu artık bildirmiyor. Belki bu bilgi artık paylaşılmıyor.',
   'collections.busy-times.failed': 'Sunucu bu kişinin ne zaman meşgul olduğunu bildiremedi.',
-  'collections.choose': 'Gösterilecek takvimleri ve adres defterlerini seçin. Bunu istediğiniz zaman değiştirebilirsiniz.',
   'collections.none': 'Bu hesapta henüz takvim veya adres defteri yok.',
   'collections.none.advice': 'Bunları başka bir uygulamayla oluşturun veya sunucuyu yöneten kişiye sorun.',
   'collections.none.create': 'Aşağıdan bir tane oluşturun.',

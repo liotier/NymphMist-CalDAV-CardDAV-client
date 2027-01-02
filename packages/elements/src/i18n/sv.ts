@@ -116,7 +116,6 @@ export const sv: Translation = {
   'collections.busy-only': '(bara upptagna tider)',
   'collections.busy-times.refused': 'Servern uppger inte längre när den här personen är upptagen. Kanske delas det inte längre.',
   'collections.busy-times.failed': 'Servern kunde inte uppge när den här personen är upptagen.',
-  'collections.choose': 'Välj vilka kalendrar och adressböcker som ska visas. Du kan ändra det när som helst.',
   'collections.none': 'Det finns inga kalendrar eller adressböcker på det här kontot ännu.',
   'collections.none.advice': 'Skapa dem med ett annat program, eller fråga den som sköter servern.',
   'collections.none.create': 'Skapa en nedan.',

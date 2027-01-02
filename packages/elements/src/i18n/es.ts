@@ -113,7 +113,6 @@ export const es: Translation = {
   'collections.busy-only': '(solo horas ocupadas)',
   'collections.busy-times.refused': 'El servidor ya no indica cuándo está ocupada esta persona. Quizá haya dejado de compartirlo.',
   'collections.busy-times.failed': 'El servidor no pudo indicar cuándo está ocupada esta persona.',
-  'collections.choose': 'Elija los calendarios y las libretas de direcciones que desea mostrar. Puede cambiarlo en cualquier momento.',
   'collections.none': 'Esta cuenta no tiene todavía calendarios ni libretas de direcciones.',
   'collections.none.advice': 'Créelos con otra aplicación, o consulte a quien gestiona el servidor.',
   'collections.none.create': 'Cree uno a continuación.',

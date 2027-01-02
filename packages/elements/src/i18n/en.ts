@@ -111,7 +111,6 @@ export const en = {
   'collections.busy-only': '(busy times only)',
   'collections.busy-times.refused': 'The server no longer tells when this person is busy. Perhaps they have stopped sharing it.',
   'collections.busy-times.failed': 'The server could not tell when this person is busy.',
-  'collections.choose': 'Choose the calendars and address books to show. You can change this at any time.',
   'collections.none': 'No calendars or address books exist on this account yet.',
   'collections.none.advice': 'Create them with another application, or ask whoever runs the server.',
   'collections.none.create': 'Create one below.',

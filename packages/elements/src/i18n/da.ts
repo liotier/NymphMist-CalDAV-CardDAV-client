@@ -118,7 +118,6 @@ export const da: Translation = {
   'collections.busy-only': '(kun optagne tider)',
   'collections.busy-times.refused': 'Serveren oplyser ikke længere, hvornår denne person er optaget. Måske deles det ikke mere.',
   'collections.busy-times.failed': 'Serveren kunne ikke oplyse, hvornår denne person er optaget.',
-  'collections.choose': 'Vælg de kalendere og adressebøger, der skal vises. Du kan altid ændre det.',
   'collections.none': 'Der er endnu ingen kalendere eller adressebøger på denne konto.',
   'collections.none.advice': 'Opret dem med et andet program, eller spørg den, der driver serveren.',
   'collections.none.create': 'Opret en nedenfor.',

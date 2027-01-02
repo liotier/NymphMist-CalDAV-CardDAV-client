@@ -116,7 +116,6 @@ export const fr: Translation = {
   'collections.busy-only': '(heures occupées seulement)',
   'collections.busy-times.refused': "Le serveur n'indique plus quand cette personne est occupée. Peut-être a-t-elle cessé de le partager.",
   'collections.busy-times.failed': "Le serveur n'a pas pu indiquer quand cette personne est occupée.",
-  'collections.choose': "Choisissez les calendriers et les carnets d'adresses à afficher. Vous pourrez changer d'avis à tout moment.",
   'collections.none': "Ce compte n'a encore ni calendrier ni carnet d'adresses.",
   'collections.none.advice': 'Créez-en avec une autre application, ou adressez-vous à la personne qui gère le serveur.',
   'collections.none.create': 'Créez-en un ci-dessous.',

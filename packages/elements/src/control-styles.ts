@@ -65,6 +65,10 @@ export const themeStyles = css`
     print-color-adjust: exact;
     forced-color-adjust: none;
   }
+  /* Beside others that have a colour: the names stay in line. */
+  .swatch.none {
+    visibility: hidden;
+  }
   .icon {
     flex: none;
     inline-size: 1rem;
@@ -139,6 +143,14 @@ export const controlStyles = css`
   }
   button.danger {
     color: var(--_error);
+  }
+  /* The act itself, in the dialog that asks: what reads on the page in this colour is read on it in that of the page. */
+  button.danger:is(.primary, [type='submit']) {
+    color: Canvas;
+    background: var(--_error);
+  }
+  button.danger:is(.primary, [type='submit']):hover {
+    background: color-mix(in srgb, var(--_error) 88%, CanvasText);
   }
   /*
    * A button whose operation is under way has aria-disabled, and its handler

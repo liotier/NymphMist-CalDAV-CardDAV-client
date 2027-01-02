@@ -10,7 +10,8 @@ Each setting is a dead property ([RFC 4918 section 4](https://www.rfc-editor.org
 
 | Property | Value | Default |
 |---|---|---|
-| `calendar-view` | `month`, `weeks`, `week`, `day` or `agenda` | by the width of the screen |
+| `calendar-view` | The view where the calendar is 640 CSS pixels wide or more: `month`, `weeks`, `week`, `day` or `agenda` | `month` |
+| `calendar-view-narrow` | The view where it is narrower, as on a telephone: one of the same | `agenda` |
 | `calendar-weeks` | Weeks shown in the view of several weeks, `2` to `8` | `4` |
 | `time-zone` | Name of the zone in which times are shown, from the [IANA database](https://www.iana.org/time-zones) | that of the browser |
 | `first-day` | First day of the week, `1` (Monday) to `7` (Sunday) | by region |
@@ -18,6 +19,7 @@ Each setting is a dead property ([RFC 4918 section 4](https://www.rfc-editor.org
 | `business-hours` | First and last hours of the working day, `8-18`; from `0` to `24`, the first before the last | `8-18` |
 | `background-calendars` | The calendars in the background, as relative references separated by a space | none |
 | `birthdays` | `true` or `false`: the birthdays of the contacts are shown in the calendar | `false` |
+| `new-event-calendar` | The calendar that the last new event went to, which the next one is offered, as a relative reference | none |
 | `clock` | `h12` or `h23` | by region |
 | `contact-name-order` | `formatted` (as the contact writes it), `given-first` or `family-first` | `formatted` |
 | `contact-sort-by` | `family`, `given` or `display` | `family` |
@@ -30,7 +32,7 @@ Each setting is a dead property ([RFC 4918 section 4](https://www.rfc-editor.org
 | `own-address` | The user's own e-mail address, `alice@example.org` or `Alice <alice@example.org>`: whom invitations name as their organiser, where the server does not know it | none |
 | `shown-collections` | The calendars and address books shown, as relative references separated by a space; `none` | all of them |
 
-The references of `shown-collections` and `background-calendars` are relative ([RFC 3986 section 4.2](https://www.rfc-editor.org/rfc/rfc3986#section-4.2)) to the URL of the principal, ending with a slash: `work/` for a calendar beside it, `../../calendars/alice/work/` for one elsewhere on the server. They hold whatever the address and the path under which a proxy presents the server. A collection on another server, which NymphMist does not make today, would be a full URL.
+The references of `shown-collections`, `background-calendars` and `new-event-calendar` are relative ([RFC 3986 section 4.2](https://www.rfc-editor.org/rfc/rfc3986#section-4.2)) to the URL of the principal, ending with a slash: `work/` for a calendar beside it, `../../calendars/alice/work/` for one elsewhere on the server. They hold whatever the address and the path under which a proxy presents the server. A collection on another server, which NymphMist does not make today, would be a full URL.
 
 An example, as a request:
 

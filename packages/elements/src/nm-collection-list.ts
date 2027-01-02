@@ -18,7 +18,6 @@ import { collectionName, colorInput, freshColor, safeColor, sortCollections } fr
 import { takesOwnTime } from './availability.js';
 import { controlStyles } from './control-styles.js';
 import { diagnose } from './diagnosis.js';
-import { cssProperty } from './directives/css-property.js';
 import { BIRTHDAY_COLOR, displayFormats, displayZone, momentText } from './calendar-format.js';
 import { saveExport } from './exporting.js';
 import type { MessageKey } from './i18n/en.js';
@@ -29,6 +28,7 @@ import { alerting, alertStyles, spokenOnlyStyles, telling } from './live-region.
 import { ModalDialogs, pageBack } from './modal-dialogs.js';
 import { PROGRESS_DELAY_MS } from './nm-sign-in.js';
 import { SessionController } from './session-controller.js';
+import { swatch } from './swatch.js';
 
 
 /** The dialog open on the collections (3.6): the form to create or edit one, or the confirmation of a deletion. */
@@ -268,7 +268,6 @@ export class NmCollectionList extends LitElement {
         ? html`<p>${t.format('collections.none')}</p>
             <p>${t.format(creatable('calendar') || creatable('addressbook') ? 'collections.none.create' : 'collections.none.advice')}</p>`
         : nothing}
-      ${state.shown === undefined && sorted.length > 0 ? html`<p class="hint">${t.format('collections.choose')}</p>` : nothing}
       ${this.first === 'calendar' ? html`${events} ${books}` : html`${books} ${events}`} ${this.#files(t, sorted)}
       ${telling(
         notice === undefined
@@ -287,6 +286,8 @@ export class NmCollectionList extends LitElement {
     if (collections.length === 0 && !creatable) {
       return nothing;
     }
+    // The birthdays have a colour, whatever the calendars have.
+    const marked = kind === 'calendar' || collections.some(({ color }) => safeColor(color) !== undefined);
     return html`
       <section>
         <div class="heading">
@@ -310,7 +311,7 @@ export class NmCollectionList extends LitElement {
         <ul>
           ${collections.map((collection) => {
             return html`<li>
-              ${this.#entry(state, collection)}
+              ${this.#entry(state, collection, marked)}
               ${collection.readOnly ? html`<span class="badge">${t.format(collection.busyOnly ? 'collections.busy-only' : 'collections.read-only')}</span>` : nothing}
               ${kind !== undefined && !collection.readOnly
                 ? html`<button
@@ -346,7 +347,7 @@ export class NmCollectionList extends LitElement {
             void this.session?.setCalendarPreferences({ birthdays: (event.target as HTMLInputElement).checked });
           }}
         />
-        ${this.#named(BIRTHDAY_COLOR, t.format('calendar.birthdays'))}
+        ${this.#named(BIRTHDAY_COLOR, t.format('calendar.birthdays'), true)}
       </label>
     </li>`;
   }
@@ -367,16 +368,16 @@ export class NmCollectionList extends LitElement {
 
   readonly #availabilityAsked = (): Promise<void> => this.#askFor('nm-availability', 'nm-availability-request');
 
-  #named(color: string | undefined, name: string) {
+  #named(color: string | undefined, name: string, marked: boolean) {
     return html`
-      <span part="swatch" class="swatch" ${cssProperty('--_collection-color', color)}></span>
+      ${marked ? swatch(color, { place: true }) : nothing}
       <span class="name"><bdi>${name}</bdi></span>
     `;
   }
 
   /** A collection by its colour and its name, with the choice of showing it if it can be shown. */
-  #entry(state: SignedIn, collection: CollectionInfo) {
-    const name = this.#named(safeColor(collection.color), collectionName(collection));
+  #entry(state: SignedIn, collection: CollectionInfo, marked: boolean) {
+    const name = this.#named(collection.color, collectionName(collection), marked);
     if (!isSelectable(collection)) return name;
     return html`<label>
       <input
@@ -497,7 +498,7 @@ export class NmCollectionList extends LitElement {
         <p id="delete-warning">${t.format('collections.delete.warning')}</p>
         ${failure}
         <div class="actions">
-          <button type="submit" class="confirm-delete" aria-disabled=${busy ? 'true' : 'false'}>${t.format(`collections.delete.confirm.${kind}`)}</button>
+          <button type="submit" class="danger confirm-delete" aria-disabled=${busy ? 'true' : 'false'}>${t.format(`collections.delete.confirm.${kind}`)}</button>
           <button type="button" autofocus aria-disabled=${busy ? 'true' : 'false'} @click=${this.#close}>${t.format('collections.delete.keep')}</button>
           ${progress}
         </div>
@@ -638,6 +639,11 @@ export class NmCollectionList extends LitElement {
     const state = this.#state.state;
     const others = state?.status === 'signed-in' ? state.collections.filter((other) => other.kind === kind && other !== collection) : [];
     return colorInput(collection?.color) ?? freshColor(others.map((other) => other.color));
+  }
+
+  /** Asks for the name and the colour of a new calendar or address book, for a host that offers it in another place. */
+  create(kind: CollectionKind): void {
+    if (this.working === 'no') this.#edit(kind);
   }
 
   #edit(kind: CollectionKind, collection?: CollectionInfo): void {

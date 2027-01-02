@@ -70,6 +70,7 @@ export interface ContactsChooseDetail {
  * @fires nm-contact-open - the chosen contact was opened, by Enter or a click; detail `{ id, keyboard }`
  * @fires nm-contacts-choose - with `several`, other contacts are chosen, or the choice has ended; detail `{ contacts }`, a `Set` of keys, or `undefined`
  * @slot actions - what can be done with the list, beside the number of its contacts
+ * @slot first - what makes the first address book of an account without any (7.3)
  * @cssprop --nm-contact-row-height - the height of a row, 3.25rem by default
  * @csspart list - the scrolling listbox
  * @csspart swatch - the colour of the address book of a contact
@@ -221,6 +222,10 @@ export class NmContactList extends LitElement {
       align-self: center;
       border-color: currentColor;
     }
+    ::slotted([slot='first']) {
+      align-self: start;
+      margin-inline: 0.5rem;
+    }
     .probe {
       position: absolute;
       visibility: hidden;
@@ -365,10 +370,13 @@ export class NmContactList extends LitElement {
     if (active !== -1 && !indices.includes(active)) indices.push(active);
     const { positions, several } = this.#factsOf(listing);
     const empty = listing.rows.length === 0;
+    // Without a colour for any of them, a mark before each name would tell nothing.
+    const marked = several && [...books.values()].some(({ color }) => safeColor(color) !== undefined);
 
     // What says that there is none is beside the list, which takes nothing but options.
     return html`
       ${empty ? html`<p class="empty" id="empty">${t.format(books.size === 0 ? 'collections.empty.addressbook' : listing.total === 0 ? 'contact-list.none' : 'contact-list.no-match')}</p>` : nothing}
+      ${books.size === 0 ? html`<slot name="first"></slot>` : nothing}
       <div
         class="list"
         part="list"
@@ -413,9 +421,9 @@ export class NmContactList extends LitElement {
               ${cssProperty('--_index', String(index))}
             >
               ${this.chosen === undefined ? nothing : html`<span class="box" aria-hidden="true">${icon('check')}</span>`}
-              ${several && book !== undefined
+              ${marked && book !== undefined
                 ? html`<span
-                    class="swatch"
+                    class="swatch ${safeColor(book.color) === undefined ? 'none' : ''}"
                     part="swatch"
                     aria-hidden="true"
                     title=${t.format('contact-list.address-book', { name: collectionName(book) })}

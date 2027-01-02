@@ -118,6 +118,7 @@ interface Setting {
 /** The settings, by the name of their property. The hours of a day are one setting, since the first must come before the last. */
 const SETTINGS = {
   'calendar-view': { text: ({ calendar }) => calendar.view, values: (text) => ({ calendar: { view: text } }) },
+  'calendar-view-narrow': { text: ({ calendar }) => calendar.narrowView, values: (text) => ({ calendar: { narrowView: text } }) },
   'calendar-weeks': { text: ({ calendar }) => String(calendar.weeks), values: (text) => ({ calendar: { weeks: whole(text) } }) },
   'time-zone': { text: ({ calendar }) => calendar.timeZone, values: (text) => ({ calendar: { timeZone: text } }) },
   'first-day': { text: ({ calendar }) => calendar.firstDay?.toString(), values: (text) => ({ calendar: { firstDay: whole(text) } }) },
@@ -137,6 +138,10 @@ const SETTINGS = {
     values: (text, principal) => ({ calendar: { background: resolvedAll(text, principal) } }),
   },
   birthdays: { text: ({ calendar }) => String(calendar.birthdays), values: (text) => ({ calendar: { birthdays: text === 'true' } }) },
+  'new-event-calendar': {
+    text: ({ calendar: { newEventCalendar } }, principal) => (newEventCalendar === undefined ? undefined : reference(newEventCalendar, principal)),
+    values: (text, principal) => ({ calendar: { newEventCalendar: resolved(text, principal)[0] } }),
+  },
   clock: { text: ({ calendar }) => calendar.hourCycle, values: (text) => ({ calendar: { hourCycle: text } }) },
   'contact-name-order': { text: ({ contacts }) => contacts.nameOrder, values: (text) => ({ contacts: { nameOrder: text } }) },
   'contact-sort-by': { text: ({ contacts }) => contacts.sortBy, values: (text) => ({ contacts: { sortBy: text } }) },

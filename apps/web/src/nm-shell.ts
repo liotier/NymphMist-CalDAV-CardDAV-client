@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { DEFAULT_APPLICATION_PREFERENCES, hrefKey, indexedDbCacheProvider, isSelectable, Session, webTabs } from '@nymphmist/core';
-import { alerting, alertStyles, closeBehindFocus, controlStyles, chooseLanguage, type DayChangeDetail, defineLater, defineRest, directionOf, domXmlParser, focusedElement, icon, keyOf, type Language, loadMessages, type MapLinks, Messages, type NmAvailability, type NmCalendar, type NmContacts, type NmImportDialog, type NmPreferences, type NmSignIn, type ReminderOpenDetail, type NmShortcuts, type NmSyncStatus, type Command, type ContactChangeDetail, type ContactRequestDetail, type EventRequestDetail, SessionController, telling, tipOf } from '@nymphmist/elements';
+import { type CollectionKind, DEFAULT_APPLICATION_PREFERENCES, hrefKey, indexedDbCacheProvider, isSelectable, Session, webTabs } from '@nymphmist/core';
+import { alerting, alertStyles, closeBehindFocus, controlStyles, chooseLanguage, type DayChangeDetail, defineLater, defineRest, directionOf, domXmlParser, focusedElement, icon, keyOf, type Language, loadMessages, type MapLinks, Messages, type NmAvailability, type NmCalendar, type NmCollectionList, type NmContacts, type NmImportDialog, type NmPreferences, type NmSignIn, type ReminderOpenDetail, type NmShortcuts, type NmSyncStatus, type Command, type ContactChangeDetail, type ContactRequestDetail, type EventRequestDetail, SessionController, telling, tipOf } from '@nymphmist/elements';
 import { css, html, LitElement, nothing } from 'lit';
 import { type AppConfig, type ConfigLoad, DEFAULT_TITLE, loadConfig } from './config.js';
 import { tabCredentialStore } from './credential-store.js';
@@ -321,9 +321,6 @@ export class NmShell extends LitElement {
     .forget {
       padding-inline: calc(1.5rem + 1px);
     }
-    .forget > button {
-      margin-inline-start: -0.75rem;
-    }
     .forget p {
       margin-block: 0.25rem;
       font-size: var(--_small);
@@ -433,8 +430,8 @@ export class NmShell extends LitElement {
     const state = this.#session.state;
     if (state?.status === 'signed-in') {
       this.forgetting = undefined;
-      // Settled once: a calendar that appears later must not take the place of the contacts.
-      this.section ??= sectionOf(location.hash) ?? (state.collections.some((c) => c.kind === 'calendar' && c.eventCalendar) ? 'calendar' : 'contacts');
+      // Settled once: a calendar that appears later must not take the place of the contacts. An account without anything begins with its first calendar (7.3).
+      this.section ??= sectionOf(location.hash) ?? (state.collections.length === 0 || state.collections.some(({ eventCalendar }) => eventCalendar) ? 'calendar' : 'contacts');
       // The address says it from the beginning: the back button returns to the first part too.
       if (sectionOf(location.hash) === undefined) history.replaceState(history.state, '', `#${this.section}`);
       this.#fetch(this.section);
@@ -714,6 +711,7 @@ export class NmShell extends LitElement {
         @nm-import-request=${() => { this.#import(); }}
         @nm-availability-request=${this.#showAvailability}
       ></nm-collection-list>
+      ${this.#firstCollection('calendar')}
     </nm-calendar>`;
   }
 
@@ -743,8 +741,19 @@ export class NmShell extends LitElement {
           if (this.section === 'contacts' && shown !== contactShown()) history.replaceState({ contact: shown }, '');
         }}
         @nm-event-request=${this.#eventRequested}
-      ></nm-contacts>
+        >${this.#firstCollection('addressbook')}</nm-contacts
+      >
     `;
+  }
+
+  /** In the place of what the account has no collection for yet: the button that makes the first one, if the server allows it (7.3). */
+  #firstCollection(kind: CollectionKind) {
+    const state = this.#session.state;
+    if (state?.status !== 'signed-in' || state.collections.some((collection) => (kind === 'calendar' ? collection.eventCalendar : collection.kind === kind))) return nothing;
+    if (this.session?.canCreateCollection(kind) !== true) return nothing;
+    return html`<button type="button" class="primary first" slot="first" @click=${() => { this.renderRoot.querySelector<NmCollectionList>('nm-collection-list:defined')?.create(kind); }}>
+      ${icon('plus')}${this.messages.format(`collections.new.${kind}`)}
+    </button>`;
   }
 
   /** From a reminder to its event, in the calendar, unless unsaved changes keep the user where they are (5.4). */
@@ -957,7 +966,7 @@ export class NmShell extends LitElement {
     const t = this.messages;
     return html`
       <section class="forget">
-        <button type="button" class="quiet" aria-disabled=${this.forgetting === 'running' ? 'true' : 'false'} @click=${this.#forget} aria-describedby="forget-hint">
+        <button type="button" aria-disabled=${this.forgetting === 'running' ? 'true' : 'false'} @click=${this.#forget} aria-describedby="forget-hint">
           ${t.format('shell.forget')}
         </button>
         <p id="forget-hint">${t.format('shell.forget.hint')}</p>

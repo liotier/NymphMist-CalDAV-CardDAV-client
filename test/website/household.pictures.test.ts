@@ -101,13 +101,10 @@ describe.skipIf(chrome === undefined)('the pictures of the website', () => {
     });
     await submitForm(page, { username: account?.user ?? '', password: account?.password ?? '' });
     await page.waitForSelector(`${CALENDAR}.view`);
-    // Everything is shown, birthdays included: once something was chosen, the advice to choose is gone.
+    // Everything is shown, birthdays included.
     for (const box of await page.$$(`${SHELL}nm-collection-list >>> input[type="checkbox"]`)) {
       await box.evaluate((input) => { if (!(input).checked) (input as HTMLElement).click(); });
     }
-    const first = await page.$(`${SHELL}nm-collection-list >>> input[type="checkbox"]`);
-    for (let twice = 0; twice < 2; twice++) await first?.evaluate((input) => { (input as HTMLElement).click(); });
-    await page.waitForSelector(`${SHELL}nm-collection-list >>> .hint`, { hidden: true });
     return page;
   }
   const settled = () => new Promise((resolve) => setTimeout(resolve, 700));

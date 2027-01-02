@@ -307,6 +307,13 @@ export class NmEventEditor extends LitElement implements Operating {
       details {
         margin-block-end: 1rem;
       }
+      .zones {
+        margin-block-end: 0.5rem;
+      }
+      .zones bdi {
+        margin-inline-start: 0.25rem;
+        font-weight: normal;
+      }
       summary {
         font-weight: 600;
       }
@@ -820,6 +827,7 @@ export class NmEventEditor extends LitElement implements Operating {
         })}
         ${hour('end-time', 'event-editor.end-time', end, (at) => { this.#set({ time: { ...time, end: end.withPlainTime(at) } }); })}</div>
       </div>
+      ${this.unfinished.size > 0 || Temporal.PlainDateTime.compare(start, end) > 0 ? nothing : html`<p class="hint in-words">${formats.when(time, { year: true })}</p>`}
       ${allDay ? nothing : this.#zonesOf(t, time, formats)} ${telling(this.#clashes(t, draft, formats) ?? nothing, { name: 'hint clashes' })}
     </fieldset>`;
   }
@@ -846,7 +854,12 @@ export class NmEventEditor extends LitElement implements Operating {
     const timeZone = this.timeZone ?? browserTimeZone();
     const here = wallClockIn(time, timeZone, this.#names);
     const elsewhere = here !== undefined && !(here.start.equals(time.start) && here.end.equals(time.end));
-    return html`<div class="fields">
+    // Most events are in the zone of the display: theirs is named, and the fields unfold for who needs them, or from the start for another zone.
+    const initial = this.#initial?.time;
+    const other = initial !== undefined && !initial.allDay && [initial.startZone, initial.endZone].some((zone) => zoneKey(zone) !== zoneKey(draftZone(timeZone)));
+    return html`<details class="zones" ?open=${other}>
+      <summary>${t.format('event-editor.zone')} <bdi>${zoneText(time.startZone, t)}</bdi></summary>
+      <div class="fields">
         ${this.#zone('zone', t.format('event-editor.zone'), time.startZone, t, (zone) => { this.#set({ time: { ...time, startZone: zone, endZone: this.apart ? time.endZone : zone } }); })}
         ${this.apart ? this.#zone('end-zone', t.format('event-editor.zone.end'), time.endZone, t, (zone) => { this.#set({ time: { ...time, endZone: zone } }); }) : nothing}
       </div>
@@ -861,6 +874,7 @@ export class NmEventEditor extends LitElement implements Operating {
           }}
         />${t.format('event-editor.zone.apart')}</label
       >
+    </details>
       ${elsewhere
         ? html`<p class="hint here">${t.format('event-editor.zone.here', { zone: timeZone, when: formats.when({ allDay: false, ...here }, { year: true }) })}</p>`
         : nothing}`;

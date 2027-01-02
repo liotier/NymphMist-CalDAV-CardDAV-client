@@ -117,7 +117,6 @@ export const id: Translation = {
   'collections.busy-only': '(hanya waktu sibuk)',
   'collections.busy-times.refused': 'Server tidak lagi memberi tahu kapan orang ini sibuk. Mungkin hal itu tidak lagi dibagikan.',
   'collections.busy-times.failed': 'Server tidak dapat memberi tahu kapan orang ini sibuk.',
-  'collections.choose': 'Pilih kalender dan buku alamat yang akan ditampilkan. Anda dapat mengubahnya kapan saja.',
   'collections.none': 'Belum ada kalender atau buku alamat di akun ini.',
   'collections.none.advice': 'Buatlah dengan aplikasi lain, atau tanyakan kepada pengelola server.',
   'collections.none.create': 'Buatlah satu di bawah ini.',

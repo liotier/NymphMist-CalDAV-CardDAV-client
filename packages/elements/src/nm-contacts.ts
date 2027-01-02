@@ -90,6 +90,7 @@ const LEFT_REASONS: readonly LeftReason[] = ['changed', 'missing', 'read-only', 
  * @fires nm-event-request - with `withCalendar`, the user wants to see an event, all those of a contact, or to make one; detail `{ occurrence }`, `{ search }`, an address to search for, or `{ people }`, whom to invite
  * @fires nm-open-url - a link of a contact is about to be followed; detail `{ url }`; cancelable
  * @fires nm-compose-mail - an e-mail address is about to be opened; detail `{ addresses }`; cancelable
+ * @slot first - what makes the first address book of an account without any (7.3)
  * @csspart toolbar - the search, the group and the display options
  */
 export class NmContacts extends LitElement {
@@ -436,6 +437,7 @@ export class NmContacts extends LitElement {
             @nm-contact-select=${this.#chosen}
             @nm-contact-open=${this.#opened}
           >
+            <slot name="first" slot="first"></slot>
             <div slot="actions" class="list-actions">
               ${this.chosen === undefined
                 ? html`${(session?.contacts?.collections().length ?? 0) === 0
@@ -665,7 +667,7 @@ export class NmContacts extends LitElement {
       <p id="delete-question">${t.format('contacts.several.delete', { count: ids.length })}</p>
       <p id="delete-names">${this.#namesOf(ids)}</p>
       <div class="contact-actions">
-        <button type="button" class="primary confirm-delete" @click=${() => this.#deleteAll(ids)}>${t.format('contacts.delete.confirm')}</button>
+        <button type="button" class="primary danger confirm-delete" @click=${() => this.#deleteAll(ids)}>${t.format('contacts.delete.confirm')}</button>
         <button type="button" autofocus @click=${this.#keep}>${t.format('contacts.delete.cancel')}</button>
       </div>
     </dialog>`;
@@ -696,7 +698,7 @@ export class NmContacts extends LitElement {
     return html`<dialog aria-labelledby="delete-question" @cancel=${this.#keep}>
       <p id="delete-question">${t.format('contacts.delete.question', { name: this.#nameOf(id), book: this.#bookName(collection) })}</p>
       <div class="contact-actions">
-        <button type="button" class="primary confirm-delete" @click=${this.#delete}>${t.format('contacts.delete.confirm')}</button>
+        <button type="button" class="primary danger confirm-delete" @click=${this.#delete}>${t.format('contacts.delete.confirm')}</button>
         <button type="button" autofocus @click=${this.#keep}>${t.format('contacts.delete.cancel')}</button>
       </div>
     </dialog>`;

@@ -113,7 +113,6 @@ export const zh: Translation = {
   'collections.busy-only': '（仅忙碌时间）',
   'collections.busy-times.refused': '服务器不再告知此人何时忙碌。对方可能已停止共享。',
   'collections.busy-times.failed': '服务器无法告知此人何时忙碌。',
-  'collections.choose': '选择要显示的日历和通讯录。您可以随时更改。',
   'collections.none': '此账户中还没有日历或通讯录。',
   'collections.none.advice': '请用其他应用创建，或询问服务器的管理者。',
   'collections.none.create': '请在下方创建一个。',

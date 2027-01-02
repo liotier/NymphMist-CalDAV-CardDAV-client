@@ -65,7 +65,7 @@ export class LeaveGuard implements ReactiveController {
     return html`<dialog aria-labelledby="discard-question" @cancel=${this.#keep}>
       <p id="discard-question">${t.format(question)}</p>
       <div class="actions">
-        <button type="button" @click=${discard}>${t.format('editor.discard.confirm')}</button>
+        <button type="button" class="primary danger" @click=${discard}>${t.format('editor.discard.confirm')}</button>
         <button type="button" autofocus @click=${this.#keep}>${t.format('editor.discard.keep')}</button>
       </div>
     </dialog>`;

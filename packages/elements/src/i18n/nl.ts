@@ -118,7 +118,6 @@ export const nl: Translation = {
   'collections.busy-only': '(alleen bezette tijden)',
   'collections.busy-times.refused': 'De server meldt niet meer wanneer deze persoon bezet is. Misschien wordt dit niet meer gedeeld.',
   'collections.busy-times.failed': 'De server kon niet melden wanneer deze persoon bezet is.',
-  'collections.choose': "Kies de agenda's en adresboeken die u wilt tonen. U kunt dit altijd wijzigen.",
   'collections.none': "Dit account heeft nog geen agenda's of adresboeken.",
   'collections.none.advice': 'Maak ze met een andere toepassing, of vraag het aan wie de server beheert.',
   'collections.none.create': 'Maak er hieronder een.',

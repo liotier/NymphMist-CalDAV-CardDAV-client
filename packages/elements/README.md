@@ -74,7 +74,7 @@ Everything about events: views by month, weeks, week, day and as an agenda, a sm
 
 - Properties: `session`, `messages`, `locale`, `timeZone`, `shortcuts`; `day`, the day shown (`Temporal.PlainDate`), today otherwise; `mapLinks`, as for the contacts, for the card of somebody in an event; `withContacts` (attribute `with-contacts`), for a host that shows the contacts too (below).
 - Events: `nm-day-change`, `nm-contact-request`, `nm-open-url`, `nm-compose-mail`.
-- Slots: `toolbar`, at the end of the toolbar; `side`, under the small month.
+- Slots: `toolbar`, at the end of the toolbar; `side`, under the small month; `first`, beside the words that say that the account has no calendar yet, for a button that makes one.
 - Parts: `toolbar`, `view`, `editor`.
 - Styles: `--nm-calendar-size`.
 - Methods: `requestLeave()`; `showEvent(occurrence)` goes to an event and opens it; `searchFor(text)` searches; `newEvent(people)` opens the editor of a new event with people invited, each with an address and maybe a name; `command(name)` does what a button does ([below](#keyboard-shortcuts)).
@@ -85,6 +85,7 @@ Everything about contacts: the search, the groups, the list, the contact chosen,
 
 - Properties: `session`, `messages`, `locale`, `shortcuts`; `mapLinks`, the addresses of the maps to which postal addresses and coordinates link: none otherwise; `contact`, the key of the one shown at first; `timeZone` and `withCalendar` (attribute `with-calendar`), for a host that shows the calendar too (below).
 - Events: `nm-contact-change`, `nm-event-request`, `nm-open-url`, `nm-compose-mail`.
+- Slots: `first`, under the words that say that the account has no address book yet, for a button that makes one.
 - Parts: `toolbar`.
 - Methods: `requestLeave()`; `showContact(id)` shows a contact; `newContact(person)` opens the form of a new one, filled with a name and an e-mail address; `command(name)` does what a button does ([below](#keyboard-shortcuts)).
 
@@ -94,6 +95,7 @@ The calendars and the address books: which are shown, their names and colours.
 
 - Properties: `session`, `messages`, `locale`, `timeZone`; `first`, `calendar` or `addressbook`, what is listed first.
 - Events: `nm-import-request`, `nm-availability-request`: the host shows the dialog.
+- Methods: `create(kind)` asks for the name and the colour of a new calendar or address book, for a host that offers it in another place too.
 - Parts: `swatch`.
 
 ### `nm-contact-list`
@@ -103,7 +105,7 @@ The list alone, for a host that shows contacts its own way.
 - Properties: `session`, `messages`; `search`, the words to look for; `group`, the key of a group; `selected`, the key of the contact chosen; `several` (Boolean): the user may choose more than one; `chosen`, the set of their keys then, absent while one is chosen at a time.
 - Events: `nm-contact-select`, `nm-contact-open`, `nm-contacts-choose`.
 - Methods: `chooseAll()` chooses all those listed, or none when they all are, where the user may choose several; `step(by)` goes to the next contact (1) or to the one before (-1).
-- Slots: `actions`, beside the number of contacts, for what the host does with the list.
+- Slots: `actions`, beside the number of contacts, for what the host does with the list; `first`, under the words that say that the account has no address book yet, for a button that makes one.
 - Parts: `list`, `swatch`.
 - Styles: `--nm-contact-row-height`.
 

@@ -118,7 +118,6 @@ export const cs: Translation = {
   'collections.busy-only': '(jen obsazený čas)',
   'collections.busy-times.refused': 'Server už neuvádí, kdy tato osoba nemá čas. Možná už to není sdíleno.',
   'collections.busy-times.failed': 'Server nedokázal uvést, kdy tato osoba nemá čas.',
-  'collections.choose': 'Vyberte kalendáře a adresáře, které se mají zobrazovat. Kdykoli to můžete změnit.',
   'collections.none': 'Na tomto účtu zatím nejsou žádné kalendáře ani adresáře.',
   'collections.none.advice': 'Vytvořte je v jiné aplikaci, nebo se zeptejte správce serveru.',
   'collections.none.create': 'Vytvořte je níže.',

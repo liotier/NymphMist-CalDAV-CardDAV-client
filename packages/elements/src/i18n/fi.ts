@@ -120,7 +120,6 @@ export const fi: Translation = {
   'collections.busy-only': '(vain varatut ajat)',
   'collections.busy-times.refused': 'Palvelin ei enää kerro, milloin tämä henkilö on varattu. Ehkä tietoa ei enää jaeta.',
   'collections.busy-times.failed': 'Palvelin ei pystynyt kertomaan, milloin tämä henkilö on varattu.',
-  'collections.choose': 'Valitse näytettävät kalenterit ja osoitekirjat. Voit muuttaa valintaa milloin tahansa.',
   'collections.none': 'Tällä tilillä ei ole vielä kalentereita eikä osoitekirjoja.',
   'collections.none.advice': 'Luo ne toisella sovelluksella, tai kysy palvelimen ylläpitäjältä.',
   'collections.none.create': 'Luo sellainen alla.',

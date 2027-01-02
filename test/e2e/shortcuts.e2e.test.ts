@@ -250,7 +250,7 @@ describe.each(targets)('The keyboard shortcuts, in $label', (target) => {
 
   it('leave Escape to the choices of a field while they are unfolded', async () => {
     const { page, unharmed } = await signedIn();
-    for (const field of ['select[data-field="zone"]', 'input[data-field="start-date"]']) {
+    for (const field of ['select[data-field="repeat"]', 'input[data-field="start-date"]']) {
       const selector = `${CALENDAR}nm-event-editor >>> ${field}`;
       const unfolded = () => page.$eval(selector, (element) => element.matches(':open'));
       await key(page, 'c');

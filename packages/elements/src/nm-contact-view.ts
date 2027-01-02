@@ -17,7 +17,7 @@ import {
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { answerText, browserRegion, displayFormats, displayLocale, displayZone, entryOf, statusTexts, titleOf } from './calendar-format.js';
-import { collectionName, safeColor } from './collection-format.js';
+import { collectionName } from './collection-format.js';
 import { controlStyles } from './control-styles.js';
 import {
   addressLines,
@@ -33,12 +33,12 @@ import {
   telephoneText,
   type MapLinks,
 } from './contact-format.js';
-import { cssProperty } from './directives/css-property.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
 import { linkTo } from './links.js';
 import { requestEvent } from './requests.js';
 import { SessionController } from './session-controller.js';
+import { swatch } from './swatch.js';
 
 /** A contact that is not on the server, such as what a merge would make (R-DATA-74). */
 export interface ContactPreview {
@@ -335,7 +335,7 @@ export class NmContactView extends LitElement {
       book === undefined
         ? nothing
         : html`<p>
-            <span class="swatch" part="swatch" ${cssProperty('--_collection-color', safeColor(book.color))}></span>${t.format(
+            ${swatch(book.color)}${t.format(
               'contact-view.address-book',
               { name: collectionName(book) },
             )}

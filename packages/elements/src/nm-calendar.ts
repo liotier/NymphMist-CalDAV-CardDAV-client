@@ -23,6 +23,7 @@ import {
 } from '@nymphmist/calendar-views';
 import {
   type CalendarPreferences,
+  DEFAULT_CALENDAR_PREFERENCES,
   type CalendarUser,
   type CalendarViewName,
   type CollectionInfo,
@@ -164,6 +165,7 @@ interface Display {
  * @fires nm-contact-request - with `withContacts`, the user wants to see a contact among the others, or to make one of somebody; detail `{ contact }`, its key, or `{ person: { name, email } }`
  * @slot toolbar - further controls, at the end of the toolbar
  * @slot side - what goes under the date picker, such as the list of calendars
+ * @slot first - what makes the first calendar of an account without any (7.3)
  * @cssprop --nm-calendar-size - the height of the toolbar and view when narrow; the element's by default
  * @csspart toolbar - the toolbar
  * @csspart view - the calendar view
@@ -285,6 +287,16 @@ export class NmCalendar extends LitElement implements Operating {
     .main > p {
       margin-block: 0 0.5rem;
     }
+    .first {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem 0.75rem;
+      margin-block-end: 0.75rem;
+    }
+    .first p {
+      margin: 0;
+    }
     .view {
       flex: 1 1 0;
       min-block-size: 0;
@@ -400,6 +412,21 @@ export class NmCalendar extends LitElement implements Operating {
         grid-area: 1 / 3 / span 2;
       }
     }
+    /* The days matter more than what is beside them, which comes back after the editor. */
+    @container nm-calendar (72rem <= inline-size < 90rem) {
+      .layout.editing {
+        grid-template-columns: minmax(0, 1fr) minmax(24rem, 30rem);
+      }
+      .editing > :is(.side, search) {
+        display: none;
+      }
+      .editing > .main {
+        grid-area: 1 / 1 / span 2;
+      }
+      .editing > .editor {
+        grid-area: 1 / 2 / span 2;
+      }
+    }
     @container nm-calendar (inline-size < 48rem) {
       .layout {
         display: block;
@@ -505,7 +532,7 @@ export class NmCalendar extends LitElement implements Operating {
   declare timeZone: string | undefined;
   /** The day the calendar is at; the present one when undefined. */
   declare day: Temporal.PlainDate | undefined;
-  /** The view chosen, here or in the last visit. Other tabs keep theirs. */
+  /** The view chosen in this tab, whatever becomes of its width; other tabs keep theirs. */
   declare chosen: CalendarViewName | undefined;
   declare narrow: boolean;
   /** Where the map links of a contact lead; none when undefined. */
@@ -552,8 +579,8 @@ export class NmCalendar extends LitElement implements Operating {
   /** The weeks last shown, from which the view of several weeks scrolls as little as it must. */
   #weeks: CalendarRange | undefined;
   #zones: ReadonlyMap<string, readonly string[]> | undefined;
-  /** The calendar that the last new event went to. */
-  #lastCalendar: string | undefined;
+  /** The views chosen in earlier visits, by width (R-UX-30), as they were at the beginning of this one. */
+  #usual: Pick<CalendarPreferences, 'view' | 'narrowView'> = DEFAULT_CALENDAR_PREFERENCES;
   /** What the card was asked from, which gets the focus back. */
   #cardFrom: HTMLElement | undefined;
   /** The occurrence that the editor was opened for, which gets the focus back. */
@@ -609,7 +636,8 @@ export class NmCalendar extends LitElement implements Operating {
       this.notice = undefined;
     } else if (!this.#started) {
       this.#started = true;
-      this.chosen = state.calendarPreferences.view;
+      this.chosen = undefined;
+      this.#usual = state.calendarPreferences;
     }
     if (changed.has('editing') && this.editing !== undefined) {
       defineLater('nm-event-editor').catch(() => {
@@ -680,7 +708,7 @@ export class NmCalendar extends LitElement implements Operating {
   }
 
   #view(): CalendarViewName {
-    return this.chosen ?? (this.narrow ? 'agenda' : 'month');
+    return this.chosen ?? (this.narrow ? (this.#usual.narrowView ?? 'agenda') : (this.#usual.view ?? 'month'));
   }
 
   #rangeOf(view: CalendarViewName, day: Temporal.PlainDate, weeks: number, firstDay: Weekday): CalendarRange {
@@ -828,6 +856,7 @@ export class NmCalendar extends LitElement implements Operating {
           ${timeZone === browserTimeZone() ? nothing : html`<p class="zone">${t.format('calendar.zone', { zone: timeZone })}</p>`}
           ${this.#unreadable(state, t)}
           ${telling(loading ? t.format('calendar.loading') : nothing)}
+          ${state.collections.some(({ eventCalendar }) => eventCalendar) ? nothing : html`<div class="first"><p>${t.format('collections.empty.calendar')}</p><slot name="first"></slot></div>`}
           ${loading
             ? nothing
             : found !== undefined
@@ -1121,7 +1150,7 @@ export class NmCalendar extends LitElement implements Operating {
               >`
             : nothing}
           <div class="buttons">
-            <button type="button" class="primary confirm" @click=${() => { void this.#delete(question); }}>${t.format('event.delete.confirm')}</button>
+            <button type="button" class="primary danger confirm" @click=${() => { void this.#delete(question); }}>${t.format('event.delete.confirm')}</button>
             <button type="button" class="back" autofocus @click=${this.#back}>${t.format('event.delete.cancel')}</button>
           </div>`;
       }
@@ -1194,11 +1223,11 @@ export class NmCalendar extends LitElement implements Operating {
     this.#go(day.add({ days }));
   }
 
-  /** Changes the view, and starts the next visit with it. */
+  /** Changes the view, and starts the next visit with it where there is as much room. */
   #choose(view: CalendarViewName): void {
     if (view !== 'weeks') this.#weeks = undefined;
     this.chosen = view;
-    this.#prefer({ view });
+    this.#prefer(this.narrow ? { narrowView: view } : { view });
   }
 
   #moved(event: CustomEvent<CalendarDayDetail>): void {
@@ -1401,13 +1430,13 @@ export class NmCalendar extends LitElement implements Operating {
     this.schedules = await session.schedules();
   }
 
-  /** Where a new event goes until the user says otherwise: where the last one went, else to the first calendar shown. */
+  /** Where a new event goes until the user says otherwise: where the last one went, if that calendar is shown, else to the first one shown. */
   #usualCalendar(): string | undefined {
     const state = this.#state.state;
     if (state?.status !== 'signed-in') return undefined;
     const writable = this.#writable(state);
-    const calendar =
-      writable.find((collection) => hrefKey(collection.url) === this.#lastCalendar) ?? writable.find((collection) => isShown(state.shown, collection)) ?? writable[0];
+    const shown = writable.filter((collection) => isShown(state.shown, collection));
+    const calendar = shown.find((collection) => hrefKey(collection.url) === state.calendarPreferences.newEventCalendar) ?? shown[0] ?? writable[0];
     return calendar && hrefKey(calendar.url);
   }
 
@@ -1612,7 +1641,7 @@ export class NmCalendar extends LitElement implements Operating {
     if (state?.status !== 'signed-in') return;
     const calendar = this.#calendarName(state, collection);
     const shown = state.collections.some((candidate) => hrefKey(candidate.url) === collection && isShown(state.shown, candidate));
-    if (created) this.#lastCalendar = collection;
+    if (created && collection !== state.calendarPreferences.newEventCalendar) this.#prefer({ newEventCalendar: collection });
     this.notice = {
       message: stale && shown ? 'event.saved.stale' : created ? (shown ? 'event.created' : 'event.created.hidden') : merged ? 'event.saved.merged' : 'event.saved',
       args: { calendar },
