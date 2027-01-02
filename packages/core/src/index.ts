@@ -290,6 +290,7 @@ export { EventDirectory, eventEntryOf, type EventEntry, type EventQuery, type Ev
 export {
   askedAgain,
   emptyDraft,
+  endsTooEarly,
   eventOperations,
   isRescheduled,
   sameValue,
