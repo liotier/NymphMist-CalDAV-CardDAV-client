@@ -29,7 +29,7 @@ jobs:
     name: Files of the release
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -63,7 +63,7 @@ jobs:
       # is the same files on both.
       NM_WITHOUT_BROWSER: ${{ matrix.architecture == 'arm64' && '1' || '' }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -103,7 +103,7 @@ jobs:
     needs: archive
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -143,7 +143,7 @@ jobs:
         image: registry:3
         ports: ['5000:5000']
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           pattern: image-*
@@ -167,7 +167,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: This version was not published before
         # A release made in the browser, which is a way to make the tag, has
         # no files yet: it is filled further down.
@@ -206,7 +206,7 @@ jobs:
     needs: publish
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
