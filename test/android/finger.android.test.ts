@@ -15,7 +15,7 @@ const DAY = '2027-03-04';
 const OUT = 'test/android/out';
 /** The view, in the demonstration page or in the application. */
 const VIEW = `(document.querySelector('.view') ?? document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-calendar')?.shadowRoot?.querySelector('.view'))`;
-const EVENTS = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'touchstart', 'touchmove', 'touchend', 'touchcancel', 'contextmenu'];
+const EVENTS = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'touchstart', 'touchmove', 'touchend', 'touchcancel', 'contextmenu', 'gotpointercapture', 'lostpointercapture'];
 
 interface State {
   /** How far each thing that scrolls is, from the view to the page. */
@@ -98,7 +98,7 @@ async function slideOnce(name: string, rest: number, watched: boolean): Promise<
     `window.seen = []; const began = performance.now();
     for (const type of arguments[0]) window.addEventListener(type, (event) => {
       const at = event.touches ? event.touches[0] : event;
-      const line = window.seen.push(type + ' ' + Math.round(performance.now() - began) + ' ms, ' + Math.round(at?.clientX ?? 0) + ',' + Math.round(at?.clientY ?? 0) + (event.cancelable ? '' : ', final'));
+      const line = window.seen.push(type + ' ' + Math.round(performance.now() - began) + ' ms, ' + Math.round(at?.clientX ?? 0) + ',' + Math.round(at?.clientY ?? 0) + (event.cancelable ? '' : ', final') + (type === 'pointerdown' ? ', on ' + event.composedPath()[0]?.className + (event.isPrimary ? '' : ', not the first') : ''));
       setTimeout(() => { if (event.defaultPrevented) window.seen[line - 1] += ', refused'; });
     }, { capture: true, passive: true });`,
     watched ? EVENTS : [],
