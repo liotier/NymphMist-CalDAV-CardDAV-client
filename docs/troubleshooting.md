@@ -2,6 +2,10 @@
 
 NymphMist says what it knows of a failure, and "Details" holds what an administrator needs.
 
+## "This browser is too old"
+
+NymphMist needs Firefox 153, Chrome or Edge 144, or a later version. Update the browser; where your organisation decides on it, tell them what "Details" says. Safari has the functions in question since 27.3, but NymphMist has not been tested in it.
+
 ## "User name or password incorrect"
 
 These are the credentials of your calendar server, not of another service. With Radicale, they are in its `htpasswd` file.

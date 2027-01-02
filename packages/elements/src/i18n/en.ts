@@ -1182,6 +1182,9 @@ one {{{$count :number} of {$total} contact}}
   'property.date': 'date',
   'property.related': 'related',
 
+  'browser.outdated': 'This browser is too old, so the application cannot start.',
+  'browser.outdated.advice': 'Please update it. The application needs Firefox {$firefox}, Chrome or Edge {$chromium}, Safari {$safari}, or a later version.',
+  'browser.missing': 'This browser lacks:',
   'config.failed': 'This site is not set up correctly, so the application cannot start.',
   'config.failed.advice': 'Please tell the administrator of this site; the details below will help them.',
   'config.unreachable': 'The configuration file {$url} could not be loaded: the request failed.',
@@ -1410,6 +1413,7 @@ export const EN_EXAMPLES: Readonly<Partial<Record<MessageKey, Readonly<Record<st
   'contact-view.phonetic': { name: 'sɔfi ʒɛʁmɛ̃' },
   'contact-view.nicknames': { names: 'M. Le Blanc' },
   'contact-view.map.label': { place: '11 rue Pierre et Marie Curie, 75005, Paris' },
+  'browser.outdated.advice': { firefox: '153', chromium: '144', safari: '27.3' },
   'config.unreachable': { url: 'https://calendar.example/config.json' },
   'config.status': { url: 'https://calendar.example/config.json', status: '404' },
   'config.not-json': { url: 'https://calendar.example/config.json' },

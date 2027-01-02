@@ -3,7 +3,7 @@
 
 // M2: the shell starts from config.json (7.6) and stops with an explicit,
 // localised message when the configuration cannot be used (R-SIGN-1,
-// R-UX-20).
+// R-UX-20), or when the browser is too old (R-QA-3).
 
 import { readFileSync } from 'node:fs';
 import type { Browser, Page } from 'puppeteer-core';
@@ -51,6 +51,19 @@ const FAILED = [
   'This site is not set up correctly, so the application cannot start.',
   'Please tell the administrator of this site; the details below will help them.',
 ];
+
+/** Makes the browser one of those that do not have these functions yet, before any script of the page. */
+function without(...missing: readonly string[]): (page: Page) => Promise<void> {
+  return async (page) => {
+    await page.evaluateOnNewDocument((names: readonly string[]) => {
+      for (const name of names) {
+        const path = name.split('.');
+        const key = path.pop() ?? '';
+        Reflect.deleteProperty(path.reduce<object>((holder, step) => Reflect.get(holder, step) as object, globalThis), key);
+      }
+    }, missing);
+  };
+}
 
 describe.each(targets)('$label', (target) => {
   let browser: Browser;
@@ -124,6 +137,28 @@ describe.each(targets)('$label', (target) => {
     expect(await violations(page)).toEqual([]);
     // The 404 is a resource error the browser logs; nothing else may be.
     expect(errors.filter((error) => !error.includes('404'))).toEqual([]);
+    await page.close();
+  });
+
+  it.each([
+    ['Chromium 143', ['Temporal'], []],
+    ['Firefox 152', ['Intl.Locale.prototype.getWeekInfo', 'Intl.Locale.prototype.getTimeZones'], []],
+    // It cannot read the configuration either, hence has no link to the source.
+    ['Firefox 115', ['Temporal', 'Intl.Locale.prototype.getWeekInfo', 'Intl.Locale.prototype.getTimeZones'], ['URL.parse']],
+  ])('says that a browser with the gaps of %s is too old, in place of the sign-in form (R-QA-3, R-SIGN-1)', async (_name, missing, others) => {
+    const { page, errors } = await openApplication(browser, applicationUrl, { prepare: without(...missing, ...others) });
+    await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('.alert') !== null);
+    const { alert, details, sourceText } = await screen(page);
+    expect(alert).toEqual([
+      'This browser is too old, so the application cannot start.',
+      'Please update it. The application needs Firefox 153, Chrome or Edge 144, Safari 27.3, or a later version.',
+    ]);
+    expect(details).toEqual(['This browser lacks:', ...missing]);
+    // What a report needs: the version is there all the same (R-SIGN-21).
+    expect(sourceText).toBe(others.length === 0 ? `Source code (${version})` : '');
+    expect(await page.$('nm-shell >>> nm-sign-in')).toBeNull();
+    expect(await violations(page)).toEqual([]);
+    expect(errors).toEqual([]);
     await page.close();
   });
 });

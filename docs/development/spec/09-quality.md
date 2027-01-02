@@ -7,10 +7,11 @@
 | Firefox (Gecko) | current release and current ESR | Reference; blocking |
 | Chromium (Chrome, Edge) | current stable | Blocking - persona P1 often has Edge or Chrome imposed |
 | WebKit | current | Informational |
-| Safari | - | Not supported |
+| Safari | - | Not supported, and not tested |
 
 - **R-QA-1** A platform feature may be used only if it is defined by a W3C, WHATWG or TC39 standard (or a stage 4 TC39 proposal) and shipped in both the current Firefox ESR and the current Chromium stable. No vendor prefix, no single-engine API, no user-agent sniffing: feature detection only. Temporal qualifies (Firefox 139, Chromium 144); a fallback is needed only for older ESR floors.
 - **R-QA-2** Being standards-only applies to Firefox too: running the suite in two engines is how we prove we do not rely on one engine's behaviour.
+- **R-QA-3** A browser that lacks a function without which the calendar cannot be shown is told so in place of the sign-in form: that it is too old, which versions are not, and, behind a disclosure, what it lacks (R-SIGN-1). The functions are looked for, not the name of the browser (R-QA-1). They are `Temporal`, and what `Intl.Locale` knows of weeks and time zones (`getWeekInfo`, `getTimeZones`); all are in Firefox 153, Chromium 144 and Safari 27.3 ([MDN browser-compat-data](https://github.com/mdn/browser-compat-data)). A new one joins the list of `apps/web/src/platform.ts`, and may raise these versions. The message needs nothing of the kind itself, not even a configuration that can be read: Firefox 115 shows it.
 
 ## 9.2 Code
 

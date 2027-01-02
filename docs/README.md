@@ -15,6 +15,7 @@ NymphMist is a web client for calendars and contacts. It reads and writes the Ca
 
 **You want to run it**
 
+- [Try the candidate](trial.md): which installation suits you, what to try, and what to report
 - [Deployment guide](../deploy/README.md), with [Caddy](../deploy/caddy/README.md), [nginx](../deploy/nginx/README.md) or [Docker](../deploy/compose/README.md)
 
 **You want to take part**

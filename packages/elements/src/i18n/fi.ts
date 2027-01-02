@@ -1207,6 +1207,9 @@ one {{{$count :number} / {$total} yhteystieto}}
   'property.date': 'päivämäärä',
   'property.related': 'läheinen',
 
+  'browser.outdated': 'Selain on liian vanha, joten sovellus ei voi käynnistyä.',
+  'browser.outdated.advice': 'Päivitä selain. Sovellus vaatii selaimen Firefox {$firefox}, Chrome tai Edge {$chromium}, Safari {$safari} tai uudemman version.',
+  'browser.missing': 'Selaimesta puuttuu:',
   'config.failed': 'Sivustoa ei ole määritetty oikein, joten sovellus ei voi käynnistyä.',
   'config.failed.advice': 'Kerro asiasta sivuston ylläpitäjälle; alla olevista tiedoista on hänelle apua.',
   'config.unreachable': 'Määritystiedostoa {$url} ei voitu ladata: pyyntö epäonnistui.',

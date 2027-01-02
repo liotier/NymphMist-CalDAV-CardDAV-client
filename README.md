@@ -79,7 +79,7 @@ Tasks are deliberately out of scope - but never damaged.
 
 ## Status
 
-A first candidate, [0.1.0-rc.1](https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/releases/tag/v0.1.0-rc.1), is there to be tried, as an archive and as an image: its page says how. The interface may still change until 0.1.0. It works, and every change is tested in Firefox and Chromium, in front of Radicale and Baïkal; Safari is not supported.
+A first candidate, [0.1.0-rc.1](https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/releases/tag/v0.1.0-rc.1), is there to be tried, as an archive and as an image: [how to try it](docs/trial.md), and what to report. The interface may still change until 0.1.0. It works, and every change is tested in Firefox and Chromium, in front of Radicale and Baïkal; Safari is not supported.
 
 ## Looking further
 
