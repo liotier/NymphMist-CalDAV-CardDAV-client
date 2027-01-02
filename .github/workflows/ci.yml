@@ -28,7 +28,14 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm test
+      # With what they execute, on the page of this run: nothing of it is a
+      # goal, but the core does not go below its floor (vitest.config.ts).
+      - run: npm run test:coverage
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: coverage
+          retention-days: 7
       - run: npm run build
       - name: Runtime licences compatible with the AGPL (R-SEC-50)
         run: npm run licences

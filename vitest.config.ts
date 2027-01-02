@@ -21,6 +21,18 @@ const CANCELLED_REQUEST = 'Protocol error (Fetch.continueRequest): Invalid Inter
 export default defineConfig({
   test: {
     onUnhandledError: (error) => (error.message === CANCELLED_REQUEST ? false : undefined),
+    // What the unit tests execute, of every file of ours ("npm run
+    // test:coverage"). Not by the provider "v8" (5.1.2): once two test files
+    // load a class that has static fields and fields of its own, as every
+    // element has, it takes the whole class for executed. It gave the elements
+    // 90 %, where the truth was 15.
+    coverage: {
+      provider: 'istanbul',
+      include: ['packages/*/src/**/*.ts', 'apps/web/src/**/*.ts'],
+      reporter: ['html', 'json-summary'],
+      // The core alone: the rest is tested in browsers, where nothing counts.
+      thresholds: { 'packages/core/src/**/*.ts': { statements: 95, branches: 90, functions: 97, lines: 97 } },
+    },
     projects: [
       {
         test: {

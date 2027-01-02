@@ -24,6 +24,7 @@ Node.js 22.13 or later. The integration and end-to-end tests also need nginx and
 | `npm run lint` | ESLint, including the security rules, and the SPDX header check |
 | `npm run typecheck` | TypeScript in strict mode, per package |
 | `npm test` | Unit tests (Vitest, Node.js) |
+| `npm run test:coverage` | The same, then what they execute, folder by folder; `coverage/index.html` shows the lines. The core has a floor ([9.3](docs/development/spec/09-quality.md#93-tests)) |
 | `npm run browsers` | Download the stock browsers of the test matrix (Firefox, Firefox ESR, Chrome for Testing) into `.cache/browsers`; `npm run browsers -- firefox@esr` for one |
 | `npm run servers:install` | Install the DAV servers of the test matrix into `.cache/servers`: Radicale from hash-pinned wheels, Baïkal from its pinned release; with them, the reference implementation for recurrences; `npm run servers:install -- radicale` for one |
 | `npm run test:integration` | Build the application, start Radicale (and Baïkal if installed) behind nginx with the reference configuration, seed them, and test the proxy and the servers; `NM_REQUIRE_BAIKAL=1` makes Baïkal mandatory, `NM_REQUIRE_CADDY=1` Caddy (`NM_CADDY` names its executable) and `NM_REQUIRE_REFERENCE=1` the reference for recurrences, `NM_KEEP_STACK=1` keeps the run's configuration and logs; `NM_RECORD=1` re-records the Radicale responses of `test/fixtures/recorded/` |
