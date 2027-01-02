@@ -827,7 +827,7 @@ export class NmEventEditor extends LitElement implements Operating {
         })}
         ${hour('end-time', 'event-editor.end-time', end, (at) => { this.#set({ time: { ...time, end: end.withPlainTime(at) } }); })}</div>
       </div>
-      ${this.unfinished.size > 0 || Temporal.PlainDateTime.compare(start, end) > 0 ? nothing : html`<p class="hint in-words">${formats.when(time, { year: true })}</p>`}
+      ${this.unfinished.size > 0 || Temporal.PlainDateTime.compare(start, end) > 0 ? nothing : html`<p class="hint when">${formats.when(time, { year: true })}</p>`}
       ${allDay ? nothing : this.#zonesOf(t, time, formats)} ${telling(this.#clashes(t, draft, formats) ?? nothing, { name: 'hint clashes' })}
     </fieldset>`;
   }

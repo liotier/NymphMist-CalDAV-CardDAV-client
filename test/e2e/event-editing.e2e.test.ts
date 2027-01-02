@@ -251,7 +251,7 @@ describe.each(targets)('$label', (target) => {
     });
     expect(await focused(page)).toBe('input summary');
     // The fields write the date as the browser does; under them, it is as in the views. Nobody needs the zone here.
-    expect(await editorText(page, '.in-words')).toMatch(/^Tue,? 15 December 2026, \d\d:00–\d\d:00$/u);
+    expect(await editorText(page, '.when')).toMatch(/^Tue,? 15 December 2026, \d\d:00–\d\d:00$/u);
     const folded = () => page.$eval('nm-shell >>> nm-calendar >>> nm-event-editor >>> details.zones', (details) => !details.open);
     expect(await folded()).toBe(true);
     // In a smaller window, what is beside the days gives way to the form.
@@ -976,6 +976,7 @@ describe.each(targets)('$label', (target) => {
       await entryCount(page, 'Rehearsal', 1);
       // The next one is offered the same calendar, also at another visit (5.1).
       await page.reload();
+      await goTo(page, '2026-12-15');
       await entryCount(page, 'Rehearsal', 1);
       await press(page, 'New event', 'calendar');
       await editorOpen(page, true);
