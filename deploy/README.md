@@ -6,7 +6,7 @@ NymphMist is a folder of static files. Deploying it means putting that folder on
 |---|---|---|
 | [`caddy/`](caddy/README.md) | [Caddy](https://caddyserver.com/) 2: one file; Caddy obtains and renews the certificates | Caddy 2.6.2 (Ubuntu 24.04) in front of Radicale |
 | [`nginx/`](nginx/README.md) | [nginx](https://nginx.org/): three snippets and an example site | nginx 1.24 (Ubuntu 24.04) in front of Radicale and Baïkal |
-| [`compose/`](compose/README.md) | [Docker Compose](https://docs.docker.com/compose/) or [Portainer](https://www.portainer.io/): one image, with Radicale or for the one you have | Caddy 2.11.9 and Radicale 3.9.3 images, Docker Engine 28 and 29, Portainer Community Edition 2.45 |
+| [`compose/`](compose/README.md) | [Docker Compose](https://docs.docker.com/compose/) or [Portainer](https://www.portainer.io/): one image, with Radicale or for the one you have | The images of Caddy and Radicale that the files name, Docker Engine 28 and 29, Portainer Community Edition 2.45 |
 
 The Caddy and nginx configurations pass the same tests (`test/integration/proxy.integration.test.ts`) at every change of the repository, and the tests use their files unchanged, so what you copy is what was tested. The image derives its Caddyfile from the Caddy one. CI plays the commands of the guides, from nothing to a sign-in, and checks the result from outside. The reasoning behind them is in the specification, [chapter 8](../docs/development/spec/08-deployment.md).
 

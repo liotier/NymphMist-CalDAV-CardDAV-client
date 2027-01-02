@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-// The example sites of the reference deployment (8.2) are accepted as
-// published, TLS included. For nginx (deploy/nginx/nymphmist.conf), only
+// The stack (8.6) runs the Radicale that the tests passed with, and the
+// example sites of the reference deployment (8.2) are accepted as published,
+// TLS included. For nginx (deploy/nginx/nymphmist.conf), only
 // what a test run cannot have is adapted: the paths of the snippets, a
 // throwaway certificate, and the listening addresses (nginx -t opens the
 // sockets: an unprivileged run cannot bind ports 80 and 443, and IPv6 may be
@@ -21,6 +22,15 @@ import { findCaddy, findNginx, freePort } from '../servers/stack.js';
 const run = promisify(execFile);
 const DEPLOY = new URL('../../deploy/nginx/', import.meta.url);
 const SNIPPETS = ['nymphmist-http.conf', 'nymphmist-headers.conf', 'nymphmist-dav.conf'];
+
+describe('the stack with Radicale (8.6)', () => {
+  it('runs the version that the test matrix runs (9.3)', async () => {
+    const read = async (path: string): Promise<string> => readFile(new URL(`../../${path}`, import.meta.url), 'utf8');
+    const stack = /image: ghcr\.io\/kozea\/radicale:([\d.]+)@sha256:/.exec(await read('deploy/compose/compose.yaml'))?.[1];
+    expect(stack).toBeDefined();
+    expect(stack).toBe(/^radicale==([\d.]+) /m.exec(await read('test/servers/radicale/requirements.txt'))?.[1]);
+  });
+});
 
 describe('the example site of the reference deployment', () => {
   let directory: string;

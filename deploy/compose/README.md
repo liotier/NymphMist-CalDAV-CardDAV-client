@@ -192,5 +192,5 @@ At every change, CI builds the image for amd64 and arm64, starts both stacks by 
 
 ## Messages in the logs
 
-- **Radicale: "The built-in server is meant for local testing, not for production"**. Radicale 3.9 logs this when it runs its built-in HTTP server, and its 3.9.3 image contains no other ([`[server] type`](https://radicale.org/v3.html#configuration) `cheroot` or `hypercorn` need extras the image lacks); Radicale's [current Dockerfile](https://github.com/Kozea/Radicale/blob/master/Dockerfile) adds `cheroot`, which a later version of this stack can use. Here the built-in server receives only Caddy's requests, which carry at most 20 MB, while Caddy faces the network and handles TLS.
+- **Radicale, at its first start: "Storage location ... does not exist, creating now"**: expected, its volume is empty.
 - **Caddy, during the trial: "HTTP/2 skipped because it requires TLS"**: expected on `http://localhost`.
