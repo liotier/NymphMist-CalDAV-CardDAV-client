@@ -122,6 +122,15 @@ jobs:
           npm run browsers -- firefox@stable
       - name: The archive, as its guide says
         run: NM_RELEASE="file://$PWD/dist" sh test/deploy/caddy.sh deploy/caddy/README.md 'In five commands'
+        # It takes a few seconds. Once, the reload of Caddy never came back.
+        timeout-minutes: 5
+      - &caddy-logs
+        name: Logs
+        if: failure()
+        run: |
+          systemctl list-jobs --no-pager
+          systemctl status caddy --no-pager || true
+          sudo journalctl --unit caddy --no-pager | tail -50
 
   rehearsal:
     # What publishes the image, with a registry of its own in the place of
@@ -216,6 +225,8 @@ jobs:
           sh test/deploy/with-radicale.sh
           sh test/deploy/alone.sh
           sh test/deploy/caddy.sh deploy/caddy/README.md 'In five commands'
+        timeout-minutes: 15
+      - *caddy-logs
 
   latest:
     name: Make it the latest

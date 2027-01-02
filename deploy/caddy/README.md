@@ -42,6 +42,12 @@ Until 0.1.0 is released, that address leads nowhere: take the archive from the p
    sudo systemctl reload caddy
    ```
 
+   It takes a second or two. Rarely, it never comes back ([others have met this](https://caddy.community/t/systemctl-reload-caddy-command-is-stuck/24797), and the cause is not known): interrupt it with Ctrl+C, then start Caddy again, which cuts its sites off for a moment:
+
+   ```bash
+   sudo systemctl restart caddy
+   ```
+
 6. Check the result with the commands of [step 5](../README.md#step-5---check).
 
 Radicale needs nothing specific: it learns its mount point from `X-Script-Name`, per request, so the same instance keeps serving native clients at the root of their host. Its authentication stays as it is (htpasswd, LDAP, IMAP...).
