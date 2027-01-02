@@ -1364,6 +1364,9 @@ few {{{$count :number} ze {$total} kontaktů}}
   'property.date': 'datum',
   'property.related': 'vztah',
 
+  'browser.outdated': 'Tento prohlížeč je příliš starý, takže aplikaci nelze spustit.',
+  'browser.outdated.advice': 'Aktualizujte ho prosím. Aplikace potřebuje Firefox {$firefox}, Chrome nebo Edge {$chromium}, Safari {$safari}, nebo novější verzi.',
+  'browser.missing': 'Tomuto prohlížeči chybí:',
   'config.failed': 'Tento web není správně nastaven, takže aplikaci nelze spustit.',
   'config.failed.advice': 'Oznamte to prosím správci tohoto webu; pomohou mu podrobnosti níže.',
   'config.unreachable': 'Konfigurační soubor {$url} se nepodařilo načíst: požadavek selhal.',

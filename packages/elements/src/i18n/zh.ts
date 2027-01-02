@@ -1141,6 +1141,9 @@ export const zh: Translation = {
   'property.date': '日期',
   'property.related': '相关',
 
+  'browser.outdated': '此浏览器版本过旧，因此应用无法启动。',
+  'browser.outdated.advice': '请更新浏览器。本应用需要 Firefox {$firefox}、Chrome 或 Edge {$chromium}、Safari {$safari}，或更高版本。',
+  'browser.missing': '此浏览器缺少：',
   'config.failed': '本站配置有误，因此应用无法启动。',
   'config.failed.advice': '请告知本站管理员；以下详细信息会有所帮助。',
   'config.unreachable': '无法加载配置文件{$url}：请求失败。',

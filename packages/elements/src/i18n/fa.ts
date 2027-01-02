@@ -1208,6 +1208,9 @@ one {{{$count :number} از {$total} مخاطب}}
   'property.date': 'تاریخ',
   'property.related': 'مرتبط',
 
+  'browser.outdated': 'این مرورگر بیش از اندازه قدیمی است، پس برنامه نمی‌تواند آغاز شود.',
+  'browser.outdated.advice': 'لطفاً آن را به‌روز کنید. برنامه به Firefox {$firefox}، Chrome یا Edge {$chromium}، Safari {$safari} یا نسخه‌ای تازه‌تر نیاز دارد.',
+  'browser.missing': 'این مرورگر این‌ها را ندارد:',
   'config.failed': 'این وبگاه درست تنظیم نشده است، پس برنامه نمی‌تواند آغاز شود.',
   'config.failed.advice': 'لطفاً به مدیر این وبگاه خبر دهید؛ جزئیات زیر به کارش می‌آید.',
   'config.unreachable': 'پروندهٔ پیکربندی {$url} بارگیری نشد: درخواست ناموفق بود.',

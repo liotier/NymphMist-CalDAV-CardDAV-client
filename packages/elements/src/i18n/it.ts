@@ -1220,6 +1220,9 @@ one {{{$count :number} di {$total} contatto}}
   'property.date': 'data',
   'property.related': 'persona collegata',
 
+  'browser.outdated': "Questo browser è troppo vecchio: l'applicazione non può avviarsi.",
+  'browser.outdated.advice': "Occorre aggiornarlo. L'applicazione richiede Firefox {$firefox}, Chrome o Edge {$chromium}, Safari {$safari}, o una versione successiva.",
+  'browser.missing': 'A questo browser manca:',
   'config.failed': "Questo sito non è configurato correttamente: l'applicazione non può avviarsi.",
   'config.failed.advice': 'Avvisare chi amministra questo sito; i dettagli seguenti saranno utili.',
   'config.unreachable': 'Non è stato possibile caricare il file di configurazione {$url}: la richiesta non è riuscita.',

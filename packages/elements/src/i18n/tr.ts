@@ -1205,6 +1205,9 @@ one {{{$total} kişiden {$count :number} tanesi}}
   'property.date': 'tarih',
   'property.related': 'ilişkili',
 
+  'browser.outdated': 'Bu tarayıcı çok eski, bu yüzden uygulama başlatılamıyor.',
+  'browser.outdated.advice': 'Lütfen tarayıcıyı güncelleyin. Uygulama için Firefox {$firefox}, Chrome veya Edge {$chromium}, Safari {$safari} ya da daha yeni bir sürüm gerekir.',
+  'browser.missing': 'Bu tarayıcıda eksik olanlar:',
   'config.failed': 'Bu site doğru ayarlanmamış, bu yüzden uygulama başlatılamıyor.',
   'config.failed.advice': 'Lütfen bu sitenin yöneticisine bildirin; aşağıdaki ayrıntılar ona yardımcı olur.',
   'config.unreachable': 'Yapılandırma dosyası yüklenemedi: {$url}. İstek başarısız oldu.',

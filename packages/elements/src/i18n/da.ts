@@ -1205,6 +1205,9 @@ one {{{$count :number} af {$total} kontakt}}
   'property.date': 'dato',
   'property.related': 'beslægtet',
 
+  'browser.outdated': 'Denne browser er for gammel, så programmet kan ikke starte.',
+  'browser.outdated.advice': 'Opdater den. Programmet kræver Firefox {$firefox}, Chrome eller Edge {$chromium}, Safari {$safari} eller en nyere version.',
+  'browser.missing': 'Denne browser mangler:',
   'config.failed': 'Dette websted er ikke sat rigtigt op, så programmet kan ikke starte.',
   'config.failed.advice': 'Fortæl det til dette websteds administrator; detaljerne nedenfor vil være til hjælp.',
   'config.unreachable': 'Konfigurationsfilen {$url} kunne ikke indlæses: Anmodningen mislykkedes.',

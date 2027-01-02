@@ -1505,6 +1505,9 @@ few {{{$count :number} із {$total} контактів}}
   'property.date': 'дата',
   'property.related': 'пов’язане',
 
+  'browser.outdated': 'Цей браузер надто старий, тож програма не може запуститися.',
+  'browser.outdated.advice': 'Оновіть його. Програмі потрібен Firefox {$firefox}, Chrome або Edge {$chromium}, Safari {$safari} чи новіша версія.',
+  'browser.missing': 'Цьому браузеру бракує:',
   'config.failed': 'Цей сайт налаштовано неправильно, тож програма не може запуститися.',
   'config.failed.advice': 'Повідомте адміністратора цього сайту; подробиці нижче йому допоможуть.',
   'config.unreachable': 'Не вдалося завантажити файл конфігурації {$url}: запит не виконано.',

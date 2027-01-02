@@ -67,7 +67,7 @@ html_context = {
 CONTENTS = {
     'docs/README': [
         ('Using it', ['first-steps', 'calendar', 'contacts', 'shortcuts', 'troubleshooting', '../ACCESSIBILITY']),
-        ('Running it', ['../deploy/README', '../deploy/caddy/README', '../deploy/nginx/README', '../deploy/compose/README', '../CHANGELOG']),
+        ('Running it', ['trial', '../deploy/README', '../deploy/caddy/README', '../deploy/nginx/README', '../deploy/compose/README', '../CHANGELOG']),
         ('Development', ['development/README']),
     ],
     'docs/development/README': [

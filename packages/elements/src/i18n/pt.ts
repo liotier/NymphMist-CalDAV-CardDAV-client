@@ -1254,6 +1254,9 @@ one {{{$count :number} de {$total} contato}}
   'property.date': 'data',
   'property.related': 'pessoa relacionada',
 
+  'browser.outdated': 'Este navegador é antigo demais, e por isso a aplicação não pode iniciar.',
+  'browser.outdated.advice': 'Atualize-o. A aplicação precisa do Firefox {$firefox}, do Chrome ou Edge {$chromium}, do Safari {$safari}, ou de uma versão mais recente.',
+  'browser.missing': 'Falta a este navegador:',
   'config.failed': 'Este site não está configurado corretamente, e por isso a aplicação não pode iniciar.',
   'config.failed.advice': 'Avise quem administra este site; os detalhes abaixo serão úteis.',
   'config.unreachable': 'Não foi possível carregar o arquivo de configuração {$url}: a requisição falhou.',

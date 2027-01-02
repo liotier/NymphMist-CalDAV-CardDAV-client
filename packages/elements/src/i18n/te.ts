@@ -1182,6 +1182,9 @@ one {{{$total} కాంటాక్ట్‌లో {$count :number}}}
   'property.date': 'తేదీ',
   'property.related': 'సంబంధితం',
 
+  'browser.outdated': 'ఈ బ్రౌజర్ చాలా పాతది, కాబట్టి అప్లికేషన్ మొదలవ్వలేదు.',
+  'browser.outdated.advice': 'దయచేసి దీన్ని అప్‌డేట్ చేయండి. అప్లికేషన్‌కు Firefox {$firefox}, Chrome లేదా Edge {$chromium}, Safari {$safari}, లేదా అంతకంటే కొత్త వెర్షన్ అవసరం.',
+  'browser.missing': 'ఈ బ్రౌజర్‌లో లేనివి:',
   'config.failed': 'ఈ సైట్ సరిగ్గా ఏర్పాటు చేయబడలేదు, కాబట్టి అప్లికేషన్ మొదలవ్వలేదు.',
   'config.failed.advice': 'దయచేసి ఈ సైట్ నిర్వాహకులకు తెలియజేయండి; కింది వివరాలు వారికి ఉపయోగపడతాయి.',
   'config.unreachable': 'కాన్ఫిగరేషన్ ఫైల్ {$url} లోడ్ కాలేదు: అభ్యర్థన విఫలమైంది.',

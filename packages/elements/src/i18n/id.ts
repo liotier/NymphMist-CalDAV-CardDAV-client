@@ -1168,6 +1168,9 @@ export const id: Translation = {
   'property.date': 'tanggal',
   'property.related': 'terkait',
 
+  'browser.outdated': 'Versi peramban ini terlalu lama, sehingga aplikasi tidak dapat dimulai.',
+  'browser.outdated.advice': 'Harap perbarui. Aplikasi ini memerlukan Firefox {$firefox}, Chrome atau Edge {$chromium}, Safari {$safari}, atau versi yang lebih baru.',
+  'browser.missing': 'Yang tidak ada di peramban ini:',
   'config.failed': 'Situs ini tidak diatur dengan benar, sehingga aplikasi tidak dapat dimulai.',
   'config.failed.advice': 'Harap beri tahu administrator situs ini; rincian di bawah akan membantunya.',
   'config.unreachable': 'Berkas konfigurasi {$url} tidak dapat dimuat: permintaan gagal.',
