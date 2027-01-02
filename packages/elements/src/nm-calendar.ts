@@ -637,12 +637,14 @@ export class NmCalendar extends LitElement implements Operating {
   /**
    * Asks before unsaved changes of the editor are lost (5.4): resolves true
    * at once without any, else true when the user discards them and false
-   * when the user keeps editing.
+   * when the user keeps editing. A save under way is waited for.
    */
   async requestLeave(): Promise<boolean> {
-    if (this.editing === undefined) return true;
+    const { editing } = this;
+    if (editing === undefined) return true;
     const leave = (await this.renderRoot.querySelector<NmEventEditor>('nm-event-editor:defined')?.requestLeave()) ?? true;
-    if (leave) this.editing = undefined;
+    // Meanwhile it may have closed by itself, and another one opened.
+    if (leave && this.editing === editing) this.editing = undefined;
     return leave;
   }
 
@@ -1413,10 +1415,12 @@ export class NmCalendar extends LitElement implements Operating {
 
   async #new(time: DraftTime, people: readonly CalendarUser[] = []): Promise<void> {
     const collection = this.#usualCalendar();
-    if (collection === undefined || !(await this.requestLeave())) return;
+    if (collection === undefined) return;
+    // What the save of another event under way says then stays there.
+    this.notice = undefined;
+    if (!(await this.requestLeave())) return;
     this.#returnTo = undefined;
     this.#changed = undefined;
-    this.notice = undefined;
     this.editing = { kind: 'new', collection, time, people };
   }
 
@@ -1437,10 +1441,11 @@ export class NmCalendar extends LitElement implements Operating {
   async #edit(kind: 'edit' | 'copy', change: EventChange, scope: EditScope): Promise<void> {
     const { opened } = this;
     this.#close();
+    // What the save of another event under way says then stays there.
+    this.notice = undefined;
     if (!(await this.requestLeave())) return;
     this.#returnTo = opened?.id;
     this.#changed = opened;
-    this.notice = undefined;
     if (kind === 'edit') {
       this.editing = { kind, change, scope };
       return;

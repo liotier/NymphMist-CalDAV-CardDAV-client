@@ -67,22 +67,27 @@ export function asDavError(error: unknown): DavError {
  * becomes a notice with its details (7.4); `failed` may name it better.
  * What a dialog has just asked for starts once the page is back from behind it:
  * the outcome would not be read out if it came sooner (R-UX-14).
+ *
+ * @param current false once the host holds something else than what the
+ *   operation is about: what becomes of it is then not for the host to show
  */
-export async function operate(host: Operating, task: () => Promise<void>, failed?: (failure: DavError) => Notice | undefined): Promise<void> {
+export async function operate(host: Operating, task: () => Promise<void>, failed?: (failure: DavError) => Notice | undefined, current: () => boolean = () => true): Promise<void> {
   host.working = 'quiet';
   const timer = setTimeout(() => {
-    if (host.working === 'quiet') host.working = 'shown';
+    if (host.working === 'quiet' && current()) host.working = 'shown';
   }, PROGRESS_DELAY_MS);
   try {
     await pageBack(host);
     await task();
   } catch (error) {
     const failure = asDavError(error);
-    host.notice = failed?.(failure) ?? { message: diagnose(failure).message, error: failure, alert: true };
+    if (current()) host.notice = failed?.(failure) ?? { message: diagnose(failure).message, error: failure, alert: true };
   } finally {
     clearTimeout(timer);
-    host.working = 'no';
-    host.progress = undefined;
+    if (current()) {
+      host.working = 'no';
+      host.progress = undefined;
+    }
   }
 }
 

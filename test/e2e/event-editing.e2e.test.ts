@@ -24,12 +24,12 @@ import { seedAccount } from '../servers/seed.js';
 import { screenProblems } from './accessibility.js';
 import { refreshed } from './contact-helpers.js';
 import {
-  button, choose, chord, daySpot, dialogButtons, dialogText, drag, editorOpen, editorText, entries, entryCount, entrySpot, field, focused, focusEntry, goTo, notice, noticeText, openEvent, pick, press, retype, values, viewStatus,
+  button, choose, chord, daySpot, dialogButtons, dialogText, drag, editorOpen, editorText, entries, entryCount, entrySpot, field, focused, focusEntry, giveNewEvent, goTo, notice, noticeText, openEvent, pick, press, retype, values, viewStatus,
   withLookups,
 } from './event-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
 import { listButton, listDialog, listed, listName, listNotice } from './list-helpers.js';
-import { applicationUrl, fromAccount, multistatus, prepare, propstat, submitForm, WRITE_METHODS, type Interception } from './sign-in-helpers.js';
+import { applicationUrl, fromAccount, hold, multistatus, prepare, propstat, submitForm, WRITE_METHODS, type Interception } from './sign-in-helpers.js';
 
 const targets = await browserTargets();
 const server = referenceServer();
@@ -646,6 +646,70 @@ describe.each(targets)('$label', (target) => {
     await edit(page, undefined, 'Project review');
     await contacts();
     await page.waitForSelector('nm-shell >>> nm-contacts');
+    await finish(started);
+  });
+
+  it('waits for a save under way, without a question, before another form takes its place (5.4)', async () => {
+    const save = hold('PUT');
+    const started = await start({ dav: save.dav });
+    const { page } = started;
+    await edit(page, undefined, 'Project review');
+    await retype(page, 'Title', 'Project review, written slowly');
+    await press(page, 'Save');
+    await save.waiting;
+    await press(page, 'New event', 'calendar');
+    await expect.poll(async () => editorText(page, '.actions')).toContain('Saving');
+    expect(await editorText(page, 'dialog')).toBe('');
+    expect(await editorText(page, 'h2')).toBe('Edit Project review');
+    save.release();
+    await expect.poll(async () => editorText(page, 'h2')).toBe('New event');
+    // What became of the other event is said all the same, and can be taken back.
+    await notice(page, 'The event was saved.');
+    await entryCount(page, 'Project review, written slowly', 1);
+    expect(events((await onServer(REVIEW)).text)[0]).toContain('SUMMARY:Project review\\, written slowly');
+    expect(await focused(page)).toBe('input summary');
+    await page.keyboard.type('Choir');
+    await press(page, 'Save');
+    await notice(page, 'The event was created in Home.');
+    expect(writes(started)).toEqual(['PUT', 'PUT']);
+    await finish(started);
+  });
+
+  it('keeps the form whose save failed, with what was typed, whatever was asked for meanwhile (5.4)', async () => {
+    const save = hold('PUT');
+    const started = await start({ dav: save.dav });
+    const { page, errors } = started;
+    await edit(page, undefined, 'Project review');
+    await retype(page, 'Title', 'Not to be lost');
+    await press(page, 'Save');
+    await save.waiting;
+    await (await page.waitForSelector('nm-shell >>> nav a[href="#contacts"]'))?.click();
+    save.release({ status: 503, contentType: 'text/plain' });
+    await expect.poll(async () => editorText(page, '.notice .alert')).toContain('The event was not saved.');
+    expect(await values(page, 'Title')).toEqual({ Title: 'Not to be lost' });
+    expect(await page.evaluate(() => location.hash)).toBe('#calendar');
+    expect(errors.filter((error) => !error.includes('503'))).toEqual([]);
+    await started.context.close();
+  });
+
+  it('tells what became of a save to no other form, where the host has given it one meanwhile (5.4, R-EMB-1)', async () => {
+    const save = hold('PUT');
+    const started = await start({ dav: save.dav });
+    const { page } = started;
+    await edit(page, undefined, 'Project review');
+    await retype(page, 'Title', 'Saved while another was open');
+    await press(page, 'Save');
+    await save.waiting;
+    await giveNewEvent(page, HOME.replace(/\/$/u, ''), '2026-12-17');
+    await expect.poll(async () => editorText(page, 'h2')).toBe('New event');
+    await retype(page, 'Title', 'Typed meanwhile');
+    save.release();
+    await expect.poll(async () => events((await onServer(REVIEW)).text)[0]).toContain('SUMMARY:Saved while another was open');
+    await entryCount(page, 'Saved while another was open', 1);
+    expect(await values(page, 'Title')).toEqual({ Title: 'Typed meanwhile' });
+    // Nothing of the first save is left that would keep this one from being written.
+    await press(page, 'Save');
+    await entryCount(page, 'Typed meanwhile', 1);
     await finish(started);
   });
 

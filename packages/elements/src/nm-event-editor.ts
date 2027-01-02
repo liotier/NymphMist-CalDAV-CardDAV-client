@@ -351,7 +351,7 @@ export class NmEventEditor extends LitElement implements Operating {
   declare working: Operating['working'];
 
   readonly #state = new SessionController(this);
-  readonly #guard = new LeaveGuard(this, () => this.dirty);
+  readonly #guard = new LeaveGuard(this, () => this.dirty, () => this.working !== 'no');
   readonly #names = new ZoneNames();
   #english: Messages | undefined;
   #zones: ReadonlyMap<string, readonly string[]> | undefined;
@@ -390,6 +390,7 @@ export class NmEventEditor extends LitElement implements Operating {
   }
 
   #clear(): void {
+    this.#guard.closed();
     this.#initial = undefined;
     this.#repeatSetAt = undefined;
     this.#hours = undefined;
@@ -419,7 +420,9 @@ export class NmEventEditor extends LitElement implements Operating {
   /**
    * Asks before the editor is left (5.4): resolves true at once without
    * unsaved changes, else when the user confirms that the changes are
-   * discarded, and false when the user keeps editing.
+   * discarded, and false when the user keeps editing. A save under way is
+   * waited for: true once it is done, false when the user has something to
+   * read first, such as why it failed.
    */
   requestLeave(): Promise<boolean> {
     return this.#guard.request();
@@ -1244,28 +1247,28 @@ export class NmEventEditor extends LitElement implements Operating {
   async #create(copyOf: Parameters<Session['createEvent']>[2]): Promise<void> {
     const { session, collection } = this;
     const draft = this.#result();
+    const uid = this.#newUid;
     if (session === undefined || collection === undefined || draft === undefined) return;
     await this.#run(async () => {
-      const resource = await session.createEvent(collection, draft, copyOf, this.#newUid);
-      this.#saved({ collection, resource, created: true, merged: false, stale: session.events?.get(collection, resource) === undefined, day: this.#dayOf(draft) });
+      const resource = await session.createEvent(collection, draft, copyOf, uid);
+      return () => { this.#saved({ collection, resource, created: true, merged: false, stale: session.events?.get(collection, resource) === undefined, day: this.#dayOf(draft) }); };
     });
   }
 
   async #persist(edit: EventEdit, how: 'save' | 'recreate' = 'save'): Promise<void> {
     const { session, collection } = this;
-    if (session === undefined || collection === undefined) return;
+    const draft = this.#result();
+    if (session === undefined || collection === undefined || draft === undefined) return;
     await this.#run(async () => {
-      this.#follow(edit, await (how === 'save' ? session.saveEvent(collection, edit) : session.recreateEvent(collection, edit)));
+      const outcome = await (how === 'save' ? session.saveEvent(collection, edit) : session.recreateEvent(collection, edit));
+      return () => { this.#follow(edit, outcome, collection, draft); };
     });
   }
 
   /** What the outcome of a save asks for. */
-  #follow(edit: EventEdit, outcome: EventSaveOutcome): void {
-    const draft = this.#result();
-    const { collection } = this;
+  #follow(edit: EventEdit, outcome: EventSaveOutcome, collection: string, draft: EventDraft): void {
     switch (outcome.status) {
       case 'saved': {
-        if (draft === undefined || collection === undefined) return;
         const written = outcome.created ?? outcome.written;
         this.#saved({ collection, resource: hrefKey(writtenUrl(written)), created: false, merged: outcome.merged, stale: written.status === 'stale' || outcome.written.status === 'stale', day: this.#dayOf(draft) });
         return;
@@ -1290,15 +1293,30 @@ export class NmEventEditor extends LitElement implements Operating {
     }
   }
 
-  async #run(task: () => Promise<void>): Promise<void> {
+  /**
+   * Runs what writes the event that the form holds, then does what the
+   * outcome asks for. A host may give the editor something else to edit in
+   * the meantime: the outcome is not about that.
+   */
+  async #run(task: () => Promise<() => void>): Promise<void> {
+    const form = this.#initial;
+    const current = () => this.#initial === form;
     this.question = undefined;
     this.notice = undefined;
-    await operate(this, task, (error) => {
-      const known = ERRORS[error.kind];
-      return { message: known ?? 'event-editor.error', error, alert: true, advice: known === undefined };
-    });
+    await operate(
+      this,
+      async () => {
+        const follow = await task();
+        if (current()) follow();
+      },
+      (error) => {
+        const known = ERRORS[error.kind];
+        return { message: known ?? 'event-editor.error', error, alert: true, advice: known === undefined };
+      },
+      current,
+    );
     // What had the focus lost it while the form was inert.
-    if (this.draft !== undefined) this.#focusOn = '[type="submit"]';
+    if (current()) this.#focusOn = '[type="submit"]';
   }
 
   /** The day on which an event starts, in the zone of the display. */
@@ -1312,7 +1330,6 @@ export class NmEventEditor extends LitElement implements Operating {
   }
 
   #close(): void {
-    this.#guard.closed();
     this.#clear();
     this.dispatchEvent(new CustomEvent('nm-event-closed', { bubbles: true, composed: true }));
   }

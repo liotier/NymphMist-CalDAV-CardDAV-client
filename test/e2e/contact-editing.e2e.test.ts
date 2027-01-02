@@ -28,7 +28,7 @@ import { seedAccount } from '../servers/seed.js';
 import { clean, open, refreshed, waitForCount } from './contact-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
 import { listButton, listDialog, listName, listNotice } from './list-helpers.js';
-import { applicationUrl, fromAccount, prepare, submitForm } from './sign-in-helpers.js';
+import { applicationUrl, fromAccount, hold, prepare, submitForm, type Interception } from './sign-in-helpers.js';
 
 const targets = await browserTargets();
 const server = referenceServer();
@@ -334,10 +334,10 @@ describe.each(targets)('$label', (target) => {
   });
 
   /** Signs dave in, with the two contacts listed and the refresh over. */
-  async function start(): Promise<Started> {
+  async function start(interception?: Interception): Promise<Started> {
     const context = await browser.createBrowserContext();
     const methods: string[] = [];
-    const { page, errors } = await openApplication(context, applicationUrl, { prepare: prepare(methods) });
+    const { page, errors } = await openApplication(context, applicationUrl, { prepare: prepare(methods, interception) });
     await submitForm(page, { username: dave.user, password: dave.password });
     await waitForCount(page, '2 contacts');
     await refreshed(page);
@@ -807,6 +807,99 @@ describe.each(targets)('$label', (target) => {
     await viewShows(page, 'Ada Lovelace');
     expect(methods).not.toContain('PUT');
     expect((await onServer(ADA)).text).not.toContain('Not to be kept');
+    await finish(started);
+  });
+
+  /** Chooses a contact in the list, without waiting for it to be shown. */
+  async function choose(page: Page, name: string): Promise<void> {
+    await page.evaluate(`[...(${CONTACTS}?.querySelector('nm-contact-list')?.shadowRoot?.querySelectorAll('[role="option"]') ?? [])].find((option) => option.textContent.includes('${name}'))?.click()`);
+  }
+
+  /** The contact that the list shows as chosen. */
+  async function chosen(page: Page): Promise<string> {
+    return clean(String(await page.evaluate(`${CONTACTS}?.querySelector('nm-contact-list')?.shadowRoot?.querySelector('[aria-selected="true"] .name')?.textContent`)));
+  }
+
+  const heading = async (page: Page): Promise<string> => clean(String(await page.evaluate(`${CONTACTS}?.querySelector('nm-contact-editor')?.shadowRoot?.querySelector('h2')?.textContent ?? ''`)));
+  const inEditor = async (page: Page, selector: string): Promise<string> => clean(String(await page.evaluate(`${CONTACTS}?.querySelector('nm-contact-editor')?.shadowRoot?.querySelector('${selector}')?.textContent ?? ''`)));
+
+  it('waits for a save under way, without a question, before another contact takes its place (5.4)', async () => {
+    const save = hold('PUT');
+    const started = await start({ dav: save.dav });
+    const { page } = started;
+    await edit(page, 'Ada Lovelace');
+    await retype(page, 'Job title', 'Saved slowly');
+    await (await button(page, 'Save')).click();
+    await save.waiting;
+    await choose(page, 'Henri');
+    await expect.poll(async () => inEditor(page, '.actions')).toContain('Saving');
+    expect(await inEditor(page, 'dialog')).toBe('');
+    // What would be typed now could not be saved any more.
+    expect(await (await field(page, 'Job title')).evaluate((input) => input.matches(':scope[inert], [inert] *'))).toBe(true);
+    save.release();
+    await viewShows(page, 'Henri Poincaré');
+    await notice(page, 'Saved.');
+    expect(await chosen(page)).toBe('Henri Poincaré');
+    expect((await onServer(ADA)).text).toContain('TITLE:Saved slowly');
+    await finish(started);
+  });
+
+  it('keeps the form whose save failed, with what was typed, whatever was asked for meanwhile (5.4)', async () => {
+    const save = hold('PUT');
+    const started = await start({ dav: save.dav });
+    const { page, errors } = started;
+    await edit(page, 'Ada Lovelace');
+    await retype(page, 'Job title', 'Not to be lost');
+    await page.keyboard.press('Enter');
+    await save.waiting;
+    await choose(page, 'Henri');
+    save.release({ status: 503, contentType: 'text/plain' });
+    await expect.poll(async () => inEditor(page, '.alert')).toContain('The contact was not saved.');
+    expect(await heading(page)).toBe('Edit Ada Lovelace');
+    expect(await (await field(page, 'Job title')).evaluate((input) => input.value)).toBe('Not to be lost');
+    await expect.poll(async () => chosen(page)).toBe('Ada Lovelace');
+    expect(errors.filter((error) => !error.includes('503'))).toEqual([]);
+    await started.context.close();
+  });
+
+  it('tells what became of a save to no other contact, where the host has given it one meanwhile (5.4, R-EMB-1)', async () => {
+    const save = hold('PUT');
+    const started = await start({ dav: save.dav });
+    const { page } = started;
+    await edit(page, 'Ada Lovelace');
+    await retype(page, 'Job title', 'Saved while another was open');
+    await (await button(page, 'Save')).click();
+    await save.waiting;
+    await page.evaluate(`Object.assign(${CONTACTS}.host, { mode: { kind: 'edit', id: ${JSON.stringify(HENRI)} } })`);
+    await expect.poll(async () => heading(page)).toBe('Edit Henri Poincaré');
+    await retype(page, 'Job title', 'Typed meanwhile');
+    save.release();
+    await expect.poll(async () => (await onServer(ADA)).text).toContain('TITLE:Saved while another was open');
+    // The focus goes nowhere else, and nothing of the first save keeps this one from being written.
+    await refreshed(page);
+    expect(await heading(page)).toBe('Edit Henri Poincaré');
+    await page.keyboard.press('Enter');
+    await notice(page, 'Saved.');
+    expect((await onServer(HENRI)).text).toContain('TITLE:Typed meanwhile');
+    await finish(started);
+  });
+
+  it('opens the form as soon as the host has given the session, whichever comes first (R-EMB-1)', async () => {
+    const started = await start();
+    const { page } = started;
+    const alone = "document.querySelector('nm-contact-editor')";
+    await page.evaluate(`(() => {
+      const editor = document.createElement('nm-contact-editor');
+      editor.contact = ${JSON.stringify(ADA)};
+      document.body.append(editor);
+    })()`);
+    // It is there as soon as the contacts are edited once.
+    await edit(page, 'Henri Poincaré');
+    await page.evaluate(`${alone}.updateComplete`);
+    expect(await page.evaluate(`${alone}.shadowRoot.textContent.trim()`)).toBe('');
+    await page.evaluate(`${alone}.session = ${CONTACTS}.host.session`);
+    await page.waitForFunction(`${alone}.shadowRoot.querySelector('h2')?.textContent.includes('Ada Lovelace')`);
+    await page.evaluate(`${alone}.remove()`);
     await finish(started);
   });
 

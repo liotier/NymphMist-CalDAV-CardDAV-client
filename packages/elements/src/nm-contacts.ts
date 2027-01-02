@@ -860,8 +860,10 @@ export class NmContacts extends LitElement {
       this.renderRoot.querySelector<NmDuplicates>('nm-duplicates:defined')?.focusHeading();
       return;
     }
-    if (this.working !== 'no' || !(await this.#mayLeave())) return;
+    if (this.working !== 'no') return;
+    // Before the editor is asked to close: what its save says stays there.
     this.notice = undefined;
+    if (!(await this.#mayLeave())) return;
     this.selected = undefined;
     this.mode = { kind: 'duplicates' };
     this.pane = 'contact';
@@ -953,8 +955,9 @@ export class NmContacts extends LitElement {
   // ----- Several contacts (R-PROTO-45) -----
 
   async #startChoosing(): Promise<void> {
-    if (this.working !== 'no' || !(await this.#mayLeave())) return;
+    if (this.working !== 'no') return;
     this.notice = undefined;
+    if (!(await this.#mayLeave())) return;
     this.chosen = new Set();
     this.pane = 'list';
     await this.updateComplete;
@@ -977,12 +980,12 @@ export class NmContacts extends LitElement {
   /** The list has begun already: an editor that the user does not leave takes the choice back. */
   async #severalChosen({ detail: { contacts } }: CustomEvent<ContactsChooseDetail>): Promise<void> {
     if (contacts !== undefined && this.chosen === undefined) {
+      this.notice = undefined;
       if (!(await this.#mayLeave())) {
         const list = this.#list();
         if (list !== null) list.chosen = undefined;
         return;
       }
-      this.notice = undefined;
       this.pane = 'list';
     }
     this.chosen = contacts;
@@ -1196,17 +1199,19 @@ export class NmContacts extends LitElement {
   /**
    * Asks before unsaved changes of the editor are lost (5.4): resolves true
    * at once without any, else true when the user discards them and false
-   * when the user keeps editing.
+   * when the user keeps editing. A save under way is waited for.
    */
   requestLeave(): Promise<boolean> {
     return this.#mayLeave();
   }
 
-  /** Whether the contact pane may change: always, unless the editor holds changes the user wants to keep (5.4), or a merge failed meanwhile. */
+  /** Whether the contact pane may change: always, unless the editor holds changes the user wants to keep (5.4), or what was being written failed. */
   async #mayLeave(): Promise<boolean> {
-    if (this.mode.kind === 'view') return true;
+    const { mode } = this;
+    if (mode.kind === 'view') return true;
     const leave = (await this.#open()?.requestLeave()) ?? true;
-    if (leave) this.mode = { kind: 'view' };
+    // Meanwhile it may have closed by itself, and another one opened.
+    if (leave && this.mode === mode) this.mode = { kind: 'view' };
     return leave;
   }
 
@@ -1225,11 +1230,11 @@ export class NmContacts extends LitElement {
 
   async #chosen(event: CustomEvent<ContactSelectDetail>): Promise<void> {
     if (event.detail.id === this.selected && this.mode.kind !== 'new') return;
+    this.notice = undefined;
     if (!(await this.#mayLeave())) {
       this.#restoreSelection();
       return;
     }
-    this.notice = undefined;
     this.selected = event.detail.id;
   }
 

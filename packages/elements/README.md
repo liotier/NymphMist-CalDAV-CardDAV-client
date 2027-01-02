@@ -274,7 +274,7 @@ Give `nm-calendar`, `nm-contacts` and `nm-contact-list` a height: their content 
 
 ## What the host must do
 
-- **Ask before it removes** an element that has a form: `if (await calendar.requestLeave()) calendar.remove()`. The user is asked whether to lose what they typed. Closing the page asks by itself.
+- **Ask before it removes** an element that has a form: `if (await calendar.requestLeave()) calendar.remove()`. The user is asked whether to lose what they typed. While a save is under way they are not: the answer comes at its end, and is `false` if it failed. Closing the page asks by itself.
 - **Allow what they need** in its [content security policy](https://www.w3.org/TR/CSP3/): `script-src` and `style-src` need no `'unsafe-inline'`; `connect-src` the DAV server; `img-src data: blob:` for the photos of contacts; under `require-trusted-types-for 'script'`, `trusted-types lit-html nymphmist-xml`.
 - **Run in a recent browser**: Firefox 153 or Chromium 144, or later ([ADR 0006](../../docs/development/decisions/0006-browser-support-policy.md)).
 
