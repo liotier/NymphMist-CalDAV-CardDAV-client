@@ -484,6 +484,8 @@ one {{{$count} begivenhed i {$name} kan ikke læses og vises ikke.}}
   'calendar.issue.unknown-zone': 'Dens tidszone er ukendt: Det viste klokkeslæt kan være forkert.',
   'calendar.issue.rule': 'Dens gentagelse kunne ikke læses: Kun den første dato vises.',
   'calendar.issue.incomplete': 'Den gentages for ofte: Nogle af datoerne vises ikke.',
+  'calendar.issue.end': 'Dens slutning kunne ikke læses: Kun starten vises.',
+  'calendar.issue.same-uid': 'Andre begivenheder med samme identifikator vises ikke.',
 
   'event-view.loading': 'Indlæser…',
   'event-view.missing': 'Denne begivenhed er ændret eller slettet. Luk vinduet for at se kalenderen, som den er nu.',

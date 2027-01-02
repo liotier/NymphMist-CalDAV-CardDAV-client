@@ -32,6 +32,8 @@ const ISSUES: Readonly<Record<EventIssue, MessageKey>> = {
   'unknown-zone': 'calendar.issue.unknown-zone',
   rule: 'calendar.issue.rule',
   incomplete: 'calendar.issue.incomplete',
+  end: 'calendar.issue.end',
+  'same-uid': 'calendar.issue.same-uid',
 };
 
 /** The warnings of an occurrence, in words. */

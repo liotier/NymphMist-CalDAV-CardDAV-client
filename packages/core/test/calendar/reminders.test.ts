@@ -126,6 +126,34 @@ describe('reminders of the events shown', () => {
   });
 });
 
+describe('alarms made to stop the application (R-SEC-24)', () => {
+  const inTime = <T>(compute: () => T): T => {
+    const began = performance.now();
+    const result = compute();
+    expect(performance.now() - began).toBeLessThan(2_000);
+    return result;
+  };
+
+  it('ring each at its time, however far it is from the event and from the others', () => {
+    // A hundred centuries between the two: looking at each day in between took all that an event may cost.
+    const events = [object('far', vevent('far', ...NINE, 'RRULE:FREQ=DAILY;COUNT=2', ...valarm('TRIGGER:-P1800000D'), ...valarm('TRIGGER:-PT15M'), ...valarm('TRIGGER:P1800000D')))];
+    expect(inTime(() => rings(events, '2027-03-03T00:00:00Z', '2027-03-05T00:00:00Z'))).toEqual(['2027-03-03T07:45:00Z far 2027-03-03T09:00:00', '2027-03-04T07:45:00Z far 2027-03-04T09:00:00']);
+    const late = Temporal.PlainDate.from('2027-03-03').add({ days: 1_800_000 });
+    expect(inTime(() => rings(events, `${late.toString()}T00:00:00Z`, `${late.add({ days: 1 }).toString()}T00:00:00Z`))).toEqual([`${late.toString()}T07:00:00Z far 2027-03-03T09:00:00`]);
+  });
+
+  it('ring for those found in time, when there are too many', () => {
+    const alarms = Array.from({ length: 20_000 }, (_, i) => valarm(`TRIGGER:-PT${String(i)}M`)).flat();
+    const events = [object('many', vevent('many', ...NINE, 'RRULE:FREQ=HOURLY', ...alarms))];
+    expect(inTime(() => rings(events, ...DAY)).length).toBeGreaterThan(1_000);
+  });
+
+  it('do not ring when their distance is longer than time', () => {
+    const events = [object('beyond', vevent('beyond', ...NINE, ...valarm('TRIGGER:-P999999999D'), ...valarm('TRIGGER:P999999999D'), ...valarm('TRIGGER:PT0S')))];
+    expect(inTime(() => rings(events, ...DAY))).toEqual(['2027-03-03T08:00:00Z beyond 2027-03-03T09:00:00']);
+  });
+});
+
 describe('alarms seen elsewhere', () => {
   const daily = (...lines: string[]): StoredObject => object('daily', vevent('daily', ...NINE, 'RRULE:FREQ=DAILY', ...lines));
 

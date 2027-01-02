@@ -534,13 +534,13 @@ function ungiven({ series, events, set }: Found, former: RecurrenceSet, shift: n
     const override = events[index];
     if (override === undefined || recurrenceId === undefined) return [];
     const wall = set.wallOf(recurrenceId);
-    return repeat.type === 'none' || (former.holds(wall - shift) && !set.holds(wall)) ? [override] : [];
+    return repeat.type === 'none' || (former.holds(wall - shift) && set.lacks(wall)) ? [override] : [];
   });
 }
 
 /** A master without the exceptions to occurrences that it does not give. */
 function withoutIdleExceptions(master: Component, set: RecurrenceSet): Component {
-  const kept = filterDates(master, 'EXDATE', (value) => set.holds(set.wallOf(value)));
+  const kept = filterDates(master, 'EXDATE', (value) => !set.lacks(set.wallOf(value)));
   const same = kept.children.length === master.children.length && kept.children.every((child, i) => child === master.children[i]);
   return same ? master : kept;
 }

@@ -483,6 +483,8 @@ one {{{$count} événement de {$name} est illisible, et n'est pas affiché.}}
   'calendar.issue.unknown-zone': "Son fuseau horaire est inconnu\u00A0: l'heure affichée est peut-être fausse.",
   'calendar.issue.rule': "Sa répétition n'a pas pu être lue\u00A0: seule sa première date est affichée.",
   'calendar.issue.incomplete': 'Il se répète trop souvent\u00A0: certaines de ses dates ne sont pas affichées.',
+  'calendar.issue.end': "Sa fin n'a pas pu être lue\u00A0: seul son début est affiché.",
+  'calendar.issue.same-uid': "D'autres événements sous le même identifiant ne sont pas affichés.",
 
   'event-view.loading': 'Chargement…',
   'event-view.missing': "Cet événement a changé ou a été supprimé. Fermez cette fenêtre pour voir le calendrier tel qu'il est à présent.",

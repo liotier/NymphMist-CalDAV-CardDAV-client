@@ -24,9 +24,18 @@ import { isForeign } from './edit.js';
 import { takesTime, type WallSpan } from './free-busy.js';
 import { mailKey, ownAnswer, readInvolved } from './people.js';
 import { alarmsOf } from './reminders.js';
-import { eventSearchText, eventTerms, nearestOccurrences } from './search.js';
+import { eventSearchText, eventTerms, NEAREST_WORK, nearestOccurrences } from './search.js';
 import { isRecurring, occurrencesOf, readEvents, type EventIssue, type EventSeries, type EventSummary, type SeriesOccurrence } from './series.js';
+import { OutOfWork, SharedWork, type Work } from './work.js';
 import { platformZone, ZoneNames, type Zone } from './zones.js';
+
+/**
+ * How many occurrences of one event a view shows in one day: one every ten
+ * minutes, on the day when clocks go back. More could not be told apart; a
+ * browser takes seconds to draw those of an event that recurs every second,
+ * and they would bury the others (R-SEC-24).
+ */
+export const MAX_A_DAY = 150;
 
 /** How many answers of `occurrences` are kept. */
 const LISTINGS = 4;
@@ -171,6 +180,48 @@ export function eventEntryOf(collection: string, object: StoredObject, names: Zo
   }
 }
 
+/** The occurrences of a range of days. */
+interface Listing {
+  readonly occurrences: readonly Occurrence[];
+  /** The resources with an event that could not be computed for these days: nothing of it is there. */
+  readonly missing: ReadonlySet<EventEntry>;
+}
+
+/**
+ * Computes something of each event of a resource, within what the query may
+ * cost (R-SEC-24). One that fails does not take the others with it.
+ *
+ * @returns whether none failed
+ */
+function computeEach(entry: EventEntry, shared: SharedWork, compute: (series: EventSeries, position: number, work: Work) => void, most?: number): boolean {
+  let computed = true;
+  for (const [position, series] of entry.series.entries()) {
+    try {
+      shared.forEvent((work) => {
+        compute(series, position, work);
+      }, most);
+    } catch {
+      computed = false;
+    }
+  }
+  return computed;
+}
+
+/** The first occurrences of each day on the clock of the display, `most` at most; the same list when it has no more. */
+function firstOfDays(occurrences: readonly SeriesOccurrence[], most: number, display: Zone): readonly SeriesOccurrence[] {
+  if (occurrences.length <= most) return occurrences;
+  const counts = new Map<number, number>();
+  const first = occurrences
+    .toSorted((a, b) => a.start - b.start)
+    .filter(({ allDay, start }) => {
+      const day = dayOfWall(allDay ? start : display.toWall(start));
+      const count = (counts.get(day) ?? 0) + 1;
+      counts.set(day, count);
+      return count <= most;
+    });
+  return first.length === occurrences.length ? occurrences : first;
+}
+
 /** An occurrence with the day it starts on, to be sorted. */
 interface Placed {
   readonly day: number;
@@ -217,7 +268,7 @@ export class EventDirectory {
   #version = 0;
   #me: readonly string[] = [];
   /** The last answers of `occurrences`, the oldest first: a view asks for the same range again and again, and a form for another beside it. */
-  readonly #listings = new Map<string, readonly Occurrence[]>();
+  readonly #listings = new Map<string, Listing>();
   /** The texts folded for comparison, at the first search: folding all of them would double the time to load a calendar. */
   readonly #folded = new WeakMap<EventEntry, readonly string[]>();
   #found: { readonly key: string; readonly found: EventsFound } | undefined;
@@ -247,9 +298,14 @@ export class EventDirectory {
     return this.#collections.get(collection)?.get(id);
   }
 
-  /** The resources of a calendar that should hold an event and cannot be read, so that they are not silently lost. */
-  unreadable(collection: string): readonly EventEntry[] {
-    return [...(this.#collections.get(collection)?.values() ?? [])].filter((entry) => entry.unreadable);
+  /**
+   * The resources of a calendar that should hold an event and cannot be read,
+   * and those with an event that cannot be computed for the days of a query
+   * (R-SEC-24), so that they are not silently lost.
+   */
+  unreadable(collection: string, query?: EventQuery): readonly EventEntry[] {
+    const missing = query === undefined ? undefined : this.#listing(query, MAX_A_DAY).missing;
+    return [...(this.#collections.get(collection)?.values() ?? [])].filter((entry) => entry.unreadable || missing?.has(entry) === true);
   }
 
   /** The categories of the events of a calendar, the most used first, to be suggested (R-DATA-28). */
@@ -318,31 +374,41 @@ export class EventDirectory {
 
   /**
    * The occurrences that touch a range of days, in the zone of the display,
-   * sorted by time.
+   * sorted by time: what a view shows, hence at most `MAX_A_DAY` of an event
+   * in a day.
    *
    * @throws RangeError when the platform does not know the zone
    */
   occurrences(query: EventQuery): readonly Occurrence[] {
-    const { from, to, timeZone } = query;
-    const key = `${String(this.#version)} ${from.toString()} ${to.toString()} ${timeZone}`;
+    return this.#listing(query, MAX_A_DAY).occurrences;
+  }
+
+  #listing({ from, to, timeZone }: EventQuery, mostADay: number): Listing {
+    const key = `${String(this.#version)} ${from.toString()} ${to.toString()} ${timeZone} ${String(mostADay)}`;
     const known = this.#listings.get(key);
     if (known !== undefined) return known;
     const display = platformZone(timeZone);
     const midnight = (day: Temporal.PlainDate): number => display.toInstant(wallOf(dayOf(day.year, day.month, day.day)));
     const range = { from: midnight(from), to: midnight(to), display };
     const placed: Placed[] = [];
+    const missing = new Set<EventEntry>();
+    const shared = new SharedWork();
     for (const entries of this.#collections.values()) {
       for (const entry of entries.values()) {
-        for (const [position, series] of entry.series.entries()) {
-          const { occurrences, issues } = occurrencesOf(series, range);
+        const computed = computeEach(entry, shared, (series, position, work) => {
+          const found = occurrencesOf(series, range, work);
+          if (found.occurrences.length === 0 && found.issues.has('incomplete')) throw new OutOfWork();
+          const occurrences = firstOfDays(found.occurrences, mostADay, display);
+          const issues = occurrences === found.occurrences ? found.issues : new Set<EventIssue>([...found.issues, 'incomplete']);
           for (const occurrence of occurrences) placed.push(placedOf(entry, position, series, occurrence, issues, display, this.#me));
-        }
+        });
+        if (!computed) missing.add(entry);
       }
     }
-    const occurrences = placed.sort(byTime).map(({ occurrence }) => occurrence);
+    const listing = { occurrences: placed.sort(byTime).map(({ occurrence }) => occurrence), missing };
     if (this.#listings.size === LISTINGS) this.#listings.delete(this.#listings.keys().next().value ?? '');
-    this.#listings.set(key, occurrences);
-    return occurrences;
+    this.#listings.set(key, listing);
+    return listing;
   }
 
   /**
@@ -354,7 +420,7 @@ export class EventDirectory {
    */
   taking({ start, end }: WallSpan, timeZone: string): readonly Occurrence[] {
     const before = (a: Temporal.PlainDateTime, b: Temporal.PlainDateTime): boolean => Temporal.PlainDateTime.compare(a, b) < 0;
-    return this.occurrences({ from: start.toPlainDate(), to: end.toPlainDate().add({ days: 1 }), timeZone }).filter(
+    return this.#listing({ from: start.toPlainDate(), to: end.toPlainDate().add({ days: 1 }), timeZone }, Number.POSITIVE_INFINITY).occurrences.filter(
       (one) => takesTime(one) && (one.start.equals(start) || (before(one.start, end) && before(start, one.end))),
     );
   }
@@ -373,17 +439,19 @@ export class EventDirectory {
     const coming: Placed[] = [];
     const past: Placed[] = [];
     let events = 0;
+    const shared = new SharedWork();
     for (const entries of this.#collections.values()) {
       for (const entry of terms.length === 0 ? [] : entries.values()) {
         const matches = this.#foldedTexts(entry).map((folded) => matchesTerms(folded, terms));
         if (!matches.includes(true)) continue;
-        for (const [position, series] of entry.series.entries()) {
-          const nearest = nearestOccurrences(series, Math.floor(now / 1000), display, ({ index }) => matches[index] === true);
+        const find = (series: EventSeries, position: number, work: Work): void => {
+          const nearest = nearestOccurrences(series, Math.floor(now / 1000), display, ({ index }) => matches[index] === true, work);
           const place = (found: SeriesOccurrence): Placed => placedOf(entry, position, series, found, nearest.issues, display, this.#me);
-          coming.push(...nearest.coming.map(place));
-          past.push(...nearest.past.map(place));
+          for (const found of nearest.coming) coming.push(place(found));
+          for (const found of nearest.past) past.push(place(found));
           if (nearest.coming.length + nearest.past.length > 0) events += 1;
-        }
+        };
+        computeEach(entry, shared, find, NEAREST_WORK);
       }
     }
     const listed = (placed: Placed[]): Occurrence[] => placed.sort(byTime).map(({ occurrence }) => occurrence);
@@ -403,21 +471,23 @@ export class EventDirectory {
     const display = platformZone(timeZone);
     const coming: (Placed & Meeting)[] = [];
     const past: (Placed & Meeting)[] = [];
+    const shared = new SharedWork();
     for (const entries of uses.size === 0 ? [] : this.#collections.values()) {
       for (const entry of entries.values()) {
         const theirs = entry.involved.map((involved) => [...uses.keys()].filter((key) => involved.has(key)));
         if (theirs.every((keys) => keys.length === 0)) continue;
-        for (const [position, series] of entry.series.entries()) {
-          const nearest = nearestOccurrences(series, Math.floor(now / 1000), display, ({ index }) => (theirs[index]?.length ?? 0) > 0);
+        const find = (series: EventSeries, position: number, work: Work): void => {
+          const nearest = nearestOccurrences(series, Math.floor(now / 1000), display, ({ index }) => (theirs[index]?.length ?? 0) > 0, work);
           const [next] = nearest.coming;
           const found = next ?? nearest.past[0];
-          if (found === undefined) continue;
+          if (found === undefined) return;
           const { index } = found.version;
           const keys = theirs[index] ?? [];
           for (const key of keys) uses.set(key, (uses.get(key) ?? 0) + 1);
           const declined = keys.every((key) => entry.involved[index]?.get(key) === 'DECLINED');
           (next === undefined ? past : coming).push({ ...placedOf(entry, position, series, found, nearest.issues, display, this.#me), declined });
-        }
+        };
+        computeEach(entry, shared, find, NEAREST_WORK);
       }
     }
     const listed = (placed: (Placed & Meeting)[]): Meeting[] => placed.slice(0, limit).map(({ occurrence, declined }) => ({ occurrence, declined }));
@@ -441,15 +511,16 @@ export class EventDirectory {
     const display = platformZone(timeZone);
     const range = { from: Math.ceil(from / 1000), to: Math.ceil(to / 1000), display };
     const reminders = new Map<string, Reminder>();
+    const shared = new SharedWork();
     for (const [collection, entries] of this.#collections) {
       if (except?.has(collection) === true) continue;
       for (const entry of entries.values()) {
-        for (const [position, series] of entry.series.entries()) {
-          for (const { at, occurrence } of alarmsOf(series, range, this.#me)) {
+        computeEach(entry, shared, (series, position, work) => {
+          for (const { at, occurrence } of alarmsOf(series, range, this.#me, work)) {
             const id = `${entry.id}#${String(position)}.${String(occurrence.key)}@${String(at)}`;
             reminders.set(id, { id, at: at * 1000, occurrence: placedOf(entry, position, series, occurrence, series.issues, display, this.#me).occurrence });
           }
-        }
+        });
       }
     }
     return [...reminders.values()].sort((a, b) => a.at - b.at || a.occurrence.startsAt - b.occurrence.startsAt || (a.id < b.id ? -1 : 1));

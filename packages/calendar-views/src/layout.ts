@@ -80,14 +80,18 @@ export function layOutRow(entries: readonly CalendarEntry[], firstDay: number, d
   }
   bars.sort((a, b) => a.from - b.from || b.to - a.to || compareEntries(a.entry, b.entry));
   single.sort((a, b) => a.from - b.from || compareEntries(a.entry, b.entry));
-  const taken = Array.from({ length: days }, () => new Set<number>());
+  // The lanes taken in each column; all those before `free` are, so that thousands of entries in a day do not look for a place from the first lane on.
+  const taken = Array.from({ length: days }, () => ({ lanes: new Set<number>(), free: 0 }));
   const inOrder = [...bars, ...single];
   const behind = ({ entry }: Omit<Segment, 'lane'>): boolean => entry.background === true;
   return [...inOrder.filter((segment) => !behind(segment)), ...inOrder.filter(behind)].map((segment) => {
     const columns = taken.slice(segment.from, segment.to + 1);
-    let lane = 0;
-    while (columns.some((column) => column.has(lane))) lane++;
-    for (const column of columns) column.add(lane);
+    let lane = columns.reduce((most, { free }) => Math.max(most, free), 0);
+    while (columns.some(({ lanes }) => lanes.has(lane))) lane++;
+    for (const column of columns) {
+      column.lanes.add(lane);
+      while (column.lanes.has(column.free)) column.free++;
+    }
     return { ...segment, lane };
   });
 }

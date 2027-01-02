@@ -42,7 +42,8 @@
   - a time that a clock change skips is read with the offset before the change, and one that occurs twice is the first ([section 3.3.5](https://www.rfc-editor.org/rfc/rfc5545#section-3.3.5)); two occurrences that fall on one instant are shown once;
   - UNTIL or EXDATE given as a date, for an event with a time, covers that whole day;
   - `RANGE=THISANDFUTURE` is honoured on reading, several RRULEs are united, EXRULE, removed by RFC 5545, is ignored, and an override without its master is shown;
-  - a rule that cannot be read leaves the first occurrence, with a visible warning.
+  - a rule that cannot be read leaves the first occurrence, and an end that cannot be read or comes before the start leaves an event without length (a day, for a date), with a visible warning;
+  - of several VEVENTs that have the same UID and say of no occurrence that they replace it, or that replace the same one, the first is shown, with a visible warning that there are others. [RFC 4791 section 4.1](https://www.rfc-editor.org/rfc/rfc4791#section-4.1) wants the components of one UID to be one event and its exceptions; the others stay in the object, whatever is edited.
 
   Editing scopes:
   - *this occurrence*: create or update an override, which says when the occurrence ends as the master does, or, where an `RDATE;VALUE=PERIOD` gives it a length of its own, says that one; deleting adds an EXDATE (and removes the override);
@@ -61,7 +62,7 @@
 
 ## 4.5 Time zones
 
-- **R-DATA-30 TZID resolution order** ([ADR 0009](../decisions/0009-time-zone-data.md)): an IANA name known to the platform; a Windows name mapped through CLDR's [windowsZones](https://github.com/unicode-org/cldr/blob/main/common/supplemental/windowsZones.xml); a legacy prefixed name (`/mozilla.org/.../Europe/Paris`, `/citadel.org/...`) reduced to its IANA suffix - these three are interpreted with the platform's time-zone database; otherwise the VTIMEZONE in the object; otherwise floating, with a visible warning.
+- **R-DATA-30 TZID resolution order** ([ADR 0009](../decisions/0009-time-zone-data.md)): an IANA name known to the platform; a Windows name mapped through CLDR's [windowsZones](https://github.com/unicode-org/cldr/blob/main/common/supplemental/windowsZones.xml); a legacy prefixed name (`/mozilla.org/.../Europe/Paris`, `/citadel.org/...`) reduced to its IANA suffix - these three are interpreted with the platform's time-zone database; otherwise the VTIMEZONE in the object; otherwise floating, with a visible warning. A definition that asks for more changes of the clocks than are computed (R-SEC-24) is used as far as it goes, with the same warning.
 - **R-DATA-31** Objects we write include a VTIMEZONE for each TZID they reference ([RFC 5545 section 3.6.5](https://www.rfc-editor.org/rfc/rfc5545#section-3.6.5)), so that clients without time-zone-by-reference support interpret them correctly. Existing VTIMEZONE components are kept as received; when an edit introduces a TZID, its VTIMEZONE is generated at runtime from the platform's time-zone database ([ADR 0009](../decisions/0009-time-zone-data.md)). An object that already lacked the definition of a zone it names is not completed by an edit of something else (R-DATA-1).
 - **R-DATA-32** Display conversions use the platform's time-zone database through Temporal (R-QA-1). The default display zone is the browser's (`Intl.DateTimeFormat().resolvedOptions().timeZone`), overridable in preferences.
 

@@ -63,7 +63,14 @@ export function readTime(text: string, tzid: string | undefined): TimeValue | un
   return tzid === undefined || tzid === '' ? { type: 'floating', wall, tzid: undefined } : { type: 'zoned', wall, tzid };
 }
 
-/** Reads a DURATION such as `PT1H30M`, `P1DT12H`, `P2W` or `-PT15M`; `undefined` when it is none. */
+/**
+ * From the first day that iCalendar can write to the last, 0001-01-01 to
+ * 9999-12-31: nothing that is meant lasts longer, and the dates that it would
+ * lead to are beyond those of the platform (R-SEC-24).
+ */
+const MAX_DAYS = 3_652_058;
+
+/** Reads a DURATION such as `PT1H30M`, `P1DT12H`, `P2W` or `-PT15M`; `undefined` when it is none, or longer than time itself. */
 export function readDuration(text: string): DurationValue | undefined {
   const value = text.trim().toUpperCase();
   let i = 0;
@@ -98,7 +105,7 @@ export function readDuration(text: string): DurationValue | undefined {
     else return undefined;
     found = true;
   }
-  if (!found) return undefined;
+  if (!found || days + seconds / DAY_SECONDS > MAX_DAYS) return undefined;
   // Subtracted, since -1 * 0 is a negative zero.
   return negative ? { days: 0 - days, seconds: 0 - seconds } : { days, seconds };
 }

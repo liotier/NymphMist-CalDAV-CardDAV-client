@@ -482,6 +482,8 @@ one {{{$count} händelse i {$name} går inte att läsa, och visas inte.}}
   'calendar.issue.unknown-zone': 'Dess tidszon är okänd: tiden som visas kan vara fel.',
   'calendar.issue.rule': 'Dess upprepning kunde inte läsas: bara det första datumet visas.',
   'calendar.issue.incomplete': 'Den upprepas för ofta: en del av datumen visas inte.',
+  'calendar.issue.end': 'Dess slut kunde inte läsas: bara början visas.',
+  'calendar.issue.same-uid': 'Andra händelser med samma identifierare visas inte.',
 
   'event-view.loading': 'Läser in…',
   'event-view.missing': 'Händelsen har ändrats eller tagits bort. Stäng fönstret för att se kalendern som den är nu.',

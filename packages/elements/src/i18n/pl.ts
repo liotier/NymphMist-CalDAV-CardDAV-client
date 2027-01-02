@@ -512,6 +512,8 @@ few {{{$count} wydarzeń w {$name} nie można odczytać i nie są one wyświetla
   'calendar.issue.unknown-zone': 'Jego strefa czasowa jest nieznana: wyświetlana godzina może być błędna.',
   'calendar.issue.rule': 'Nie udało się odczytać jego powtarzania: wyświetlana jest tylko pierwsza data.',
   'calendar.issue.incomplete': 'Powtarza się zbyt często: niektóre daty nie są wyświetlane.',
+  'calendar.issue.end': 'Nie udało się odczytać jego końca: wyświetlany jest tylko początek.',
+  'calendar.issue.same-uid': 'Inne wydarzenia o tym samym identyfikatorze nie są wyświetlane.',
 
   'event-view.loading': 'Wczytywanie…',
   'event-view.missing': 'To wydarzenie zmieniło się lub zostało usunięte. Zamknij to okno, aby zobaczyć kalendarz w obecnym stanie.',

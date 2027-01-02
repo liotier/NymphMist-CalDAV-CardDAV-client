@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { dateTimeToWall, wallToDateTime } from '../../src/calendar/civil.js';
 import { readTime } from '../../src/calendar/values.js';
 import { WINDOWS_ZONES } from '../../src/calendar/windows-zones.js';
+import { OutOfWork, Work } from '../../src/calendar/work.js';
 import { embeddedZone, ObjectZones, platformZone, ZoneNames } from '../../src/calendar/zones.js';
 import { parseComponent } from '../../src/model/content-line.js';
 import { findComponents } from '../../src/model/edit.js';
@@ -89,6 +90,26 @@ describe('conversions', () => {
     },
   );
 
+  it('hold beyond the dates that Temporal knows, with the last offset before (R-SEC-24)', () => {
+    const [far, farther] = [8_639_999_000_000, 1e13];
+    for (const time of [far, farther, Number.POSITIVE_INFINITY]) expect(paris.toInstant(time), String(time)).toBe(time - 7200);
+    for (const time of [-far, -farther, Number.NEGATIVE_INFINITY]) expect(paris.toWall(time), String(time)).toBe(time + 561);
+    expect(paris.toWall(farther)).toBe(farther + 7200);
+  });
+
+  it('of dates in any order and in any year look up each change of the clocks once (R-SEC-24)', () => {
+    const zone = platformZone('Europe/Paris');
+    const years = Array.from({ length: 300 }, (_, i) => 1900 + ((i * 7) % 300));
+    const convert = (work: Work): number[] => years.flatMap((year) => ['01', '07'].map((month) => zone.toInstant(wall(`${String(year)}${month}15T120000`), work)));
+    const first = new Work();
+    const found = convert(first);
+    expect(found).toEqual(years.flatMap((year) => ['01', '07'].map((month) => Temporal.PlainDateTime.from(`${String(year)}-${month}-15T12:00`).toZonedDateTime('Europe/Paris').epochMilliseconds / 1000)));
+    expect(first.spent).toBeGreaterThan(0);
+    const second = new Work();
+    expect(convert(second)).toEqual(found);
+    expect(second.spent).toBe(0);
+  });
+
   it('a VTIMEZONE read by our code agrees with the platform, hour by hour around the changes of 2020 to 2030', () => {
     const calendar = zoneObject(
       'x',
@@ -140,6 +161,36 @@ describe('zones an object defines', () => {
     const zone = zones.find('x');
     expect(zone?.toInstant(wall('20270115T120000'))).toBe(instant('2027-01-15T10:00:00Z'));
     expect(zone?.toInstant(wall('19900715T120000'))).toBe(instant('1990-07-15T11:00:00Z'));
+  });
+
+  it('cost no more than a few years do, whatever they say, and tell when their times may be wrong (R-SEC-24)', () => {
+    const began = performance.now();
+    const every = new ObjectZones(names, zoneObject('x', ['STANDARD', '19700101T000000', '+0100', '+0200', 'RRULE:FREQ=SECONDLY'])).find('x');
+    expect(every?.doubtful).toBe(false);
+    expect(every?.toWall(instant('2027-01-01T00:00:00Z'))).toBe(wall('20270101T020000'));
+    expect(every?.doubtful).toBe(true);
+
+    // One change in each of 1,900 years; then an event with a date in each of them.
+    const changes = Array.from({ length: 1_900 }, (_, i): [string, string, string, string] => ['STANDARD', `${String(100 + i).padStart(4, '0')}0101T000000`, '+0100', i % 2 === 0 ? '+0200' : '+0300']);
+    const many = new ObjectZones(names, zoneObject('x', ...changes)).find('x');
+    for (let year = 2000; year < 9999; year++) many?.toInstant(wall(`${String(year)}0615T120000`));
+    expect(many?.doubtful).toBe(true);
+
+    const more = Array.from({ length: 2_001 }, (): [string, string, string, string] => ['STANDARD', '19700101T000000', '+0100', '+0100']);
+    expect(new ObjectZones(names, zoneObject('x', ...more)).find('x')).toBeUndefined();
+    expect(performance.now() - began).toBeLessThan(2_000);
+  });
+
+  it('draw on the count of who asks, who is stopped when it is spent, and keep what was found (R-SEC-24)', () => {
+    const zone = new ObjectZones(names, zoneObject('x', ['STANDARD', '19700101T000000', '+0100', '+0200', 'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU'])).find('x');
+    const noon = wall('20270615T120000');
+    expect(() => zone?.toInstant(noon, new Work(0))).toThrow(OutOfWork);
+    const work = new Work();
+    expect(zone?.toInstant(noon, work)).toBe(instant('2027-06-15T10:00:00Z'));
+    expect(work.spent).toBeGreaterThan(0);
+    // The year is known from now on.
+    expect(zone?.toInstant(noon, new Work(0))).toBe(instant('2027-06-15T10:00:00Z'));
+    expect(zone?.doubtful).toBe(false);
   });
 
   it('are none when they hold nothing that can be read', () => {

@@ -3,7 +3,7 @@
 | Folder | Content | Used by |
 |---|---|---|
 | `corpus/` | iCalendar and vCard objects covering the dialects NymphMist must preserve | byte-level round-trip tests (R-DATA-3), `packages/core/test/model/` |
-| `hostile/` | Objects built to attack a client: markup and scripts in values, `javascript:` and other dangerous URLs, hostile colours, time zones and participants, invalid UTF-8 | model tests; rendering tests in `test/e2e/contacts.e2e.test.ts` and `calendar.e2e.test.ts` (R-SEC-1, R-SEC-3, R-SEC-21) |
+| `hostile/` | Objects built to attack a client: markup and scripts in values, `javascript:` and other dangerous URLs, hostile colours, time zones and participants, invalid UTF-8; events made to keep it busy for ever (below) | model tests; `packages/core/test/calendar/hostile.test.ts` (R-SEC-24); rendering tests in `test/e2e/contacts.e2e.test.ts` and `calendar.e2e.test.ts` (R-SEC-1, R-SEC-3, R-SEC-21) |
 | `import/` | Files to import: invitations, vCard 2.1, other encodings, broken files (below) | `packages/core/test/io/` (R-DATA-40 to R-DATA-47), `test/integration/import-export.integration.test.ts` |
 | `recurrence/` | Recurring events: the examples of RFC 5545 section 3.8.5.3 (`rfc5545-examples.ics`), and time zones, clock changes, EXDATE, RDATE and overrides (`cases.ics`). `expected.json` holds the occurrences that an independent implementation finds in them, in `corpus/` and in `seed/`, and those of rules drawn at random; `test/reference/occurrences.py` writes it, never a person | `packages/core/test/calendar/` (R-DATA-25), `test/integration/recurrence-reference.integration.test.ts` |
 | `recorded/` | Responses captured verbatim from Radicale through the reference proxy ([its README](recorded/README.md)) | replay tests of discovery and of the ctag fallback, `packages/core/test/sync/` |
@@ -11,6 +11,18 @@
 | `thunderbird/` | Files exchanged with Thunderbird (below) | `packages/core/test/io/thunderbird.test.ts` (R-DATA-43) |
 
 Every `.ics` and `.vcf` file has CRLF line endings and is kept byte for byte (`.gitattributes`). Names, addresses, telephone numbers and identifiers are invented, and no test contacts any of them. An invented number may still belong to someone, so none of them should ever be dialled.
+
+## Events that would stop a client
+
+Each of these events, of a few hundred bytes, once took seconds to compute at each display, or left the calendar without any event (R-SEC-24). Those that take megabytes, such as an event with a date in every year or five hundred rules, are made by the tests and not stored.
+
+| File | What it asks for |
+|---|---|
+| `duration-beyond-time.ics` | a duration of almost a thousand million days, which leads to a date that the platform refuses |
+| `months-apart.ics` | the month that comes twelve million months later |
+| `every-second.ics` | every second of every day of the year, as three lists that multiply each other |
+| `alarms-far-apart.ics` | an alarm ten thousand years before each occurrence, and another as long after |
+| `changing-zone.ics` | a time zone whose clocks change every second |
 
 ## The corpus is synthetic, for now
 

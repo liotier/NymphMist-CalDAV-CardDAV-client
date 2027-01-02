@@ -158,6 +158,35 @@ describe('what a view needs to know of an event', () => {
     expect(week(directory(object(`${WORK}a.ics`, calendar(vevent('a', 'DTSTART:20270303T080000Z', `COLOR:${color}`)))))[0]?.color).toBe(expected);
   });
 
+  it('an end that cannot be read, or that comes before the start: only the start is shown, with a warning', () => {
+    const START = 'DTSTART;TZID=Europe/Paris:20270303T090000';
+    const shown = (...lines: string[]) => week(directory(object(`${WORK}x.ics`, calendar(vevent('x', ...lines))))).map(({ start, end, issues }) => [start.until(end).toString(), ...issues]);
+    expect(shown(START, 'DTEND;TZID=Europe/Paris:20270303T080000')).toEqual([['PT0S', 'end']]);
+    expect(shown(START, 'DURATION:-PT1H')).toEqual([['PT0S', 'end']]);
+    expect(shown(START, 'DTEND:when it is over')).toEqual([['PT0S', 'end']]);
+    expect(shown(START, 'DURATION:P1Y')).toEqual([['PT0S', 'end']]);
+    expect(shown('DTSTART;VALUE=DATE:20270303', 'DTEND;VALUE=DATE:20270301')).toEqual([['P1D', 'end']]);
+    // Without an end, or with one at the start, an event has no length: nothing is wrong with it.
+    expect(shown(START)).toEqual([['PT0S']]);
+    expect(shown(START, 'DTEND;TZID=Europe/Paris:20270303T090000')).toEqual([['PT0S']]);
+    expect(shown('DTSTART;VALUE=DATE:20270303', 'DTEND;VALUE=DATE:20270303')).toEqual([['P1D']]);
+  });
+
+  it('a start that a clock change skips, after which the end seems to come first: no warning', () => {
+    const events = directory(object(`${WORK}x.ics`, calendar(vevent('x', 'DTSTART;TZID=Europe/Paris:20270328T023000', 'DTEND;TZID=Europe/Paris:20270328T030000'))));
+    expect(week(events, 'Europe/Paris', '2027-03-22', '2027-03-29').map(({ start, end, issues }) => [start.toString(), end.toString(), issues.size])).toEqual([['2027-03-28T03:30:00', '2027-03-28T03:30:00', 0]]);
+  });
+
+  it('others of the same identifier, which nothing tells apart: the first is shown, and the warning says that there are more', () => {
+    const shown = (...components: string[][]) => week(directory(object(`${WORK}x.ics`, calendar(...components)))).map(({ summary, issues }) => [summary, ...issues]);
+    const at = (hour: string, ...lines: string[]) => vevent('same', `DTSTART;TZID=Europe/Paris:20270303T${hour}0000`, ...lines);
+    expect(shown(at('09', 'SUMMARY:First'), at('10', 'SUMMARY:Second'))).toEqual([['First', 'same-uid']]);
+    expect(shown(at('09', 'SUMMARY:First'), vevent('another', 'DTSTART;TZID=Europe/Paris:20270303T100000', 'SUMMARY:Second'))).toEqual([['First'], ['Second']]);
+    const override = (title: string) => at('10', 'RECURRENCE-ID;TZID=Europe/Paris:20270303T090000', `SUMMARY:${title}`);
+    expect(shown(at('09', 'RRULE:FREQ=MONTHLY', 'SUMMARY:First'), override('Moved'))).toEqual([['Moved']]);
+    expect(shown(at('09', 'RRULE:FREQ=MONTHLY', 'SUMMARY:First'), override('Moved'), override('Moved again'))).toEqual([['Moved', 'same-uid']]);
+  });
+
   it('an unknown time zone, shown as floating with a warning (R-DATA-30)', () => {
     const [found] = week(directory(object(`${WORK}a.ics`, calendar(vevent('a', 'DTSTART;TZID=Nowhere:20270303T080000')))), 'Asia/Tokyo');
     expect(found?.start.toString()).toBe('2027-03-03T08:00:00');
@@ -341,12 +370,71 @@ describe('search (5.1)', () => {
       object(`${WORK}2.ics`, calendar(vevent('2', at('19700101T000000'), 'RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30', 'SUMMARY:Busy'))),
     );
     const started = performance.now();
-    // Too often to be followed to the present: found all the same, at the last occurrence computed, with a warning.
-    expect(events.search({ text: 'busy', timeZone: 'Europe/Paris', now: NOW }).past.map(({ index, startsAt, issues }) => [index, startsAt, ...issues])).toEqual([
-      [0, 1_399_000, 'incomplete'],
+    const found = events.search({ text: 'busy', timeZone: 'Europe/Paris', now: NOW });
+    const briefly = (list: readonly Occurrence[]) => list.map(({ index, startsAt, issues }) => [index, startsAt, ...issues]);
+    // Too often for each to be looked at: found all the same, near the present, with a warning.
+    expect(briefly(found.coming)).toEqual([[0, Math.floor(NOW / 1000) * 1000, 'incomplete']]);
+    expect(briefly(found.past)).toEqual([
+      [0, 1_803_903_799_000, 'incomplete'],
       [0, -3_600_000],
     ]);
     expect(performance.now() - started).toBeLessThan(2000);
+  });
+});
+
+describe('one event never stops the others (R-SEC-24)', () => {
+  const NOW = Date.parse('2027-03-02T12:00:00Z');
+  const alarm = ['BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:PT0S', 'END:VALARM'];
+  const ordinary = object(`${WORK}ordinary.ics`, calendar(vevent('ordinary', 'DTSTART;TZID=Europe/Paris:20270303T180000', 'DURATION:PT1H', 'SUMMARY:Dentist', 'ATTENDEE:mailto:lise@example.org', ...alarm)));
+
+  it('when computing it fails in a way that nobody foresaw: it is counted with those that cannot be read', () => {
+    const other = object(`${WORK}other.ics`, calendar(vevent('other', 'DTSTART:20270303T080000Z', 'SUMMARY:Dentist', 'ATTENDEE:mailto:lise@example.org', ...alarm)));
+    const events = directory(other, ordinary);
+    const id = hrefKey(other.url);
+    const [series] = events.get(WORK, id)?.series ?? [];
+    if (series === undefined) throw new Error('No event');
+    Object.defineProperty(series, 'overrides', {
+      get: () => {
+        throw new TypeError('Nobody foresaw this');
+      },
+    });
+    const query = { from: day('2027-03-01'), to: day('2027-03-08'), timeZone: 'Europe/Paris' };
+    expect(events.occurrences(query).map(({ uid }) => uid)).toEqual(['ordinary']);
+    expect(events.unreadable(WORK, query).map((entry) => entry.id)).toEqual([id]);
+    expect(events.unreadable(WORK)).toEqual([]);
+    expect(events.search({ text: 'dentist', timeZone: 'Europe/Paris', now: NOW }).coming.map(({ uid }) => uid)).toEqual(['ordinary']);
+    expect(events.meetings({ addresses: ['lise@example.org'], timeZone: 'Europe/Paris', now: NOW, limit: 5 }).coming.map(({ occurrence }) => occurrence.uid)).toEqual(['ordinary']);
+    expect(events.reminders({ from: NOW, to: NOW + 2 * 86_400_000, timeZone: 'Europe/Paris' }).map(({ occurrence }) => occurrence.uid)).toEqual(['ordinary']);
+  });
+
+  it('when hundreds are made to keep it busy: they share what a query may cost', () => {
+    const rule = 'RRULE:FREQ=SECONDLY;BYSECOND=0;BYMINUTE=0;BYHOUR=0;BYMONTHDAY=1';
+    const busy = Array.from({ length: 300 }, (_, i) => object(`${WORK}${String(i)}.ics`, calendar(vevent(String(i), 'DTSTART;TZID=Europe/Paris:20200101T000000', rule, 'SUMMARY:Busy'))));
+    // The last one read, when they have spent what there is.
+    const events = directory(...busy, ordinary);
+    const began = performance.now();
+    expect(week(events).filter(({ summary }) => summary === 'Dentist')).toHaveLength(1);
+    // Three hundred times what one may cost would be thirty million days and times.
+    expect(performance.now() - began).toBeLessThan(5_000);
+  });
+
+  it('by its number in a day: a view shows the first ones, and says so; who asks what takes time is told of all', () => {
+    const often = (minutes: number) => directory(object(`${WORK}often.ics`, calendar(vevent('often', 'DTSTART;TZID=Europe/Paris:20270301T000000', 'DURATION:PT1M', `RRULE:FREQ=MINUTELY;INTERVAL=${String(minutes)}`, 'SUMMARY:Often'))), ordinary);
+    const perDay = (events: EventDirectory): number[] => {
+      const counts = new Map<string, number>();
+      for (const { summary, start } of week(events)) if (summary === 'Often') counts.set(start.toPlainDate().toString(), (counts.get(start.toPlainDate().toString()) ?? 0) + 1);
+      return [...counts.values()];
+    };
+    // Every ten minutes: all of them.
+    expect(perDay(often(10))).toEqual([144, 144, 144, 144, 144, 144, 144]);
+    const crowd = often(5);
+    expect(perDay(crowd)).toEqual([150, 150, 150, 150, 150, 150, 150]);
+    expect(week(crowd)[149]?.start.toString()).toBe('2027-03-01T12:25:00');
+    expect(week(crowd).filter(({ issues }) => !issues.has('incomplete')).map(({ summary }) => summary)).toEqual(['Dentist']);
+    const at = (time: string) => Temporal.PlainDateTime.from(`2027-03-01T${time}`);
+    expect(crowd.taking({ start: at('20:00'), end: at('21:00') }, 'Europe/Paris').map(({ start }) => start.toPlainTime().toString().slice(0, 5))).toEqual(
+      ['20:00', '20:05', '20:10', '20:15', '20:20', '20:25', '20:30', '20:35', '20:40', '20:45', '20:50', '20:55'],
+    );
   });
 });
 
