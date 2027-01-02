@@ -42,8 +42,15 @@ for (const [file, coverage] of Object.entries(files)) {
 const share = ({ covered, total }) => (total === 0 ? '-' : `${((100 * covered) / total).toFixed(1)} %`);
 /** A package of one folder is said once. @param {string} name */
 const alone = (name) => name.endsWith('/src') && ![...folders.keys()].some((other) => other.startsWith(`${name}/`));
-const rows = [...folders].filter(([name]) => !alone(name)).sort(([one], [other]) => one.localeCompare(other)).map(([name, sum]) => `| ${name.includes('/src') ? `- \`${name}\`` : `**\`${name}\`**`} | ${MEASURES.map((measure) => share(sum[measure])).join(' | ')} |`);
-const table = ['### What the unit tests execute', '', `| Folder | ${MEASURES.join(' | ')} |`, `|---|${MEASURES.map(() => '--:|').join('')}`, ...rows, ''].join('\n');
+/** That of a package stands out from those of its folders. @param {string} name */
+const title = (name) => (name.includes('/src') ? `- \`${name}\`` : `**\`${name}\`**`);
+/** @param {readonly string[]} cells */
+const row = (cells) => `| ${cells.join(' | ')} |`;
+const rows = [...folders]
+  .filter(([name]) => !alone(name))
+  .sort(([one], [other]) => one.localeCompare(other))
+  .map(([name, sum]) => row([title(name), ...MEASURES.map((measure) => share(sum[measure]))]));
+const table = ['### What the unit tests execute', '', row(['Folder', ...MEASURES]), row(['---', ...MEASURES.map(() => '--:')]), ...rows, ''].join('\n');
 
 const page = process.env['GITHUB_STEP_SUMMARY'];
 if (page === undefined) console.log(table);

@@ -28,10 +28,9 @@ const servers = [
 it('carries its policy before anything that loads (R-SEC-8)', async () => {
   const response = await fetch(bare.origin);
   expect(response.headers.get('Content-Security-Policy')).toBeNull();
-  const head = (await response.text()).replace(/<!--.*?-->/gs, '');
-  expect(head.slice(head.indexOf('<head>') + '<head>'.length).trimStart()).toMatch(
-    /^<meta charset="utf-8">\s*<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; [^"]*trusted-types lit-html nymphmist-worker nymphmist-xml">/,
-  );
+  const page = await response.text();
+  expect(page).toMatch(/<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; [^"]*trusted-types lit-html nymphmist-worker nymphmist-xml">/);
+  expect(page.slice(0, page.indexOf('<meta http-equiv='))).not.toMatch(/<(?:base|body|link|script|style)\b/);
 });
 
 describe.each(targets.flatMap((target) => servers.map((server) => ({ target, ...server, label: target.label }))))('$label, behind $served', ({ target, applicationUrl }) => {

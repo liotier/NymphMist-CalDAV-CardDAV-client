@@ -18,7 +18,7 @@ import { join } from 'node:path';
 
 const FOLDER = '.github/workflows';
 const LOCK = join(FOLDER, 'actions.lock');
-const ON_TAGS = /^startsWith\(github\.ref, 'refs\/tags\//u;
+const ON_TAGS = "startsWith(github.ref, 'refs/tags/";
 
 /** What is wrong, each fault once: a job names the same action several times. @type {Set<string>} */
 const faults = new Set();
@@ -58,7 +58,7 @@ for (const name of workflows) {
     /** @param {string} key */
     const value = (key) => new RegExp(`^ {4}${key}: (.+)$`, 'mu').exec(block)?.[1] ?? '';
     const job = block.slice(2, block.indexOf(':'));
-    jobs.set(job, { limited: value('timeout-minutes') !== '', needs: value('needs').match(/[\w-]+/gu) ?? [], onTags: ON_TAGS.test(value('if')) });
+    jobs.set(job, { limited: value('timeout-minutes') !== '', needs: value('needs').match(/[\w-]+/gu) ?? [], onTags: value('if').startsWith(ON_TAGS) });
   }
   /** Whether a job runs for a tag alone: by itself, or because one that it waits for does. @param {string} job @returns {boolean} */
   const onTags = (job) => jobs.get(job)?.onTags === true || (jobs.get(job)?.needs ?? []).some(onTags);

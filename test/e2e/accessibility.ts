@@ -222,7 +222,7 @@ export async function stickingOut(page: Page): Promise<string[]> {
     const visit = (root: ParentNode, place: string) => {
       for (const element of root.querySelectorAll('*')) {
         const name = `${place}${element.localName}${[...element.classList].map((c) => `.${c}`).join('')}`;
-        if (/^calendar-/u.test(element.localName)) continue;
+        if (element.localName.startsWith('calendar-')) continue;
         if (element.checkVisibility({ visibilityProperty: true })) {
           const { left, right, width: own, height } = element.getBoundingClientRect();
           const style = getComputedStyle(element);
@@ -244,13 +244,13 @@ export async function stickingOut(page: Page): Promise<string[]> {
 export async function otherSizes(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const found = new Set<string>();
-    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
     const visit = (root: ParentNode, place: string) => {
       for (const element of root.querySelectorAll('*')) {
-        if (/^calendar-/u.test(element.localName)) continue;
+        if (element.localName.startsWith('calendar-')) continue;
         const name = `${place}${element.localName}${[...element.classList].map((c) => `.${c}`).join('')}`;
         const words = element.matches('select, textarea, input:not([type="checkbox"], [type="radio"], [type="color"], [type="file"])') || [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim() !== '');
-        const size = parseFloat(getComputedStyle(element).fontSize) / rem;
+        const size = Number.parseFloat(getComputedStyle(element).fontSize) / rem;
         if (words && element.checkVisibility({ visibilityProperty: true }) && ![1.25, 0.875, 0.75].includes(size)) found.add(`${name}: ${String(size)} rem`);
         if (element.shadowRoot !== null) visit(element.shadowRoot, `${name} > `);
       }
