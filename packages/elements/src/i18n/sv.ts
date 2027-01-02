@@ -1200,6 +1200,9 @@ one {{{$count :number} av {$total} kontakt}}
   'property.date': 'datum',
   'property.related': 'närstående',
 
+  'browser.outdated': 'Webbläsaren är för gammal, så programmet kan inte starta.',
+  'browser.outdated.advice': 'Uppdatera den. Programmet kräver Firefox {$firefox}, Chrome eller Edge {$chromium}, Safari {$safari} eller en senare version.',
+  'browser.missing': 'Webbläsaren saknar:',
   'config.failed': 'Webbplatsen är inte rätt inställd, så programmet kan inte starta.',
   'config.failed.advice': 'Meddela webbplatsens administratör; detaljerna nedan är till hjälp.',
   'config.unreachable': 'Konfigurationsfilen {$url} kunde inte läsas in: förfrågan misslyckades.',

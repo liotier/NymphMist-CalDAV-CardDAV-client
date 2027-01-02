@@ -1397,6 +1397,9 @@ few {{{$count :number} z {$total} kontaktów}}
   'property.date': 'data',
   'property.related': 'powiązanie',
 
+  'browser.outdated': 'Ta przeglądarka jest zbyt stara, więc aplikacja nie może się uruchomić.',
+  'browser.outdated.advice': 'Zaktualizuj ją. Aplikacja wymaga przeglądarki Firefox {$firefox}, Chrome lub Edge {$chromium}, Safari {$safari} albo nowszej wersji.',
+  'browser.missing': 'Tej przeglądarce brakuje:',
   'config.failed': 'Ta witryna nie jest poprawnie skonfigurowana, więc aplikacja nie może się uruchomić.',
   'config.failed.advice': 'Powiadom administratora tej witryny; poniższe szczegóły będą pomocne.',
   'config.unreachable': 'Nie udało się wczytać pliku konfiguracji {$url}: żądanie nie powiodło się.',

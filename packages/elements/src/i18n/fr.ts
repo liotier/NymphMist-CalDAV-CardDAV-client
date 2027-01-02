@@ -1199,6 +1199,9 @@ one {{{$count :number} sur {$total} contact}}
   'property.date': 'date',
   'property.related': 'personne liée',
 
+  'browser.outdated': "Ce navigateur est trop ancien\u00A0: l'application ne peut pas démarrer.",
+  'browser.outdated.advice': "Mettez-le à jour. L'application demande Firefox {$firefox}, Chrome ou Edge {$chromium}, Safari {$safari}, ou une version plus récente.",
+  'browser.missing': 'Il manque à ce navigateur\u00A0:',
   'config.failed': "Ce site n'est pas configuré correctement\u00A0: l'application ne peut pas démarrer.",
   'config.failed.advice': "Prévenez l'administrateur de ce site\u202F; les détails ci-dessous l'aideront.",
   'config.unreachable': "Le fichier de configuration {$url} n'a pas pu être chargé\u00A0: la requête a échoué.",
