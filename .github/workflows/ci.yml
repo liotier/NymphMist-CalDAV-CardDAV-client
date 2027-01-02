@@ -159,3 +159,16 @@ jobs:
           sudo ss -tanp 'sport = :80 or sport = :443'
           systemctl status caddy --no-pager || true
           sudo journalctl --unit caddy --no-pager | tail -50
+
+  everything:
+    # What the rule of main requires, by this name. It runs whatever happened
+    # before: a job that GitHub skips, because one before it failed, counts as
+    # passed there. Every job that checks something stands under "needs".
+    name: All of CI
+    if: always()
+    needs: [check, integration, e2e, quickstart-docker, quickstart-caddy]
+    runs-on: ubuntu-24.04
+    env:
+      RESULTS: ${{ join(needs.*.result, ' ') }}
+    steps:
+      - run: for result in $RESULTS; do echo "$result"; [ "$result" = success ] || exit 1; done

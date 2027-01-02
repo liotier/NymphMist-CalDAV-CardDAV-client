@@ -155,6 +155,19 @@ jobs:
           grep -q linux/amd64 manifests
           grep -q linux/arm64 manifests
 
+  everything:
+    # What the rule of main requires, by this name. It runs whatever happened
+    # before: a job that GitHub skips, because one before it failed, counts as
+    # passed there. Every job that checks something stands under "needs".
+    name: All of the packages
+    if: always()
+    needs: [archive, image, caddy, rehearsal]
+    runs-on: ubuntu-24.04
+    env:
+      RESULTS: ${{ join(needs.*.result, ' ') }}
+    steps:
+      - run: for result in $RESULTS; do echo "$result"; [ "$result" = success ] || exit 1; done
+
   publish:
     name: Publish
     if: startsWith(github.ref, 'refs/tags/v')

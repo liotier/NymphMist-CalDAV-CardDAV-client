@@ -146,7 +146,7 @@ Not numbered: it waits for the owner's decision to announce NymphMist, not for i
 
 - The published image, the two stacks, the release archive, versions, and the updates of the images (8.7).
 - **Accepted when** each audience of 8.7 goes from nothing to a sign-in by following its guide, in CI, from the published artefacts; the stack with Radicale starts from Portainer Community Edition; a rebuilt base image leads to a pull request without anyone looking for it.
-- **Made on 2027-01-01, not published yet**: evidence, and what is left, in [the acceptance record](../acceptance/packaging.md). Portainer was to be tried by hand; CI does it at every change.
+- **Made on 2027-01-01; first candidate, [0.1.0-rc.1](https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/releases/tag/v0.1.0-rc.1), on 2027-01-02**: evidence, and what is left, in [the acceptance record](../acceptance/packaging.md). Portainer was to be tried by hand; CI does it at every change.
 
 ## Later
 

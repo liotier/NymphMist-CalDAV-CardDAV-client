@@ -30,7 +30,7 @@ The browser tests do the same at every change, in two versions of Firefox and in
 
 - **When NymphMist is announced.** The branch is merged into `main` then, not before; so wait Dependabot, which [works on the default branch](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference), the page that documents the preferences ([`docs/development/ns`](../ns/index.md)), to be published from there, and the updates of the images by pull requests.
 - **What comes after**: ["Later"](../spec/10-milestones.md#later) gives an opinion on each candidate, for the owner to contradict.
-- **When something is published.** The [packaging](packaging.md) is ready: a tag makes a release on GitHub and an image in its registry, both public. A first candidate would show what no rehearsal can.
+- **When 0.1.0 is published.** The [candidate](https://github.com/liotier/NymphMist-CalDAV-CardDAV-client/releases/tag/v0.1.0-rc.1) is out, and went from the tag to a sign-in without a hitch ([packaging](packaging.md)). What it awaits is somebody who tries it.
 
 ## Where the answers go
 
