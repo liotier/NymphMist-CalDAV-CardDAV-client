@@ -7,7 +7,7 @@
 // taken back (R-UX-8).
 
 import { describe, expect, it } from 'vitest';
-import { groupKey, hrefKey, memoryCacheProvider, Session, type SeveralReport } from '../../src/index.js';
+import { groupKey, hrefKey, memoryCacheProvider, Session, type SeveralReport, type WithChange } from '../../src/index.js';
 import { severalAtOnce } from '../../src/session/several.js';
 import { DavError } from '../../src/dav/errors.js';
 import { nodeXmlParser } from '../support/node-xml.js';
@@ -35,9 +35,9 @@ async function people(count: number, more: (server: ObjectServer) => void = () =
   const since = world.requests.length;
   const writes = () => world.requests.slice(since).filter(({ method }) => WRITES.has(method)).map(({ method, url }) => `${method} ${new URL(url).pathname.replace('/dav/alice/', '')}`);
   const all = () => new Map([...world.server.objects].map(([path, { text }]) => [path, withoutRevision(text)]));
-  const undo = () => {
-    if (session.lastChange === undefined) throw new Error('nothing to take back');
-    return session.undo(session.lastChange);
+  const undo = ({ change }: WithChange<unknown>) => {
+    if (change === undefined) throw new Error('nothing to take back');
+    return session.undo(change);
   };
   return { ...world, session, writes, all, undo };
 }
@@ -94,13 +94,14 @@ describe('Session.deleteContacts (R-PROTO-33, R-PROTO-45)', () => {
     const chosen = names(15).map((name) => id(name));
     const revision = () => (session.state.status === 'signed-in' ? session.state.revision : 0);
     const seen = revision();
-    expect(await session.deleteContacts(chosen)).toEqual({ done: chosen, left: [], untried: [], ended: undefined });
+    const report = await session.deleteContacts(chosen);
+    expect(report).toMatchObject({ done: chosen, left: [], untried: [], ended: undefined });
     // The list is not made anew for each of them.
     expect(revision() - seen).toBeLessThanOrEqual(2);
     expect(server.objects.size).toBe(before.size - 15);
     expect(session.contacts?.get(id('p3'))).toBeUndefined();
     expect(writes()).toHaveLength(15);
-    expect(await undo()).toBe('undone');
+    expect(await undo(report)).toBe('undone');
     expect(all()).toEqual(before);
     expect(session.contacts?.get(id('p3'))?.formattedName).toBe('Person p3');
     // Once only.
@@ -141,7 +142,7 @@ describe('Session.deleteContacts (R-PROTO-33, R-PROTO-45)', () => {
     expect(server.objects.size).toBe(before.size - 10);
     expect(session.state).toMatchObject(status === 401 ? { reauthentication: { status: 'needed' } } : { status: 'signed-in' });
     server.before = undefined;
-    expect(await undo()).toBe('undone');
+    expect(await undo(report)).toBe('undone');
     expect(all()).toEqual(before);
   });
 
@@ -153,7 +154,7 @@ describe('Session.deleteContacts (R-PROTO-33, R-PROTO-45)', () => {
     expect(report.ended?.kind).toBe('aborted');
     expect(report.done.length + report.untried.length).toBe(40);
     expect(server.objects.size).toBe(before.size - report.done.length);
-    const change = session.lastChange;
+    const { change } = report;
     if (change === undefined) throw new Error('nothing to take back');
     const again = new AbortController();
     await expect(session.undo(change, { signal: again.signal, onProgress: ({ done }) => { if (done === 4) again.abort(); } })).rejects.toMatchObject({ kind: 'aborted' });
@@ -164,9 +165,9 @@ describe('Session.deleteContacts (R-PROTO-33, R-PROTO-45)', () => {
 
   it('brings back the others when one address was taken since', async () => {
     const { session, server, undo } = await people(5);
-    await session.deleteContacts(names(5).map((name) => id(name)));
+    const report = await session.deleteContacts(names(5).map((name) => id(name)));
     server.put(at('p2'), person('other'));
-    expect(await undo()).toBe('partly');
+    expect(await undo(report)).toBe('partly');
     expect(server.objects.get(at('p2'))?.text).toContain('UID:other');
     expect(server.objects.has(at('p4'))).toBe(true);
   });
@@ -177,11 +178,12 @@ describe('Session.moveContacts (R-PROTO-34, R-PROTO-45)', () => {
     const { session, server, all, undo, writes } = await people(12);
     const before = all();
     const chosen = names(12).map((name) => id(name));
-    expect(await session.moveContacts(chosen, WORK)).toEqual({ done: chosen, left: [], untried: [], ended: undefined });
+    const report = await session.moveContacts(chosen, WORK);
+    expect(report).toMatchObject({ done: chosen, left: [], untried: [], ended: undefined });
     expect(session.contacts?.get(id('p3', 'work'))?.collection).toBe(WORK);
     expect(session.contacts?.get(id('p3'))).toBeUndefined();
     expect(server.objects.get(at('p3', 'work'))?.text).toBe(person('p3'));
-    expect(await undo()).toBe('undone');
+    expect(await undo(report)).toBe('undone');
     expect(all()).toEqual(before);
     expect(session.contacts?.get(id('p3', 'work'))).toBeUndefined();
     expect(writes().every((write) => write.startsWith('MOVE'))).toBe(true);
@@ -191,9 +193,10 @@ describe('Session.moveContacts (R-PROTO-34, R-PROTO-45)', () => {
     const { session, server, all, undo } = await people(6);
     const before = all();
     server.before = ({ method }) => (method === 'MOVE' ? new Response(null, { status: 501 }) : undefined);
-    expect(counts(await session.moveContacts(names(6).map((name) => id(name)), WORK))).toEqual({ done: 6, left: [], untried: 0, ended: undefined });
+    const report = await session.moveContacts(names(6).map((name) => id(name)), WORK);
+    expect(counts(report)).toEqual({ done: 6, left: [], untried: 0, ended: undefined });
     expect([...server.objects.keys()].filter((path) => path.startsWith('/dav/alice/work/'))).toHaveLength(6);
-    expect(await undo()).toBe('undone');
+    expect(await undo(report)).toBe('undone');
     expect(all()).toEqual(before);
   });
 
@@ -215,7 +218,7 @@ describe('Session.moveContacts (R-PROTO-34, R-PROTO-45)', () => {
     server.before = undefined;
     // Changed in its new place: it stays there.
     server.put(at('p0', 'work'), person('p0', 'NOTE:Since'));
-    expect(await undo()).toBe('changed');
+    expect(await undo(report)).toBe('changed');
     expect(server.objects.has(at('p0', 'work'))).toBe(true);
     expect(server.objects.has(at('p0'))).toBe(false);
   });
@@ -225,8 +228,9 @@ describe('Session.moveContacts (R-PROTO-34, R-PROTO-45)', () => {
     const before = all();
     const start = await session.startChange(id('p0'));
     if (start.status !== 'ready') throw new Error(start.reason);
-    expect(await session.moveContact(start.collection, start.object, WORK)).toMatchObject({ status: 'moved' });
-    expect(await undo()).toBe('undone');
+    const outcome = await session.moveContact(start.collection, start.object, WORK);
+    expect(outcome).toMatchObject({ status: 'moved' });
+    expect(await undo(outcome)).toBe('undone');
     expect(all()).toEqual(before);
   });
 
@@ -243,11 +247,12 @@ describe('Session.changeGroups (R-DATA-12, R-PROTO-45)', () => {
     const { session, server, writes, all, undo } = await people(200, (objects) => { objects.put(at('physics'), group('Physics', 'p3', 'other')); });
     const before = all();
     const chosen = names(200).map((name) => id(name));
-    expect(counts(await session.changeGroups(chosen, [{ name: 'physics', member: true }]))).toEqual({ done: 200, left: [], untried: 0, ended: undefined });
+    const report = await session.changeGroups(chosen, [{ name: 'physics', member: true }]);
+    expect(counts(report)).toEqual({ done: 200, left: [], untried: 0, ended: undefined });
     expect(writes()).toEqual(['PUT contacts/physics.vcf']);
     expect(text(server, at('physics')).match(/^MEMBER/gmu)).toHaveLength(201);
     expect(session.contacts?.members(groupKey('Physics'), 'en')?.size).toBe(200);
-    expect(await undo()).toBe('undone');
+    expect(await undo(report)).toBe('undone');
     expect(all()).toEqual(before);
     await session.changeGroups(chosen, [{ name: 'Physics', member: false }]);
     expect(text(server, at('physics')).match(/^MEMBER.*/gmu)).toEqual(['MEMBER:urn:uuid:other']);
@@ -268,31 +273,32 @@ describe('Session.changeGroups (R-DATA-12, R-PROTO-45)', () => {
     expect(writes().sort()).toEqual(['PUT contacts/p0.vcf', 'PUT contacts/p1.vcf', 'PUT contacts/p2.vcf']);
     expect(text(server, at('p0'))).toMatch(/CATEGORIES:Family,Friends,Choir\r\n/u);
     expect(text(server, at('p1'))).toMatch(/CATEGORIES:Friends,Choir\r\n/u);
-    expect(await undo()).toBe('undone');
+    expect(await undo(report)).toBe('undone');
     expect(all()).toEqual(before);
     const done = writes().length;
-    expect(counts(await session.changeGroups([id('p0')], [{ name: 'Family', member: true }]))).toMatchObject({ done: 1 });
+    const nothing = await session.changeGroups([id('p0')], [{ name: 'Family', member: true }]);
+    expect(counts(nothing)).toMatchObject({ done: 1 });
     expect(writes()).toHaveLength(done);
-    expect(session.lastChange).toBeUndefined();
+    expect(nothing.change).toBeUndefined();
   });
 
   it('makes one card for a group that is not there yet, which goes when taken back', async () => {
     const { session, server, all, writes, undo } = await people(3);
     const before = all();
-    await session.changeGroups(['p0', 'p1', 'p2'].map((name) => id(name)), [{ name: 'Choir', member: true }]);
+    const report = await session.changeGroups(['p0', 'p1', 'p2'].map((name) => id(name)), [{ name: 'Choir', member: true }]);
     expect(writes()).toHaveLength(1);
     const made = [...server.objects.values()].find((object) => object.text.includes('FN:Choir'));
     expect(made?.text.match(/^MEMBER/gmu)).toHaveLength(3);
-    expect(await undo()).toBe('undone');
+    expect(await undo(report)).toBe('undone');
     expect(all()).toEqual(before);
   });
 
   it('keeps what someone else wrote into the card meanwhile, when it is changed and when that is taken back', async () => {
     const { session, server, undo } = await people(2, (objects) => { objects.put(at('physics'), group('Physics')); });
     server.put(at('physics'), group('Physics', 'elsewhere'));
-    await session.changeGroups([id('p0'), id('p1')], [{ name: 'Physics', member: true }]);
+    const report = await session.changeGroups([id('p0'), id('p1')], [{ name: 'Physics', member: true }]);
     expect(text(server, at('physics')).match(/uuid:\w+/gu)).toEqual(['uuid:elsewhere', 'uuid:p0', 'uuid:p1']);
-    expect(await undo()).toBe('undone');
+    expect(await undo(report)).toBe('undone');
     expect(text(server, at('physics')).match(/uuid:\w+/gu)).toEqual(['uuid:elsewhere']);
   });
 

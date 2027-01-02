@@ -11,6 +11,7 @@
  * memory in tests.
  */
 
+import { DavError } from '../dav/errors.js';
 import { hrefKey } from '../dav/href.js';
 import type { CollectionState, StoreChange, StoredObject, SyncStore } from './store.js';
 
@@ -55,7 +56,7 @@ export class IndexedDbStore implements SyncStore, PreferenceStore {
 
   /** Opens (and creates, the first time) the database `name`. */
   static async open(factory: IDBFactory, name: string): Promise<IndexedDbStore> {
-    const request = factory.open(name, VERSION);
+    const request = allowed(() => factory.open(name, VERSION));
     request.onupgradeneeded = () => {
       const db = request.result;
       const objects = db.createObjectStore(OBJECTS, { keyPath: ['collection', 'key'] });
@@ -68,12 +69,8 @@ export class IndexedDbStore implements SyncStore, PreferenceStore {
 
   /** Deletes every database of this application, in this browser profile (R-SIGN-11). */
   static async forgetAll(factory: IDBFactory): Promise<number> {
-    const names = (await factory.databases()).map((info) => info.name).filter((name) => name?.startsWith(DATABASE_PREFIX) === true);
-    for (const name of names) {
-      if (name !== undefined) {
-        await done(factory.deleteDatabase(name));
-      }
-    }
+    const names = await ownNames(factory);
+    for (const name of names) await done(factory.deleteDatabase(name));
     return names.length;
   }
 
@@ -90,8 +87,9 @@ export class IndexedDbStore implements SyncStore, PreferenceStore {
     return (await done(this.#store(COLLECTIONS, 'readonly').get(collection))) as CollectionState | undefined;
   }
 
-  async etags(collection: string): Promise<ReadonlyMap<string, string>> {
-    const records = await this.#records(collection);
+  /** A record is read whole, its photo included: a few are found by their keys, and the others left where they are. */
+  async etags(collection: string, members?: readonly string[]): Promise<ReadonlyMap<string, string>> {
+    const records = await (members === undefined ? this.#records(collection) : this.#members(collection, members));
     return new Map(records.map((record) => [record.key, record.etag]));
   }
 
@@ -172,7 +170,7 @@ export class IndexedDbStore implements SyncStore, PreferenceStore {
    * is aborted, so that nothing of it is written.
    */
   #transact(names: readonly string[], issue: (transaction: IDBTransaction) => void): Promise<void> {
-    const transaction = this.#db.transaction(names, 'readwrite');
+    const transaction = this.#begin(names, 'readwrite');
     const result = committed(transaction);
     try {
       issue(transaction);
@@ -188,8 +186,43 @@ export class IndexedDbStore implements SyncStore, PreferenceStore {
     return (await done(this.#store(OBJECTS, 'readonly').index(BY_COLLECTION).getAll(collection))) as ObjectRecord[];
   }
 
+  /** Those of the members that are held. */
+  async #members(collection: string, members: readonly string[]): Promise<ObjectRecord[]> {
+    const objects = this.#store(OBJECTS, 'readonly');
+    const records = (await Promise.all(members.map((key) => done(objects.get([collection, key]))))) as (ObjectRecord | undefined)[];
+    return records.filter((record) => record !== undefined);
+  }
+
   #store(name: string, mode: IDBTransactionMode): IDBObjectStore {
-    return this.#db.transaction(name, mode).objectStore(name);
+    return this.#begin(name, mode).objectStore(name);
+  }
+
+  /** Once the browser has closed the database, such as when the user erases the data of the site, no transaction begins. */
+  #begin(names: string | readonly string[], mode: IDBTransactionMode): IDBTransaction {
+    return allowed(() => this.#db.transaction(names, mode));
+  }
+}
+
+/** The databases of this application, in this browser profile. */
+async function ownNames(factory: IDBFactory): Promise<string[]> {
+  try {
+    return (await factory.databases()).flatMap(({ name }) => (name?.startsWith(DATABASE_PREFIX) === true ? [name] : []));
+  } catch (error) {
+    throw failed(error);
+  }
+}
+
+/** A failure of the browser's storage as an error of the core (7.4). */
+function failed(cause: unknown): DavError {
+  return new DavError('storage', cause instanceof Error ? String(cause) : 'The local copy cannot be read or written', { cause });
+}
+
+/** What the browser may refuse at once: where the user blocks the data of the site, Firefox throws, and Chromium answers the request with an error. */
+function allowed<T>(ask: () => T): T {
+  try {
+    return ask();
+  } catch (error) {
+    throw failed(error);
   }
 }
 
@@ -200,22 +233,19 @@ function done<T>(request: IDBRequest<T>): Promise<T> {
       resolve(request.result);
     };
     request.onerror = () => {
-      reject(request.error ?? new Error('IndexedDB request failed'));
+      reject(failed(request.error));
     };
   });
 }
 
-/** The commit of a transaction. */
+/** The commit of a transaction. A request that fails aborts it, and only then does it say why. */
 function committed(transaction: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
     transaction.oncomplete = () => {
       resolve();
     };
-    transaction.onerror = () => {
-      reject(transaction.error ?? new Error('IndexedDB transaction failed'));
-    };
     transaction.onabort = () => {
-      reject(transaction.error ?? new Error('IndexedDB transaction aborted'));
+      reject(failed(transaction.error));
     };
   });
 }

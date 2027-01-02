@@ -44,6 +44,15 @@ export function describeAccountCache(label: string, make: () => Promise<AccountC
       expect((await cache.objects(book)).get(hrefKey(ann.url))).toEqual(ann);
     });
 
+    it('gives the tags of the members asked for alone, where it holds them', async () => {
+      const cache = await make();
+      await cache.apply(book, { upserts: [card(BOOK, 'ann'), card(BOOK, 'bob'), card(BOOK, 'eve')] });
+      await cache.apply(other, { upserts: [card(OTHER, 'dan')] });
+      const [ann, eve, dan, nobody] = [hrefKey(`${BOOK}ann.vcf`), hrefKey(`${BOOK}eve.vcf`), hrefKey(`${OTHER}dan.vcf`), hrefKey(`${BOOK}nobody.vcf`)];
+      expect(await cache.etags(book, [eve, nobody, ann, dan])).toEqual(new Map([[eve, '"eve-1"'], [ann, '"ann-1"']]));
+      expect(await cache.etags(book, [])).toEqual(new Map());
+    });
+
     it('reads one member by key, in its own collection only', async () => {
       const cache = await make();
       const ann = card(BOOK, 'ann');

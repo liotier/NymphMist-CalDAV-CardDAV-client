@@ -8,14 +8,12 @@
 import {
   movePattern,
   timeValue,
-  wallClockIn,
   type DraftAlarm,
   type DraftTime,
   type DraftZone,
   type EventDraft,
   type Repeat,
   type RepeatPattern,
-  type ZoneNames,
 } from '@nymphmist/core';
 
 type Trigger = DraftAlarm['trigger'];
@@ -126,13 +124,6 @@ export function withHours(time: DraftTime, hours: Hours): DraftTime {
   const end = lastDay(time).toPlainDateTime(hours.to);
   const fits = Temporal.PlainDateTime.compare(end, start) > 0;
   return { allDay: false, start, end: fits ? end : start.add({ hours: 1 }), startZone: hours.startZone, endZone: hours.endZone };
-}
-
-/** Whether an event ends before it starts, or, for whole days, on the day it starts at the latest. */
-export function endsTooEarly(time: DraftTime, names: ZoneNames): boolean {
-  if (time.allDay) return Temporal.PlainDateTime.compare(time.end, time.start) <= 0;
-  const { start, end } = (zoneKey(time.startZone) === zoneKey(time.endZone) ? undefined : wallClockIn(time, 'UTC', names)) ?? time;
-  return Temporal.PlainDateTime.compare(end, start) < 0;
 }
 
 // ----- Reminders -----

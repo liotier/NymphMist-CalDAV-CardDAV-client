@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import {
+  asDavError,
   displayName,
   hrefKey,
   safeLinkUrl,
@@ -9,6 +10,7 @@ import {
   type ContactField,
   type ContactImage,
   type ContactRecord,
+  type DavError,
   type FieldKind,
   type Meeting,
   type Meetings,
@@ -16,7 +18,7 @@ import {
   type SignedIn,
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from 'lit';
-import { answerText, browserRegion, displayFormats, displayLocale, displayZone, entryOf, statusTexts, titleOf } from './calendar-format.js';
+import { answerText, defaultRegion, displayFormats, displayLocale, displayZone, entryOf, statusTexts, titleOf } from './calendar-format.js';
 import { collectionName, safeColor } from './collection-format.js';
 import { controlStyles } from './control-styles.js';
 import {
@@ -34,6 +36,7 @@ import {
   type MapLinks,
 } from './contact-format.js';
 import { cssProperty } from './directives/css-property.js';
+import { failureDetails, failureText } from './failure.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
 import { linkTo } from './links.js';
@@ -51,6 +54,8 @@ type Loaded =
   | { readonly status: 'none' }
   | { readonly status: 'loading' }
   | { readonly status: 'missing' }
+  /** It is there, and could not be read. */
+  | { readonly status: 'failed'; readonly error: DavError }
   | { readonly status: 'loaded'; readonly record: ContactRecord };
 
 const SECTIONS: readonly (readonly [FieldKind, MessageKey])[] = [
@@ -303,14 +308,14 @@ export class NmContactView extends LitElement {
   }
 
   async #read(id: string, key: string): Promise<void> {
-    let record: ContactRecord | undefined;
+    let loaded: Loaded;
     try {
-      record = await this.session?.contact(id);
-    } catch {
-      record = undefined;
+      const record = await this.session?.contact(id);
+      loaded = record === undefined ? { status: 'missing' } : { status: 'loaded', record };
+    } catch (error) {
+      loaded = { status: 'failed', error: asDavError(error) };
     }
-    if (this.#readFor !== key) return;
-    this.loaded = record === undefined ? { status: 'missing' } : { status: 'loaded', record };
+    if (this.#readFor === key) this.loaded = loaded;
   }
 
   override render() {
@@ -322,6 +327,9 @@ export class NmContactView extends LitElement {
         return html`<p>${t.format('contact-view.loading')}</p>`;
       case 'missing':
         return html`<p tabindex="-1">${t.format('contact-view.missing')}</p>`;
+      case 'failed':
+        return html`<div tabindex="-1">${failureText(t, this.loaded.error)}</div>
+          ${failureDetails(t, this.loaded.error)}`;
       case 'loaded':
         return this.#renderRecord(t, this.loaded.record);
     }
@@ -509,7 +517,7 @@ export class NmContactView extends LitElement {
       case 'related':
         return this.#link(safeLinkUrl(field.text, WEB), field.text);
       case 'date':
-        return field.date === undefined ? html`<bdi>${field.text}</bdi>` : formatPartialDate(field.date, displayLocale(t.locale, this.locale ?? browserRegion()));
+        return field.date === undefined ? html`<bdi>${field.text}</bdi>` : formatPartialDate(field.date, displayLocale(t.locale, defaultRegion(this.locale)));
       case 'note':
         return html`<p class="note" dir="auto">${field.text}</p>`;
       case 'binary':

@@ -1,21 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { Formats, type HourCycle } from '@nymphmist/calendar-views';
-import { type ContactEntry, type EventAttachment, type EventRecord, hrefKey, isShown, type NamedContact, type Occurrence, type Participant, readableAddress, safeLinkUrl, sameAddress, type Session } from '@nymphmist/core';
+import type { HourCycle } from '@nymphmist/calendar-views';
+import { asDavError, type ContactEntry, type DavError, type EventAttachment, type EventRecord, hrefKey, isShown, type NamedContact, type Occurrence, type Participant, readableAddress, safeLinkUrl, sameAddress, type Session } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
-import { alarmText, attendeeText, browserRegion, browserTimeZone, displayLocale, entryOf, hourCycleOf, issueTexts, participantName, recurrenceTexts, statusTexts, titleOf } from './calendar-format.js';
-import { controlStyles, themeStyles } from './control-styles.js';
+import { alarmText, attendeeText, defaultZone, displayFormats, entryOf, issueTexts, participantName, recurrenceTexts, statusTexts, titleOf } from './calendar-format.js';
+import { themeStyles } from './control-styles.js';
 import { collectionName, safeColor } from './collection-format.js';
 import { mailLink, messageLink } from './contact-format.js';
 import { cssProperty } from './directives/css-property.js';
 import { saveExport } from './exporting.js';
+import { failureDetails, failureText } from './failure.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
 import { icon } from './icons.js';
 import { type ComposeMailDetail, linkTo } from './links.js';
-import { telling } from './live-region.js';
-import { NOT_FETCHED, type Notice } from './operation.js';
+import { failureNotice, type Notice, noticePanel, noticeStyles } from './operation.js';
 import { requestContact } from './requests.js';
 import { SessionController } from './session-controller.js';
 
@@ -31,6 +31,8 @@ type Loaded =
   | { readonly status: 'none' }
   | { readonly status: 'loading' }
   | { readonly status: 'missing' }
+  /** It is there, and could not be read. */
+  | { readonly status: 'failed'; readonly error: DavError }
   | { readonly status: 'loaded'; readonly record: EventRecord };
 
 /**
@@ -73,7 +75,7 @@ export class NmEventView extends LitElement {
     saved: { state: true },
   };
 
-  static override styles = [themeStyles, controlStyles, css`
+  static override styles = [themeStyles, noticeStyles, css`
     :host {
       display: block;
       overflow-wrap: anywhere;
@@ -214,15 +216,16 @@ export class NmEventView extends LitElement {
   }
 
   async #read(occurrence: Occurrence, key: string): Promise<void> {
-    let record: EventRecord | undefined;
+    let loaded: Loaded;
     try {
-      record = await this.session?.event(occurrence);
-    } catch {
-      record = undefined;
+      const record = await this.session?.event(occurrence);
+      loaded = record === undefined ? { status: 'missing' } : { status: 'loaded', record };
+    } catch (error) {
+      loaded = { status: 'failed', error: asDavError(error) };
     }
     if (this.#readFor !== key) return;
-    this.loaded = record === undefined ? { status: 'missing' } : { status: 'loaded', record };
-    if (record === undefined || this.#invited(record).length === 0) return;
+    this.loaded = loaded;
+    if (loaded.status !== 'loaded' || this.#invited(loaded.record).length === 0) return;
     const schedules = await this.session?.schedules();
     if (this.#readFor === key) this.schedules = schedules;
   }
@@ -243,6 +246,8 @@ export class NmEventView extends LitElement {
         return html`<p>${t.format('event-view.loading')}</p>`;
       case 'missing':
         return html`<p>${t.format('event-view.missing')}</p>`;
+      case 'failed':
+        return html`${failureText(t, this.loaded.error)} ${failureDetails(t, this.loaded.error)}`;
       case 'loaded':
         return this.#renderRecord(t, this.loaded.record);
     }
@@ -252,8 +257,8 @@ export class NmEventView extends LitElement {
     const { occurrence, details, recurrence } = record;
     const state = this.#state.state;
     if (state?.status !== 'signed-in') return nothing;
-    const formats = new Formats(this.locale ?? displayLocale(t.locale, browserRegion()), this.hourCycle ?? hourCycleOf(browserRegion()));
-    const timeZone = this.timeZone ?? browserTimeZone();
+    const formats = displayFormats(this, t, this.locale);
+    const timeZone = defaultZone(this.timeZone);
     const calendar = state.collections.find((collection) => hrefKey(collection.url) === occurrence.collection);
     const entry = entryOf(occurrence, calendar, t);
     const zone = details.start?.type === 'zoned' ? details.start.tzid : undefined;
@@ -316,7 +321,7 @@ export class NmEventView extends LitElement {
         <button type="button" class="invitation" @click=${() => { void this.#saveInvitation(record, t); }}>${icon('export')}${t.format('event-view.unsent.save')}</button>
         ${link === undefined ? nothing : linkTo(this, link, t.format('event-view.unsent.write'), { mail })}
       </p>
-      ${telling(this.saved === undefined ? nothing : t.format(this.saved.message, this.saved.args))}
+      ${noticePanel(t, { notice: this.saved, working: 'no' })}
     </div>`;
   }
 
@@ -324,9 +329,8 @@ export class NmEventView extends LitElement {
     try {
       const file = await this.session?.exportInvitation(occurrence.collection, occurrence.resource);
       this.saved = file === undefined ? { message: 'event-view.missing', alert: true } : saveExport(file, 'calendar', occurrence.summary || t.format('calendar.untitled'));
-    } catch {
-      // What makes the file is fetched later than the rest.
-      this.saved = NOT_FETCHED;
+    } catch (error) {
+      this.saved = failureNotice(error);
     }
   }
 

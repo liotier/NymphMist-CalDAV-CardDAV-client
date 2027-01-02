@@ -201,6 +201,16 @@ export async function editorOpen(page: Page, open: boolean): Promise<void> {
   await page.waitForFunction((wanted) => (nmTest.root('editor')?.querySelector('form') != null) === wanted, {}, open);
 }
 
+/** Gives the editor that is open a new event to create, in the place of what it has, as a host may (R-EMB-1). */
+export async function giveNewEvent(page: Page, calendar: string, day: string): Promise<void> {
+  await page.evaluate((collection, date) => {
+    const zone = { type: 'zoned', tzid: 'Europe/Paris' };
+    const time = { allDay: false, start: Temporal.PlainDateTime.from(`${date}T19:00`), end: Temporal.PlainDateTime.from(`${date}T20:00`), startZone: zone, endZone: zone };
+    // What the calendar edits, it hands to its editor.
+    Object.assign(nmTest.calendar() ?? {}, { editing: { kind: 'new', collection, time } });
+  }, calendar, day);
+}
+
 /** The accessible names of the entries that the view shows, in order. */
 export async function entries(page: Page): Promise<string[]> {
   return page.evaluate(() => [...(nmTest.view()?.querySelectorAll('.entry') ?? [])].map((entry) => nmTest.tidy(entry.getAttribute('aria-label') ?? entry.textContent)));

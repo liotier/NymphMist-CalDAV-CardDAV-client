@@ -7,7 +7,7 @@
 // meanwhile is left alone; a network that falls says what was done.
 
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { DEFAULT_CONTACT_PREFERENCES, hrefKey, Session, type SeveralReport, type UndoableChange } from '../../packages/core/src/index.js';
+import { DEFAULT_CONTACT_PREFERENCES, hrefKey, Session, type SeveralReport, type UndoableChange, type WithChange } from '../../packages/core/src/index.js';
 import { nodeXmlParser } from '../../packages/core/test/support/node-xml.js';
 import { dav } from '../servers/dav.js';
 import { provideCollection, type GeneratedItem } from '../servers/generated.js';
@@ -68,14 +68,17 @@ describe.each(servers.map((server) => [server.name, server] as const))('several 
     expect(different).toEqual([]);
     expect(listed()).toBe(MANY_CONTACTS);
   }
+  /** What the last action changed. */
+  let change: UndoableChange | undefined;
   const last = (): UndoableChange => {
-    if (session.lastChange === undefined) throw new Error('Nothing to take back');
-    return session.lastChange;
+    if (change === undefined) throw new Error('Nothing to take back');
+    return change;
   };
-  const written = async (action: () => Promise<SeveralReport>): Promise<SeveralReport> => {
+  const written = async (action: () => Promise<WithChange<SeveralReport>>): Promise<SeveralReport> => {
     writes.length = 0;
     const started = performance.now();
-    const report = await action();
+    const { change: made, ...report } = await action();
+    change = made;
     console.info(`${server.name}: ${String(report.done.length)} contacts, ${String(writes.length)} writes, ${(performance.now() - started).toFixed(0)} ms.`);
     return report;
   };

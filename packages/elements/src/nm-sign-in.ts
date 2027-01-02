@@ -4,7 +4,7 @@
 import { type DavError, isAllowed, readServer, type Session, type SessionState } from '@nymphmist/core';
 import { css, html, LitElement, nothing } from 'lit';
 import { controlStyles } from './control-styles.js';
-import { diagnose, technicalDetail } from './diagnosis.js';
+import { failureDetails, failureText } from './failure.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
 import { alerting, telling } from './live-region.js';
@@ -262,18 +262,8 @@ export class NmSignIn extends LitElement {
     const open = this.session?.servers !== undefined;
     const elsewhere = open && error.kind === 'moved' && error.url !== undefined ? URL.parse(error.url) : null;
     if (elsewhere !== null) return this.#moved(t, elsewhere);
-    const diagnosis = diagnose(error, { open, blocked: this.blocked });
-    return {
-      said: html`<p>${t.format(diagnosis.message)}</p>
-        <p>${t.format(diagnosis.advice)}</p>`,
-      more: html`<details>
-        <summary>${t.format('common.details')}</summary>
-        <p>${t.format(diagnosis.explanation)}</p>
-        <ul>
-          ${technicalDetail(error, t).map((line) => html`<li>${line}</li>`)}
-        </ul>
-      </details>`,
-    };
+    const circumstances = { open, blocked: this.blocked };
+    return { said: failureText(t, error, circumstances), more: failureDetails(t, error, circumstances) };
   }
 
   /** The server is being asked already. */
@@ -296,8 +286,7 @@ export class NmSignIn extends LitElement {
     if (this.reauthenticate) {
       const state = await this.#whileSlow(() => session.reauthenticate(password));
       if (state.status === 'signed-in' && state.reauthentication === undefined) {
-        form.reset();
-        this.#signedIn();
+        this.#signedIn(form);
       } else if (state.status === 'signed-in' && state.reauthentication?.status === 'failed' && state.reauthentication.error.kind === 'unauthorized') {
         await this.#selectPassword();
       }
@@ -331,7 +320,7 @@ export class NmSignIn extends LitElement {
 
     const state = await this.#whileSlow(() => session.signIn({ username, password }, options));
     if (state.status === 'signed-in') {
-      this.#signedIn();
+      this.#signedIn(form);
     } else if (state.status === 'failed' && state.error.kind === 'unauthorized') {
       await this.#selectPassword();
     }
@@ -352,7 +341,9 @@ export class NmSignIn extends LitElement {
     }
   }
 
-  #signedIn(): void {
+  /** A host may hide the form rather than remove it: the password does not stay there. */
+  #signedIn(form: HTMLFormElement): void {
+    form.reset();
     this.dispatchEvent(new Event('nm-signed-in', { bubbles: true, composed: true }));
   }
 

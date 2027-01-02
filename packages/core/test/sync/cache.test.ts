@@ -82,6 +82,33 @@ describe('IndexedDbStore', () => {
   });
 });
 
+describe('a browser told to keep nothing for the site', () => {
+  const denied = new DOMException('The operation is insecure.', 'SecurityError');
+
+  it('says so of its storage, whether it refuses at once, as Firefox, or later, as Chromium (7.4)', async () => {
+    const atOnce = {
+      open: () => {
+        throw denied;
+      },
+      databases: () => {
+        throw denied;
+      },
+    } as unknown as IDBFactory;
+    const later = {
+      open: () => {
+        const request = { error: denied, onerror: undefined as (() => void) | undefined };
+        queueMicrotask(() => request.onerror?.());
+        return request;
+      },
+      databases: () => Promise.reject(denied),
+    } as unknown as IDBFactory;
+    for (const factory of [atOnce, later]) {
+      await expect(IndexedDbStore.open(factory, 'nymphmist:x')).rejects.toMatchObject({ kind: 'storage', cause: denied });
+      await expect(IndexedDbStore.forgetAll(factory)).rejects.toMatchObject({ kind: 'storage', cause: denied });
+    }
+  });
+});
+
 describe('cache providers (2.5)', () => {
   it('open one cache per account and forget them all', async () => {
     for (const provider of [memoryCacheProvider(), indexedDbCacheProvider(new IDBFactory())]) {

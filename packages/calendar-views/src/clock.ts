@@ -6,8 +6,9 @@ import type { ReactiveController, ReactiveControllerHost } from 'lit';
 const MINUTE = 60_000;
 
 /**
- * The time now, on the wall clock of the host's time zone. The host is
- * rendered again when the minute changes, or only when the day does.
+ * The time now, on the wall clock of the host's time zone, or of the
+ * browser's where the host names none that exists. The host is rendered
+ * again when the minute changes, or only when the day does.
  */
 export class Clock implements ReactiveController {
   readonly #host: ReactiveControllerHost & { readonly timeZone: string | undefined };
@@ -22,7 +23,11 @@ export class Clock implements ReactiveController {
   }
 
   get now(): Temporal.PlainDateTime {
-    return Temporal.Now.plainDateTimeISO(this.#host.timeZone);
+    try {
+      return Temporal.Now.plainDateTimeISO(this.#host.timeZone);
+    } catch {
+      return Temporal.Now.plainDateTimeISO();
+    }
   }
 
   get today(): Temporal.PlainDate {

@@ -252,4 +252,26 @@ describe('loadConfig', () => {
       ],
     });
   });
+
+  it('does not wait for ever, for the answer nor for its end (7.6)', async () => {
+    const silent = ((_input, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(init.signal?.reason as Error);
+        });
+      })) as typeof fetch;
+    expect(await loadConfig(silent, url, 20)).toEqual({ kind: 'unreachable', url });
+    const cutShort = ((_input, init) => {
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"dav":'));
+          init?.signal?.addEventListener('abort', () => {
+            controller.error(init.signal?.reason);
+          });
+        },
+      });
+      return Promise.resolve(new Response(body));
+    }) as typeof fetch;
+    expect(await loadConfig(cutShort, url, 20)).toEqual({ kind: 'unreachable', url });
+  });
 });

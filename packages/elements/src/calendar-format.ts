@@ -119,8 +119,14 @@ export function defaultZone(host: string | undefined): string {
   return host !== undefined && isTimeZone(host) ? host : browserTimeZone();
 }
 
+/** The region whose habits are followed: that which the host names, else that of the browser. */
+export function defaultRegion(host: string | undefined): string {
+  return host !== undefined && localeOf(host) !== undefined ? host : browserRegion();
+}
+
 /** How dates and times are written: in the language of the interface, with the habits of the region and the user's clock. */
-export function displayFormats({ hourCycle }: Pick<CalendarPreferences, 'hourCycle'>, t: Messages, region = browserRegion()): Formats {
+export function displayFormats({ hourCycle }: Pick<CalendarPreferences, 'hourCycle'>, t: Messages, host: string | undefined): Formats {
+  const region = defaultRegion(host);
   return new Formats(displayLocale(t.locale, region), hourCycle ?? hourCycleOf(region));
 }
 

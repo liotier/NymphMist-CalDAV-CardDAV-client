@@ -37,7 +37,16 @@ A browser reports a CORS refusal, a TLS failure, a DNS failure and a refused con
 | Home sets empty | No calendars or address books yet | Offer to create them |
 | Response is not XML or not a multistatus | The server answered unexpectedly | Raw status and content type |
 
-- **R-SIGN-1** Every error message says what happened, in the user's language, and what can be done; technical detail is available behind a disclosure.
+Not every failure comes from the server:
+
+| Observation | Message to the user (gist) | What can be done |
+|---|---|---|
+| The local database does not open, read or write (R-ARCH-7) | This browser could not use the data that it keeps for this application | Reload; if this persists, make room on the device |
+| A part that comes later cannot be fetched (R-EMB-8) | This part of the application could not be fetched | Reload, then try again: it was fetched with the network down, or the site has been updated since. Firefox ESR 153 asks for it a second time only after a reload |
+| The session has ended, in another tab for instance | You are signed out | Sign in again |
+| Anything else | Something unexpected went wrong | Try again; if this persists, tell the administrator: the details name the error |
+
+- **R-SIGN-1** Every error message says what happened, in the user's language, and what can be done; technical detail is available behind a disclosure. This goes for whatever the user asked for, an export or an event moved with the mouse as much as the sign-in, and for the start of the application: what fails then is said, never an empty page shown. What no part of the application expected, the shell says in the last resort, in a corner of the page, whose work it does not interrupt: the first such failure until the user closes the message, since the next ones mostly follow from it.
 - **R-SIGN-2** Wrong credentials never trigger a native browser authentication dialog (R-SEC-30 in the reference deployment). A browser shows none for a request of a page to another origin ([Fetch, HTTP-network-or-cache fetch](https://fetch.spec.whatwg.org/#concept-http-network-or-cache-fetch), status 401), whatever that server sends.
 
 ## 7.5 Session
@@ -47,7 +56,7 @@ A browser reports a CORS refusal, a TLS failure, a DNS failure and a refused con
 
 ## 7.6 Deployment configuration
 
-`config.json`, served next to `index.html` and revalidated by the browser at each start, is validated by the application; an invalid configuration stops the application with an explicit message, which lists every problem with the path of its setting behind a "details" disclosure (R-SIGN-1). An unknown setting is a problem, so that a misspelt name is never silently ignored. Content:
+`config.json`, served next to `index.html` and revalidated by the browser at each start, is waited for as long as any answer (R-SEC-20) and validated by the application; an invalid configuration stops the application with an explicit message, which lists every problem with the path of its setting behind a "details" disclosure (R-SIGN-1). An unknown setting is a problem, so that a misspelt name is never silently ignored. Content:
 
 ```json
 {

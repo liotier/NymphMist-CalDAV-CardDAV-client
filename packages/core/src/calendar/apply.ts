@@ -8,7 +8,7 @@ import { sameName, type Component, type Property } from '../model/content-line.j
 import { component, findComponents, findProperties, firstProperty, parameterValues, property as newProperty, withParameter, withValue } from '../model/edit.js';
 import { decodeText, encodeText, sanitiseInput, splitValue } from '../model/text.js';
 import { DAY_SECONDS, modulo } from './civil.js';
-import { impliedEnd, readStart, sameAlarm, timeValue, type DraftAlarm, type DraftTime, type EventDraft, type Repeat, type SingleField } from './draft.js';
+import { endsTooEarly, impliedEnd, readStart, sameAlarm, timeValue, type DraftAlarm, type DraftTime, type EventDraft, type Repeat, type SingleField } from './draft.js';
 import { fitPattern, movePattern, readPattern, withRuleEnd, writePattern } from './pattern.js';
 import { ownAttendee, withAnswer } from './people.js';
 import { parseRule } from './rule.js';
@@ -84,7 +84,7 @@ export function setTime(event: Component, before: DraftTime, after: DraftTime, z
   const [oldStart, oldEnd] = [timeValue(before, 'start'), timeValue(before, 'end')];
   const zone = zones.of(start) ?? UTC;
   const [from, to] = [zone.toInstant(start.wall), (zones.of(end) ?? zone).toInstant(end.wall)];
-  if (after.allDay ? end.wall <= start.wall : to < from) throw new RangeError('The event ends before it starts');
+  if (endsTooEarly(after, zones)) throw new RangeError('The event ends before it starts');
   let result = event;
   if (before.allDay !== after.allDay) result = without(result, REPEATED.get('DTSTART') ?? []);
   if (!sameTime(start, oldStart)) result = putProperty(result, timeProperty(firstProperty(result, 'DTSTART'), 'DTSTART', start));

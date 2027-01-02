@@ -42,7 +42,7 @@ import {
   writtenUrl,
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
-import { birthdayEntryOf, browserRegion, browserTimeZone, calendarText, defaultZone, displayFormats, displayZone, entryOf, hourCycleOf, schedulingText, titleOf } from './calendar-format.js';
+import { birthdayEntryOf, browserTimeZone, calendarText, defaultRegion, defaultZone, displayFormats, displayZone, entryOf, hourCycleOf, schedulingText, titleOf } from './calendar-format.js';
 import { collectionName, sortCollections } from './collection-format.js';
 import type { MapLinks } from './contact-format.js';
 import { draftZone, newEventTime } from './event-editing.js';
@@ -56,7 +56,7 @@ import { SaidOnceDrawn, spokenOnlyStyles, telling } from './live-region.js';
 import { described, focusedElement, letGo } from './modal-dialogs.js';
 import type { EventSavedDetail, EventTask, NmEventEditor } from './nm-event-editor.js';
 import type { CardRequestDetail, NmEventView } from './nm-event-view.js';
-import { NOT_FETCHED, type Notice, noticePanel, noticeStyles, operate, type Operating, UndoController } from './operation.js';
+import { failureNotice, type Notice, noticePanel, noticeStyles, operate, type Operating, UndoController } from './operation.js';
 import { requestContact } from './requests.js';
 import { SessionController } from './session-controller.js';
 import { type Command, enter, keyOf, press, tipOf } from './shortcuts.js';
@@ -116,6 +116,52 @@ interface PlaceQuestion {
 
 /** What a button beside the event opened leads to. */
 type Action = Exclude<Question['kind'], 'place'>;
+
+interface Derived {
+  /** What it was made from: it is made again only once one of these changes. */
+  readonly of: readonly unknown[];
+}
+
+/** What a view shows. */
+interface InView extends Derived {
+  readonly occurrences: readonly Occurrence[];
+  /** The birthdays, by the `id` of their entries (R-DATA-72). */
+  readonly birthdays: ReadonlyMap<string, Celebration>;
+  /** Both, as the views take them. */
+  readonly entries: readonly CalendarEntry[];
+}
+
+/** What the list of results shows. */
+interface Results extends Derived {
+  readonly found: EventsFound;
+  /** Those listed, and how many are left. */
+  readonly occurrences: readonly Occurrence[];
+  readonly left: number;
+  readonly sections: readonly CalendarSection[];
+  readonly text: CalendarText;
+}
+
+/** What is drawn, found before each drawing: the handlers go by what the user saw when they acted. */
+interface Drawn {
+  readonly state: SignedIn;
+  readonly display: Display;
+  readonly view: CalendarViewName;
+  readonly day: Temporal.PlainDate;
+  readonly range: CalendarRange;
+  /** Either of the two: a search takes the place of the view. */
+  readonly inView?: InView;
+  readonly results?: Results;
+  readonly title: string;
+}
+
+/** The heading of a view. */
+function headingOf(view: CalendarViewName, day: Temporal.PlainDate, range: CalendarRange, formats: Formats): string {
+  if (view === 'month') return formats.month(day);
+  if (view === 'day') return formats.day(day);
+  return formats.days(range.from, range.to.subtract({ days: 1 }));
+}
+
+const madeFrom = (made: Derived, of: readonly unknown[]): boolean => made.of.every((value, index) => value === of[index]);
 
 /** What the preferences, the host and the region come to. */
 interface Display {
@@ -544,12 +590,10 @@ export class NmCalendar extends LitElement implements Operating {
   #started = false;
   #display: { readonly key: string; readonly value: Display } | undefined;
   #text: { readonly messages: Messages; readonly value: CalendarText } | undefined;
-  #entries: { readonly of: readonly unknown[]; readonly value: readonly CalendarEntry[] } | undefined;
-  #results: { readonly of: readonly unknown[]; readonly occurrences: readonly Occurrence[]; readonly sections: readonly CalendarSection[]; readonly text: CalendarText } | undefined;
-  /** What the view, or the list of results, shows. */
-  #occurrences: readonly Occurrence[] = [];
-  /** The birthdays that the view shows, by the `id` of their entries (R-DATA-72). */
-  #birthdays: ReadonlyMap<string, Celebration> = new Map();
+  #inView: InView | undefined;
+  #results: Results | undefined;
+  /** `undefined` while nobody is signed in. */
+  #drawn: Drawn | undefined;
   /** The weeks last shown, from which the view of several weeks scrolls as little as it must. */
   #weeks: CalendarRange | undefined;
   #zones: ReadonlyMap<string, readonly string[]> | undefined;
@@ -562,7 +606,7 @@ export class NmCalendar extends LitElement implements Operating {
   /** What the last change was made on, as it was; `undefined` for an event created. */
   #changed: Occurrence | undefined;
   readonly #undo = new UndoController(this, (_, undone) => this.#undone(undone));
-  readonly #said = new SaidOnceDrawn(this);
+  readonly #said = new SaidOnceDrawn(this, () => this.#drawn?.title);
 
   constructor() {
     super();
@@ -612,23 +656,24 @@ export class NmCalendar extends LitElement implements Operating {
       this.#started = true;
       this.chosen = state.calendarPreferences.view;
     }
-    if (changed.has('editing') && this.editing !== undefined) {
-      defineLater('nm-event-editor').catch(() => {
-        this.editing = undefined;
-        this.notice = NOT_FETCHED;
-      });
-    }
-    // The cards come with the contacts.
-    if (this.card !== undefined || this.celebrated !== undefined) {
-      defineLater('nm-contacts').catch(() => {
-        this.#close();
-        this.notice = NOT_FETCHED;
-      });
-    }
+    this.#drawn = state?.status === 'signed-in' ? this.#derive(state) : undefined;
   }
 
   protected override updated(changed: PropertyValues<this>): void {
     super.updated(changed);
+    if (changed.has('editing') && this.editing !== undefined) {
+      defineLater('nm-event-editor').catch((error: unknown) => {
+        this.editing = undefined;
+        this.notice = failureNotice(error);
+      });
+    }
+    // The cards come with the contacts.
+    if (this.card !== undefined || this.celebrated !== undefined) {
+      defineLater('nm-contacts').catch((error: unknown) => {
+        this.#close();
+        this.notice = failureNotice(error);
+      });
+    }
     const dialog = this.renderRoot.querySelector('dialog');
     if (dialog !== null && !dialog.open) dialog.showModal();
     // The dialog goes on with a question, or comes back from it.
@@ -638,12 +683,14 @@ export class NmCalendar extends LitElement implements Operating {
   /**
    * Asks before unsaved changes of the editor are lost (5.4): resolves true
    * at once without any, else true when the user discards them and false
-   * when the user keeps editing.
+   * when the user keeps editing. A save under way is waited for.
    */
   async requestLeave(): Promise<boolean> {
-    if (this.editing === undefined) return true;
+    const { editing } = this;
+    if (editing === undefined) return true;
     const leave = (await this.renderRoot.querySelector<NmEventEditor>('nm-event-editor:defined')?.requestLeave()) ?? true;
-    if (leave) this.editing = undefined;
+    // Meanwhile it may have closed by itself, and another one opened.
+    if (leave && this.editing === editing) this.editing = undefined;
     return leave;
   }
 
@@ -652,7 +699,7 @@ export class NmCalendar extends LitElement implements Operating {
   }
 
   #displayOf(preferences: CalendarPreferences, t: Messages): Display {
-    const region = this.locale ?? browserRegion();
+    const region = defaultRegion(this.locale);
     const { timeZone, firstDay, weekend, hourCycle } = preferences;
     const key = [t.locale, region, this.timeZone, timeZone, firstDay, weekend, hourCycle].join(' ');
     if (this.#display?.key !== key) {
@@ -680,8 +727,24 @@ export class NmCalendar extends LitElement implements Operating {
     return this.#text.value;
   }
 
-  #view(): CalendarViewName {
-    return this.chosen ?? (this.narrow ? 'agenda' : 'month');
+  #derive(state: SignedIn): Drawn {
+    const t = this.#messages();
+    const display = this.#displayOf(state.calendarPreferences, t);
+    const { formats, timeZone, firstDay } = display;
+    const day = this.day ?? Temporal.Now.plainDateISO(timeZone);
+    const view = this.chosen ?? (this.narrow ? 'agenda' : 'month');
+    const range = this.#rangeOf(view, day, state.calendarPreferences.weeks, firstDay);
+    if (view === 'weeks') this.#weeks = range;
+    const shown = { state, display, view, day, range };
+    const found = this.#found(timeZone);
+    return found === undefined
+      ? { ...shown, inView: this.#inViewOf(state, range, timeZone, t), title: headingOf(view, day, range, formats) }
+      : { ...shown, results: this.#resultsOf(state, found, t), title: t.format('calendar.search.found', { count: found.events }) };
+  }
+
+  /** What the view, or the list of results, shows. */
+  get #occurrences(): readonly Occurrence[] {
+    return (this.#drawn?.inView ?? this.#drawn?.results)?.occurrences ?? [];
   }
 
   #rangeOf(view: CalendarViewName, day: Temporal.PlainDate, weeks: number, firstDay: Weekday): CalendarRange {
@@ -689,7 +752,7 @@ export class NmCalendar extends LitElement implements Operating {
       case 'month':
         return monthRange(day, firstDay);
       case 'weeks':
-        return (this.#weeks = weeksRange(day, weeks, firstDay, this.#weeks));
+        return weeksRange(day, weeks, firstDay, this.#weeks);
       case 'week':
         return weekRange(day, firstDay);
       case 'day':
@@ -700,23 +763,24 @@ export class NmCalendar extends LitElement implements Operating {
   }
 
   /** The events of a range as the views take them; the same array until something changes. */
-  #entriesOf(state: SignedIn, range: CalendarRange, timeZone: string, t: Messages): readonly CalendarEntry[] {
+  #inViewOf(state: SignedIn, range: CalendarRange, timeZone: string, t: Messages): InView {
     const { session, placing } = this;
     const occurrences = session?.events?.occurrences({ from: range.from, to: range.to, timeZone }) ?? [];
     const { background, birthdays: withBirthdays } = state.calendarPreferences;
     const birthdays = withBirthdays ? session?.contacts?.birthdays({ ...range, preferences: state.contactPreferences, locale: t.locale }) : undefined;
     const of = [occurrences, state.collections, t, placing, background, birthdays];
-    // Each time, even when nothing changed: a search may have been shown in between.
-    this.#occurrences = occurrences;
-    if (this.#entries?.of.every((value, index) => value === of[index]) !== true) {
-      const calendars = new Map(state.collections.map((collection) => [hrefKey(collection.url), collection]));
-      const value = occurrences.map((occurrence) => entryOf(occurrence, calendars.get(occurrence.collection), t, { movable: this.#mayChange(occurrence), background: background.includes(occurrence.collection) }));
-      const placed = placing === undefined ? value : value.map((entry) => (entry.id === placing.id ? { ...entry, ...placing } : entry));
-      const celebrations = (birthdays ?? []).map((birthday) => ({ contact: birthday.contact, entry: birthdayEntryOf(birthday, t) }));
-      this.#birthdays = new Map(celebrations.map((celebration) => [celebration.entry.id, celebration]));
-      this.#entries = { of, value: [...placed, ...celebrations.map(({ entry }) => entry)] };
-    }
-    return this.#entries.value;
+    if (this.#inView !== undefined && madeFrom(this.#inView, of)) return this.#inView;
+    const calendars = new Map(state.collections.map((collection) => [hrefKey(collection.url), collection]));
+    const events = occurrences.map((occurrence) => entryOf(occurrence, calendars.get(occurrence.collection), t, { movable: this.#mayChange(occurrence), background: background.includes(occurrence.collection) }));
+    const placed = placing === undefined ? events : events.map((entry) => (entry.id === placing.id ? { ...entry, ...placing } : entry));
+    const celebrations = (birthdays ?? []).map((birthday) => ({ contact: birthday.contact, entry: birthdayEntryOf(birthday, t) }));
+    this.#inView = {
+      of,
+      occurrences,
+      birthdays: new Map(celebrations.map((celebration) => [celebration.entry.id, celebration])),
+      entries: [...placed, ...celebrations.map(({ entry }) => entry)],
+    };
+    return this.#inView;
   }
 
   /** What the search finds, in the calendars shown; undefined without one. */
@@ -727,56 +791,54 @@ export class NmCalendar extends LitElement implements Operating {
     return this.session?.events?.search({ text: this.search, timeZone, now });
   }
 
-  #renderResults(state: SignedIn, found: EventsFound, { formats, hourCycle, timeZone }: Display, t: Messages) {
+  #resultsOf(state: SignedIn, found: EventsFound, t: Messages): Results {
     const { shownResults } = this;
     const { background } = state.calendarPreferences;
     const of = [found, state.collections, t, shownResults, background];
-    if (this.#results?.of.every((value, index) => value === of[index]) !== true) {
-      const calendars = new Map(state.collections.map((collection) => [hrefKey(collection.url), collection]));
-      const coming = found.coming.slice(0, shownResults);
-      const past = found.past.slice(0, shownResults);
-      const entries = (list: readonly Occurrence[]) => list.map((occurrence) => entryOf(occurrence, calendars.get(occurrence.collection), t, { background: background.includes(occurrence.collection) }));
-      this.#results = {
-        of,
-        occurrences: [...coming, ...past],
-        sections: [
-          { heading: t.format('calendar.search.coming'), entries: entries(coming) },
-          { heading: t.format('calendar.search.past'), entries: entries(past) },
-        ],
-        text: { ...this.#textOf(t), empty: t.format('calendar.search.none') },
-      };
-    }
-    this.#occurrences = this.#results.occurrences;
-    const left = found.coming.length + found.past.length - this.#occurrences.length;
+    if (this.#results !== undefined && madeFrom(this.#results, of)) return this.#results;
+    const calendars = new Map(state.collections.map((collection) => [hrefKey(collection.url), collection]));
+    const coming = found.coming.slice(0, shownResults);
+    const past = found.past.slice(0, shownResults);
+    const entries = (list: readonly Occurrence[]) => list.map((occurrence) => entryOf(occurrence, calendars.get(occurrence.collection), t, { background: background.includes(occurrence.collection) }));
+    this.#results = {
+      of,
+      found,
+      occurrences: [...coming, ...past],
+      left: found.coming.length + found.past.length - coming.length - past.length,
+      sections: [
+        { heading: t.format('calendar.search.coming'), entries: entries(coming) },
+        { heading: t.format('calendar.search.past'), entries: entries(past) },
+      ],
+      text: { ...this.#textOf(t), empty: t.format('calendar.search.none') },
+    };
+    return this.#results;
+  }
+
+  #renderResults({ sections, text, left }: Results, { formats, hourCycle, timeZone }: Display, t: Messages) {
     return html`<calendar-results
         class="view"
         part="view"
-        .sections=${this.#results.sections}
+        .sections=${sections}
         .locale=${formats.locale}
         .hourCycle=${hourCycle}
         .timeZone=${timeZone}
-        .text=${this.#results.text}
+        .text=${text}
         @calendar-entry-open=${this.#entryOpened}
       ></calendar-results>
       ${left === 0 ? nothing : html`<button type="button" class="more" @click=${() => { this.shownResults += SHOWN_RESULTS; }}>${t.format('calendar.search.more', { count: left })}</button>`}`;
   }
 
   override render() {
-    const state = this.#state.state;
-    if (state?.status !== 'signed-in') return nothing;
+    if (this.#drawn === undefined) return nothing;
+    const { state, display, view, day, range, inView, results, title } = this.#drawn;
     const t = this.#messages();
     const preferences = state.calendarPreferences;
-    const display = this.#displayOf(preferences, t);
     const { formats, timeZone, firstDay } = display;
-    const day = this.day ?? Temporal.Now.plainDateISO(timeZone);
-    const view = this.#view();
-    const range = this.#rangeOf(view, day, preferences.weeks, firstDay);
     const text = this.#textOf(t);
-    const found = this.#found(timeZone);
-    const entries = found === undefined ? this.#entriesOf(state, range, timeZone, t) : [];
+    const found = results?.found;
+    const entries = inView?.entries ?? [];
     const loading = !state.eventsLoaded || ((found?.events ?? entries.length) === 0 && state.sync.running && state.sync.lastSuccess === undefined);
     const writable = this.#writable(state);
-    const title = found === undefined ? this.#title(view, day, range, formats) : t.format('calendar.search.found', { count: found.events });
     return html`<div class=${this.editing === undefined ? 'layout' : 'layout editing'}>
         <search class="search">
           ${icon('search')}
@@ -809,7 +871,7 @@ export class NmCalendar extends LitElement implements Operating {
               <button type="button" class="leave-search" @click=${this.#leaveSearch}>${t.format('calendar.search.back')}</button>
               ${found.events === 0 ? nothing : html`<button type="button" class="quiet export-found" title=${t.format('calendar.search.export.hint')} aria-disabled=${this.working === 'no' ? 'false' : 'true'} @click=${() => { void this.#exportFound(found); }}>${icon('export')}${t.format('calendar.search.export')}</button>`}
             </div>`}
-            <h2>${title}</h2>${this.#said.region(title)}
+            <h2>${title}</h2>${this.#said.region()}
             ${found === undefined ? html`<div class="segments" role="group" aria-label=${t.format('calendar.view')}>
               ${VIEWS.map(
                 (name) =>
@@ -831,8 +893,8 @@ export class NmCalendar extends LitElement implements Operating {
           ${telling(loading ? t.format('calendar.loading') : nothing)}
           ${loading
             ? nothing
-            : found !== undefined
-              ? this.#renderResults(state, found, display, t)
+            : results !== undefined
+              ? this.#renderResults(results, display, t)
               : this.#renderView(view, day, range, entries, display, { from: preferences.businessFrom, to: preferences.businessTo }, text, writable.length > 0)}
           ${noticePanel(t, this, this.#undo)}
         </div>
@@ -867,12 +929,6 @@ export class NmCalendar extends LitElement implements Operating {
         </section>
       </div>
       ${this.#dialog(t, state, display)}`;
-  }
-
-  #title(view: CalendarViewName, day: Temporal.PlainDate, range: CalendarRange, formats: Formats): string {
-    if (view === 'month') return formats.month(day);
-    if (view === 'day') return formats.day(day);
-    return formats.days(range.from, range.to.subtract({ days: 1 }));
   }
 
   #renderView(
@@ -1281,9 +1337,8 @@ export class NmCalendar extends LitElement implements Operating {
    */
   async newEvent(people: readonly CalendarUser[]): Promise<void> {
     await this.updateComplete;
-    const state = this.#state.state;
-    const display = this.#display?.value;
-    if (display === undefined || state?.status !== 'signed-in') return;
+    if (this.#drawn === undefined) return;
+    const { state, display } = this.#drawn;
     const today = Temporal.Now.plainDateISO(display.timeZone);
     this.#go(today);
     await this.#new(usualTime(today, display, state.calendarPreferences), people);
@@ -1314,7 +1369,7 @@ export class NmCalendar extends LitElement implements Operating {
     this.notice = undefined;
     this.question = undefined;
     this.card = undefined;
-    this.celebrated = this.#birthdays.get(event.detail.id);
+    this.celebrated = this.#drawn?.inView?.birthdays.get(event.detail.id);
     this.opened = this.#occurrences.find((occurrence) => occurrence.id === event.detail.id);
   }
 
@@ -1353,14 +1408,21 @@ export class NmCalendar extends LitElement implements Operating {
   async #ask(kind: Action): Promise<void> {
     const { session, opened } = this;
     if (session === undefined || opened === undefined) return;
-    const start = await session.startEventChange(opened, kind === 'copy' ? 'copy' : 'change');
+    let change: EventChange | undefined;
+    let refusal: Notice | undefined;
+    try {
+      const start = await session.startEventChange(opened, kind === 'copy' ? 'copy' : 'change');
+      if (start.status === 'refused') refusal = { message: `event.refused.${start.reason}`, alert: true };
+      else ({ change } = start);
+    } catch (error) {
+      refusal = failureNotice(error);
+    }
     if (this.opened !== opened) return;
-    if (start.status === 'refused') {
+    if (change === undefined) {
       this.#close();
-      this.notice = { message: `event.refused.${start.reason}`, alert: true };
+      this.notice = refusal;
       return;
     }
-    const { change } = start;
     const [narrowest = 'all'] = change.scopes;
     switch (kind) {
       case 'edit':
@@ -1414,20 +1476,20 @@ export class NmCalendar extends LitElement implements Operating {
 
   async #new(time: DraftTime, people: readonly CalendarUser[] = []): Promise<void> {
     const collection = this.#usualCalendar();
-    if (collection === undefined || !(await this.requestLeave())) return;
+    if (collection === undefined) return;
+    // What the save of another event under way says then stays there.
+    this.notice = undefined;
+    if (!(await this.requestLeave())) return;
     this.#returnTo = undefined;
     this.#changed = undefined;
-    this.notice = undefined;
     this.editing = { kind: 'new', collection, time, people };
   }
 
   /** The user drew a new event in the view (5.1): the editor opens with its time. */
   #entryDrawn(event: CustomEvent<CalendarPlacement>): void {
     const { start, end, allDay } = event.detail;
-    const display = this.#display?.value;
-    const state = this.#state.state;
-    if (display === undefined || state?.status !== 'signed-in') return;
-    const view = this.#view();
+    if (this.#drawn === undefined) return;
+    const { state, display, view } = this.#drawn;
     // One day of a view without hours says nothing of the hours: the event gets the usual ones.
     const dayAlone = (view === 'month' || view === 'weeks') && end.equals(start.add({ days: 1 }));
     const zone = draftZone(display.timeZone);
@@ -1438,10 +1500,11 @@ export class NmCalendar extends LitElement implements Operating {
   async #edit(kind: 'edit' | 'copy', change: EventChange, scope: EditScope): Promise<void> {
     const { opened } = this;
     this.#close();
+    // What the save of another event under way says then stays there.
+    this.notice = undefined;
     if (!(await this.requestLeave())) return;
     this.#returnTo = opened?.id;
     this.#changed = opened;
-    this.notice = undefined;
     if (kind === 'edit') {
       this.editing = { kind, change, scope };
       return;
@@ -1464,7 +1527,7 @@ export class NmCalendar extends LitElement implements Operating {
         this.notice = { message: 'event.delete.changed', alert: true };
       } else {
         const some = outcome.status === 'saved' && scope !== 'all' ? (`event.deleted.${scope}` as const) : 'event.deleted';
-        this.notice = { message: some, args: { name }, alert: false, undo: session.lastChange };
+        this.notice = { message: some, args: { name }, alert: false, undo: outcome.change };
       }
     });
     await this.#focusView(opened.id);
@@ -1514,7 +1577,7 @@ export class NmCalendar extends LitElement implements Operating {
     const { session } = this;
     const { id, start, end, allDay } = event.detail;
     const occurrence = this.#occurrences.find((candidate) => candidate.id === id);
-    const timeZone = this.#display?.value.timeZone;
+    const timeZone = this.#drawn?.display.timeZone;
     if (session === undefined || occurrence === undefined || timeZone === undefined) return;
     if (this.placing !== undefined || this.working !== 'no') {
       this.notice = { message: 'event.place.busy', alert: true };
@@ -1523,38 +1586,48 @@ export class NmCalendar extends LitElement implements Operating {
     const to: CalendarPlacement = { start, end, allDay };
     this.notice = undefined;
     this.placing = { id, ...to };
-    const opening = await session.startEventChange(occurrence);
-    // When it takes place is the organiser's to say (R-DATA-29).
-    if (opening.status === 'refused' || opening.change.role === 'attendee') {
-      this.placing = undefined;
-      this.notice = {
-        message: opening.status === 'refused' ? `event.refused.${opening.reason}` : 'event.place.organizer',
-        args: { name: this.#nameOf(occurrence, this.#messages()) },
-        alert: true,
-      };
-      return;
+    let question: PlaceQuestion | undefined;
+    try {
+      question = await this.#placeQuestion(session, occurrence, to, timeZone);
+    } catch (error) {
+      this.notice = failureNotice(error);
     }
-    const { change } = opening;
-    const edits = session.placeEvent(change, occurrence, { ...to, timeZone }).filter(({ operations }) => operations.length > 0);
-    const [only] = edits;
-    if (only === undefined) {
+    const [only] = question?.edits ?? [];
+    if (question === undefined || only === undefined) {
+      // Nothing to write: the entry goes back to where it was.
       this.placing = undefined;
       return;
     }
-    const question: PlaceQuestion = { kind: 'place', change, to, edits, splitUid: crypto.randomUUID() };
-    if (edits.length === 1 && change.notified === undefined) {
+    if (question.edits.length === 1 && question.change.notified === undefined) {
       await this.#place(occurrence, question, only);
       return;
     }
     this.opened = occurrence;
     this.question = question;
-    await this.#askSchedules(session, change);
+    await this.#askSchedules(session, question.change);
+  }
+
+  /** What can be written for an entry left elsewhere; `undefined`, with a notice that says why, when it may not be. */
+  async #placeQuestion(session: Session, occurrence: Occurrence, to: CalendarPlacement, timeZone: string): Promise<PlaceQuestion | undefined> {
+    const opening = await session.startEventChange(occurrence);
+    // When it takes place is the organiser's to say (R-DATA-29).
+    if (opening.status === 'refused' || opening.change.role === 'attendee') {
+      this.notice = {
+        message: opening.status === 'refused' ? `event.refused.${opening.reason}` : 'event.place.organizer',
+        args: { name: this.#nameOf(occurrence, this.#messages()) },
+        alert: true,
+      };
+      return undefined;
+    }
+    const { change } = opening;
+    const edits = session.placeEvent(change, occurrence, { ...to, timeZone }).filter(({ operations }) => operations.length > 0);
+    return { kind: 'place', change, to, edits, splitUid: crypto.randomUUID() };
   }
 
   /** Writes where the user left an entry, for the occurrences that they chose. */
   async #place(occurrence: Occurrence, question: PlaceQuestion, edit: PlacedEdit): Promise<void> {
     const { session } = this;
-    const formats = this.#display?.value.formats;
+    const formats = this.#drawn?.display.formats;
     if (session === undefined || formats === undefined) return;
     const { change, to, splitUid } = question;
     const { scope, operations, drops } = edit;
@@ -1574,7 +1647,7 @@ export class NmCalendar extends LitElement implements Operating {
           resource = hrefKey(writtenUrl(written));
           const placed = change.scopes.length > 1 ? (`event.placed.${scope}` as const) : 'event.placed';
           const stale = written.status === 'stale' || outcome.written.status === 'stale';
-          this.notice = { message: stale ? 'event.saved.stale' : outcome.merged ? 'event.saved.merged' : placed, args, alert: false, undo: session.lastChange };
+          this.notice = { message: stale ? 'event.saved.stale' : outcome.merged ? 'event.saved.merged' : placed, args, alert: false, undo: outcome.change };
           return;
         }
         case 'partial':
@@ -1607,7 +1680,7 @@ export class NmCalendar extends LitElement implements Operating {
   }
 
   async #saved(event: CustomEvent<EventSavedDetail>): Promise<void> {
-    const { collection, resource, created, merged, stale, day } = event.detail;
+    const { collection, resource, created, merged, stale, change, day } = event.detail;
     const state = this.#state.state;
     this.editing = undefined;
     if (state?.status !== 'signed-in') return;
@@ -1618,7 +1691,7 @@ export class NmCalendar extends LitElement implements Operating {
       message: stale && shown ? 'event.saved.stale' : created ? (shown ? 'event.created' : 'event.created.hidden') : merged ? 'event.saved.merged' : 'event.saved',
       args: { calendar },
       alert: false,
-      undo: this.session?.lastChange,
+      undo: change,
     };
     await this.updateComplete;
     // The calendar goes where the event went, unless it is in sight.

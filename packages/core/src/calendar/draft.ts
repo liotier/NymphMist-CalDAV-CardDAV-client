@@ -19,7 +19,7 @@ import { ownAttendee, readPeople, sameAddress, UNANSWERED, type DraftPerson } fr
 import { parseRule } from './rule.js';
 import { readCategories } from './series.js';
 import { readDuration, readTime, type TimeValue } from './values.js';
-import { UTC, type ObjectZones, type ZoneNames } from './zones.js';
+import { UTC, type ObjectZones, type Zone, type ZoneNames } from './zones.js';
 
 /** What the times of an event refer to: a zone, by its TZID as written; UTC; or whatever zone the reader is in. */
 export type DraftZone = { readonly type: 'floating' | 'utc' } | { readonly type: 'zoned'; readonly tzid: string };
@@ -173,6 +173,25 @@ export function timeValue(time: DraftTime, end: 'start' | 'end'): TimeValue {
 }
 
 /**
+ * Whether an event ends before it starts, or, for whole days, on the day it
+ * starts at the latest: what a form asks before it saves, and what is
+ * refused when the event is written. Instants are compared, within one zone
+ * too: a time that its clocks skip comes after some that read later.
+ */
+export function endsTooEarly(time: DraftTime, zones: Pick<ZoneNames, 'find'>): boolean {
+  const [start, end] = [timeValue(time, 'start'), timeValue(time, 'end')];
+  if (time.allDay) return end.wall <= start.wall;
+  const zone = zoneIn(zones, start) ?? UTC;
+  return (zoneIn(zones, end) ?? zone).toInstant(end.wall) < zone.toInstant(start.wall);
+}
+
+/** The zone that a time is written in; `undefined` for a floating time and for a zone that is not known. */
+function zoneIn(zones: Pick<ZoneNames, 'find'>, { type, tzid }: TimeValue): Zone | undefined {
+  if (type === 'utc') return UTC;
+  return tzid === undefined ? undefined : zones.find(tzid);
+}
+
+/**
  * The start and end on the wall clock of another zone, to show a user what
  * they mean there; `undefined` for whole days and floating times, which are
  * the same everywhere, and for zones that the platform does not know.
@@ -181,7 +200,7 @@ export function wallClockIn(time: DraftTime, timeZone: string, names: ZoneNames)
   const there = names.find(timeZone);
   const convert = (end: 'start' | 'end'): Temporal.PlainDateTime | undefined => {
     const value = timeValue(time, end);
-    const zone = value.type === 'utc' ? UTC : value.tzid === undefined ? undefined : names.find(value.tzid);
+    const zone = zoneIn(names, value);
     return zone === undefined || there === undefined ? undefined : wallToDateTime(there.toWall(zone.toInstant(value.wall)));
   };
   const [start, end] = [convert('start'), convert('end')];

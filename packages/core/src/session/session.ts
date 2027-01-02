@@ -59,6 +59,7 @@ import { type AllowedServers, readServer } from '../dav/server.js';
 import { DavTransport, type Credentials } from '../dav/transport.js';
 import type { XmlParser } from '../dav/xml.js';
 import { deleteObject, recreateObject, updateObject, writtenUrl, type Written } from '../dav/objects.js';
+import { WritesAhead } from './ahead.js';
 import { files, merging } from './later.js';
 import { type LeftAlone, severalAtOnce, type SeveralOptions, type SeveralOutcome, type SeveralReport } from './several.js';
 import { createVersion, currentObject, deleteVersion, moveBack, onVersion, sameText, withLineEnds, type DeleteOutcome, type MoveOutcome } from '../dav/writes.js';
@@ -112,10 +113,21 @@ export interface SignInCredentials {
   readonly password?: string;
 }
 
-/** Credentials, and in open mode where they belong. */
+/** Credentials, and where they belong: they are sent nowhere else (R-SEC-12). */
 export interface KeptCredentials extends Credentials {
-  /** The address of the principal, from which a reload starts again (7.2). */
+  /** Pinned mode: the DAV base. Open mode: the address of the principal, from which a reload starts again (7.2). */
   readonly server?: string;
+}
+
+/**
+ * Something that went wrong without keeping the user from anything, such as
+ * a browser that no longer takes the local copy (R-SEC-41). Its error may
+ * hold addresses, and the user name with them; never the password.
+ */
+export interface Diagnostic {
+  /** What was being done: telling a subscriber, using the local copy, keeping the preferences on the server, or asking whether it sends invitations. */
+  readonly during: 'listener' | 'cache' | 'preferences' | 'scheduling';
+  readonly error: DavError;
 }
 
 /** One of `base` and `servers` is given (7.2). */
@@ -140,6 +152,12 @@ export interface SessionOptions {
   readonly version?: string;
   /** What a file to import may hold (R-DATA-46); `DEFAULT_IMPORT_LIMITS` otherwise. */
   readonly importLimits?: ImportLimits;
+  /**
+   * Hears of what goes wrong without stopping anything, for a log that the
+   * user can look at (R-SEC-41). Without it, what a subscriber throws is an
+   * uncaught error, as that of an event listener is, and the rest is dropped.
+   */
+  readonly onDiagnostic?: (diagnostic: Diagnostic) => void;
 }
 
 export interface SignInOptions {
@@ -295,6 +313,22 @@ export interface UndoableChange {
   readonly incomplete?: true;
 }
 
+/**
+ * How a write ended, with the change that `Session.undo` can take back
+ * (R-UX-8): that of one resource, read back since, into which nobody else's
+ * change was merged, and of which the server has told nobody. Otherwise
+ * `change` is `undefined`.
+ */
+export type WithChange<Outcome> = Outcome & { readonly change?: UndoableChange | undefined };
+
+/** What was created (R-PROTO-30). */
+export interface Created {
+  /** The `hrefKey` of the new resource. */
+  readonly id: string;
+  /** It could not be read back (R-PROTO-32): it is listed once a refresh has brought it. */
+  readonly stale: boolean;
+}
+
 /** An event as an edit, a deletion or a move starts from (M6). */
 export interface EventChange {
   /** The `hrefKey` of its calendar. */
@@ -325,7 +359,7 @@ export type EventChangeStart =
   | { readonly status: 'refused'; readonly reason: Extract<EditRefusal, 'missing' | 'read-only' | 'stale' | 'unreadable'> | 'foreign' };
 
 /** How a change of group membership ended: made, or not, the contact having been deleted meanwhile. */
-export type MembershipOutcome = { readonly status: 'saved' } | { readonly status: 'gone' };
+export type MembershipOutcome = WithChange<{ readonly status: 'saved' } | { readonly status: 'gone' }>;
 
 /**
  * How the deletion of a collection ended (R-PROTO-40, R-PROTO-42): deleted;
@@ -411,6 +445,15 @@ interface Account {
   schedules: Promise<boolean | undefined> | undefined;
   /** The UIDs drawn for groups whose creation has not succeeded yet, by address book and name (R-PROTO-30). */
   readonly newGroups: Map<string, string>;
+  /** What was written since and the cache does not hold yet. */
+  readonly ahead: WritesAhead;
+  /** The collections that other tabs changed, to be read again; or all. */
+  changedElsewhere: Set<string> | 'all' | undefined;
+  readingAgain: Promise<void> | undefined;
+  /** The settings that the server held when it was last asked (R-PROTO-50). */
+  serverTexts: PreferenceTexts;
+  /** The keys of the preferences that the cache did not take: those of this tab are then the ones to keep on the server. */
+  readonly untaken: Set<string>;
   /** Preferences changed on this browser that the server may not have (R-PROTO-50). */
   unkept: boolean;
   /** They could not be written: to try again after a refresh that succeeds. */
@@ -465,19 +508,22 @@ interface SeveralStart {
   readonly object: StoredObject;
 }
 
-/** How often, in milliseconds, what is seen follows an action on several contacts. */
+/** How often, in milliseconds, what is seen follows an action on several contacts, here and in the other tabs. */
 const FOLLOW_MS = 500;
 
-/** Takes what a write left into the cache; `stale` when it could not be read back. */
-type Keep = (changes: readonly (readonly [collection: string, change: StoreChange])[], stale?: boolean) => void | Promise<void>;
+/** What writes left, of several collections, in order. */
+type Changes = readonly (readonly [collection: string, change: StoreChange])[];
+
+/** Takes what a write left; `stale` when it could not be read back. */
+type Keep = (changes: Changes, stale?: boolean) => void;
 
 /**
  * One signed-in account and everything that hangs off it (R-ARCH-3,
  * ADR 0011). Several sessions may coexist in one page; none shares state
  * with another.
  *
- * The password is kept in this object and in the injected credential store
- * only; it is never part of a published state (R-EMB-7).
+ * The password is kept in the injected credential store, and encoded in the
+ * transport; it is never part of a published state (R-EMB-7).
  */
 export class Session {
   /** The servers that the user may name at sign-in, in open mode (7.2); `undefined` in pinned mode. */
@@ -487,11 +533,12 @@ export class Session {
   readonly #cache: CacheProvider;
   readonly #tabs: TabCoordinator;
   readonly #listeners = new Set<SessionListener>();
+  /** The states that not every subscriber has heard of yet, in order. */
+  readonly #published: SessionState[] = [];
   readonly #zones = new ZoneNames();
   #state: SessionState = { status: 'signed-out' };
   #attempt: AbortController | undefined;
   #account: Account | undefined;
-  #lastChange: UndoableChange | undefined;
   /** The changes taken back already, of those that write several resources. */
   readonly #undone = new WeakSet<UndoableChange>();
 
@@ -543,7 +590,7 @@ export class Session {
     const account = this.#account;
     const entry = account?.events.get(occurrence.collection, occurrence.resource);
     if (account === undefined || entry === undefined || entry.etag !== occurrence.etag) return undefined;
-    const object = await account.cache.object(occurrence.collection, occurrence.resource);
+    const object = await this.#object(account, occurrence.collection, occurrence.resource);
     if (object === undefined || object.etag !== occurrence.etag) return undefined;
     const versions = findComponents(parseComponent(object.text), 'VEVENT');
     const event = versions[occurrence.index];
@@ -567,7 +614,7 @@ export class Session {
     if (account === undefined || entry === undefined) {
       return undefined;
     }
-    const object = await account.cache.object(entry.collection, id);
+    const object = await this.#object(account, entry.collection, id);
     if (object === undefined) {
       return undefined;
     }
@@ -607,8 +654,7 @@ export class Session {
     const oldest = (this.#options.now ?? Date.now)() - REMINDER_REACH_MS;
     const dismissed = new Map([...state.dismissedReminders, ...reminders.map(({ id, at }) => [id, at] as const)].filter(([, at]) => at >= oldest));
     this.#update(account, (current) => ({ ...current, dismissedReminders: dismissed }));
-    await account.cache.setPreference(DISMISSED_REMINDERS, Object.fromEntries(dismissed));
-    this.#tabs.announce({ type: 'changed', cache: account.cache.name });
+    await this.#keepHere(account, DISMISSED_REMINDERS, Object.fromEntries(dismissed));
   }
 
   /** Records the user's choices for the contact list (5.2), as `#setPreferences` does. */
@@ -642,9 +688,34 @@ export class Session {
     if (account === undefined || state.status !== 'signed-in') return;
     const [value, next] = change(state);
     this.#update(account, () => next);
-    await account.cache.setPreference(key, value);
-    this.#tabs.announce({ type: 'changed', cache: account.cache.name });
+    await this.#keepHere(account, key, value);
     void this.#keepPreferences(account);
+  }
+
+  /**
+   * Keeps a choice of the user on this browser, for its other tabs and for
+   * the next sign-in. Where the browser does not take it, it still holds in
+   * this tab, and for the server.
+   */
+  async #keepHere(account: Account, key: string, value: unknown): Promise<void> {
+    try {
+      await account.cache.setPreference(key, value);
+      account.untaken.delete(key);
+      this.#tabs.announce({ type: 'changed', cache: account.cache.name, preferences: [key] });
+    } catch (error) {
+      account.untaken.add(key);
+      this.#note('cache', error);
+    }
+  }
+
+  /** What this browser keeps under a key; `undefined` too when it cannot be read. */
+  async #keptHere(cache: AccountCache, key: string): Promise<unknown> {
+    try {
+      return await cache.preference(key);
+    } catch (error) {
+      this.#note('cache', error);
+      return undefined;
+    }
   }
 
   /** The preferences on this browser. */
@@ -657,13 +728,36 @@ export class Session {
     };
   }
 
+  /** The preferences to keep on the server: those that the tabs of this browser share, but for what it could not take or give, which this tab has. */
+  async #preferencesToKeep(account: Account, state: SignedIn): Promise<Preferences> {
+    const own: Preferences = { calendar: state.calendarPreferences, contacts: state.contactPreferences, application: state.applicationPreferences, shown: state.shown };
+    let here: Preferences;
+    try {
+      here = await this.#preferencesHere(account.cache);
+    } catch (error) {
+      this.#note('cache', error);
+      return own;
+    }
+    const taken = (key: string): Preferences => (account.untaken.has(key) ? own : here);
+    return {
+      calendar: taken(CALENDAR_PREFERENCES).calendar,
+      contacts: taken(CONTACT_PREFERENCES).contacts,
+      application: taken(APPLICATION_PREFERENCES).application,
+      shown: taken(SHOWN_COLLECTIONS).shown,
+    };
+  }
+
   /**
    * Settles, at sign-in, the preferences of this browser and those of the
    * server (R-PROTO-50). Texts of the server that this version does not
    * understand count as no choice, and are left there. Nothing is written
    * to the server here.
    */
-  async #settlePreferences(cache: AccountCache, principal: URL, server: PreferenceTexts): Promise<{ readonly preferences: Preferences; readonly unkept: boolean }> {
+  async #settlePreferences(
+    cache: AccountCache,
+    principal: URL,
+    server: PreferenceTexts,
+  ): Promise<{ readonly preferences: Preferences; readonly serverTexts: PreferenceTexts; readonly unkept: boolean }> {
     const understood = preferenceTexts(readPreferenceTexts(server, principal), principal);
     try {
       const here = preferenceTexts(await this.#preferencesHere(cache), principal);
@@ -674,13 +768,18 @@ export class Session {
         await cache.setPreference(CONTACT_PREFERENCES, preferences.contacts);
         await cache.setPreference(APPLICATION_PREFERENCES, preferences.application);
         if (preferences.shown !== undefined) await cache.setPreference(SHOWN_COLLECTIONS, [...preferences.shown]);
-        this.#tabs.announce({ type: 'changed', cache: cache.name });
+        this.#tabs.announce({
+          type: 'changed',
+          cache: cache.name,
+          preferences: [CALENDAR_PREFERENCES, CONTACT_PREFERENCES, APPLICATION_PREFERENCES, SHOWN_COLLECTIONS],
+        });
       }
       await cache.setPreference(SERVER_PREFERENCES, understood);
-      return { preferences, unkept: changedTexts(understood, texts).size > 0 };
-    } catch {
+      return { preferences, serverTexts: understood, unkept: changedTexts(understood, texts).size > 0 };
+    } catch (error) {
       // Unreadable cache: what the server has is all there is.
-      return { preferences: readPreferenceTexts(understood, principal), unkept: false };
+      this.#note('cache', error);
+      return { preferences: readPreferenceTexts(understood, principal), serverTexts: understood, unkept: false };
     }
   }
 
@@ -715,17 +814,21 @@ export class Session {
       // One tab at a time compares, writes and notes what the server has.
       await this.#tabs.exclusive(`${cache.name}:preferences`, async () => {
         signal.throwIfAborted();
-        const here = preferenceTexts(await this.#preferencesHere(cache), principal);
-        const known = readKeptTexts(await cache.preference(SERVER_PREFERENCES)) ?? {};
+        const here = preferenceTexts(await this.#preferencesToKeep(account, state), principal);
+        const known = readKeptTexts(await this.#keptHere(cache, SERVER_PREFERENCES)) ?? account.serverTexts;
         const changes = changedTexts(known, here);
         if (changes.size === 0) return;
         await writePreferences(account.transport, principal, known, changes, signal);
-        await cache.setPreference(SERVER_PREFERENCES, here);
+        account.serverTexts = here;
+        await cache.setPreference(SERVER_PREFERENCES, here).catch((error: unknown) => {
+          this.#note('cache', error);
+        });
       });
       this.#update(account, (current) => ({ ...current, preferencesKept: 'server' }));
     } catch (error) {
       if (signal.aborted) return;
       const failure = asDavError(error);
+      this.#note('preferences', failure);
       const refused = isRefusal(failure);
       this.#update(account, (current) => ({ ...current, preferencesKept: refused ? 'browser' : 'pending' }));
       if (failure.kind === 'unauthorized') this.#refusedPassword(account);
@@ -771,7 +874,7 @@ export class Session {
     const entry = account?.directory.get(id);
     if (account === undefined || entry === undefined) return { status: 'refused', reason: 'missing' };
     if (!this.canWrite(entry.collection)) return { status: 'refused', reason: 'read-only' };
-    const object = await account.cache.object(entry.collection, id);
+    const object = await this.#object(account, entry.collection, id);
     if (object === undefined) return { status: 'refused', reason: 'missing' };
     if (object.etag === '') return { status: 'refused', reason: 'stale' };
     return { status: 'ready', collection: entry.collection, object };
@@ -796,22 +899,20 @@ export class Session {
    *   also asks for the password again (R-SIGN-10), and the edit can then
    *   be saved again
    */
-  async saveContact(collection: string, edit: ContactEdit): Promise<SaveOutcome> {
+  async saveContact(collection: string, edit: ContactEdit): Promise<WithChange<SaveOutcome>> {
     const account = this.#signedInAccount();
     const outcome = await this.#writing(account, () => saveOnServer(account.transport, edit, this.#stamp(), this.#writeOptions(account, collection)));
-    if (outcome.status === 'saved') {
-      const known = edit.theirs ?? edit.base;
-      await this.#stored(account, collection, outcome.written, known);
-      if (!outcome.merged) await this.#keepChange(collection, known, outcome.written);
-    }
-    return outcome;
+    if (outcome.status !== 'saved') return outcome;
+    const known = edit.theirs ?? edit.base;
+    this.#stored(account, collection, outcome.written, known);
+    return outcome.merged ? outcome : { ...outcome, change: await this.#undoable(account, collection, known, outcome.written) };
   }
 
   /** Re-creates a contact deleted elsewhere while it was edited, with the edit (R-UX-5). */
   async recreateContact(collection: string, edit: ContactEdit): Promise<SaveOutcome> {
     const account = this.#signedInAccount();
     const outcome = await this.#writing(account, () => recreateOnServer(account.transport, edit, this.#stamp(), this.#writeOptions(account, collection)));
-    if (outcome.status === 'saved') await this.#stored(account, collection, outcome.written, edit.base);
+    if (outcome.status === 'saved') this.#stored(account, collection, outcome.written, edit.base);
     return outcome;
   }
 
@@ -819,9 +920,8 @@ export class Session {
    * Creates a contact in an address book (R-PROTO-30), in the version that
    * the address book takes (R-DATA-10). `uid` is a UUID drawn once for it,
    * so that saving again after a failure without an answer never makes two.
-   * Returns its `id`.
    */
-  async createContact(collection: string, items: readonly DraftItem[], uid: string = crypto.randomUUID()): Promise<string> {
+  async createContact(collection: string, items: readonly DraftItem[], uid: string = crypto.randomUUID()): Promise<WithChange<Created>> {
     const account = this.#signedInAccount();
     const book = this.#addressBook(collection);
     if (book === undefined || book.readOnly) {
@@ -830,9 +930,12 @@ export class Session {
     const written = await this.#writing(account, () =>
       createOnServer(account.transport, book.url, items, this.#stamp(), { ...this.#writeOptions(account, collection), version: this.newContactVersion(collection), id: uid }),
     );
-    await this.#stored(account, collection, written, undefined);
-    await this.#keepChange(collection, undefined, written);
-    return hrefKey(writtenUrl(written));
+    return this.#created(account, collection, written);
+  }
+
+  async #created(account: Account, collection: string, written: Written): Promise<WithChange<Created>> {
+    this.#stored(account, collection, written, undefined);
+    return { id: hrefKey(writtenUrl(written)), stale: written.status === 'stale', change: await this.#undoable(account, collection, undefined, written) };
   }
 
   /**
@@ -840,32 +943,25 @@ export class Session {
    * someone changed it meanwhile, nothing is deleted: the cache takes the
    * newer version, for the user to see and confirm again (R-UX-7).
    */
-  async deleteContact(collection: string, object: StoredObject): Promise<DeleteOutcome> {
+  async deleteContact(collection: string, object: StoredObject): Promise<WithChange<DeleteOutcome>> {
     const account = this.#signedInAccount();
     const outcome = await this.#writing(account, () => deleteOnServer(account.transport, object, this.#writeOptions(account, collection)));
-    const change: StoreChange = outcome.status === 'deleted' ? { removals: [hrefKey(object.url)] } : { upserts: [outcome.current] };
-    await this.#applyWrite(account, collection, change);
-    if (outcome.status === 'deleted') await this.#keepChange(collection, object, undefined);
-    return outcome;
+    if (outcome.status === 'changed') {
+      this.#took(account, [[collection, { upserts: [outcome.current] }]]);
+      return outcome;
+    }
+    this.#took(account, [[collection, { removals: [hrefKey(object.url)] }]]);
+    return { ...outcome, change: await this.#undoable(account, collection, object, undefined) };
   }
 
-  /**
-   * The change just made, when `undo` can take it back (R-UX-8): of one
-   * resource, read back since, into which nobody else's change was merged, and
-   * of which the server has told nobody. To be read when the write ends; the
-   * next one replaces it.
-   */
-  get lastChange(): UndoableChange | undefined {
-    return this.#lastChange;
-  }
-
-  async #keepChange(collection: string, before: StoredObject | undefined, written: Written | undefined, movedTo?: string): Promise<void> {
-    if (written?.status === 'stale') return;
+  /** The change of one resource as `undo` takes it back, if it can be: see `WithChange`. */
+  async #undoable(account: Account, collection: string, before: StoredObject | undefined, written: Written | undefined, movedTo?: string): Promise<UndoableChange | undefined> {
+    if (written?.status === 'stale') return undefined;
     const after = written?.object;
-    if (movedTo === undefined && before !== undefined && before.etag === after?.etag) return;
+    if (movedTo === undefined && before !== undefined && before.etag === after?.etag) return undefined;
     const invites = [before, after].some((object) => object !== undefined && /^ATTENDEE[;:]/imu.test(object.text));
-    if (invites && (await this.schedules()) !== false) return;
-    this.#lastChange = { collection, before, after, ...(movedTo === undefined ? {} : { movedTo }) };
+    if (invites && (await this.#schedules(account)) !== false) return undefined;
+    return { collection, before, after, ...(movedTo === undefined ? {} : { movedTo }) };
   }
 
   /**
@@ -885,9 +981,12 @@ export class Session {
     let changed = false;
     for (const part of parts) {
       const account = this.#signedInAccount();
-      const outcome = await this.#writing(account, () => this.#undoOne(account, part, (changes, stale) => this.#kept(account, changes, stale)));
+      const keep: Keep = (changes, stale) => {
+        this.#took(account, changes, stale);
+      };
+      const outcome = await this.#writing(account, () => this.#undoOne(account, part, keep));
       if (outcome === 'changed') {
-        void this.refresh();
+        this.#refreshAgain(account);
         if (part === change) return 'changed';
         changed = true;
       }
@@ -910,7 +1009,7 @@ export class Session {
     );
     const [failure] = failures.values();
     if (ended !== undefined || failure !== undefined) throw ended ?? failure ?? new Error('unreachable');
-    if (changed > 0) void this.refresh();
+    if (changed > 0) this.#refreshAgain(account);
     return changed === 0 && change.incomplete !== true ? 'undone' : changed === parts.length ? 'changed' : 'partly';
   }
 
@@ -922,13 +1021,13 @@ export class Session {
       if (before === undefined) {
         if (after === undefined) return 'undone';
         await deleteObject(transport, after, { signal: options.signal });
-        await keep([[collection, { removals: [hrefKey(after.url)] }]]);
+        keep([[collection, { removals: [hrefKey(after.url)] }]]);
         return 'undone';
       }
       const type = this.#addressBook(collection) === undefined ? 'icalendar' : 'vcard';
       if (movedTo !== undefined && after !== undefined) {
         const back = await moveBack(transport, type, after, before.url, options);
-        await keep(
+        keep(
           [
             [movedTo, { removals: [hrefKey(after.url)] }],
             [collection, written(back, after)],
@@ -939,7 +1038,7 @@ export class Session {
       }
       const text = type === 'vcard' ? this.#cardPutBack(before.text) : serialise(putBack(parseComponent(before.text), after && parseComponent(after.text), this.#eventWrite()));
       const back = await (after === undefined ? recreateObject(transport, before.url, type, text, options) : updateObject(transport, after, type, text, options));
-      await keep([[collection, written(back, after ?? before)]], back.status === 'stale');
+      keep([[collection, written(back, after ?? before)]], back.status === 'stale');
       return 'undone';
     } catch (error) {
       if (!(error instanceof DavError) || (error.kind !== 'precondition-failed' && !(movedTo !== undefined && error.kind === 'not-found'))) throw error;
@@ -1064,8 +1163,9 @@ export class Session {
           };
           await Promise.all(Array.from({ length: BUSY_AT_ONCE }, lane));
         });
-      } catch {
+      } catch (error) {
         // An unreadable cache, or a lock not granted at sign-out: the next refresh tries again.
+        this.#note('cache', error, account);
       } finally {
         account.asking = undefined;
       }
@@ -1083,9 +1183,9 @@ export class Session {
       const periods = await queryFreeBusy(account.transport, url, { from: month(-1), to: month(13) }, { signal });
       // Its owner may have stopped sharing it while it was asked.
       if (this.#collection(key) === undefined) return;
-      const change = busyChange(url, periods, await account.cache.objects(key));
+      const change = busyChange(url, periods, await this.#objects(account, key));
       if (change !== undefined || (await account.cache.state(key)) === undefined) {
-        await this.#applyWrites(account, [[key, { ...change, state: { syncToken: undefined, ctag: undefined } }]]);
+        this.#took(account, [[key, { ...change, state: { syncToken: undefined, ctag: undefined } }]]);
       }
       // A calendar that appeared on the server since sign-in is not held yet.
       if (!account.events.has(key)) await this.#serial(account, () => this.#loadDirectories(account, 'missing'));
@@ -1102,12 +1202,12 @@ export class Session {
   }
 
   async #busyStatus(account: Account, key: string): Promise<BusyTimesStatus | undefined> {
-    return readBusyTimesStatus(await account.cache.preference(busyPreference(key)).catch(() => undefined));
+    return readBusyTimesStatus(await this.#keptHere(account.cache, busyPreference(key)));
   }
 
   async #keepBusyStatus(account: Account, key: string, status: BusyTimesStatus): Promise<void> {
-    await account.cache.setPreference(busyPreference(key), status);
     this.#tellBusyStatus(account, key, status);
+    await this.#keepHere(account, busyPreference(key), status);
   }
 
   #tellBusyStatus(account: Account, key: string, status: BusyTimesStatus): void {
@@ -1159,11 +1259,11 @@ export class Session {
    * @throws DavError when the server refuses, which leaves both address
    *   books unchanged; a 401 also asks for the password again (R-SIGN-10)
    */
-  async moveContact(collection: string, object: StoredObject, target: string): Promise<MoveOutcome> {
+  async moveContact(collection: string, object: StoredObject, target: string): Promise<WithChange<MoveOutcome>> {
     return this.#move(collection, object, target, moveOnServer);
   }
 
-  async #move(collection: string, object: StoredObject, target: string, move: typeof moveOnServer): Promise<MoveOutcome> {
+  async #move(collection: string, object: StoredObject, target: string, move: typeof moveOnServer): Promise<WithChange<MoveOutcome>> {
     const account = this.#signedInAccount();
     const destination = this.moveTargets(collection).find((c) => hrefKey(c.url) === target);
     if (destination === undefined) {
@@ -1172,24 +1272,23 @@ export class Session {
     const outcome = await this.#writing(account, () => move(account.transport, object, destination.url, this.#writeOptions(account, target)));
     const source = hrefKey(object.url);
     switch (outcome.status) {
-      case 'moved':
-        await this.#applyWrites(account, [
+      case 'moved': {
+        const changes: Changes = [
           [collection, { removals: [source] }],
           [target, written(outcome.written, object)],
-        ]);
-        if (outcome.written.status === 'stale') void this.refresh();
-        await this.#keepChange(collection, object, outcome.written, target);
-        break;
+        ];
+        this.#took(account, changes, outcome.written.status === 'stale');
+        return { ...outcome, change: await this.#undoable(account, collection, object, outcome.written, target) };
+      }
       case 'copied':
         // The source stays; it may have changed, which the refresh brings.
-        await this.#applyWrites(account, [[target, written(outcome.written, object)]]);
-        void this.refresh();
+        this.#took(account, [[target, written(outcome.written, object)]], true);
         break;
       case 'changed':
-        await this.#applyWrites(account, [[collection, { upserts: [outcome.current] }]]);
+        this.#took(account, [[collection, { upserts: [outcome.current] }]]);
         break;
       case 'gone':
-        await this.#applyWrites(account, [[collection, { removals: [source] }]]);
+        this.#took(account, [[collection, { removals: [source] }]]);
         break;
     }
     return outcome;
@@ -1203,7 +1302,7 @@ export class Session {
   async startEventChange(occurrence: Pick<Occurrence, 'collection' | 'resource' | 'uid' | 'original'>, use: 'change' | 'copy' = 'change'): Promise<EventChangeStart> {
     const refused = (reason: Extract<EventChangeStart, { status: 'refused' }>['reason']): EventChangeStart => ({ status: 'refused', reason });
     const { collection, resource, uid, original } = occurrence;
-    const object = await this.#account?.cache.object(collection, resource);
+    const object = this.#account && (await this.#object(this.#account, collection, resource));
     if (object === undefined) return refused('missing');
     if (use === 'change' && !this.canWrite(collection)) return refused('read-only');
     if (use === 'change' && object.etag === '') return refused('stale');
@@ -1257,10 +1356,14 @@ export class Session {
    * asked once for the account, when an event with attendees first needs it.
    */
   schedules(): Promise<boolean | undefined> {
-    const account = this.#signedInAccount();
-    account.schedules ??= autoSchedules(account.transport, this.#ownCalendar() ?? account.transport.base, { signal: account.ended.signal }).catch(() => {
+    return this.#schedules(this.#signedInAccount());
+  }
+
+  #schedules(account: Account): Promise<boolean | undefined> {
+    account.schedules ??= autoSchedules(account.transport, this.#ownCalendar() ?? account.transport.base, { signal: account.ended.signal }).catch((error: unknown) => {
       // Asked again next time.
       account.schedules = undefined;
+      this.#note('scheduling', error, account);
       return undefined;
     });
     return account.schedules;
@@ -1292,14 +1395,15 @@ export class Session {
    * Saves an edit (R-PROTO-31), merging it into a newer version when there
    * is one (R-UX-2, R-UX-3), as `saveContact` does.
    *
-   * @throws DavError when the server refuses or cannot be reached
-   * @throws RangeError when the edit makes no event, such as one that ends before it starts
+   * @throws DavError when the server refuses or cannot be reached; `internal`
+   *   when the edit makes no event, such as one that ends before it starts
+   *   (`endsTooEarly`)
    */
-  async saveEvent(collection: string, edit: EventEdit): Promise<EventSaveOutcome> {
+  async saveEvent(collection: string, edit: EventEdit): Promise<WithChange<EventSaveOutcome>> {
     const account = this.#signedInAccount();
-    const outcome = await this.#storedEvent(account, collection, edit, await this.#writing(account, () => saveEventOnServer(account.transport, edit, this.#eventWrite(), this.#writeOptions(account, collection))));
-    if (outcome.status === 'saved' && outcome.created === undefined && !outcome.merged) await this.#keepChange(collection, edit.theirs ?? edit.base, outcome.written);
-    return outcome;
+    const outcome = this.#storedEvent(account, collection, edit, await this.#writing(account, () => saveEventOnServer(account.transport, edit, this.#eventWrite(), this.#writeOptions(account, collection))));
+    if (outcome.status !== 'saved' || outcome.created !== undefined || outcome.merged) return outcome;
+    return { ...outcome, change: await this.#undoable(account, collection, edit.theirs ?? edit.base, outcome.written) };
   }
 
   /** Re-creates an event deleted elsewhere while it was edited, with the edit (R-UX-5). */
@@ -1309,25 +1413,24 @@ export class Session {
   }
 
   /** The cache follows a save, whose two halves it holds when a series was split. */
-  async #storedEvent(account: Account, collection: string, edit: EventEdit, outcome: EventSaveOutcome): Promise<EventSaveOutcome> {
-    if ((outcome.status === 'saved' || outcome.status === 'partial') && outcome.created !== undefined) await this.#stored(account, collection, outcome.created, undefined);
-    if (outcome.status === 'saved') await this.#stored(account, collection, outcome.written, edit.theirs ?? edit.base);
+  #storedEvent(account: Account, collection: string, edit: EventEdit, outcome: EventSaveOutcome): EventSaveOutcome {
+    if ((outcome.status === 'saved' || outcome.status === 'partial') && outcome.created !== undefined) this.#stored(account, collection, outcome.created, undefined);
+    if (outcome.status === 'saved') this.#stored(account, collection, outcome.written, edit.theirs ?? edit.base);
     // What the server holds is not known.
-    else if (outcome.status === 'partial') void this.refresh();
+    else if (outcome.status === 'partial') this.#refreshAgain(account);
     return outcome;
   }
 
   /**
    * Creates an event in a calendar (R-PROTO-30), as a copy of another one or
-   * not. `uid` is a UUID drawn once for it, as for a contact. Returns the
-   * `hrefKey` of its resource.
+   * not. `uid` is a UUID drawn once for it, as for a contact.
    */
   async createEvent(
     collection: string,
     draft: EventDraft,
     copyOf?: { readonly object: StoredObject; readonly target: EventTarget },
     uid: string = crypto.randomUUID(),
-  ): Promise<string> {
+  ): Promise<WithChange<Created>> {
     const account = this.#signedInAccount();
     const calendar = this.#collection(collection);
     if (calendar?.eventCalendar !== true || calendar.readOnly) {
@@ -1335,9 +1438,7 @@ export class Session {
     }
     const options = { ...this.#writeOptions(account, collection), copyOf, id: uid };
     const result = await this.#writing(account, () => createEventOnServer(account.transport, calendar.url, draft, this.#eventWrite(), options));
-    await this.#stored(account, collection, result, undefined);
-    await this.#keepChange(collection, undefined, result);
-    return hrefKey(writtenUrl(result));
+    return this.#created(account, collection, result);
   }
 
   /**
@@ -1346,20 +1447,23 @@ export class Session {
    * cache takes the newer version (R-UX-7). `scheduleReply: false` spares the
    * organiser the refusal that deleting an invitation sends (R-PROTO-38).
    */
-  async deleteEvent(change: EventChange, scope: EditScope, options: { readonly scheduleReply?: boolean } = {}): Promise<EventDeleteOutcome> {
+  async deleteEvent(change: EventChange, scope: EditScope, options: { readonly scheduleReply?: boolean } = {}): Promise<WithChange<EventDeleteOutcome>> {
     const account = this.#signedInAccount();
     const { collection, object, uid, original } = change;
     const outcome = await this.#writing(account, () =>
       deleteEventOnServer(account.transport, object, { uid, original, scope }, this.#eventWrite(), { ...this.#writeOptions(account, collection), ...options }),
     );
-    if (outcome.status === 'saved') await this.#stored(account, collection, outcome.written, object);
-    else await this.#applyWrite(account, collection, outcome.status === 'deleted' ? { removals: [hrefKey(object.url)] } : { upserts: [outcome.current] });
-    if (outcome.status !== 'changed') await this.#keepChange(collection, object, outcome.status === 'saved' ? outcome.written : undefined);
-    return outcome;
+    if (outcome.status === 'changed') {
+      this.#took(account, [[collection, { upserts: [outcome.current] }]]);
+      return outcome;
+    }
+    if (outcome.status === 'saved') this.#stored(account, collection, outcome.written, object);
+    else this.#took(account, [[collection, { removals: [hrefKey(object.url)] }]]);
+    return { ...outcome, change: await this.#undoable(account, collection, object, outcome.status === 'saved' ? outcome.written : undefined) };
   }
 
   /** Moves an event, with all its occurrences, to another calendar of the account, as `moveContact` does (R-PROTO-34). */
-  async moveEvent(change: EventChange, target: string): Promise<MoveOutcome> {
+  async moveEvent(change: EventChange, target: string): Promise<WithChange<MoveOutcome>> {
     return this.#move(change.collection, change.object, target, moveEventOnServer);
   }
 
@@ -1381,10 +1485,10 @@ export class Session {
    *   fails; the writes made before stay made
    */
   async setMembership(id: string, name: string, member: boolean): Promise<MembershipOutcome> {
-    const { left, ended } = await this.changeGroups([id], [{ name, member }]);
+    const { left, ended, change } = await this.changeGroups([id], [{ name, member }]);
     if (ended !== undefined) throw ended;
     const [failure] = left;
-    if (failure === undefined) return { status: 'saved' };
+    if (failure === undefined) return { status: 'saved', change };
     if (failure.cause !== undefined) throw failure.cause;
     if (failure.reason === 'missing') return { status: 'gone' };
     throw new DavError(failure.reason === 'read-only' ? 'forbidden' : 'precondition-failed', `The contact cannot be changed (${failure.reason})`, { url: id, method: 'PUT' });
@@ -1393,7 +1497,7 @@ export class Session {
   // ----- Several contacts (R-PROTO-45) -----
 
   /** Deletes the versions in the cache of several contacts, as `deleteContact` does one; `undo` brings them all back. */
-  async deleteContacts(ids: readonly string[], options: SeveralOptions = {}): Promise<SeveralReport> {
+  async deleteContacts(ids: readonly string[], options: SeveralOptions = {}): Promise<WithChange<SeveralReport>> {
     const account = this.#signedInAccount();
     const { starts, left } = await this.#starts(ids);
     const parts: UndoableChange[] = [];
@@ -1404,10 +1508,10 @@ export class Session {
         const outcome = await deleteOnServer(account.transport, object, this.#writeOptions(account, collection));
         if (outcome.status === 'deleted') {
           parts.push({ collection, before: object, after: undefined });
-          await keep([[collection, { removals: [id] }]]);
+          keep([[collection, { removals: [id] }]]);
         } else {
           left.set(id, { id, reason: 'changed' });
-          await keep([[collection, { upserts: [outcome.current] }]]);
+          keep([[collection, { upserts: [outcome.current] }]]);
         }
       },
       options,
@@ -1421,7 +1525,7 @@ export class Session {
    * book of the account, as `moveContact` does one; those that are there
    * already count as done. `undo` returns them all.
    */
-  async moveContacts(ids: readonly string[], target: string, options: SeveralOptions = {}): Promise<SeveralReport> {
+  async moveContacts(ids: readonly string[], target: string, options: SeveralOptions = {}): Promise<WithChange<SeveralReport>> {
     const account = this.#signedInAccount();
     const url = this.#listed(target).url;
     if (!this.canWrite(target)) throw new DavError('forbidden', 'The address book is read-only', { url: target, method: 'MOVE' });
@@ -1439,7 +1543,7 @@ export class Session {
             done.add(id);
             if (outcome.written.status === 'stored') parts.push({ collection, before: object, after: outcome.written.object, movedTo: target });
             else incomplete = true;
-            await keep(
+            keep(
               [
                 [collection, { removals: [id] }],
                 [target, written(outcome.written, object)],
@@ -1450,15 +1554,15 @@ export class Session {
           case 'copied':
             left.set(id, { id, reason: 'copied', cause: outcome.cause });
             // The source stays; it may have changed, which the refresh brings.
-            await keep([[target, written(outcome.written, object)]], true);
+            keep([[target, written(outcome.written, object)]], true);
             break;
           case 'changed':
             left.set(id, { id, reason: 'changed' });
-            await keep([[collection, { upserts: [outcome.current] }]]);
+            keep([[collection, { upserts: [outcome.current] }]]);
             break;
           case 'gone':
             left.set(id, { id, reason: 'missing' });
-            await keep([[collection, { removals: [id] }]]);
+            keep([[collection, { removals: [id] }]]);
             break;
         }
       },
@@ -1476,7 +1580,7 @@ export class Session {
    * those who could not be written; a group that an address book does not
    * hold yet is created there.
    */
-  async changeGroups(ids: readonly string[], changes: readonly GroupChange[], options: SeveralOptions = {}): Promise<SeveralReport> {
+  async changeGroups(ids: readonly string[], changes: readonly GroupChange[], options: SeveralOptions = {}): Promise<WithChange<SeveralReport>> {
     const account = this.#signedInAccount();
     const { directory, transport } = account;
     const { starts, left } = await this.#starts(ids);
@@ -1499,7 +1603,7 @@ export class Session {
         const outcome = await saveChange(transport, object, change, this.#stamp(), this.#writeOptions(account, collection));
         undoable.changed(collection, outcome);
         if (outcome.status === 'gone') left.set(id, { id, reason: 'missing' });
-        await keep(...changedCache(collection, outcome, object));
+        keep(...changedCache(collection, outcome, object));
       },
       progress(0),
     );
@@ -1527,17 +1631,17 @@ export class Session {
     if (card === undefined) {
       const answer = await this.#createGroup(account, collection, task.name, uids, task.sample);
       undoable.wrote(collection, undefined, answer);
-      await keep(answer.status === 'stored' ? [[collection, { upserts: [answer.object] }]] : [], answer.status === 'stale');
+      keep(answer.status === 'stored' ? [[collection, { upserts: [answer.object] }]] : [], answer.status === 'stale');
       return;
     }
     const { member } = task;
-    const known = await account.cache.object(collection, card.id);
+    const known = await this.#object(account, collection, card.id);
     if (known === undefined) throw new DavError('not-found', 'The group card is not in the cache', { url: card.id, method: 'PUT' });
     const change = (items: readonly DraftItem[], group: Component) =>
       uids.reduce<readonly DraftItem[]>((now, uid) => withMember(now, uid, member, cardModels(group)) ?? now, items);
     const outcome = await saveChange(account.transport, known, change, this.#stamp(), this.#writeOptions(account, collection));
     undoable.changed(collection, outcome);
-    await keep(...changedCache(collection, outcome, known));
+    keep(...changedCache(collection, outcome, known));
     if (outcome.status === 'gone' && member) throw new DavError('not-found', 'The group card was deleted meanwhile', { url: known.url, method: 'PUT' });
   }
 
@@ -1559,17 +1663,13 @@ export class Session {
    * the list is made anew, which 500 writes are not to ask for 500 times.
    */
   async #several<T>(account: Account, items: readonly T[], write: (item: T, keep: Keep) => Promise<void>, options: SeveralOptions): Promise<SeveralOutcome<T>> {
-    this.#lastChange = undefined;
     const waiting = new Map<string, { upserts: StoredObject[]; removals: string[] }>();
     const unread = { any: false };
     let last = performance.now();
-    let applying: Promise<void> | undefined;
-    const apply = async (): Promise<void> => {
-      const changes = [...waiting];
+    const follow = (): void => {
+      if (waiting.size > 0) this.#took(account, [...waiting]);
       waiting.clear();
-      if (changes.length > 0) await this.#applyWrites(account, changes);
       last = performance.now();
-      applying = undefined;
     };
     const keep: Keep = (changes, stale = false) => {
       unread.any ||= stale;
@@ -1579,14 +1679,13 @@ export class Session {
         addAll(all.upserts, upserts);
         addAll(all.removals, removals);
       }
-      if (performance.now() - last >= FOLLOW_MS) applying ??= apply();
+      if (performance.now() - last >= FOLLOW_MS) follow();
     };
     const outcome = await severalAtOnce(items, (item) => write(item, keep), options);
-    await applying;
-    await apply();
+    follow();
     if (outcome.ended?.kind === 'unauthorized') this.#refusedPassword(account);
     // A request without an answer may have reached the server.
-    if (unread.any || (outcome.ended !== undefined && outcome.ended.kind !== 'aborted')) void this.refresh();
+    if (unread.any || (outcome.ended !== undefined && outcome.ended.kind !== 'aborted')) this.#refreshAgain(account);
     return outcome;
   }
 
@@ -1598,14 +1697,14 @@ export class Session {
     ended: DavError | undefined,
     parts: readonly UndoableChange[],
     incomplete = false,
-  ): SeveralReport {
+  ): WithChange<SeveralReport> {
     const [first, ...also] = parts;
-    this.#lastChange = first && { ...first, also, several: true, ...(incomplete ? { incomplete } : {}) };
     return {
       done: ids.filter((id) => tried.has(id) && !left.has(id)),
       left: ids.flatMap((id) => left.get(id) ?? []),
       untried: ids.filter((id) => !tried.has(id) && !left.has(id)),
       ended,
+      change: first && { ...first, also, several: true, ...(incomplete ? { incomplete } : {}) },
     };
   }
 
@@ -1637,13 +1736,13 @@ export class Session {
    *
    * @throws DavError when nothing was written: the server refuses, or cannot be reached
    */
-  async mergeContacts(kept: ContactEditing, other: ContactEditing, choices: MergeChoices = new Map()): Promise<MergeOutcome> {
+  async mergeContacts(kept: ContactEditing, other: ContactEditing, choices: MergeChoices = new Map()): Promise<WithChange<MergeOutcome>> {
     const account = this.#signedInAccount();
     const { transport, directory } = account;
     const { mergeCards } = await merging();
     const [{ card }, guest] = [kept, other].map(({ object }) => ({ card: parseComponent(object.text) })) as [{ card: Component }, { card: Component }];
-    const changed = async (collection: string, object: StoredObject, current: StoredObject | undefined): Promise<MergeOutcome> => {
-      await this.#applyWrite(account, collection, current === undefined ? { removals: [hrefKey(object.url)] } : { upserts: [current] });
+    const changed = (collection: string, object: StoredObject, current: StoredObject | undefined): MergeOutcome => {
+      this.#took(account, [[collection, current === undefined ? { removals: [hrefKey(object.url)] } : { upserts: [current] }]]);
       return { status: 'changed' };
     };
 
@@ -1667,18 +1766,18 @@ export class Session {
       const options = this.#writeOptions(account, kept.collection);
       const answer = await this.#writing(account, () => onVersion(transport, 'vcard', kept.object, (version) => updateObject(transport, version, 'vcard', text, options), options));
       if (answer.status !== 'done') return changed(kept.collection, kept.object, answer.status === 'gone' ? undefined : answer.current);
-      await this.#stored(account, kept.collection, answer.result, kept.object);
+      this.#stored(account, kept.collection, answer.result, kept.object);
       step(kept.collection, kept.object, answer.result);
     }
 
     try {
       for (const { id } of cards) {
-        const known = await account.cache.object(other.collection, id);
+        const known = await this.#object(account, other.collection, id);
         if (known === undefined) continue;
         const outcome = await this.#writing(account, () =>
           saveChange(transport, known, (items) => withMemberReplaced(items, former, uid), this.#stamp(), this.#writeOptions(account, other.collection)),
         );
-        await this.#changed(account, other.collection, outcome, known);
+        this.#took(account, ...changedCache(other.collection, outcome, known));
         if (outcome.status === 'saved') {
           if (outcome.over === undefined) steps = undefined;
           else step(other.collection, outcome.over, outcome.written);
@@ -1686,7 +1785,7 @@ export class Session {
       }
       for (const { name } of groups) await this.setMembership(kept.id, name, true);
       const outcome = await this.#writing(account, () => deleteVersion(transport, 'vcard', seen, this.#writeOptions(account, other.collection)));
-      await this.#applyWrite(account, other.collection, outcome.status === 'deleted' ? { removals: [other.id] } : { upserts: [outcome.current] });
+      this.#took(account, [[other.collection, outcome.status === 'deleted' ? { removals: [other.id] } : { upserts: [outcome.current] }]]);
       if (outcome.status === 'changed') return { status: 'both', id: kept.id, cause: undefined };
       step(other.collection, seen, undefined);
     } catch (error) {
@@ -1694,8 +1793,7 @@ export class Session {
       return { status: 'both', id: kept.id, cause: error };
     }
     const [last, ...also] = steps ?? [];
-    this.#lastChange = last && { ...last, also };
-    return { status: 'merged', id: kept.id };
+    return { status: 'merged', id: kept.id, change: last && { ...last, also } };
   }
 
   /** A new group card in an address book, in the model and version of one it holds, else as R-DATA-12 says. */
@@ -1704,7 +1802,7 @@ export class Session {
     if (book === undefined) throw new DavError('not-found', 'The address book is not listed', { url: collection, method: 'PUT' });
     let version = this.newContactVersion(collection);
     let model: GroupModel = version === '4.0' ? 'kind' : 'apple';
-    const known = sample === undefined ? undefined : await account.cache.object(collection, sample.id);
+    const known = sample === undefined ? undefined : await this.#object(account, collection, sample.id);
     if (known !== undefined) {
       const card = parseComponent(known.text);
       const own = firstProperty(card, 'VERSION')?.value.trim();
@@ -1719,21 +1817,6 @@ export class Session {
     const made = await createVersion(account.transport, 'vcard', book.url, id, text, this.#writeOptions(account, collection));
     account.newGroups.delete(key);
     return made;
-  }
-
-  /** Keeps what `saveChange` left; returns false when the object was gone. */
-  async #changed(account: Account, collection: string, outcome: ChangeOutcome, known: StoredObject): Promise<boolean> {
-    switch (outcome.status) {
-      case 'saved':
-        await this.#stored(account, collection, outcome.written, known);
-        return true;
-      case 'unchanged':
-        if (outcome.object.etag !== known.etag) await this.#applyWrite(account, collection, { upserts: [outcome.object] });
-        return true;
-      case 'gone':
-        await this.#applyWrite(account, collection, { removals: [hrefKey(known.url)] });
-        return false;
-    }
   }
 
   /** The collections of a kind that a file can be imported into: those shown, whose content is known, that the account may write. */
@@ -1757,7 +1840,7 @@ export class Session {
     const account = this.#signedInAccount();
     const { planImport } = await files();
     await this.refresh();
-    const objects = await account.cache.objects(collection);
+    const objects = await this.#objects(account, collection);
     return planImport(file, objects.values(), { collection, version: this.newContactVersion(collection) }, signal);
   }
 
@@ -1786,9 +1869,7 @@ export class Session {
       ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress }),
     });
     if (report.ended === 'unauthorized') this.#refusedPassword(account);
-    // A refresh in progress may have read the collection before the last writes: another follows it.
-    account.generation += 1;
-    void this.refresh();
+    this.#refreshAgain(account);
     return report;
   }
 
@@ -1797,7 +1878,7 @@ export class Session {
     const account = this.#signedInAccount();
     const { kind, displayName } = this.#listed(collection);
     const { exportCalendar, exportContacts } = await files();
-    const texts = [...(await account.cache.objects(collection)).values()].map(({ text }) => text);
+    const texts = [...(await this.#objects(account, collection)).values()].map(({ text }) => text);
     if (kind === 'addressbook') return exportContacts(texts);
     return exportCalendar(texts, { ...this.#stamp(), ...(displayName === undefined ? {} : { name: displayName }), whole: true, ...(signal === undefined ? {} : { signal }) });
   }
@@ -1806,7 +1887,7 @@ export class Session {
   async exportItems(kind: CollectionKind, items: readonly { readonly collection: string; readonly id: string }[]): Promise<ExportedFile> {
     const account = this.#signedInAccount();
     const { exportCalendar, exportContacts } = await files();
-    const objects = await Promise.all(items.map(({ collection, id }) => account.cache.object(collection, id)));
+    const objects = await Promise.all(items.map(({ collection, id }) => this.#object(account, collection, id)));
     const texts = objects.flatMap((object) => object?.text ?? []);
     const file = kind === 'addressbook' ? exportContacts(texts) : await exportCalendar(texts, { ...this.#stamp(), whole: false });
     return { ...file, left: file.left + items.length - texts.length };
@@ -1814,16 +1895,27 @@ export class Session {
 
   /** The invitation to an event of the user's, as a file to send where the server sends none (R-DATA-29); `undefined` once the event is gone. */
   async exportInvitation(collection: string, id: string): Promise<ExportedFile | undefined> {
-    const object = await this.#signedInAccount().cache.object(collection, id);
+    const object = await this.#object(this.#signedInAccount(), collection, id);
     return object && (await files()).exportInvitation(object.text, this.#stamp());
   }
 
   #signedInAccount(): Account {
     const account = this.#account;
     if (account === undefined || this.#state.status !== 'signed-in') {
-      throw new DavError('aborted', 'Signed out');
+      throw new DavError('signed-out', 'Nobody is signed in');
     }
     return account;
+  }
+
+  /** An object as the server is known to hold it: as last written here, where the cache does not have that yet, else as the cache has it. */
+  async #object(account: Account, collection: string, key: string): Promise<StoredObject | undefined> {
+    const written = account.ahead.get(collection, key);
+    return written === undefined ? account.cache.object(collection, key) : written.object;
+  }
+
+  /** The objects of a collection, as `#object` gives one. */
+  async #objects(account: Account, collection: string): Promise<ReadonlyMap<string, StoredObject>> {
+    return account.ahead.over(collection, await account.cache.objects(collection));
   }
 
   #stamp() {
@@ -1867,7 +1959,6 @@ export class Session {
 
   /** Runs a write; a 401 asks for the password again, as during a refresh (R-SIGN-10). */
   async #writing<T>(account: Account, task: () => Promise<T>): Promise<T> {
-    this.#lastChange = undefined;
     try {
       return await task();
     } catch (error) {
@@ -1890,50 +1981,74 @@ export class Session {
    * entity tag so that no edit starts from it and the next refresh, started
    * now, fetches it again.
    */
-  async #stored(account: Account, collection: string, written: Written, known: StoredObject | undefined): Promise<void> {
-    if (written.status === 'stored') {
-      await this.#applyWrite(account, collection, { upserts: [written.object] });
-      return;
-    }
-    if (known !== undefined) {
-      await this.#applyWrite(account, collection, { upserts: [{ url: known.url, etag: '', text: known.text }] });
-    }
-    void this.refresh();
-  }
-
-  /** As `#stored`, for what touches several collections. */
-  async #kept(account: Account, changes: readonly (readonly [string, StoreChange])[], stale = false): Promise<void> {
-    await this.#applyWrites(account, changes);
-    if (stale) void this.refresh();
+  #stored(account: Account, collection: string, written: Written, known: StoredObject | undefined): void {
+    const object = written.status === 'stored' ? written.object : known && { url: known.url, etag: '', text: known.text };
+    this.#took(account, object === undefined ? [] : [[collection, { upserts: [object] }]], written.status === 'stale');
   }
 
   /**
-   * Applies a write to the cache after any refresh in progress, under the
-   * lock that refreshes take (R-ARCH-8), so that a refresh that read the
-   * former version cannot overwrite the new one; then the contact list or
-   * the calendar, and the other tabs, follow.
+   * Takes what the server holds after a write: at once into the contact list
+   * or the calendar, and into whatever is read from here on; then into the
+   * cache, which nobody waits for. What the server took is written, whether
+   * this browser can keep it or not.
+   *
+   * @param stale it could not all be read back: a refresh brings the rest
    */
-  async #applyWrite(account: Account, collection: string, change: StoreChange): Promise<void> {
-    await this.#applyWrites(account, [[collection, change]]);
-  }
-
-  /** Applies the changes of one write to several collections, in order, as `#applyWrite` does. */
-  async #applyWrites(account: Account, changes: readonly (readonly [string, StoreChange])[]): Promise<void> {
-    await this.#serial(account, () =>
-      this.#tabs.exclusive(account.cache.name, async () => {
-        for (const [collection, change] of changes) {
-          if (account.ended.signal.aborted) return;
-          await account.cache.apply(collection, change);
-          for (const directory of [account.directory, account.events]) if (directory.has(collection)) directory.apply(collection, change);
-        }
-      }),
-    );
+  #took(account: Account, changes: Changes, stale = false): void {
     if (account.ended.signal.aborted) return;
-    this.#update(account, (state) => ({ ...state, revision: state.revision + 1 }));
-    this.#tabs.announce({ type: 'changed', cache: account.cache.name });
+    if (changes.length > 0) {
+      for (const [collection, change] of changes) {
+        account.ahead.add(collection, change);
+        for (const directory of [account.directory, account.events]) if (directory.has(collection)) directory.apply(collection, change);
+      }
+      this.#update(account, (state) => ({ ...state, revision: state.revision + 1 }));
+      void this.#intoCache(account, changes);
+    }
+    if (stale) this.#refreshAgain(account);
   }
 
-  /** Calls `listener` at every change of state; returns the unsubscribe function. */
+  /**
+   * Applies changes to the cache after any refresh in progress, under the
+   * lock that refreshes take (R-ARCH-8), so that a refresh that read the
+   * former version cannot overwrite the new one; the other tabs follow.
+   */
+  async #intoCache(account: Account, changes: Changes): Promise<void> {
+    const { ahead, cache } = account;
+    const taken = new Set<string>();
+    const contested = new Set<string>();
+    try {
+      await this.#serial(account, () =>
+        this.#tabs.exclusive(cache.name, async () => {
+          for (const [collection, change] of changes) {
+            if (account.ended.signal.aborted) return;
+            // The refresh brought yet another version, older or newer: the next one compares all that the collection holds.
+            const doubt = ahead.contested(collection, change);
+            if (doubt) contested.add(collection);
+            await cache.apply(collection, doubt ? { ...change, state: { syncToken: undefined, ctag: undefined } } : change);
+            ahead.settle(collection, change, true);
+            taken.add(collection);
+          }
+        }),
+      );
+    } catch (error) {
+      this.#note('cache', error, account);
+      for (const [collection, change] of changes) ahead.settle(collection, change, false);
+    }
+    if (taken.size > 0) this.#tabs.announce({ type: 'changed', cache: cache.name, collections: [...taken] });
+    if (contested.size > 0) this.#refreshAgain(account);
+  }
+
+  /** Starts a refresh, or another one after that in progress, which may have read what it is to bring before it was written. */
+  #refreshAgain(account: Account): void {
+    account.generation += 1;
+    void this.refresh();
+  }
+
+  /**
+   * Calls `listener` at every change of state; returns the unsubscribe
+   * function. Every subscriber hears every state, in order, even when one of
+   * them changes the state as it hears of it, or throws.
+   */
   subscribe(listener: SessionListener): () => void {
     this.#listeners.add(listener);
     return () => {
@@ -1952,6 +2067,7 @@ export class Session {
   async signIn(credentials: SignInCredentials, options: SignInOptions = {}): Promise<SessionState> {
     this.#attempt?.abort();
     this.#endAccount();
+    this.#forgetOthers(credentials, options);
     const attempt = new AbortController();
     this.#attempt = attempt;
     this.#set({ status: 'signing-in', username: credentials.username });
@@ -1970,8 +2086,8 @@ export class Session {
         transport = this.#transport(discovery.principal.url, credentials);
       }
       const cache = await this.#openCache(transport.base, credentials.username);
-      const { preferences, unkept } = await this.#settlePreferences(cache, discovery.principal.url, preferencesOf(discovery.properties));
-      const dismissedReminders = readDismissed(await cache.preference(DISMISSED_REMINDERS));
+      const { preferences, serverTexts, unkept } = await this.#settlePreferences(cache, discovery.principal.url, preferencesOf(discovery.properties));
+      const dismissedReminders = readDismissed(await this.#keptHere(cache, DISMISSED_REMINDERS));
       if (attempt.signal.aborted) {
         cache.close();
         return this.#state;
@@ -1983,7 +2099,7 @@ export class Session {
         cache,
         ended: new AbortController(),
         stopListening: this.#tabs.listen((message) => {
-          void this.#heard(account, message);
+          this.#heard(account, message);
         }),
         listing: discovery.collections,
         refreshing: undefined,
@@ -1994,6 +2110,11 @@ export class Session {
         published: 0,
         schedules: undefined,
         newGroups: new Map(),
+        ahead: new WritesAhead(),
+        changedElsewhere: undefined,
+        readingAgain: undefined,
+        serverTexts,
+        untaken: new Set(),
         unkept: false,
         waiting: unkept,
         keeping: undefined,
@@ -2039,20 +2160,31 @@ export class Session {
 
   /**
    * Signs in again with the credentials of the store, after a reload
-   * (R-SEC-10). Returns undefined, and changes nothing, when the store holds
-   * none.
+   * (R-SEC-10). Returns undefined when the store holds none, or some that
+   * are not for here, which it forgets: kept in another mode, for another
+   * server than this one's (R-SEC-12), or for one that is no longer allowed.
    */
   async resume(): Promise<SessionState | undefined> {
     const kept = this.#options.credentialStore?.load();
     if (kept === undefined) return undefined;
     const { username, password, server } = kept;
-    if (this.servers === undefined && server === undefined) return this.signIn({ username, password });
-    if (this.servers === undefined || server === undefined || !readServer(server, this.servers).ok) {
-      // Kept in another mode, for another server than this one's (R-SEC-12), or for one that is no longer allowed.
-      this.#options.credentialStore?.clear();
-      return undefined;
-    }
-    return this.signIn({ username, password }, { server });
+    if (server !== undefined && this.servers === undefined && server === this.#base?.href) return this.signIn({ username, password });
+    if (server !== undefined && this.servers !== undefined && readServer(server, this.servers).ok) return this.signIn({ username, password }, { server });
+    this.#options.credentialStore?.clear();
+    return undefined;
+  }
+
+  /**
+   * Who signs in by typing takes the place of whom the store remembers, now
+   * and not once it has succeeded: a reload does not bring the former account
+   * back (R-SEC-10). The credentials of a reload stay while the server cannot
+   * be reached.
+   */
+  #forgetOthers({ username, password }: SignInCredentials, { server }: SignInOptions): void {
+    const kept = this.#options.credentialStore?.load();
+    if (kept === undefined) return;
+    if (kept.username === username && kept.password === password && (this.servers === undefined || kept.server === server)) return;
+    this.#options.credentialStore?.clear();
   }
 
   /** Where discovery starts (3.3 step 1): the base alone, or the addresses of the server that the user named (7.2). */
@@ -2066,9 +2198,10 @@ export class Session {
     return { base: server.origin, candidates: server.candidates };
   }
 
+  /** Keeps the credentials with the address that they are for (R-SEC-12). */
   #keepCredentials({ username, password }: SignInCredentials, principal: URL): void {
-    if (password === undefined) return;
-    this.#options.credentialStore?.save(this.servers === undefined ? { username, password } : { username, password, server: principal.href });
+    if (password === undefined || this.#base === undefined) return;
+    this.#options.credentialStore?.save({ username, password, server: this.servers === undefined ? this.#base.href : principal.href });
   }
 
   /** Forgets the credentials, in memory and in the store (R-SIGN-11, R-SEC-10); the cache stays. */
@@ -2113,18 +2246,16 @@ export class Session {
       return;
     }
     const shown = new Set(keys);
-    await account.cache.setPreference(SHOWN_COLLECTIONS, [...shown]);
-    if (!this.#update(account, (state) => ({ ...state, shown }))) {
-      return;
-    }
-    this.#tabs.announce({ type: 'changed', cache: account.cache.name });
-    void this.#keepPreferences(account);
+    this.#update(account, (state) => ({ ...state, shown }));
     // Hidden collections leave the views at once; those shown again come
     // back from the cache before the refresh brings them up to date.
     if (this.#dropHidden(account)) {
       this.#update(account, (state) => ({ ...state, revision: state.revision + 1 }));
     }
     void this.#serial(account, () => this.#loadDirectories(account, 'missing'));
+    await this.#keepHere(account, SHOWN_COLLECTIONS, [...shown]);
+    if (account.ended.signal.aborted) return;
+    void this.#keepPreferences(account);
     // A refresh in progress used the former choice: it runs again.
     account.generation += 1;
     await this.refresh();
@@ -2186,6 +2317,11 @@ export class Session {
     if (started === undefined || started.reauthentication !== undefined) {
       return;
     }
+    // What it changed in the cache, for the other tabs: also where it ends before its end.
+    const touched = new Set<string>();
+    const tell = (): void => {
+      if (touched.size > 0) this.#tabs.announce({ type: 'changed', cache: account.cache.name, collections: [...touched] });
+    };
     let result: RefreshResult;
     try {
       result = await this.#serial(account, () =>
@@ -2202,6 +2338,7 @@ export class Session {
           signal,
           filter: (collection) => isShown(shown, collection),
           onChange: (collection, change) => {
+            if ((change.upserts?.length ?? 0) + (change.removals?.length ?? 0) > 0) touched.add(hrefKey(collection.url));
             this.#synchronised(account, collection, change);
           },
           ...(listing === undefined ? {} : { collections: listing }),
@@ -2209,6 +2346,7 @@ export class Session {
         }),
       );
     } catch (error) {
+      tell();
       if (signal.aborted) {
         return;
       }
@@ -2223,13 +2361,15 @@ export class Session {
       }));
       return;
     }
+    for (const forgotten of result.forgotten) touched.add(forgotten);
+    tell();
     if (signal.aborted) {
       return;
     }
     for (const forgotten of result.forgotten) {
       account.directory.drop(forgotten);
       account.events.drop(forgotten);
-      void account.cache.setPreference(busyPreference(forgotten), undefined).catch(() => undefined);
+      void this.#keepHere(account, busyPreference(forgotten), undefined);
     }
     const changed =
       result.forgotten.length > 0 || result.results.some((sync) => sync.fetched > 0 || sync.removed > 0 || sync.tokenReset);
@@ -2249,9 +2389,6 @@ export class Session {
     if (this.#dropHidden(account) && !changed) {
       this.#update(account, (state) => ({ ...state, revision: state.revision + 1 }));
     }
-    if (changed) {
-      this.#tabs.announce({ type: 'changed', cache: account.cache.name });
-    }
     if (account.waiting) {
       account.waiting = false;
       void this.#keepPreferences(account);
@@ -2266,7 +2403,8 @@ export class Session {
       return;
     }
     const directory = collection.kind === 'addressbook' ? account.directory : account.events;
-    if (!directory.apply(hrefKey(collection.url), change)) {
+    const key = hrefKey(collection.url);
+    if (!directory.apply(key, account.ahead.seen(key, change))) {
       return;
     }
     const now = (this.#options.now ?? Date.now)();
@@ -2300,34 +2438,35 @@ export class Session {
   }
 
   /**
-   * Loads the directories from the cache: every shown collection, or only
-   * those they do not hold yet; the calendars first, which are smaller. Runs
-   * in the account's queue, never during a refresh. A cache that cannot be
-   * read leaves a directory as it is: the next refresh fills it.
+   * Loads the directories from the cache: every shown collection, those
+   * named, and always those they do not hold yet; the calendars first, which
+   * are smaller. Runs in the account's queue, never during a refresh. A cache
+   * that cannot be read leaves a directory as it is: the next refresh fills it.
    */
-  async #loadDirectories(account: Account, which: 'all' | 'missing'): Promise<void> {
+  async #loadDirectories(account: Account, which: 'all' | 'missing' | ReadonlySet<string>): Promise<void> {
     if (this.#dropHidden(account)) this.#update(account, (state) => ({ ...state, revision: state.revision + 1 }));
     await this.#loadDirectory(account, 'calendar', which);
     await this.#loadDirectory(account, 'addressbook', which);
   }
 
-  async #loadDirectory(account: Account, kind: CollectionInfo['kind'], which: 'all' | 'missing'): Promise<void> {
+  async #loadDirectory(account: Account, kind: CollectionInfo['kind'], which: 'all' | 'missing' | ReadonlySet<string>): Promise<void> {
     const directory = kind === 'calendar' ? account.events : account.directory;
     let changed = false;
     for (const key of this.#wanted(kind)) {
       if (account.ended.signal.aborted) {
         return;
       }
-      if (which === 'missing' && directory.has(key)) {
+      if (which !== 'all' && directory.has(key) && (which === 'missing' || !which.has(key))) {
         continue;
       }
       try {
-        const objects = await account.cache.objects(key);
+        const objects = await this.#objects(account, key);
         if (this.#wanted(kind).has(key)) {
           changed = directory.replace(key, objects) || changed;
         }
-      } catch {
+      } catch (error) {
         // Unreadable cache: the refresh will bring the data.
+        this.#note('cache', error, account);
       }
     }
     const loaded = kind === 'calendar' ? 'eventsLoaded' : 'contactsLoaded';
@@ -2345,7 +2484,7 @@ export class Session {
   }
 
   /** Another tab spoke (R-ARCH-8). */
-  async #heard(account: Account, message: TabMessage): Promise<void> {
+  #heard(account: Account, message: TabMessage): void {
     if (message.type === 'forgotten') {
       if (this.#account === account) {
         this.signOut();
@@ -2355,34 +2494,61 @@ export class Session {
     if (message.cache !== account.cache.name) {
       return;
     }
-    const shown = readShown(await account.cache.preference(SHOWN_COLLECTIONS).catch(() => undefined));
-    const stored = await account.cache.preference(CONTACT_PREFERENCES).catch(() => undefined);
-    const calendar = await account.cache.preference(CALENDAR_PREFERENCES).catch(() => undefined);
-    const application = await account.cache.preference(APPLICATION_PREFERENCES).catch(() => undefined);
-    const dismissed = await account.cache.preference(DISMISSED_REMINDERS).catch(() => undefined);
+    // A tab of an earlier version does not say what it changed.
+    const anything = message.collections === undefined && message.preferences === undefined;
+    if (anything || message.preferences !== undefined) void this.#readPreferencesAgain(account, message.preferences);
+    if (anything) account.changedElsewhere = 'all';
+    else if (message.collections !== undefined && account.changedElsewhere !== 'all') {
+      account.changedElsewhere = new Set([...(account.changedElsewhere ?? []), ...message.collections]);
+    }
+    if (account.changedElsewhere !== undefined) account.readingAgain ??= this.#readAgain(account);
+  }
+
+  /** Follows the preferences that another tab changed: those of `keys`, or all of them. */
+  async #readPreferencesAgain(account: Account, keys: readonly string[] | undefined): Promise<void> {
+    const read = async (key: string): Promise<unknown> => (keys?.includes(key) === false ? undefined : this.#keptHere(account.cache, key));
+    const shown = readShown(await read(SHOWN_COLLECTIONS));
+    const contacts = await read(CONTACT_PREFERENCES);
+    const calendar = await read(CALENDAR_PREFERENCES);
+    const application = await read(APPLICATION_PREFERENCES);
+    const dismissed = await read(DISMISSED_REMINDERS);
     this.#update(account, (state) => ({
       ...state,
       shown: shown ?? state.shown,
-      contactPreferences: stored === undefined ? state.contactPreferences : readContactPreferences(stored),
+      contactPreferences: contacts === undefined ? state.contactPreferences : readContactPreferences(contacts),
       calendarPreferences: calendar === undefined ? state.calendarPreferences : readCalendarPreferences(calendar),
       applicationPreferences: application === undefined ? state.applicationPreferences : readApplicationPreferences(application),
       dismissedReminders: dismissed === undefined ? state.dismissedReminders : readDismissed(dismissed),
-      revision: state.revision + 1,
     }));
-    await this.#serial(account, () => this.#loadDirectories(account, 'all'));
+    if (shown !== undefined) void this.#serial(account, () => this.#loadDirectories(account, 'missing'));
     for (const { url } of this.#busyOnly()) {
       const key = hrefKey(url);
-      const status = await this.#busyStatus(account, key);
+      const status = readBusyTimesStatus(await read(busyPreference(key)));
       if (status !== undefined) this.#tellBusyStatus(account, key, status);
     }
+  }
+
+  /** Reads again the collections that other tabs changed: at once, then now and then for all that was heard meanwhile, however many writes it was. */
+  async #readAgain(account: Account): Promise<void> {
+    while (account.changedElsewhere !== undefined && !account.ended.signal.aborted) {
+      await this.#serial(account, async () => {
+        const which = account.changedElsewhere ?? new Set<string>();
+        account.changedElsewhere = undefined;
+        for (const key of which === 'all' ? [] : which) account.ahead.yield(key);
+        await this.#loadDirectories(account, which);
+      });
+      await new Promise((resolve) => setTimeout(resolve, FOLLOW_MS));
+    }
+    account.readingAgain = undefined;
   }
 
   async #openCache(base: URL, username: string): Promise<AccountCache> {
     try {
       return await this.#cache.open(base, username);
-    } catch {
+    } catch (error) {
       // IndexedDB may be unavailable or hold a newer schema than this
       // version knows: the session works without keeping anything (R-ARCH-7).
+      this.#note('cache', error);
       return new MemoryCache(databaseName(base, username));
     }
   }
@@ -2400,7 +2566,6 @@ export class Session {
   #endAccount(): void {
     const account = this.#account;
     this.#account = undefined;
-    this.#lastChange = undefined;
     if (account !== undefined) {
       account.ended.abort();
       account.stopListening();
@@ -2424,10 +2589,39 @@ export class Session {
   #set(state: SessionState): void {
     this.#state = state;
     this.#account?.events.knowUser(this.ownAddresses());
-    for (const listener of [...this.#listeners]) {
-      listener(state);
+    this.#published.push(state);
+    // A subscriber that changes the state as it hears of it comes back here: the call that is telling them goes on with that one.
+    if (this.#published.length > 1) return;
+    for (const next of this.#published) {
+      for (const listener of [...this.#listeners]) {
+        try {
+          listener(next);
+        } catch (error) {
+          this.#note('listener', error);
+        }
+      }
     }
+    this.#published.length = 0;
   }
+
+  /**
+   * Tells the host what went wrong, once the work in hand is done: nothing
+   * that the host does then can disturb it. What fails because `account` is
+   * signed out says nothing.
+   */
+  #note(during: Diagnostic['during'], thrown: unknown, account?: Account): void {
+    const { onDiagnostic } = this.#options;
+    if (account?.ended.signal.aborted === true || (onDiagnostic === undefined && during !== 'listener')) return;
+    queueMicrotask(() => {
+      if (onDiagnostic === undefined) throw asError(thrown);
+      onDiagnostic({ during, error: asDavError(thrown) });
+    });
+  }
+}
+
+/** What was thrown, as an `Error`: it is one, nearly always. */
+function asError(thrown: unknown): Error {
+  return thrown instanceof Error ? thrown : new Error(String(thrown));
 }
 
 /** A name typed for a collection: one line, without control characters (R-DATA-8). */

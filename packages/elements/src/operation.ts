@@ -5,10 +5,11 @@
 // progress after a while, how it ended (5.4, 7.4), and what takes it back
 // (R-UX-8).
 
-import { DavError, type SeveralOptions, type SeveralProgress, type Session, type UndoableChange } from '@nymphmist/core';
+import { asDavError, type DavError, type SeveralOptions, type SeveralProgress, type Session, type UndoableChange } from '@nymphmist/core';
 import { css, html, nothing, type ReactiveController, type TemplateResult } from 'lit';
 import { controlStyles } from './control-styles.js';
-import { diagnose, technicalDetail } from './diagnosis.js';
+import { diagnose } from './diagnosis.js';
+import { failureDetails } from './failure.js';
 import type { MessageKey } from './i18n/en.js';
 import { icon } from './icons.js';
 import type { MessageArguments, Messages } from './i18n/messages.js';
@@ -35,8 +36,11 @@ export interface Progress extends SeveralProgress {
   readonly stop: AbortController;
 }
 
-/** The code of an element that comes later could not be fetched (`defineLater`). */
-export const NOT_FETCHED: Notice = { message: 'editor.not-fetched', alert: true };
+/** That of a failure: what it was, what can be done about it, and its details (7.4). */
+export function failureNotice(thrown: unknown): Notice {
+  const error = asDavError(thrown);
+  return { message: diagnose(error).message, error, alert: true };
+}
 
 /** An element that runs operations; both properties are reactive. */
 export interface Operating extends DialogHost {
@@ -58,31 +62,32 @@ export function stoppable(host: Operating): SeveralOptions {
   };
 }
 
-export function asDavError(error: unknown): DavError {
-  return error instanceof DavError ? error : new DavError('unexpected-response', String(error), { cause: error });
-}
-
 /**
  * Runs an operation: the progress shows after a while (5.4), and a failure
  * becomes a notice with its details (7.4); `failed` may name it better.
  * What a dialog has just asked for starts once the page is back from behind it:
  * the outcome would not be read out if it came sooner (R-UX-14).
+ *
+ * @param current false once the host holds something else than what the
+ *   operation is about: what becomes of it is then not for the host to show
  */
-export async function operate(host: Operating, task: () => Promise<void>, failed?: (failure: DavError) => Notice | undefined): Promise<void> {
+export async function operate(host: Operating, task: () => Promise<void>, failed?: (failure: DavError) => Notice | undefined, current: () => boolean = () => true): Promise<void> {
   host.working = 'quiet';
   const timer = setTimeout(() => {
-    if (host.working === 'quiet') host.working = 'shown';
+    if (host.working === 'quiet' && current()) host.working = 'shown';
   }, PROGRESS_DELAY_MS);
   try {
     await pageBack(host);
     await task();
   } catch (error) {
     const failure = asDavError(error);
-    host.notice = failed?.(failure) ?? { message: diagnose(failure).message, error: failure, alert: true };
+    if (current()) host.notice = failed?.(failure) ?? failureNotice(failure);
   } finally {
     clearTimeout(timer);
-    host.working = 'no';
-    host.progress = undefined;
+    if (current()) {
+      host.working = 'no';
+      host.progress = undefined;
+    }
   }
 }
 
@@ -138,7 +143,7 @@ export class UndoController implements ReactiveController {
         host.notice = outcome === 'undone' ? { message: 'common.undone', alert: false } : { message: `common.undo.${outcome}`, alert: true };
       },
       // Not undone, it can still be.
-      (failure) => ({ message: diagnose(failure).message, error: failure, alert: true, undo }),
+      (failure) => ({ ...failureNotice(failure), undo }),
     );
     await this.#ended(undo, undone);
   };
@@ -251,12 +256,7 @@ export function noticePanel(t: Messages, host: Pick<Operating, 'notice' | 'worki
             ${t.format(progress.stop.signal.aborted ? 'common.stopping' : 'common.stop')}
           </button>
         </div>`}
-    ${error === undefined
-      ? nothing
-      : html`<details>
-          <summary>${t.format('common.details')}</summary>
-          ${technicalDetail(error, t).map((line) => html`<p>${line}</p>`)}
-        </details>`}
+    ${error === undefined ? nothing : failureDetails(t, error)}
   </div>`;
 }
 

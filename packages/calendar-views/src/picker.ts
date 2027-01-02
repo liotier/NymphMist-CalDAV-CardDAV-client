@@ -130,7 +130,7 @@ export class CalendarPicker extends LitElement {
   }
 
   override render(): TemplateResult {
-    const formats = (this.#formats ??= new Formats(this.locale ?? navigator.language));
+    const formats = (this.#formats ??= new Formats(this.locale));
     const today = this.#clock.today;
     const dates = daysOf(monthRange(this.cursor, this.firstDay));
     const shown = this.range === undefined ? undefined : ([epochDay(this.range.from), epochDay(this.range.to)] as const);

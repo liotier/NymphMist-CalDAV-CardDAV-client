@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { Formats } from '@nymphmist/calendar-views';
 import {
+  asDavError,
   chosenItems,
   countPlan,
   DavError,
@@ -19,10 +19,11 @@ import {
   type SkippedItem,
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from 'lit';
-import { browserRegion, browserTimeZone, displayLocale, hourCycleOf, issueTexts } from './calendar-format.js';
+import { defaultZone, displayFormats, issueTexts } from './calendar-format.js';
 import { collectionName, sortCollections } from './collection-format.js';
 import { controlStyles } from './control-styles.js';
 import { diagnose } from './diagnosis.js';
+import { failureDetails } from './failure.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
 import { checkSize, type ImportReader, readOnPage } from './import-reader.js';
@@ -39,7 +40,7 @@ type FileProblem = ImportError['kind'] | 'failed' | 'encoding';
 
 /** Where the user is, from the choice of a file to the report. */
 type Stage =
-  | { readonly step: 'choose'; readonly problem?: FileProblem; readonly name?: string }
+  | { readonly step: 'choose'; readonly problem?: FileProblem; readonly name?: string; /** Why the reading failed. */ readonly error?: DavError }
   | { readonly step: 'reading'; readonly name: string }
   /** The encoding is a guess, which the user has to confirm (R-DATA-42). */
   | { readonly step: 'encoding'; readonly name: string; readonly file: ReadFile }
@@ -80,6 +81,7 @@ export class NmImportDialog extends LitElement {
     stage: { state: true },
     target: { state: true },
     plan: { state: true },
+    failure: { state: true },
     policy: { state: true },
     notify: { state: true },
     schedules: { state: true },
@@ -199,7 +201,9 @@ export class NmImportDialog extends LitElement {
   /** The key of the collection to import into. */
   declare target: string | undefined;
   /** What the target already holds of the file; undefined while they are compared. */
-  declare plan: ImportPlan | 'failed' | undefined;
+  declare plan: ImportPlan | undefined;
+  /** Why they could not be compared, or the import not begin. */
+  declare failure: DavError | undefined;
   declare policy: DuplicatePolicy;
   declare notify: boolean;
   /** Whether the server tells people by itself (R-PROTO-38); undefined when it cannot be told. */
@@ -224,6 +228,7 @@ export class NmImportDialog extends LitElement {
     this.stage = undefined;
     this.target = undefined;
     this.plan = undefined;
+    this.failure = undefined;
     this.policy = 'skip';
     this.notify = false;
     this.schedules = undefined;
@@ -297,11 +302,12 @@ export class NmImportDialog extends LitElement {
 
   // ----- The file -----
 
-  #choice(t: Messages, { problem, name = '' }: Extract<Stage, { step: 'choose' }>) {
+  #choice(t: Messages, { problem, name = '', error }: Extract<Stage, { step: 'choose' }>) {
     const { bytes = 0, items = 0 } = this.session?.importOptions().limits ?? {};
     return html`<h2 id="heading" tabindex="-1">${t.format('import.heading')}</h2>
       <p>${t.format('import.intro')}</p>
-      ${alerting(problem === undefined ? undefined : t.format(`import.error.${problem}`, { name, megabytes: bytes / 1_000_000, items }))}
+      ${alerting(problem === undefined ? undefined : html`<p>${t.format(`import.error.${problem}`, { name, megabytes: bytes / 1_000_000, items })}</p>${error === undefined ? nothing : html`<p>${t.format(diagnose(error).advice)}</p>`}`)}
+      ${error === undefined ? nothing : failureDetails(t, error)}
       <label class="field">${t.format('import.file')} <input data-first type="file" accept=".ics,.ical,.ifb,.vcf,.vcard,text/calendar,text/vcard,text/x-vcard" @change=${this.#chosen} /></label>
       <div class="actions"><button type="button" class="cancel" @click=${this.#leave}>${t.format('import.cancel')}</button></div>`;
   }
@@ -355,7 +361,7 @@ export class NmImportDialog extends LitElement {
       else this.#look(name, read);
     } catch (error) {
       if (task.signal.aborted) return;
-      this.stage = { step: 'choose', problem: error instanceof ImportError ? error.kind : 'failed', name };
+      this.stage = error instanceof ImportError ? { step: 'choose', problem: error.kind, name } : { step: 'choose', problem: 'failed', name, error: asDavError(error) };
     }
   }
 
@@ -392,19 +398,19 @@ export class NmImportDialog extends LitElement {
     const task = this.#begin();
     const { session, target } = this;
     this.plan = undefined;
+    this.failure = undefined;
     if (session === undefined || target === undefined || file.items.length === 0) return;
     try {
       const plan = await session.planImport(file, target, task.signal);
       if (!task.signal.aborted) this.plan = plan;
-    } catch {
-      if (!task.signal.aborted) this.plan = 'failed';
+    } catch (error) {
+      if (!task.signal.aborted) this.failure = asDavError(error);
     }
   }
 
   #preview(t: Messages, { name, file }: Extract<Stage, { step: 'preview' }>) {
-    const { target, policy } = this;
+    const { target, policy, plan, failure } = this;
     const targets = this.#targets(file.kind);
-    const plan = this.plan === 'failed' ? undefined : this.plan;
     const chosen = plan === undefined ? [] : chosenItems(plan, policy);
     const nameOf = this.#nameOf(target);
     return html`<form
@@ -435,11 +441,9 @@ export class NmImportDialog extends LitElement {
                   })}
                 </select></label
               >
-              ${telling(
-                plan === undefined
-                  ? html`<p>${t.format(this.plan === 'failed' ? 'import.compare.failed' : 'import.comparing', { name: nameOf })}</p>`
-                  : this.#counts(t, plan),
-              )}
+              ${telling(plan !== undefined ? this.#counts(t, plan) : failure === undefined ? html`<p>${t.format('import.comparing', { name: nameOf })}</p>` : nothing)}
+              ${alerting(failure === undefined ? undefined : html`<p>${t.format('import.compare.failed', { name: nameOf })}</p><p>${t.format(diagnose(failure).message)} ${t.format(diagnose(failure).advice)}</p>`)}
+              ${failure === undefined ? nothing : failureDetails(t, failure)}
               ${plan === undefined ? nothing : this.#policy(t, plan)} ${plan === undefined ? nothing : this.#notification(t, file, chosen)}`}
       ${file.items.length === 0 ? nothing : this.#list(t, file, plan)} ${this.#skipped(t, file)}
       <div class="actions">
@@ -593,9 +597,8 @@ export class NmImportDialog extends LitElement {
   #timeFormat(t: Messages): (item: ImportItem) => string {
     const state = this.#state.state;
     const preferences = state?.status === 'signed-in' ? state.calendarPreferences : undefined;
-    const region = this.locale ?? browserRegion();
-    const formats = new Formats(displayLocale(t.locale, region), preferences?.hourCycle ?? hourCycleOf(region));
-    const zone = preferences?.timeZone ?? this.timeZone ?? browserTimeZone();
+    const formats = displayFormats({ hourCycle: preferences?.hourCycle }, t, this.locale);
+    const zone = preferences?.timeZone ?? defaultZone(this.timeZone);
     return ({ time }) => {
       if (time === undefined) return '';
       const at = (ms: number) => Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(time.kind === 'instant' ? zone : 'UTC').toPlainDateTime();
@@ -627,9 +630,10 @@ export class NmImportDialog extends LitElement {
         },
       });
       goOn(() => ({ step: 'report', file, target, report }));
-    } catch {
-      // The collection is no longer there: nothing was written.
-      this.plan = 'failed';
+    } catch (error) {
+      // Nothing was written: the collection is no longer there, for instance.
+      this.plan = undefined;
+      this.failure = asDavError(error);
       goOn(() => ({ step: 'preview', name, file }));
     }
   }
@@ -725,6 +729,7 @@ export class NmImportDialog extends LitElement {
     this.renderRoot.querySelector('dialog')?.close();
     this.stage = undefined;
     this.plan = undefined;
+    this.failure = undefined;
   }
 
   /** Escape leaves what is only read or shown, not a writing, which is stopped on purpose. */

@@ -62,7 +62,7 @@ describe.each(servers.map((server) => [server.name, server] as const))('attendee
     const start = Temporal.PlainDateTime.from('2027-05-04T10:00');
     const time = { allDay: false, start, end: start.add({ hours: 1 }), startZone: { type: 'zoned', tzid: 'Europe/Paris' }, endZone: { type: 'zoned', tzid: 'Europe/Paris' } } as const;
     const uid = `invitation-${name}`;
-    const id = await session.createEvent(collection, { ...emptyDraft(time), summary: 'Fission', people: [GUEST, OTHER] }, undefined, uid);
+    const { id } = await session.createEvent(collection, { ...emptyDraft(time), summary: 'Fission', people: [GUEST, OTHER] }, undefined, uid);
     const read = async () => {
       await session.refresh();
       const [occurrence] = session.events?.occurrences({ from: start.toPlainDate().subtract({ days: 1 }), to: start.toPlainDate().add({ days: 3 }), timeZone: 'Europe/Paris' }).filter(({ resource }) => resource === id) ?? [];

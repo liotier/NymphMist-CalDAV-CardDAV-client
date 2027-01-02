@@ -22,7 +22,7 @@ export interface Interception {
   /** Replaces config.json. */
   readonly config?: object;
   /** Answers DAV requests in place of the server; undefined lets one through. */
-  readonly dav?: (method: string, path: string, depth: string | undefined) => Canned | undefined;
+  readonly dav?: (method: string, path: string, depth: string | undefined) => Canned | undefined | Promise<Canned | undefined>;
   /** An origin added to connect-src in the document's policy. */
   readonly connectTo?: string;
   /** The paths of the files that the site does not find. */
@@ -69,12 +69,35 @@ async function answer(request: HTTPRequest, interception: Interception, document
     await request.respond({ status: 404, contentType: 'text/plain', body: 'Not found' });
     return;
   }
-  const canned = url.pathname.startsWith('/dav/') ? interception.dav?.(request.method(), url.pathname, request.headers()['depth']) : undefined;
+  const canned = url.pathname.startsWith('/dav/') ? await interception.dav?.(request.method(), url.pathname, request.headers()['depth']) : undefined;
   if (canned !== undefined) {
     await request.respond({ status: canned.status, contentType: canned.contentType ?? 'application/xml; charset=utf-8', headers: { ...canned.headers }, body: canned.body ?? '' });
     return;
   }
   await request.continue();
+}
+
+/** A server that is slow to answer the requests of a method. */
+export interface Held {
+  readonly dav: NonNullable<Interception['dav']>;
+  /** Resolves once a request waits. */
+  readonly waiting: Promise<unknown>;
+  /** Lets the requests through, or answers them in place of the server. */
+  readonly release: (answer?: Canned) => void;
+}
+
+export function hold(method: string): Held {
+  const waiting = Promise.withResolvers<unknown>();
+  const answer = Promise.withResolvers<Canned | undefined>();
+  return {
+    dav: (asked) => {
+      if (asked !== method) return undefined;
+      waiting.resolve(undefined);
+      return answer.promise;
+    },
+    waiting: waiting.promise,
+    release: answer.resolve,
+  };
 }
 
 export const multistatus = (inner: string): Canned => ({

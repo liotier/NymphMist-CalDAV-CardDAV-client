@@ -26,7 +26,7 @@ import { seedAccount } from '../servers/seed.js';
 import { screenProblems } from './accessibility.js';
 import { open, refreshed, waitForCount } from './contact-helpers.js';
 import { entryCount, focused, goTo, notice, openEvent, press, withLookups } from './event-helpers.js';
-import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
+import { breakDatabase, browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
 import { chooseTarget, giveAnother, giveFile, importClosed, importText, pressImport, rows, targets as offered, tick, watchWorkers, workers } from './import-helpers.js';
 import { listButton, listDialog, listNotice } from './list-helpers.js';
 import { applicationUrl, multistatus, prepare, propstat, submitForm, WRITE_METHODS, type Interception } from './sign-in-helpers.js';
@@ -342,6 +342,24 @@ describe.each(targets)('$label', (target) => {
     expect(copy).toHaveLength(2);
     const summaries = (texts: string[]) => texts.flatMap((text) => text.match(/^(?:SUMMARY|DTSTART|RRULE|RECURRENCE-ID)[;:].*$/gmu) ?? []).sort();
     expect(summaries(copy)).toEqual(summaries(original.filter((text) => text.includes('BEGIN:VEVENT'))));
+    await finish(started);
+  });
+
+  it('says why it made no file, when it cannot read what it would hold (7.4, R-DATA-51)', async () => {
+    const started = await start();
+    const { page } = started;
+    await (await listButton(page, 'Export…')).click();
+    await listDialog(page, 'Export to a file');
+    await breakDatabase(page);
+    await (await listButton(page, 'Save the file')).click();
+    await listNotice(page, 'This browser could not use the data that it keeps for this application.');
+    const said = await page.evaluate(() => {
+      const list = document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-collection-list')?.shadowRoot;
+      return [...(list?.querySelectorAll('.alert p:not(.notice), details:has(> ul) :is(p, li)') ?? [])].map((element) => element.textContent.replaceAll(/[\u2068\u2069]/gu, '').trim());
+    });
+    expect(said).toEqual(['Reload the page; if this persists, make room on this device.', 'The local database (IndexedDB) failed: it is full, was cleared, or is not allowed here.', 'Error: storage, UnknownError: The database is damaged']);
+    expect(await screenProblems(page)).toEqual([]);
+    expect(await readdir(folder)).toEqual([]);
     await finish(started);
   });
 

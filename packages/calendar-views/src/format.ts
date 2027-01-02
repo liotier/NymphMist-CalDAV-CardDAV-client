@@ -5,6 +5,25 @@ import type { CalendarPlacement } from './model.js';
 
 export type HourCycle = 'h12' | 'h23';
 
+const HOUR_CYCLES: ReadonlySet<unknown> = new Set<HourCycle>(['h12', 'h23']);
+
+function isLocale(tag: string): boolean {
+  try {
+    return Intl.getCanonicalLocales(tag).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The locale wished for, unless it is none, like the "en_GB" that an
+ * attribute may hold; else that of the browser. What is written for another
+ * region can be read, an element that does not draw cannot.
+ */
+export function usableLocale(wished: string | undefined): string {
+  return [wished, navigator.language].find((tag) => tag !== undefined && isLocale(tag)) ?? new Intl.DateTimeFormat().resolvedOptions().locale;
+}
+
 /**
  * Dates and times as the views write them, in one locale. Formatters are
  * slow to build, so each is built once, on first use. The views are laid
@@ -20,13 +39,14 @@ export class Formats {
   /** On a 24-hour clock the hour always has two digits, alone as in a range; some locales write "9:00" for one and "09:00" for the other. */
   readonly #hour: 'numeric' | '2-digit';
 
-  /** Without an hour cycle, the locale's own applies. */
-  constructor(locale: string, hourCycle?: HourCycle) {
+  /** Without a locale, that of the browser applies, and without an hour cycle, the locale's own; what is none counts as absent. */
+  constructor(wished: string | undefined, hourCycle?: HourCycle) {
+    const locale = usableLocale(wished);
     this.locale = locale;
-    this.hourCycle = hourCycle;
+    this.hourCycle = HOUR_CYCLES.has(hourCycle) ? hourCycle : undefined;
     this.#list = new Intl.ListFormat(locale, { type: 'unit', style: 'long' });
     this.#number = new Intl.NumberFormat(locale, { useGrouping: false });
-    const cycle = hourCycle ?? new Intl.DateTimeFormat(locale, { hour: 'numeric' }).resolvedOptions().hourCycle;
+    const cycle = this.hourCycle ?? new Intl.DateTimeFormat(locale, { hour: 'numeric' }).resolvedOptions().hourCycle;
     this.#hour = cycle === 'h23' || cycle === 'h24' ? '2-digit' : 'numeric';
   }
 

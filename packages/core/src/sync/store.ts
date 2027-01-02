@@ -37,8 +37,8 @@ export interface SyncStore {
   collections(): Promise<readonly string[]>;
   /** The state of a collection, `undefined` if it was never synchronised. */
   state(collection: string): Promise<CollectionState | undefined>;
-  /** ETags of a collection's members, by key. */
-  etags(collection: string): Promise<ReadonlyMap<string, string>>;
+  /** ETags of a collection's members, by key: of all of them, or of those held among `members`. */
+  etags(collection: string, members?: readonly string[]): Promise<ReadonlyMap<string, string>>;
   /** The members of a collection, by key. */
   objects(collection: string): Promise<ReadonlyMap<string, StoredObject>>;
   /** One member of a collection, `undefined` if it is not held. */
@@ -66,9 +66,10 @@ export class MemoryStore implements SyncStore {
     return Promise.resolve(this.#entries.get(collection)?.state);
   }
 
-  etags(collection: string): Promise<ReadonlyMap<string, string>> {
+  etags(collection: string, members?: readonly string[]): Promise<ReadonlyMap<string, string>> {
     const objects = this.#entries.get(collection)?.objects ?? new Map<string, StoredObject>();
-    return Promise.resolve(new Map([...objects].map(([key, object]) => [key, object.etag])));
+    const held = members === undefined ? [...objects] : members.flatMap((key) => [[key, objects.get(key)] as const]);
+    return Promise.resolve(new Map(held.flatMap(([key, object]) => (object === undefined ? [] : [[key, object.etag]]))));
   }
 
   objects(collection: string): Promise<ReadonlyMap<string, StoredObject>> {

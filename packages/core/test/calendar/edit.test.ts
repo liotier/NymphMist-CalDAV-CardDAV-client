@@ -6,7 +6,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { eventOperations, wallClockIn, type DraftTime, type EventDraft, type SingleField } from '../../src/calendar/draft.js';
+import { emptyDraft, endsTooEarly, eventOperations, wallClockIn, type DraftTime, type DraftZone, type EventDraft, type SingleField } from '../../src/calendar/draft.js';
 import { deleteEvent, editScopes, newEvent, openDraft, putBack, replayEvent, type EventChoice, type EventTarget, type EventWrite } from '../../src/calendar/edit.js';
 import type { RepeatPattern } from '../../src/calendar/pattern.js';
 import { occurrencesOf, readEvents, type EventSeries } from '../../src/calendar/series.js';
@@ -889,6 +889,37 @@ describe('every rule of the recurrence fixtures', () => {
     const limit = wall(to) - 31 * 24 * HOUR;
     const originals = (object: Component, shift: number) => (occurrences([object], to) ?? []).map(({ original: value }) => value + shift).filter((value) => value < limit);
     expect(originals(moved.calendar, 0)).toEqual(originals(object, 7 * 24 * HOUR));
+  });
+});
+
+describe('An event that ends before it starts (R-DATA-28)', () => {
+  const NEW_YORK: DraftZone = { type: 'zoned', tzid: 'America/New_York' };
+  const timed = (start: string, end: string, startZone: DraftZone = paris, endZone = startZone): DraftTime => ({ allDay: false, start: at(start), end: at(end), startZone, endZone });
+  /** Found before the event is written, and refused when it is. */
+  const tooEarly = (time: DraftTime): boolean => {
+    const early = endsTooEarly(time, write.names);
+    const written = () => newEvent(emptyDraft(time), { ...write, uid: 'new-1' });
+    if (early) expect(written).toThrow(RangeError);
+    else expect(written).not.toThrow();
+    return early;
+  };
+
+  it('is found, across zones too', () => {
+    expect(tooEarly(timed('2027-03-04T09:00', '2027-03-04T08:59'))).toBe(true);
+    expect(tooEarly(timed('2027-03-04T09:00', '2027-03-04T09:00'))).toBe(false);
+    expect(tooEarly({ ...timed('2027-03-04', '2027-03-04'), allDay: true })).toBe(true);
+    expect(tooEarly({ ...timed('2027-03-04', '2027-03-05'), allDay: true })).toBe(false);
+    // From Paris to New York: it lands before it left, on the clocks alone.
+    expect(tooEarly(timed('2027-03-04T10:00', '2027-03-04T09:30', paris, NEW_YORK))).toBe(false);
+    expect(tooEarly(timed('2027-03-04T10:00', '2027-03-04T09:30', NEW_YORK, paris))).toBe(true);
+  });
+
+  it('is found in the hour that the clocks skip', () => {
+    // On 28 March 2027 there is no half past two in Paris: it is read as half past three.
+    expect(tooEarly(timed('2027-03-28T02:30', '2027-03-28T03:15'))).toBe(true);
+    expect(tooEarly(timed('2027-03-28T02:59', '2027-03-28T03:05'))).toBe(true);
+    expect(tooEarly(timed('2027-03-28T02:30', '2027-03-28T03:30'))).toBe(false);
+    expect(tooEarly(timed('2027-03-28T01:30', '2027-03-28T03:15'))).toBe(false);
   });
 });
 

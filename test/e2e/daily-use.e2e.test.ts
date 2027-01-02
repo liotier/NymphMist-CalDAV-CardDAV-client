@@ -294,15 +294,35 @@ describe.each(targets)('$label', (target) => {
   });
 
   it('says that a part of it cannot be fetched, and shows the other (9.4, R-EMB-8)', async () => {
-    const { page } = await openApplication(context, applicationUrl, { prepare: prepare(methods, { missing: /define-calendar-/u }) });
+    const files = { missing: /define-calendar-/u };
+    let asked = '';
+    const { page } = await openApplication(context, applicationUrl, {
+      prepare: async (opened) => {
+        opened.on('request', (request) => {
+          if (files.missing.test(request.url())) asked = request.url();
+        });
+        await prepare(methods, files)(opened);
+      },
+    });
     const alice = server.accounts.find(({ user }) => user === 'alice');
     await submitForm(page, { username: 'alice', password: alice?.password ?? '' });
-    const alert = await page.waitForSelector(`${SHELL}main > .alerting > .alert`);
+    const alert = await page.waitForSelector(`${SHELL}main .alert`);
     expect(clean((await alert?.evaluate((element) => element.textContent)) ?? '')).toBe('This part of the application could not be fetched. Reload the page, then try again.');
     expect(await screenProblems(page)).toEqual([]);
     await page.evaluate(() => { location.hash = '#contacts'; });
     await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-contacts')?.shadowRoot?.querySelector('nm-contact-list')?.shadowRoot?.querySelector('[role="option"]') != null);
     await open(page, 'Ada Lovelace');
-    expect(await page.$(`${SHELL}main > .alerting > .alert`)).toBeNull();
+    expect(await page.$(`${SHELL}main .alert`)).toBeNull();
+
+    // When the user comes back, the message goes, if the browser asks again for what did not come. Firefox ESR 153 does not, until the page is reloaded.
+    files.missing = /^$/u;
+    const comes = await page.evaluate(`import(${JSON.stringify(asked)}).then(() => true, () => false)`);
+    await page.evaluate(() => { location.hash = '#calendar'; });
+    if (comes === true) {
+      await page.waitForSelector(`${SHELL}nm-calendar >>> h2`);
+      await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('main .alert') === null);
+    } else {
+      await page.waitForSelector(`${SHELL}main .alert`);
+    }
   });
 });

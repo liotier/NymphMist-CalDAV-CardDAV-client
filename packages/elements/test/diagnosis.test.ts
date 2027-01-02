@@ -24,12 +24,30 @@ describe('diagnose (7.4, R-SIGN-1)', () => {
     ['moved', 'The server sends this application to another address.'],
     ['server-error', 'The server failed while answering.'],
     ['too-large', 'Something unexpected went wrong.'],
+    ['internal', 'Something unexpected went wrong.'],
+    ['storage', 'This browser could not use the data that it keeps for this application.'],
+    ['not-loaded', 'This part of the application could not be fetched.'],
+    ['signed-out', 'You are signed out.'],
   ])('tells the user what %s means', (kind, message) => {
     const t = new Messages();
     const diagnosis = diagnose(new DavError(kind, 'technical'));
     expect(t.format(diagnosis.message)).toBe(message);
     expect(t.format(diagnosis.advice)).not.toBe('');
-    expect(t.format(diagnosis.explanation)).not.toBe('');
+  });
+
+  it('explains to an administrator what the message and the advice do not say', () => {
+    const t = new Messages();
+    const explanation = (kind: DavErrorKind) => diagnose(new DavError(kind, 'technical')).explanation;
+    for (const kind of ['cors', 'network', 'internal', 'storage', 'not-loaded'] as const) expect(t.format(explanation(kind) ?? 'common.details')).not.toBe(t.format('common.details'));
+    expect(['unauthorized', 'signed-out'].map((kind) => explanation(kind as DavErrorKind))).toEqual([undefined, undefined]);
+  });
+
+  it('never blames the server for what failed on this side (7.4)', () => {
+    const t = new Messages();
+    for (const kind of ['internal', 'storage', 'not-loaded', 'signed-out'] as const) {
+      const { message, advice, explanation } = diagnose(new DavError(kind, ''));
+      for (const key of [message, advice, ...(explanation === undefined ? [] : [explanation])]) expect(t.format(key)).not.toMatch(/server/iu);
+    }
   });
 
   it('does not send the user to the administrator of this site about a server they named (7.2)', () => {

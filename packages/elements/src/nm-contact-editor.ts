@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import {
-  DavError,
+  asDavError,
   editOperations,
   forVersion,
   hrefKey,
@@ -14,6 +14,7 @@ import {
   type Conflict,
   type ContactEdit,
   type ContactEditing,
+  type DavError,
   type DraftItem,
   type EditRefusal,
   type ItemParts,
@@ -23,6 +24,8 @@ import {
   type SaveOutcome,
   type Session,
   type StoredObject,
+  type UndoableChange,
+  type WithChange,
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { live } from 'lit/directives/live.js';
@@ -47,9 +50,10 @@ import {
   type DateReading,
   type Section,
 } from './contact-editing.js';
-import { browserRegion, displayLocale } from './calendar-format.js';
+import { defaultRegion, displayLocale } from './calendar-format.js';
 import { labelText, propertyCaption, propertyHeading } from './contact-format.js';
-import { diagnose, technicalDetail } from './diagnosis.js';
+import { diagnose } from './diagnosis.js';
+import { failureDetails, failureText } from './failure.js';
 import { formStyles } from './form-styles.js';
 import type { MessageKey } from './i18n/en.js';
 import { icon } from './icons.js';
@@ -57,7 +61,7 @@ import { thumbnail, thumbnailStyles, valueText } from './item-values.js';
 import { Messages } from './i18n/messages.js';
 import { LeaveGuard } from './leave-guard.js';
 import { alerting, telling } from './live-region.js';
-import { ModalDialogs, pageBack } from './modal-dialogs.js';
+import { focusedElement, ModalDialogs, pageBack } from './modal-dialogs.js';
 import { PROGRESS_DELAY_MS } from './nm-sign-in.js';
 import { withoutChoicesOn } from './operation.js';
 import { drawRegion, encodePhoto, initialCrop, loadPicture, MAX_ZOOM, moved, workingCopy, zoomed, zoomOf, type Crop, type Size } from './photo-editing.js';
@@ -73,6 +77,8 @@ export interface ContactSavedDetail {
   readonly merged: boolean;
   /** Written, but not read back: the next refresh reads it (R-PROTO-32). */
   readonly stale: boolean;
+  /** What `session.undo` takes back (R-UX-8); `undefined` for what it cannot. */
+  readonly change: UndoableChange | undefined;
 }
 
 /** A picture being framed before it becomes the photo (R-DATA-14). */
@@ -97,6 +103,8 @@ type Phase =
   | { readonly kind: 'idle' }
   | { readonly kind: 'loading' }
   | { readonly kind: 'refused'; readonly reason: EditRefusal }
+  /** The contact could not be read from the cache. */
+  | { readonly kind: 'failed'; readonly error: DavError }
   | { readonly kind: 'editing' }
   | { readonly kind: 'saving' }
   | {
@@ -109,6 +117,9 @@ type Phase =
       readonly again: boolean;
     }
   | { readonly kind: 'deleted'; readonly edit: ContactEdit };
+
+/** The phases without a form, hence without anything to lose. */
+const FORMLESS: ReadonlySet<Phase['kind']> = new Set(['idle', 'loading', 'refused', 'failed']);
 
 /** Sections of items in lists, in the order of the form, with the property a new item gets. */
 const LISTS: readonly (readonly [Section, MessageKey, MessageKey, MessageKey])[] = [
@@ -161,7 +172,7 @@ const STARTERS: readonly (readonly [string, ItemParts])[] = [
  * Give `contact` to edit a contact, or leave it undefined and give
  * `collection` to create one there.
  *
- * @fires nm-contact-saved - the contact was written; detail `{ id, merged, stale }`
+ * @fires nm-contact-saved - the contact was written; detail `ContactSavedDetail`
  * @fires nm-contact-closed - the editor was left without saving
  */
 export class NmContactEditor extends LitElement {
@@ -276,6 +287,10 @@ export class NmContactEditor extends LitElement {
   #editing: ContactEditing | undefined;
   /** What the form was loaded for. */
   #loadedFor: string | undefined;
+  /** The session that the contact was loaded from. */
+  #loadedFrom: Session | undefined;
+  /** What tells this contact from the next one that the host gives: what becomes of the one, loaded or saved, is not about the other. */
+  #visit: object | undefined;
   /** The UID of a new contact, drawn once, so that saving again after a failure never makes two (R-PROTO-30). */
   #newUid = '';
   #nextKey = 0;
@@ -284,7 +299,7 @@ export class NmContactEditor extends LitElement {
   #slowTimer: ReturnType<typeof setTimeout> | undefined;
   /** The pointer dragging the picture in the frame, and where it was. */
   #drag: { readonly pointer: number; x: number; y: number } | undefined;
-  readonly #guard = new LeaveGuard(this, () => this.dirty);
+  readonly #guard = new LeaveGuard(this, () => this.dirty, () => this.phase.kind === 'saving');
 
   constructor() {
     super();
@@ -310,7 +325,7 @@ export class NmContactEditor extends LitElement {
 
   /** Whether the form holds changes not saved. */
   get dirty(): boolean {
-    if (this.phase.kind === 'idle' || this.phase.kind === 'loading' || this.phase.kind === 'refused') return false;
+    if (FORMLESS.has(this.phase.kind)) return false;
     if (this.#wrongDates().size > 0) return true;
     if (this.#editing === undefined) return this.#items(false).some((item) => item.parts.some((part) => part.some((text) => text.trim() !== '')));
     return this.#operations(false).length > 0;
@@ -319,7 +334,9 @@ export class NmContactEditor extends LitElement {
   /**
    * Asks before the editor is left (5.4): resolves true at once without
    * unsaved changes, else when the user confirms that the changes are
-   * discarded, and false when the user keeps editing.
+   * discarded, and false when the user keeps editing. A save under way is
+   * waited for: true once it is done, false when the user has something to
+   * read first, such as why it failed.
    */
   requestLeave(): Promise<boolean> {
     return this.#guard.request();
@@ -336,20 +353,31 @@ export class NmContactEditor extends LitElement {
 
   protected override willUpdate(changed: PropertyValues<this>): void {
     super.willUpdate(changed);
-    const target = this.contact === undefined ? (this.collection === undefined ? undefined : `new\n${this.collection}`) : `edit\n${this.contact}`;
-    if (target === this.#loadedFor) return;
+    const { contact, session } = this;
+    const from = contact === undefined ? undefined : session;
+    const target = this.#target();
+    if (target === this.#loadedFor && from === this.#loadedFrom) return;
+    this.#clear();
     this.#loadedFor = target;
-    this.error = undefined;
-    if (target === undefined) {
-      this.phase = { kind: 'idle' };
-      return;
-    }
-    if (this.contact === undefined) {
+    this.#loadedFrom = from;
+    if (target === undefined) return;
+    this.#visit = {};
+    if (contact === undefined) {
       this.#start(undefined, 'new');
       return;
     }
     this.phase = { kind: 'loading' };
-    void this.#load(this.contact, target);
+    if (from !== undefined && target.startsWith('edit')) void this.#load(from, contact, this.#visit);
+  }
+
+  /** What the form is for. A contact comes from its session, which the host may give later, and which may still be reading its contacts. */
+  #target(): string | undefined {
+    const { contact, collection, session } = this;
+    if (contact === undefined) return collection === undefined ? undefined : `new\n${collection}`;
+    const state = this.#state.state;
+    if (state?.status !== 'signed-in') return undefined;
+    const edit = `edit\n${contact}`;
+    return state.contactsLoaded || this.#loadedFor === edit || session?.contacts?.get(contact) !== undefined ? edit : `wait\n${contact}`;
   }
 
   protected override updated(changed: PropertyValues<this>): void {
@@ -361,19 +389,18 @@ export class NmContactEditor extends LitElement {
     }
     if (changed.has('phase') && changed.get('phase')?.kind === 'loading') {
       if (this.phase.kind === 'editing') this.renderRoot.querySelector<HTMLElement>('input:not([type="file"]), select, textarea')?.focus();
-      else if (this.phase.kind === 'refused') this.renderRoot.querySelector('button')?.focus();
+      else this.renderRoot.querySelector<HTMLElement>('.cancel')?.focus();
     }
   }
 
-  async #load(id: string, target: string): Promise<void> {
-    const start = await this.session?.startEdit(id);
-    if (this.#loadedFor !== target) return;
-    if (start === undefined) {
-      this.phase = { kind: 'refused', reason: 'missing' };
-    } else if (start.status === 'refused') {
-      this.phase = { kind: 'refused', reason: start.reason };
-    } else {
-      this.#start(start.editing, 'loading');
+  async #load(session: Session, id: string, visit: object): Promise<void> {
+    try {
+      const start = await session.startEdit(id);
+      if (this.#visit !== visit) return;
+      if (start.status === 'refused') this.phase = { kind: 'refused', reason: start.reason };
+      else this.#start(start.editing, 'loading');
+    } catch (error) {
+      if (this.#visit === visit) this.phase = { kind: 'failed', error: asDavError(error) };
     }
   }
 
@@ -513,10 +540,11 @@ export class NmContactEditor extends LitElement {
       case 'idle':
         return nothing;
       case 'loading':
-      case 'refused': {
-        const refused = phase.kind === 'refused';
-        return html`${telling(refused ? nothing : t.format('editor.loading'))} ${alerting(refused ? t.format(`editor.refused.${phase.reason}`) : undefined)}
-          ${refused ? html`<div class="actions"><button type="button" class="cancel" @click=${this.#close}>${t.format('editor.cancel')}</button></div>` : nothing}`;
+      case 'refused':
+      case 'failed': {
+        const why = phase.kind === 'loading' ? undefined : phase.kind === 'refused' ? t.format(`editor.refused.${phase.reason}`) : failureText(t, phase.error);
+        return html`${telling(why === undefined ? t.format('editor.loading') : nothing)} ${alerting(why)} ${phase.kind === 'failed' ? failureDetails(t, phase.error) : nothing}
+          ${why === undefined ? nothing : html`<div class="actions"><button type="button" class="cancel" @click=${this.#close}>${t.format('editor.cancel')}</button></div>`}`;
       }
       default:
         return this.#form(t);
@@ -533,8 +561,11 @@ export class NmContactEditor extends LitElement {
     const busy = this.phase.kind === 'saving';
     return html`<form novalidate @submit=${this.#submitted} aria-labelledby="editor-heading">
       <h2 id="editor-heading">${heading}</h2>
-      ${this.#errorPanel(t)} ${editing === undefined ? this.#bookChoice(t) : nothing} ${this.#photoSection(t)} ${this.#nameSection(t)} ${this.#workSection(t)}
-      ${LISTS.map(([section, legend, add, value]) => this.#listSection(t, section, legend, add, value))} ${this.#noteSection(t)}
+      ${this.#errorPanel(t)}
+      <div ?inert=${busy}>
+        ${editing === undefined ? this.#bookChoice(t) : nothing} ${this.#photoSection(t)} ${this.#nameSection(t)} ${this.#workSection(t)}
+        ${LISTS.map(([section, legend, add, value]) => this.#listSection(t, section, legend, add, value))} ${this.#noteSection(t)}
+      </div>
       <div class="actions">
         <button type="submit" aria-disabled=${busy ? 'true' : 'false'}>${t.format('editor.save')}</button>
         <button type="button" class="cancel" aria-disabled=${busy ? 'true' : 'false'} @click=${this.#cancelled}>${t.format('editor.cancel')}</button>
@@ -557,10 +588,7 @@ export class NmContactEditor extends LitElement {
     const diagnosis = diagnose(error);
     return html`${alerting(html`<p>${t.format('editor.error')} ${t.format(key ?? diagnosis.message)}</p>
         ${key === undefined ? html`<p>${t.format(diagnosis.advice)}</p>` : nothing}`)}
-      <details>
-        <summary>${t.format('common.details')}</summary>
-        ${technicalDetail(error, t).map((line) => html`<p>${line}</p>`)}
-      </details>`;
+      ${failureDetails(t, error)}`;
   }
 
   #bookChoice(t: Messages) {
@@ -884,7 +912,7 @@ export class NmContactEditor extends LitElement {
   }
 
   #locale(t: Messages): string {
-    return displayLocale(t.locale, this.locale ?? browserRegion());
+    return displayLocale(t.locale, defaultRegion(this.locale));
   }
 
   /** A date in three fields: they hold one without a year, and need no calendar for a day long gone (R-DATA-17). */
@@ -1172,10 +1200,13 @@ export class NmContactEditor extends LitElement {
       const collection = this.collection;
       if (collection === undefined) return;
       const items = this.#items();
+      const uid = this.#newUid;
       await this.#busy(async () => {
-        const id = await session.createContact(collection, items, this.#newUid);
-        this.#loadedFor = undefined;
-        this.#saved({ id, merged: false, stale: session.contacts?.get(id) === undefined });
+        const { id, stale, change } = await session.createContact(collection, items, uid);
+        return () => {
+          this.#loadedFor = undefined;
+          this.#saved({ id, merged: false, stale, change });
+        };
       });
       return;
     }
@@ -1188,7 +1219,7 @@ export class NmContactEditor extends LitElement {
   }
 
   /** Runs a save, re-creation or settlement of conflicts, and follows its outcome. */
-  async #persist(task: (session: Session, collection: string) => Promise<SaveOutcome>, choices?: ReadonlyMap<number, Choice>): Promise<void> {
+  async #persist(task: (session: Session, collection: string) => Promise<WithChange<SaveOutcome>>, choices?: ReadonlyMap<number, Choice>): Promise<void> {
     const session = this.session;
     const editing = this.#editing;
     if (session === undefined || editing === undefined) return;
@@ -1196,23 +1227,31 @@ export class NmContactEditor extends LitElement {
     const edit: ContactEdit = { base: editing.object, operations };
     await this.#busy(async () => {
       const outcome = await task(session, editing.collection);
-      switch (outcome.status) {
-        case 'saved':
-          this.#saved({ id: editing.id, merged: outcome.merged, stale: outcome.written.status === 'stale' });
-          return;
-        case 'conflict':
-          // A choice that no longer holds is a conflict again, to be made anew: the user has not seen that value yet.
-          this.phase = { kind: 'conflict', edit, theirs: outcome.theirs, conflicts: outcome.conflicts, choices: withoutChoicesOn(outcome.conflicts, choices), again: choices !== undefined };
-          return;
-        case 'deleted':
-          this.phase = { kind: 'deleted', edit };
-          return;
-      }
+      return () => {
+        switch (outcome.status) {
+          case 'saved':
+            this.#saved({ id: editing.id, merged: outcome.merged, stale: outcome.written.status === 'stale', change: outcome.change });
+            return;
+          case 'conflict':
+            // A choice that no longer holds is a conflict again, to be made anew: the user has not seen that value yet.
+            this.phase = { kind: 'conflict', edit, theirs: outcome.theirs, conflicts: outcome.conflicts, choices: withoutChoicesOn(outcome.conflicts, choices), again: choices !== undefined };
+            return;
+          case 'deleted':
+            this.phase = { kind: 'deleted', edit };
+            return;
+        }
+      };
     });
   }
 
-  /** Shows the operation in progress after a while (5.4), and its failure. */
-  async #busy(task: () => Promise<void>): Promise<void> {
+  /**
+   * Shows the operation in progress after a while (5.4), and its failure,
+   * or does what its outcome asks for. A host may give the editor another
+   * contact in the meantime: the outcome is not about that one.
+   */
+  async #busy(task: () => Promise<() => void>): Promise<void> {
+    const visit = this.#visit;
+    const current = () => this.#visit === visit;
     this.phase = { kind: 'saving' };
     this.error = undefined;
     this.slow = false;
@@ -1223,15 +1262,20 @@ export class NmContactEditor extends LitElement {
     try {
       // The outcome is not read out if it comes sooner after a dialog (R-UX-14).
       await pageBack(this);
-      await task();
+      const follow = await task();
+      if (current()) follow();
     } catch (error) {
-      this.error = error instanceof DavError ? error : new DavError('unexpected-response', String(error), { cause: error });
-    } finally {
-      clearTimeout(this.#slowTimer);
-      this.slow = false;
-      // The task may have moved on to a dialog; otherwise the form is back.
-      if (this.#phaseNow().kind === 'saving') this.phase = { kind: 'editing' };
+      if (current()) this.error = asDavError(error);
     }
+    if (!current()) return;
+    clearTimeout(this.#slowTimer);
+    this.slow = false;
+    // The outcome may ask for a dialog; otherwise the form is back.
+    if (this.#phaseNow().kind !== 'saving') return;
+    this.phase = { kind: 'editing' };
+    await this.updateComplete;
+    // What had the focus lost it while the fields were inert.
+    if (focusedElement() === null) this.renderRoot.querySelector<HTMLElement>('[type="submit"]')?.focus();
   }
 
   /** The phase as it is now, which an awaited task may have changed. */
@@ -1239,18 +1283,25 @@ export class NmContactEditor extends LitElement {
     return this.phase;
   }
 
-  #saved(detail: ContactSavedDetail): void {
+  /** Nothing to edit any more, or not yet. */
+  #clear(): void {
+    this.#guard.closed();
+    clearTimeout(this.#slowTimer);
+    this.#visit = undefined;
     this.#editing = undefined;
     this.rows = [];
     this.phase = { kind: 'idle' };
+    this.error = undefined;
+    this.slow = false;
+  }
+
+  #saved(detail: ContactSavedDetail): void {
+    this.#clear();
     this.dispatchEvent(new CustomEvent<ContactSavedDetail>('nm-contact-saved', { detail, bubbles: true, composed: true }));
   }
 
   #close(): void {
-    this.#guard.closed();
-    this.#editing = undefined;
-    this.rows = [];
-    this.phase = { kind: 'idle' };
+    this.#clear();
     this.dispatchEvent(new CustomEvent('nm-contact-closed', { bubbles: true, composed: true }));
   }
 
