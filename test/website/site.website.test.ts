@@ -17,7 +17,7 @@ const SITE = fileURLToPath(new URL('../../website/dist/', import.meta.url));
 /** GitHub Pages serves the site of a project under its name. */
 const BASE = '/NymphMist-CalDAV-CardDAV-client/';
 const TYPES: Readonly<Record<string, string>> = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.woff2': 'font/woff2' };
-const PAGES = ['', 'documentation/docs/development/ns/index.html', 'documentation/docs/README.html', 'documentation/docs/calendar.html', 'documentation/docs/shortcuts.html', 'documentation/deploy/README.html', 'documentation/ACCESSIBILITY.html'];
+const PAGES = ['', 'documentation/docs/development/ns/index.html', 'documentation/docs/README.html', 'documentation/docs/calendar.html', 'documentation/docs/shortcuts.html', 'documentation/docs/trial.html', 'documentation/deploy/README.html', 'documentation/ACCESSIBILITY.html'];
 
 /** The file at an address of the site, or undefined. */
 async function fileAt(path: string): Promise<string | undefined> {
