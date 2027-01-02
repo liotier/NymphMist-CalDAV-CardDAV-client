@@ -23,6 +23,8 @@ import {
   type SaveOutcome,
   type Session,
   type StoredObject,
+  type UndoableChange,
+  type WithChange,
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { live } from 'lit/directives/live.js';
@@ -73,6 +75,8 @@ export interface ContactSavedDetail {
   readonly merged: boolean;
   /** Written, but not read back: the next refresh reads it (R-PROTO-32). */
   readonly stale: boolean;
+  /** What `session.undo` takes back (R-UX-8); `undefined` for what it cannot. */
+  readonly change: UndoableChange | undefined;
 }
 
 /** A picture being framed before it becomes the photo (R-DATA-14). */
@@ -161,7 +165,7 @@ const STARTERS: readonly (readonly [string, ItemParts])[] = [
  * Give `contact` to edit a contact, or leave it undefined and give
  * `collection` to create one there.
  *
- * @fires nm-contact-saved - the contact was written; detail `{ id, merged, stale }`
+ * @fires nm-contact-saved - the contact was written; detail `ContactSavedDetail`
  * @fires nm-contact-closed - the editor was left without saving
  */
 export class NmContactEditor extends LitElement {
@@ -1192,10 +1196,10 @@ export class NmContactEditor extends LitElement {
       const items = this.#items();
       const uid = this.#newUid;
       await this.#busy(async () => {
-        const id = await session.createContact(collection, items, uid);
+        const { id, stale, change } = await session.createContact(collection, items, uid);
         return () => {
           this.#loadedFor = undefined;
-          this.#saved({ id, merged: false, stale: session.contacts?.get(id) === undefined });
+          this.#saved({ id, merged: false, stale, change });
         };
       });
       return;
@@ -1209,7 +1213,7 @@ export class NmContactEditor extends LitElement {
   }
 
   /** Runs a save, re-creation or settlement of conflicts, and follows its outcome. */
-  async #persist(task: (session: Session, collection: string) => Promise<SaveOutcome>, choices?: ReadonlyMap<number, Choice>): Promise<void> {
+  async #persist(task: (session: Session, collection: string) => Promise<WithChange<SaveOutcome>>, choices?: ReadonlyMap<number, Choice>): Promise<void> {
     const session = this.session;
     const editing = this.#editing;
     if (session === undefined || editing === undefined) return;
@@ -1220,7 +1224,7 @@ export class NmContactEditor extends LitElement {
       return () => {
         switch (outcome.status) {
           case 'saved':
-            this.#saved({ id: editing.id, merged: outcome.merged, stale: outcome.written.status === 'stale' });
+            this.#saved({ id: editing.id, merged: outcome.merged, stale: outcome.written.status === 'stale', change: outcome.change });
             return;
           case 'conflict':
             // A choice that no longer holds is a conflict again, to be made anew: the user has not seen that value yet.

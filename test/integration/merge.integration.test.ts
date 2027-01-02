@@ -68,7 +68,8 @@ describe.each(servers.map((server) => [server.name, server] as const))('a merge 
       if (start.status !== 'editable') throw new Error(start.reason);
       return start.editing;
     };
-    expect(await session.mergeContacts(await editing(marie), await editing(curie))).toEqual({ status: 'merged', id: hrefKey(marie) });
+    const { change, ...outcome } = await session.mergeContacts(await editing(marie), await editing(curie));
+    expect(outcome).toEqual({ status: 'merged', id: hrefKey(marie) });
     expect(await get(curie)).toBe('status 404');
     const merged = await get(marie);
     for (const line of ['X-ANOTHER;P=1:kept', 'NOTE:Radium', 'marie@example.org', 'Laboratory']) expect(merged).toContain(line);
@@ -79,7 +80,6 @@ describe.each(servers.map((server) => [server.name, server] as const))('a merge 
     await session.refresh();
     expect(pairs(session)).toEqual([]);
 
-    const change = session.lastChange;
     if (change === undefined) throw new Error('Nothing to take back');
     expect(await session.undo(change)).toBe('undone');
     expect(await Promise.all([marie, curie, physics].map(kept))).toEqual(before);

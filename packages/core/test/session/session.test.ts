@@ -2,13 +2,15 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import { describe, expect, it } from 'vitest';
-import { basicAuthorization, type Credentials, type CredentialStore, DavError, Session, type SessionState } from '../../src/index.js';
+import { basicAuthorization, type Credentials, type CredentialStore, DavError, type KeptCredentials, Session, type SessionState } from '../../src/index.js';
 import { untilAborted } from '../support/fake-fetch.js';
 import { nodeXmlParser } from '../support/node-xml.js';
 import { ms, ok, routes, type Route } from '../support/routes.js';
 
 const BASE = 'https://dav.example.org/dav/';
 const ALICE: Credentials = { username: 'alice', password: 'correct horse battery staple' };
+/** As the store keeps them: with the server that they are for (R-SEC-12). */
+const KEPT: KeptCredentials = { ...ALICE, server: BASE };
 
 const PRINCIPAL = ok('/dav/', '<d:current-user-principal><d:href>/dav/alice/</d:href></d:current-user-principal>');
 const HOMES = ok(
@@ -37,7 +39,7 @@ function server(overrides: Readonly<Record<string, Route>> = {}) {
   });
 }
 
-function memoryStore(initial?: Credentials): CredentialStore & { value: Credentials | undefined } {
+function memoryStore(initial?: KeptCredentials): CredentialStore & { value: KeptCredentials | undefined } {
   return {
     value: initial,
     load() {
@@ -77,7 +79,7 @@ describe('Session (R-ARCH-3, R-ARCH-5)', () => {
       ['addressbook', 'Contacts'],
       ['calendar', 'Work'],
     ]);
-    expect(store.value).toEqual(ALICE);
+    expect(store.value).toEqual(KEPT);
   });
 
   it('never publishes the password (R-EMB-7)', async () => {
@@ -106,10 +108,21 @@ describe('Session (R-ARCH-3, R-ARCH-5)', () => {
     ['an HTML page served for the DAV path', () => new Response('<!doctype html><title>NymphMist</title>', { status: 200, headers: { 'Content-Type': 'text/html' } }), 'unexpected-status'],
     ['a 207 that is not XML', () => new Response('<html>', { status: 207, headers: { 'Content-Type': 'text/html' } }), 'unexpected-response'],
   ])('classifies %s during discovery (7.4)', async (_name, route, expected) => {
-    const store = memoryStore(ALICE);
+    const store = memoryStore(KEPT);
     const { session: s } = session(server({ 'PROPFIND /dav/': route }).fetch, store);
     expect(errorKind(await s.signIn(ALICE))).toBe(expected);
-    expect(store.value).toEqual(ALICE);
+    // A reload tries again.
+    expect(store.value).toEqual(KEPT);
+  });
+
+  it('forgets whom it kept once someone else signs in, so that a reload does not bring them back (R-SEC-10)', async () => {
+    for (const other of [{ username: 'bob', password: ALICE.password }, { ...ALICE, password: 'another' }]) {
+      const store = memoryStore(KEPT);
+      const { session: s } = session(server({ 'PROPFIND /dav/': () => new Response('', { status: 503 }) }).fetch, store);
+      expect(errorKind(await s.signIn(other))).toBe('server-error');
+      expect(store.value).toBeUndefined();
+      expect(await s.resume()).toBeUndefined();
+    }
   });
 
   it('classifies an unreachable server (7.4)', async () => {
@@ -138,14 +151,17 @@ describe('Session (R-ARCH-3, R-ARCH-5)', () => {
   });
 
   it('resumes with the stored credentials after a reload (R-SEC-10)', async () => {
-    const { session: s } = session(server().fetch, memoryStore(ALICE));
+    const { session: s } = session(server().fetch, memoryStore(KEPT));
     expect((await s.resume())?.status).toBe('signed-in');
   });
 
-  it('forgets credentials kept for another server, and sends them nowhere (R-SEC-12)', async () => {
-    // The site offered other servers (7.2) until its administrator pinned it to its own.
+  it.each([
+    ['of a site that offered other servers (7.2)', 'https://elsewhere.example/dav/alice/'],
+    ['of a site pinned to another base', 'https://dav.example.org/other/'],
+    ['whose server nobody noted', undefined],
+  ])('forgets the credentials %s, and sends them nowhere (R-SEC-12)', async (_case, kept) => {
     const fake = server();
-    const store = memoryStore({ ...ALICE, server: 'https://elsewhere.example/dav/alice/' } as Credentials);
+    const store = memoryStore(kept === undefined ? ALICE : { ...ALICE, server: kept });
     const { session: s } = session(fake.fetch, store);
     expect(await s.resume()).toBeUndefined();
     expect(store.value).toBeUndefined();

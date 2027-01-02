@@ -6,11 +6,17 @@
 
 import { DavError } from '../dav/errors.js';
 
-async function fetched<T>(part: Promise<T>): Promise<T> {
+/**
+ * A module that cannot be fetched is a `TypeError`
+ * (https://html.spec.whatwg.org/#hostloadimportedmodule); what one throws
+ * as it starts is passed on.
+ */
+export async function fetched<T>(part: Promise<T>): Promise<T> {
   try {
     return await part;
   } catch (error) {
-    throw new DavError('network', 'A part of the program cannot be fetched', { cause: error });
+    if (!(error instanceof TypeError)) throw error;
+    throw new DavError('not-loaded', `A part of the program cannot be fetched (${error.message})`, { cause: error });
   }
 }
 

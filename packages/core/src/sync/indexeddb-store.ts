@@ -11,6 +11,7 @@
  * memory in tests.
  */
 
+import { DavError } from '../dav/errors.js';
 import { hrefKey } from '../dav/href.js';
 import type { CollectionState, StoreChange, StoredObject, SyncStore } from './store.js';
 
@@ -172,7 +173,7 @@ export class IndexedDbStore implements SyncStore, PreferenceStore {
    * is aborted, so that nothing of it is written.
    */
   #transact(names: readonly string[], issue: (transaction: IDBTransaction) => void): Promise<void> {
-    const transaction = this.#db.transaction(names, 'readwrite');
+    const transaction = this.#begin(names, 'readwrite');
     const result = committed(transaction);
     try {
       issue(transaction);
@@ -189,8 +190,22 @@ export class IndexedDbStore implements SyncStore, PreferenceStore {
   }
 
   #store(name: string, mode: IDBTransactionMode): IDBObjectStore {
-    return this.#db.transaction(name, mode).objectStore(name);
+    return this.#begin(name, mode).objectStore(name);
   }
+
+  /** Once the browser has closed the database, such as when the user erases the data of the site, no transaction begins. */
+  #begin(names: string | readonly string[], mode: IDBTransactionMode): IDBTransaction {
+    try {
+      return this.#db.transaction(names, mode);
+    } catch (error) {
+      throw failed(error);
+    }
+  }
+}
+
+/** A failure of the browser's storage as an error of the core (7.4). */
+function failed(cause: unknown): DavError {
+  return new DavError('storage', cause instanceof Error ? String(cause) : 'The local copy cannot be read or written', { cause });
 }
 
 /** The result of a request. */
@@ -200,22 +215,19 @@ function done<T>(request: IDBRequest<T>): Promise<T> {
       resolve(request.result);
     };
     request.onerror = () => {
-      reject(request.error ?? new Error('IndexedDB request failed'));
+      reject(failed(request.error));
     };
   });
 }
 
-/** The commit of a transaction. */
+/** The commit of a transaction. A request that fails aborts it, and only then does it say why. */
 function committed(transaction: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
     transaction.oncomplete = () => {
       resolve();
     };
-    transaction.onerror = () => {
-      reject(transaction.error ?? new Error('IndexedDB transaction failed'));
-    };
     transaction.onabort = () => {
-      reject(transaction.error ?? new Error('IndexedDB transaction aborted'));
+      reject(failed(transaction.error));
     };
   });
 }

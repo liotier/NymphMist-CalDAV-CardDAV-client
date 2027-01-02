@@ -30,7 +30,9 @@ import {
   type StoredObject,
   timeValue,
   UNANSWERED,
+  type UndoableChange,
   wallClockIn,
+  type WithChange,
   writtenUrl,
   ZoneNames,
 } from '@nymphmist/core';
@@ -109,6 +111,8 @@ export interface EventSavedDetail {
   readonly merged: boolean;
   /** Written, but not read back: the next refresh reads it (R-PROTO-32). */
   readonly stale: boolean;
+  /** What `session.undo` takes back (R-UX-8); `undefined` for what it cannot. */
+  readonly change: UndoableChange | undefined;
   /** The day on which it starts, in the zone of the display. */
   readonly day: Temporal.PlainDate;
 }
@@ -1250,8 +1254,8 @@ export class NmEventEditor extends LitElement implements Operating {
     const uid = this.#newUid;
     if (session === undefined || collection === undefined || draft === undefined) return;
     await this.#run(async () => {
-      const resource = await session.createEvent(collection, draft, copyOf, uid);
-      return () => { this.#saved({ collection, resource, created: true, merged: false, stale: session.events?.get(collection, resource) === undefined, day: this.#dayOf(draft) }); };
+      const { id, stale, change } = await session.createEvent(collection, draft, copyOf, uid);
+      return () => { this.#saved({ collection, resource: id, created: true, merged: false, stale, change, day: this.#dayOf(draft) }); };
     });
   }
 
@@ -1266,11 +1270,12 @@ export class NmEventEditor extends LitElement implements Operating {
   }
 
   /** What the outcome of a save asks for. */
-  #follow(edit: EventEdit, outcome: EventSaveOutcome, collection: string, draft: EventDraft): void {
+  #follow(edit: EventEdit, outcome: WithChange<EventSaveOutcome>, collection: string, draft: EventDraft): void {
     switch (outcome.status) {
       case 'saved': {
         const written = outcome.created ?? outcome.written;
-        this.#saved({ collection, resource: hrefKey(writtenUrl(written)), created: false, merged: outcome.merged, stale: written.status === 'stale' || outcome.written.status === 'stale', day: this.#dayOf(draft) });
+        const stale = written.status === 'stale' || outcome.written.status === 'stale';
+        this.#saved({ collection, resource: hrefKey(writtenUrl(written)), created: false, merged: outcome.merged, stale, change: outcome.change, day: this.#dayOf(draft) });
         return;
       }
       case 'conflict':

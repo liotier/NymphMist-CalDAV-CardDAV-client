@@ -8,7 +8,7 @@
 // list and the other tabs following each write (R-PROTO-32, R-ARCH-8); a
 // 401 asks for the password again (R-SIGN-10).
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   editOperations,
   hrefKey,
@@ -19,6 +19,8 @@ import {
   type SessionState,
   type SignedIn,
   type TabCoordinator,
+  type UndoableChange,
+  type WithChange,
 } from '../../src/index.js';
 import { addressBooks, BASE, card, ORIGIN, PASSWORD, WRITES } from '../support/address-books.js';
 import { fakeTabs } from '../support/fake-tabs.js';
@@ -52,6 +54,12 @@ async function ready(options: { tabs?: TabCoordinator; before?: (server: ObjectS
 }
 
 const ADA = hrefKey(`${ORIGIN}/dav/alice/contacts/ada.vcf`);
+
+/** The change that an outcome gives to take back. */
+function changeOf({ change }: WithChange<unknown>): UndoableChange {
+  if (change === undefined) throw new Error('Nothing to take back');
+  return change;
+}
 
 async function editing(session: Session, id = ADA): Promise<ContactEditing> {
   const start = await session.startEdit(id);
@@ -101,7 +109,9 @@ describe('Session.saveContact (R-PROTO-31, R-PROTO-32, R-UX-2 to R-UX-5)', () =>
     expect(record?.contact?.fields.find((f) => f.property === 'NOTE')?.text).toBe('Mathematician');
     expect(session.contacts?.get(ADA)?.etag).not.toBe(edit.object.etag);
     expect(signedIn(session.state).revision).toBeGreaterThan(before);
-    expect(tabs.announced).toContainEqual({ type: 'changed', cache: expect.any(String) as string });
+    await vi.waitFor(() => {
+      expect(tabs.announced).toEqual([{ type: 'changed', cache: expect.any(String) as string, collections: [CONTACTS] }]);
+    });
     const put = requests.find((r) => r.method === 'PUT');
     expect(put?.body).toContain('PRODID:-//NymphMist//NymphMist 1.2.0//EN');
     expect(put?.body).toContain('REV:20261215T100000Z');
@@ -169,7 +179,8 @@ describe('Session.createContact and deleteContact (R-PROTO-30, R-PROTO-33, R-UX-
 
   it('creates a contact in the version the address book takes, and lists it', async () => {
     const { session, server } = await ready();
-    const id = await session.createContact(CONTACTS, items);
+    const { id, stale } = await session.createContact(CONTACTS, items);
+    expect(stale).toBe(false);
     expect(session.contacts?.get(id)?.formattedName).toBe('Grace Hopper');
     const stored = server.objects.get(new URL(id).pathname)?.text ?? '';
     expect(stored).toContain('VERSION:4.0');
@@ -178,12 +189,12 @@ describe('Session.createContact and deleteContact (R-PROTO-30, R-PROTO-33, R-UX-
 
   it('finds a contact it created in vCard 4.0 in the group card that names it, whose member is a URN (R-DATA-12, ADR 0017)', async () => {
     const { session, server } = await ready();
-    const id = await session.createContact(CONTACTS, items);
+    const { id } = await session.createContact(CONTACTS, items);
     const uid = /^UID;VALUE=text:(.*)\r$/mu.exec(server.objects.get(new URL(id).pathname)?.text ?? '')?.[1] ?? '';
-    expect(await session.setMembership(id, 'Navy', true)).toEqual({ status: 'saved' });
+    expect(await session.setMembership(id, 'Navy', true)).toMatchObject({ status: 'saved' });
     expect([...server.objects.values()].filter((o) => o.text.includes(`MEMBER:urn:uuid:${uid}\r\n`))).toHaveLength(1);
     expect([...(session.contacts?.members('group:navy', 'en') ?? [])]).toEqual([id]);
-    expect(await session.setMembership(id, 'Navy', false)).toEqual({ status: 'saved' });
+    expect(await session.setMembership(id, 'Navy', false)).toMatchObject({ status: 'saved' });
     expect([...(session.contacts?.members('group:navy', 'en') ?? [])]).toEqual([]);
   });
 
@@ -201,14 +212,14 @@ describe('Session.createContact and deleteContact (R-PROTO-30, R-PROTO-33, R-UX-
     if (start.status !== 'ready') throw new Error(start.reason);
     expect(start).toMatchObject({ collection: CONTACTS, object: { etag: server.objects.get('/dav/alice/contacts/old.vcf')?.etag } });
     expect(await session.startChange(hrefKey(`${ORIGIN}/dav/alice/shared/bob.vcf`))).toEqual({ status: 'refused', reason: 'read-only' });
-    expect(await session.deleteContact(start.collection, start.object)).toEqual({ status: 'deleted' });
+    expect(await session.deleteContact(start.collection, start.object)).toMatchObject({ status: 'deleted' });
     expect(session.contacts?.get(old)).toBeUndefined();
   });
 
   it('deletes the version seen, and the list follows', async () => {
     const { session, server } = await ready();
     const edit = await editing(session);
-    expect(await session.deleteContact(edit.collection, edit.object)).toEqual({ status: 'deleted' });
+    expect(await session.deleteContact(edit.collection, edit.object)).toMatchObject({ status: 'deleted' });
     expect(server.objects.has('/dav/alice/contacts/ada.vcf')).toBe(false);
     expect(session.contacts?.get(ADA)).toBeUndefined();
   });
@@ -225,35 +236,28 @@ describe('Session.createContact and deleteContact (R-PROTO-30, R-PROTO-33, R-UX-
 
   it('can be taken back: a deletion, a change, a creation (R-UX-8)', async () => {
     const { session, server, state } = await ready();
-    const taken = async () => {
-      const { lastChange } = session;
-      if (lastChange === undefined) throw new Error('Nothing to take back');
-      return session.undo(lastChange);
-    };
     const path = '/dav/alice/contacts/ada.vcf';
     const was = server.objects.get(path)?.text ?? '';
     // One more revision (R-DATA-9), the rest as it was.
     const back = was.replace('PRODID:-//Another client//EN', 'PRODID:-//NymphMist//NymphMist 1.2.0//EN').replace('END:VCARD', 'REV:20261215T100000Z\r\nEND:VCARD');
     const first = await editing(session);
-    await session.deleteContact(first.collection, first.object);
-    expect(await taken()).toBe('undone');
+    expect(await session.undo(changeOf(await session.deleteContact(first.collection, first.object)))).toBe('undone');
     expect(server.objects.get(path)?.text).toBe(back);
     expect(session.contacts?.get(ADA)?.formattedName).toBe('Ada Lovelace');
 
     const second = await editing(session);
-    await session.saveContact(CONTACTS, { base: second.object, operations: editOperations(second.items, withNote(second.items, 'Mathematician')) });
-    const { lastChange } = session;
-    if (lastChange === undefined) throw new Error('Nothing to take back');
+    const change = changeOf(await session.saveContact(CONTACTS, { base: second.object, operations: editOperations(second.items, withNote(second.items, 'Mathematician')) }));
     state.refusePut = 507;
-    await expect(session.undo(lastChange)).rejects.toMatchObject({ status: 507 });
+    await expect(session.undo(change)).rejects.toMatchObject({ status: 507 });
     expect(server.objects.get(path)?.text).toContain('Mathematician');
     state.refusePut = undefined;
-    expect(await session.undo(lastChange)).toBe('undone');
+    expect(await session.undo(change)).toBe('undone');
     expect(server.objects.get(path)?.text).toBe(back);
 
-    const id = await session.createContact(CONTACTS, second.items);
+    const created = await session.createContact(CONTACTS, second.items);
+    const { id } = created;
     expect(session.contacts?.get(id)).toBeDefined();
-    expect(await taken()).toBe('undone');
+    expect(await session.undo(changeOf(created))).toBe('undone');
     expect(session.contacts?.get(id)).toBeUndefined();
     expect(server.objects.has(new URL(id, BASE).pathname)).toBe(false);
   });
@@ -264,10 +268,9 @@ describe('Session.createContact and deleteContact (R-PROTO-30, R-PROTO-33, R-UX-
     const was = server.objects.get(path)?.text;
     const start = await session.startChange(hrefKey(`${ORIGIN}${path}`));
     if (start.status !== 'ready') throw new Error(start.reason);
-    await session.deleteContact(start.collection, start.object);
+    const change = changeOf(await session.deleteContact(start.collection, start.object));
     expect(server.objects.has(path)).toBe(false);
-    if (session.lastChange === undefined) throw new Error('Nothing to take back');
-    expect(await session.undo(session.lastChange)).toBe('undone');
+    expect(await session.undo(change)).toBe('undone');
     expect(server.objects.get(path)?.text).toBe(was);
   });
 
@@ -299,7 +302,9 @@ describe('Session.moveContact (R-PROTO-34, R-UX-7)', () => {
     expect(session.contacts?.get(ADA)).toBeUndefined();
     expect(session.contacts?.get(MOVED)).toMatchObject({ collection: WORK, formattedName: 'Ada Lovelace' });
     expect(await session.startEdit(MOVED)).toMatchObject({ status: 'editable', editing: { collection: WORK } });
-    expect(tabs.announced).toContainEqual({ type: 'changed', cache: expect.any(String) as string });
+    await vi.waitFor(() => {
+      expect(tabs.announced).toEqual([{ type: 'changed', cache: expect.any(String) as string, collections: [CONTACTS, WORK] }]);
+    });
     // It is read back as the target is read: "work" advertises no vCard 4.0, so no version is asked for (R-DATA-10).
     expect(requests.filter((r) => r.method === 'GET').map((r) => r.headers.get('Accept'))).toEqual([null]);
   });
@@ -348,7 +353,7 @@ describe('Session.setMembership (R-DATA-12)', () => {
 
   it('creates a KIND:group card in a vCard 4.0 address book that holds no group, then removes the member from it', async () => {
     const { session, server } = await ready();
-    expect(await session.setMembership(ADA, 'Famille', true)).toEqual({ status: 'saved' });
+    expect(await session.setMembership(ADA, 'Famille', true)).toMatchObject({ status: 'saved' });
     const [created] = holding(server, 'KIND:group');
     expect(created?.[0]).toMatch(/^\/dav\/alice\/contacts\/[0-9a-f-]{36}\.vcf$/u);
     expect(created?.[1].text.split('\r\n')).toEqual(expect.arrayContaining(['VERSION:4.0', 'FN:Famille', 'MEMBER:urn:uuid:ada']));
@@ -356,7 +361,7 @@ describe('Session.setMembership (R-DATA-12)', () => {
     // The contact itself is not written.
     expect(server.objects.get('/dav/alice/contacts/ada.vcf')?.text).toBe(card('ada', 'Ada Lovelace'));
 
-    expect(await session.setMembership(ADA, 'famille', false)).toEqual({ status: 'saved' });
+    expect(await session.setMembership(ADA, 'famille', false)).toMatchObject({ status: 'saved' });
     expect(holding(server, 'MEMBER:')).toEqual([]);
     expect(holding(server, 'FN:Famille')).toHaveLength(1);
     expect(members(session, 'famille')).toEqual([]);
@@ -366,7 +371,7 @@ describe('Session.setMembership (R-DATA-12)', () => {
     const group = vcard('VERSION:3.0', 'UID:labo', 'FN:Laboratoire', 'N:Laboratoire;;;;', 'X-ADDRESSBOOKSERVER-KIND:group', 'X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:old');
     const { session, server } = await ready({ before: (s) => s.put('/dav/alice/contacts/labo.vcf', group) });
     server.put('/dav/alice/contacts/labo.vcf', group.replace('END:VCARD', 'NOTE:Changed elsewhere\r\nEND:VCARD'));
-    expect(await session.setMembership(ADA, 'LABORATOIRE', true)).toEqual({ status: 'saved' });
+    expect(await session.setMembership(ADA, 'LABORATOIRE', true)).toMatchObject({ status: 'saved' });
     const lines = server.objects.get('/dav/alice/contacts/labo.vcf')?.text.split('\r\n') ?? [];
     expect(lines).toEqual(expect.arrayContaining(['X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:old', 'X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:ada', 'NOTE:Changed elsewhere']));
     expect(lines.some((line) => line.startsWith('MEMBER'))).toBe(false);
@@ -474,7 +479,7 @@ describe('Session.mergeContacts (R-DATA-74, R-PROTO-44)', () => {
 
   it('writes the merged card, then the groups, and deletes last', async () => {
     const { session, server, writes, kept, other } = await pair();
-    expect(await session.mergeContacts(kept, other)).toEqual({ status: 'merged', id: id('one') });
+    expect(await session.mergeContacts(kept, other)).toMatchObject({ status: 'merged', id: id('one') });
     expect(writes()).toEqual(['PUT one.vcf', 'PUT physics.vcf', 'PUT chemistry.vcf', 'DELETE two.vcf']);
     expect(text(server, at('one'))).toContain('EMAIL:marie@example.org');
     expect(text(server, at('one'))).toContain('REV:20261215T100000Z');
@@ -488,9 +493,7 @@ describe('Session.mergeContacts (R-DATA-74, R-PROTO-44)', () => {
   it('is taken back, the deletion first (R-UX-8)', async () => {
     const { session, server, writes, kept, other } = await pair();
     const before = [at('one'), at('two'), at('physics'), at('chemistry')].map((path) => text(server, path));
-    await session.mergeContacts(kept, other);
-    const change = session.lastChange;
-    if (change === undefined) throw new Error('nothing to take back');
+    const change = changeOf(await session.mergeContacts(kept, other));
     const done = writes().length;
     expect(await session.undo(change)).toBe('undone');
     expect(writes().slice(done)).toEqual(['PUT two.vcf', 'PUT chemistry.vcf', 'PUT physics.vcf', 'PUT one.vcf']);
@@ -501,9 +504,7 @@ describe('Session.mergeContacts (R-DATA-74, R-PROTO-44)', () => {
 
   it('goes on taking back where a failure stopped it, and leaves alone what someone changed since', async () => {
     const { session, server, kept, other } = await pair();
-    await session.mergeContacts(kept, other);
-    const change = session.lastChange;
-    if (change === undefined) throw new Error('nothing to take back');
+    const change = changeOf(await session.mergeContacts(kept, other));
     server.before = ({ method, url }) => (method === 'PUT' && url.endsWith('chemistry.vcf') ? new Response(null, { status: 503 }) : undefined);
     await expect(session.undo(change)).rejects.toMatchObject({ status: 503 });
     expect(server.objects.has(at('two'))).toBe(true);
@@ -517,9 +518,7 @@ describe('Session.mergeContacts (R-DATA-74, R-PROTO-44)', () => {
   it('gives back to a group what it held when it was written, someone else\'s members included', async () => {
     const { session, server, kept, other } = await pair();
     server.put(at('physics'), group('Physics', 'two', 'ada', 'elsewhere'));
-    await session.mergeContacts(kept, other);
-    const change = session.lastChange;
-    if (change === undefined) throw new Error('nothing to take back');
+    const change = changeOf(await session.mergeContacts(kept, other));
     expect(await session.undo(change)).toBe('undone');
     expect(text(server, at('physics'))?.match(/uuid:\w+/gu)).toEqual(['uuid:two', 'uuid:ada', 'uuid:elsewhere']);
   });
@@ -532,7 +531,6 @@ describe('Session.mergeContacts (R-DATA-74, R-PROTO-44)', () => {
       expect(server.objects.has(at('two'))).toBe(true);
       expect(text(server, at('one'))).not.toContain('marie@example.org');
       expect((await editing(session, id(name))).object.text).toContain('Changed elsewhere');
-      expect(session.lastChange).toBeUndefined();
     }
   });
 
@@ -547,9 +545,10 @@ describe('Session.mergeContacts (R-DATA-74, R-PROTO-44)', () => {
   it.each(['PUT physics.vcf', 'PUT chemistry.vcf', 'DELETE two.vcf'])('leaves both contacts when %s fails, and ends with one when merged again', async (failing) => {
     const { session, server, kept, other } = await pair();
     server.before = ({ method, url }) => (`${method} ${url.split('/').at(-1) ?? ''}` === failing ? new Response(null, { status: 503 }) : undefined);
-    expect(await session.mergeContacts(kept, other)).toMatchObject({ status: 'both', id: id('one'), cause: { status: 503 } });
+    const outcome = await session.mergeContacts(kept, other);
+    expect(outcome).toMatchObject({ status: 'both', id: id('one'), cause: { status: 503 } });
+    expect(outcome.change).toBeUndefined();
     expect(server.objects.has(at('two'))).toBe(true);
-    expect(session.lastChange).toBeUndefined();
     server.before = undefined;
     expect(await session.mergeContacts(await editing(session, id('one')), await editing(session, id('two')))).toMatchObject({ status: 'merged' });
     expect(server.objects.has(at('two'))).toBe(false);
@@ -573,12 +572,13 @@ describe('Session.mergeContacts (R-DATA-74, R-PROTO-44)', () => {
       },
     }).then((all) => ({ ...all, writes: () => all.requests.filter(({ method }) => WRITES.has(method)).map(({ method, url }) => `${method} ${new URL(url).pathname.split('/').at(-2) ?? ''}`) }));
     const [kept, other] = [await editing(session, id('two', 'work')), await editing(session, id('one'))];
-    expect(await session.mergeContacts(kept, other)).toEqual({ status: 'merged', id: id('two', 'work') });
+    const outcome = await session.mergeContacts(kept, other);
+    expect(outcome).toMatchObject({ status: 'merged', id: id('two', 'work') });
     expect(writes()).toEqual(['PUT work', 'PUT work', 'DELETE contacts']);
     const made = [...server.objects].find(([path, object]) => path.startsWith('/dav/alice/work/') && object.text.includes('X-ADDRESSBOOKSERVER-KIND:group'));
     expect(made?.[1].text).toContain('FN:Physics');
     expect(made?.[1].text).toContain('X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:two');
     // A group was made: that is more than one can take back.
-    expect(session.lastChange).toBeUndefined();
+    expect(outcome.change).toBeUndefined();
   });
 });

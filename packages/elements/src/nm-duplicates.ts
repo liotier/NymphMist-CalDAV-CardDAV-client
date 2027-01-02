@@ -431,7 +431,7 @@ export class NmDuplicates extends LitElement {
       switch (outcome.status) {
         case 'merged':
           this.#merged = ids;
-          this.notice = { message: 'duplicates.merged', args: { name: this.#nameOf(outcome.id) }, alert: false, undo: session.lastChange };
+          this.notice = { message: 'duplicates.merged', args: { name: this.#nameOf(outcome.id) }, alert: false, undo: outcome.change };
           break;
         case 'changed':
           this.notice = { message: 'duplicates.changed', alert: true };

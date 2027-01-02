@@ -16,6 +16,7 @@ import {
   type SeveralReport,
   type SortOrder,
   type UndoableChange,
+  type WithChange,
 } from '@nymphmist/core';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { live } from 'lit/directives/live.js';
@@ -920,13 +921,13 @@ export class NmContacts extends LitElement {
     }
     const name = this.#nameOf(ids[0] ?? '');
     await operate(this, async () => {
-      const { left, ended } = await session.changeGroups(ids, [...changes.values()]);
+      const { left, ended, change } = await session.changeGroups(ids, [...changes.values()]);
       const [failure] = left;
       const cause = ended ?? failure?.cause;
       if (cause !== undefined) throw cause;
       this.notice =
         failure === undefined
-          ? { message: 'contacts.groups.saved', args: { name }, alert: false, undo: session.lastChange }
+          ? { message: 'contacts.groups.saved', args: { name }, alert: false, undo: change }
           : { message: failure.reason === 'read-only' || failure.reason === 'stale' ? `editor.refused.${failure.reason}` : 'contacts.gone', alert: true };
     });
   }
@@ -992,7 +993,7 @@ export class NmContacts extends LitElement {
   }
 
   /** Runs an action on several contacts, then says what was done, what was not and why; those of whom it was not stay chosen. */
-  async #actOnSeveral(ids: readonly string[], done: MessageKey, action: (options: ReturnType<typeof stoppable>) => Promise<SeveralReport>, args: MessageArguments = {}): Promise<void> {
+  async #actOnSeveral(ids: readonly string[], done: MessageKey, action: (options: ReturnType<typeof stoppable>) => Promise<WithChange<SeveralReport>>, args: MessageArguments = {}): Promise<void> {
     const { session } = this;
     const t = this.#messages();
     const names = new Map(ids.map((id) => [id, this.#nameOf(id)]));
@@ -1013,7 +1014,7 @@ export class NmContacts extends LitElement {
         args: nothingDone ? {} : { ...args, count: report.done.length },
         alert: left.length > 0,
         ...(error === undefined ? {} : { error, advice: report.ended !== undefined }),
-        undo: session?.lastChange,
+        undo: report.change,
         left,
       };
       const listed = session?.contacts;
@@ -1060,7 +1061,7 @@ export class NmContacts extends LitElement {
       const outcome = await session.setMembership(id, group, false);
       // The button that had the focus is there only for a member.
       this.#focusOn = '.contact-actions button';
-      this.notice = outcome.status === 'gone' ? { message: 'contacts.gone', alert: true } : { message: 'contacts.groups.removed', args: { name, group }, alert: false, undo: session.lastChange };
+      this.notice = outcome.status === 'gone' ? { message: 'contacts.gone', alert: true } : { message: 'contacts.groups.removed', args: { name, group }, alert: false, undo: outcome.change };
     });
   }
 
@@ -1094,7 +1095,7 @@ export class NmContacts extends LitElement {
       }
       const outcome = await session.deleteContact(start.collection, start.object);
       if (outcome.status === 'deleted') {
-        this.notice = { message: 'contacts.deleted', args: { name }, alert: false, undo: session.lastChange };
+        this.notice = { message: 'contacts.deleted', args: { name }, alert: false, undo: outcome.change };
         this.#gone(id);
       } else {
         // Nothing deleted: the view shows the newer version (R-UX-7).
@@ -1134,7 +1135,7 @@ export class NmContacts extends LitElement {
           case 'moved': {
             const moved = hrefKey(writtenUrl(outcome.written));
             const listed = session.contacts?.get(moved) !== undefined;
-            this.notice = { message: listed ? 'contacts.moved' : 'contacts.moved.hidden', args: { name, book: targetName }, alert: false, undo: session.lastChange };
+            this.notice = { message: listed ? 'contacts.moved' : 'contacts.moved.hidden', args: { name, book: targetName }, alert: false, undo: outcome.change };
             if (!listed) this.#gone(id);
             else if (this.selected === id) {
               this.selected = moved;
@@ -1160,11 +1161,11 @@ export class NmContacts extends LitElement {
   }
 
   #saved(event: CustomEvent<ContactSavedDetail>): void {
-    const { id, merged, stale } = event.detail;
+    const { id, merged, stale, change } = event.detail;
     this.mode = { kind: 'view' };
     this.selected = id;
     this.#focusOn = '.contact-actions button';
-    this.notice = { message: stale ? 'contacts.saved.stale' : merged ? 'contacts.saved.merged' : 'contacts.saved', alert: false, undo: this.session?.lastChange };
+    this.notice = { message: stale ? 'contacts.saved.stale' : merged ? 'contacts.saved.merged' : 'contacts.saved', alert: false, undo: change };
   }
 
   /** The contact is back as it was, and shown; one that had been created is gone. Of several, none is shown in the place of another. */

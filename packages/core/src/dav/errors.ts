@@ -2,9 +2,10 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 /**
- * Classification of what can go wrong between the core and a DAV server
- * (specification 7.4). The interface turns a kind into a message; the other
- * fields are the detail shown to an administrator (R-SIGN-1).
+ * Classification of what can go wrong (specification 7.4), between the core
+ * and a DAV server first, then on this side, which says nothing of the
+ * server. The interface turns a kind into a message; the other fields are
+ * the detail shown to an administrator (R-SIGN-1).
  */
 export type DavErrorKind =
   /** 401: wrong or missing credentials. */
@@ -40,7 +41,15 @@ export type DavErrorKind =
   /** The server redirected the request to another origin, `url`, where credentials do not follow (R-SEC-12). */
   | 'moved'
   /** The request would leave the DAV origin or use plain HTTP (R-PROTO-6, R-SEC-12). */
-  | 'refused';
+  | 'refused'
+  /** The browser does not give or take the local copy (R-ARCH-7): its database is closed, damaged, or full. */
+  | 'storage'
+  /** A part of the program could not be fetched: no connection, or a deployment updated since the page was opened. */
+  | 'not-loaded'
+  /** Nobody is signed in, or no longer the account that this was for. */
+  | 'signed-out'
+  /** Anything else that was thrown: a defect of NymphMist, `cause` and `message` say which. */
+  | 'internal';
 
 export interface DavErrorDetail {
   readonly url?: string;
@@ -91,19 +100,16 @@ export function kindForStatus(status: number): DavErrorKind {
   }
 }
 
-/** Any failure of an operation as a classified error (7.4). */
+/** Any failure of an operation as a classified error (7.4): what nobody classified is a defect, not an answer of the server. */
 export function asDavError(error: unknown): DavError {
-  if (error instanceof DavError) {
-    return error;
-  }
-  return new DavError('unexpected-response', 'The operation failed unexpectedly', { cause: error });
+  return error instanceof DavError ? error : new DavError('internal', String(error), { cause: error });
 }
 
-const ALL_KINDS: ReadonlySet<DavErrorKind> = new Set(['unauthorized', 'aborted', 'network', 'cors', 'timeout', 'refused']);
+const ALL_KINDS: ReadonlySet<DavErrorKind> = new Set(['unauthorized', 'aborted', 'network', 'cors', 'timeout', 'refused', 'storage', 'not-loaded', 'signed-out']);
 /** Too many requests, unavailable, and no space left (RFC 4918 section 11.5). */
 const ALL_STATUSES: ReadonlySet<number> = new Set([429, 503, 507]);
 
-/** Whether the next of several writes would meet this failure as well: the server cannot be reached, or takes nothing more. */
+/** Whether the next of several writes would meet this failure as well: the server cannot be reached or takes nothing more, or this side cannot go on. */
 export function meetsAll({ kind, status }: DavError): boolean {
   return ALL_KINDS.has(kind) || (status !== undefined && ALL_STATUSES.has(status));
 }

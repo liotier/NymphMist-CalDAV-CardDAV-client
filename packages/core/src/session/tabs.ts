@@ -13,8 +13,12 @@
 
 /** What one tab tells the others. */
 export type TabMessage =
-  /** The cache named `cache` changed: data or local preferences. */
-  | { readonly type: 'changed'; readonly cache: string }
+  /**
+   * The cache named `cache` changed: the objects of `collections` (their
+   * keys), and the local `preferences` of these keys. A message that names
+   * neither, as those of an earlier version, says that anything may have.
+   */
+  | { readonly type: 'changed'; readonly cache: string; readonly collections?: readonly string[]; readonly preferences?: readonly string[] }
   /** Every cache was erased (R-SIGN-11): tabs still signed in sign out. */
   | { readonly type: 'forgotten' };
 
@@ -65,12 +69,16 @@ export function readTabMessage(data: unknown): TabMessage | undefined {
   if (typeof data !== 'object' || data === null) {
     return undefined;
   }
-  const { type, cache } = data as { type?: unknown; cache?: unknown };
+  const { type, cache, collections, preferences } = data as Record<'type' | 'cache' | 'collections' | 'preferences', unknown>;
   if (type === 'changed' && typeof cache === 'string') {
-    return { type, cache };
+    return { type, cache, ...(areKeys(collections) ? { collections } : {}), ...(areKeys(preferences) ? { preferences } : {}) };
   }
   if (type === 'forgotten') {
     return { type };
   }
   return undefined;
+}
+
+function areKeys(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.every((key) => typeof key === 'string');
 }

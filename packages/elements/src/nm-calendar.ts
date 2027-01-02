@@ -1468,7 +1468,7 @@ export class NmCalendar extends LitElement implements Operating {
         this.notice = { message: 'event.delete.changed', alert: true };
       } else {
         const some = outcome.status === 'saved' && scope !== 'all' ? (`event.deleted.${scope}` as const) : 'event.deleted';
-        this.notice = { message: some, args: { name }, alert: false, undo: session.lastChange };
+        this.notice = { message: some, args: { name }, alert: false, undo: outcome.change };
       }
     });
     await this.#focusView(opened.id);
@@ -1578,7 +1578,7 @@ export class NmCalendar extends LitElement implements Operating {
           resource = hrefKey(writtenUrl(written));
           const placed = change.scopes.length > 1 ? (`event.placed.${scope}` as const) : 'event.placed';
           const stale = written.status === 'stale' || outcome.written.status === 'stale';
-          this.notice = { message: stale ? 'event.saved.stale' : outcome.merged ? 'event.saved.merged' : placed, args, alert: false, undo: session.lastChange };
+          this.notice = { message: stale ? 'event.saved.stale' : outcome.merged ? 'event.saved.merged' : placed, args, alert: false, undo: outcome.change };
           return;
         }
         case 'partial':
@@ -1611,7 +1611,7 @@ export class NmCalendar extends LitElement implements Operating {
   }
 
   async #saved(event: CustomEvent<EventSavedDetail>): Promise<void> {
-    const { collection, resource, created, merged, stale, day } = event.detail;
+    const { collection, resource, created, merged, stale, change, day } = event.detail;
     const state = this.#state.state;
     this.editing = undefined;
     if (state?.status !== 'signed-in') return;
@@ -1622,7 +1622,7 @@ export class NmCalendar extends LitElement implements Operating {
       message: stale && shown ? 'event.saved.stale' : created ? (shown ? 'event.created' : 'event.created.hidden') : merged ? 'event.saved.merged' : 'event.saved',
       args: { calendar },
       alert: false,
-      undo: this.session?.lastChange,
+      undo: change,
     };
     await this.updateComplete;
     // The calendar goes where the event went, unless it is in sight.
