@@ -9,7 +9,7 @@
 import { readFile } from 'node:fs/promises';
 import { createServer, request as plain } from 'node:http';
 import { request as secure } from 'node:https';
-import { extname, join, normalize } from 'node:path';
+import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** @type {Readonly<Record<string, string>>} */
@@ -32,8 +32,27 @@ const HEADERS = {
   'Referrer-Policy': 'no-referrer',
 };
 
+/** On what the DAV server sends, which is data and never a page of this origin: no script of it runs, whatever it is. */
+const DATA = { ...HEADERS, 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; sandbox" };
+
 /** What a CalDAV or CardDAV request says; the rest is between the browser and this server. */
 const PASSED_ON = ['accept', 'content-length', 'content-type', 'depth', 'destination', 'if-match', 'if-none-match', 'overwrite', 'prefer', 'schedule-reply'];
+
+/**
+ * What its answer says; the rest is between this server and the DAV server.
+ * Its cookies would become those of this site, its security headers would
+ * take the place of ours, and with WWW-Authenticate the browser would ask for
+ * a password that is none of its business.
+ */
+const PASSED_BACK = ['allow', 'cache-control', 'content-encoding', 'content-length', 'content-type', 'dav', 'etag', 'last-modified', 'location', 'preference-applied', 'retry-after'];
+
+/**
+ * @template T
+ * @param {Readonly<Record<string, T | undefined>>} headers
+ * @param {readonly string[]} names
+ * @returns {Record<string, T>}
+ */
+const only = (headers, names) => Object.fromEntries(names.flatMap((name) => (headers[name] === undefined ? [] : [[name, headers[name]]])));
 
 /**
  * @param {object} options
@@ -43,6 +62,7 @@ const PASSED_ON = ['accept', 'content-length', 'content-type', 'depth', 'destina
  */
 export function mailServer({ pages, dav, user }) {
   const authorization = `Basic ${Buffer.from(`${user.name}:${user.password}`).toString('base64')}`;
+  const folder = resolve(pages);
   return createServer((incoming, outgoing) => {
     const target = URL.parse(incoming.url ?? '/', 'http://localhost');
     // Anything may be sent here, and must not stop the server.
@@ -65,24 +85,25 @@ export function mailServer({ pages, dav, user }) {
       return;
     }
     if (pathname.startsWith('/dav/')) {
-      const headers = Object.fromEntries(PASSED_ON.flatMap((name) => (incoming.headers[name] === undefined ? [] : [[name, incoming.headers[name]]])));
       const send = dav.protocol === 'https:' ? secure : plain;
-      const outward = send(new URL(`${pathname}${search}`, dav), { method: incoming.method, headers: { ...headers, authorization } }, (answer) => {
-        // The browser would ask for a password that is none of its business.
-        const kept = { ...answer.headers };
-        delete kept['www-authenticate'];
-        outgoing.writeHead(answer.statusCode ?? 502, kept);
+      const outward = send(new URL(`${pathname}${search}`, dav), { method: incoming.method, headers: { ...only(incoming.headers, PASSED_ON), authorization } }, (answer) => {
+        outgoing.writeHead(answer.statusCode ?? 502, { ...only(answer.headers, PASSED_BACK), ...DATA });
         answer.pipe(outgoing);
       });
       outward.on('error', () => {
-        if (!outgoing.headersSent) outgoing.writeHead(502, HEADERS);
+        if (!outgoing.headersSent) outgoing.writeHead(502, DATA);
         outgoing.end();
       });
       incoming.pipe(outward);
       return;
     }
-    const file = pathname === '/' ? 'index.html' : normalize(pathname);
-    readFile(join(pages, file)).then(
+    // Nothing but the folder of the page, whatever the address is made of.
+    const file = resolve(folder, pathname === '/' ? 'index.html' : `.${pathname}`);
+    if (!file.startsWith(`${folder}${sep}`)) {
+      outgoing.writeHead(404, HEADERS).end();
+      return;
+    }
+    readFile(file).then(
       (body) => outgoing.writeHead(200, { ...HEADERS, 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(body),
       () => outgoing.writeHead(404, HEADERS).end(),
     );
