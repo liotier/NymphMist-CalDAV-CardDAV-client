@@ -254,7 +254,8 @@ async function viaSyncCollection(
   const reported = await reportedChanges(transport, collection, state?.syncToken ?? '', options);
   if (reported === undefined) return undefined;
   const { changed, removed, full, token, tokenReset } = reported;
-  const known = await store.etags(hrefKey(collection.url));
+  // A report since a token names all that there is to compare; the rest of the collection stays unread.
+  const known = await store.etags(hrefKey(collection.url), full ? undefined : [...changed.keys(), ...removed]);
   const removals = full ? [...known.keys()].filter((member) => !changed.has(member)) : [...removed].filter((member) => known.has(member));
   const taken = await takeChanges(transport, store, collection, options, { known, changed: changed.values(), removals, syncToken: token });
   return { ...taken, method: 'sync-collection', tokenReset };

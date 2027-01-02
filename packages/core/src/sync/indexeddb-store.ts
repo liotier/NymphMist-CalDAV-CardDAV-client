@@ -87,8 +87,9 @@ export class IndexedDbStore implements SyncStore, PreferenceStore {
     return (await done(this.#store(COLLECTIONS, 'readonly').get(collection))) as CollectionState | undefined;
   }
 
-  async etags(collection: string): Promise<ReadonlyMap<string, string>> {
-    const records = await this.#records(collection);
+  /** A record is read whole, its photo included: a few are found by their keys, and the others left where they are. */
+  async etags(collection: string, members?: readonly string[]): Promise<ReadonlyMap<string, string>> {
+    const records = await (members === undefined ? this.#records(collection) : this.#members(collection, members));
     return new Map(records.map((record) => [record.key, record.etag]));
   }
 
@@ -183,6 +184,13 @@ export class IndexedDbStore implements SyncStore, PreferenceStore {
 
   async #records(collection: string): Promise<ObjectRecord[]> {
     return (await done(this.#store(OBJECTS, 'readonly').index(BY_COLLECTION).getAll(collection))) as ObjectRecord[];
+  }
+
+  /** Those of the members that are held. */
+  async #members(collection: string, members: readonly string[]): Promise<ObjectRecord[]> {
+    const objects = this.#store(OBJECTS, 'readonly');
+    const records = (await Promise.all(members.map((key) => done(objects.get([collection, key]))))) as (ObjectRecord | undefined)[];
+    return records.filter((record) => record !== undefined);
   }
 
   #store(name: string, mode: IDBTransactionMode): IDBObjectStore {

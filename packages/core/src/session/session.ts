@@ -1818,7 +1818,6 @@ export class Session {
     return made;
   }
 
-
   /** The collections of a kind that a file can be imported into: those shown, whose content is known, that the account may write. */
   importTargets(kind: CollectionKind): readonly CollectionInfo[] {
     const state = this.#state;
