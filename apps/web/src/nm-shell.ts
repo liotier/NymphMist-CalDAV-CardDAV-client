@@ -517,7 +517,7 @@ export class NmShell extends LitElement {
     defineLater(name).catch((error: unknown) => {
       const absent = { section, error: asDavError(error) };
       this.absent = absent;
-      // It is asked for again with the rest, and when the user comes back to it.
+      // It is asked for again with the rest, and when the user comes back to it. (Firefox ESR 153 does so after a reload alone.)
       void customElements.whenDefined(name).then(() => {
         if (this.absent === absent) this.absent = undefined;
       });

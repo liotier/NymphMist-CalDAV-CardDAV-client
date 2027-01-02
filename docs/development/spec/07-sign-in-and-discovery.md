@@ -42,7 +42,7 @@ Not every failure comes from the server:
 | Observation | Message to the user (gist) | What can be done |
 |---|---|---|
 | The local database does not open, read or write (R-ARCH-7) | This browser could not use the data that it keeps for this application | Reload; if this persists, make room on the device |
-| A part that comes later cannot be fetched (R-EMB-8) | This part of the application could not be fetched | Reload, then try again: it was fetched with the network down, or the site has been updated since |
+| A part that comes later cannot be fetched (R-EMB-8) | This part of the application could not be fetched | Reload, then try again: it was fetched with the network down, or the site has been updated since. Firefox ESR 153 asks for it a second time only after a reload |
 | The session has ended, in another tab for instance | You are signed out | Sign in again |
 | Anything else | Something unexpected went wrong | Try again; if this persists, tell the administrator: the details name the error |
 
