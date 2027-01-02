@@ -4,7 +4,7 @@
 import { type DavError, isAllowed, readServer, type Session, type SessionState } from '@nymphmist/core';
 import { css, html, LitElement, nothing } from 'lit';
 import { controlStyles } from './control-styles.js';
-import { diagnose, technicalDetail } from './diagnosis.js';
+import { failureDetails, failureText } from './failure.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
 import { alerting, telling } from './live-region.js';
@@ -262,18 +262,8 @@ export class NmSignIn extends LitElement {
     const open = this.session?.servers !== undefined;
     const elsewhere = open && error.kind === 'moved' && error.url !== undefined ? URL.parse(error.url) : null;
     if (elsewhere !== null) return this.#moved(t, elsewhere);
-    const diagnosis = diagnose(error, { open, blocked: this.blocked });
-    return {
-      said: html`<p>${t.format(diagnosis.message)}</p>
-        <p>${t.format(diagnosis.advice)}</p>`,
-      more: html`<details>
-        <summary>${t.format('common.details')}</summary>
-        <p>${t.format(diagnosis.explanation)}</p>
-        <ul>
-          ${technicalDetail(error, t).map((line) => html`<li>${line}</li>`)}
-        </ul>
-      </details>`,
-    };
+    const circumstances = { open, blocked: this.blocked };
+    return { said: failureText(t, error, circumstances), more: failureDetails(t, error, circumstances) };
   }
 
   /** The server is being asked already. */

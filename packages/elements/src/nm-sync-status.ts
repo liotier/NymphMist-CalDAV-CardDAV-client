@@ -6,7 +6,7 @@ import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { displayFormats, displayZone, momentText } from './calendar-format.js';
 import { collectionName } from './collection-format.js';
 import { controlStyles } from './control-styles.js';
-import { diagnose, technicalDetail } from './diagnosis.js';
+import { failureDetails, failureText } from './failure.js';
 import { icon } from './icons.js';
 import { Messages } from './i18n/messages.js';
 import { telling } from './live-region.js';
@@ -206,9 +206,7 @@ export class NmSyncStatus extends LitElement {
           </div>`
           : html`<div class="failure">
             <p>${t.format('sync.failed')}</p>
-            <p>${t.format(diagnose(failure).message)}</p>
-            <p>${t.format(diagnose(failure).advice)}</p>
-            ${asOf}
+            ${failureText(t, failure)} ${asOf}
           </div>`;
     return html`
       <div class="bar">
@@ -218,15 +216,7 @@ export class NmSyncStatus extends LitElement {
         ${telling(running && this.slow ? t.format('sync.progress') : nothing)}
       </div>
       <div part="news">${telling(news)}
-      ${failure === undefined
-        ? nothing
-        : html`<details>
-            <summary>${t.format('common.details')}</summary>
-            <p>${t.format(diagnose(failure).explanation)}</p>
-            <ul>
-              ${technicalDetail(failure, t).map((line) => html`<li>${line}</li>`)}
-            </ul>
-          </details>`}</div>
+      ${failure === undefined ? nothing : failureDetails(t, failure)}</div>
     `;
   }
 

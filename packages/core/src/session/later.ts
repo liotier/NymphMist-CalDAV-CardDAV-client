@@ -7,11 +7,12 @@
 import { DavError } from '../dav/errors.js';
 
 /**
- * A module that cannot be fetched is a `TypeError`
- * (https://html.spec.whatwg.org/#hostloadimportedmodule); what one throws
- * as it starts is passed on.
+ * What a dynamic import gives, or a failure that says that the code did not
+ * come: a module that cannot be fetched is a `TypeError`
+ * (https://html.spec.whatwg.org/#hostloadimportedmodule). What one throws as
+ * it starts is passed on.
  */
-export async function fetched<T>(part: Promise<T>): Promise<T> {
+export async function fetchedPart<T>(part: Promise<T>): Promise<T> {
   try {
     return await part;
   } catch (error) {
@@ -21,13 +22,13 @@ export async function fetched<T>(part: Promise<T>): Promise<T> {
 }
 
 /** Import and export (R-DATA-40 to R-DATA-52). */
-export const files = () => fetched(import('../io/files.js'));
+export const files = () => fetchedPart(import('../io/files.js'));
 
 /** `readImportFile`, for a page that reads a file itself, without a worker. */
 export const fileReader = async () => (await files()).readImportFile;
 
 /** The merge of two contacts (R-DATA-74). */
-export const merging = () => fetched(import('../contacts/merge.js'));
+export const merging = () => fetchedPart(import('../contacts/merge.js'));
 
 /** Fetches them, for a host whose first screen is there: they are then at hand, the network or not. */
 export async function fetchRest(): Promise<void> {

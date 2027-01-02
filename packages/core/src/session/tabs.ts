@@ -33,10 +33,26 @@ export interface TabCoordinator {
 
 const LOCK_PREFIX = 'nymphmist:';
 
-/** Coordination through the Web Locks API and a `BroadcastChannel`. */
+/**
+ * Coordination through the Web Locks API and a `BroadcastChannel`. A browser
+ * told to keep nothing for the site refuses its locks as well
+ * (https://w3c.github.io/web-locks/#obtain-a-lock-manager): its tabs share no
+ * cache then, and have nothing to take turns for.
+ */
 export function webTabs(locks: LockManager, channel: BroadcastChannel): TabCoordinator {
   return {
-    exclusive: (name, task) => locks.request(`${LOCK_PREFIX}${name}`, () => task()),
+    exclusive: async (name, task) => {
+      const turn = { came: false };
+      try {
+        return await locks.request(`${LOCK_PREFIX}${name}`, () => {
+          turn.came = true;
+          return task();
+        });
+      } catch (error) {
+        if (turn.came || !(error instanceof DOMException && error.name === 'SecurityError')) throw error;
+      }
+      return task();
+    },
     announce: (message) => {
       channel.postMessage(message);
     },

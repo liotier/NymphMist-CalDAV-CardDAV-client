@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { type AllowedServers, DEFAULT_IMPORT_LIMITS, type ImportLimits, isSecureOrigin } from '@nymphmist/core';
+import { type AllowedServers, DEFAULT_IMPORT_LIMITS, DEFAULT_TIMEOUT_MS, type ImportLimits, isSecureOrigin } from '@nymphmist/core';
 
 /**
  * The deployment configuration, `config.json`, served next to `index.html`
@@ -374,25 +374,23 @@ export type ConfigLoad =
   | { readonly kind: 'not-json'; readonly url: URL }
   | { readonly kind: 'invalid'; readonly url: URL; readonly problems: readonly ConfigProblem[] };
 
+/** As long as a request to the DAV server may take: a page that waits for ever shows nothing, not even why. */
+export const START_TIMEOUT_MS = DEFAULT_TIMEOUT_MS;
+
 /**
  * Loads and validates `config.json`. The browser revalidates it at every
- * start, so that an administrator's change applies at the next load.
+ * start, so that an administrator's change applies at the next load. The
+ * whole of it has to come within the time limit.
  */
-export async function loadConfig(fetcher: typeof fetch, url: URL): Promise<ConfigLoad> {
-  let response: Response;
-  try {
-    response = await fetcher(url, { cache: 'no-cache', credentials: 'same-origin' });
-  } catch {
-    return { kind: 'unreachable', url };
-  }
-  if (!response.ok) {
-    return { kind: 'status', url, status: response.status };
-  }
+export async function loadConfig(fetcher: typeof fetch, url: URL, timeoutMs = START_TIMEOUT_MS): Promise<ConfigLoad> {
   let value: unknown;
   try {
+    const response = await fetcher(url, { cache: 'no-cache', credentials: 'same-origin', signal: AbortSignal.timeout(timeoutMs) });
+    if (!response.ok) return { kind: 'status', url, status: response.status };
     value = await response.json();
-  } catch {
-    return { kind: 'not-json', url };
+  } catch (error) {
+    // The body too is cut short by the network or by the time limit; only what came whole is not JSON.
+    return { kind: error instanceof SyntaxError ? 'not-json' : 'unreachable', url };
   }
   const result = parseConfig(value, url);
   return result.ok ? { kind: 'loaded', config: result.config } : { kind: 'invalid', url, problems: result.problems };

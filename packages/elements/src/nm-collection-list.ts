@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import {
-  DavError,
+  asDavError,
   hrefKey,
   isSelectable,
   isShown,
@@ -10,6 +10,7 @@ import {
   type CollectionContents,
   type CollectionInfo,
   type CollectionKind,
+  type DavError,
   type Session,
   type SignedIn,
 } from '@nymphmist/core';
@@ -21,6 +22,7 @@ import { diagnose } from './diagnosis.js';
 import { cssProperty } from './directives/css-property.js';
 import { BIRTHDAY_COLOR, displayFormats, displayZone, momentText } from './calendar-format.js';
 import { saveExport } from './exporting.js';
+import { failureDetails } from './failure.js';
 import type { MessageKey } from './i18n/en.js';
 import { Messages } from './i18n/messages.js';
 import { icon } from './icons.js';
@@ -28,8 +30,8 @@ import { defineLater, type LaterElement } from './later.js';
 import { alerting, alertStyles, spokenOnlyStyles, telling } from './live-region.js';
 import { ModalDialogs, pageBack } from './modal-dialogs.js';
 import { PROGRESS_DELAY_MS } from './nm-sign-in.js';
+import { failureNotice, type Notice } from './operation.js';
 import { SessionController } from './session-controller.js';
-
 
 /** The dialog open on the collections (3.6): the form to create or edit one, or the confirmation of a deletion. */
 type Managing =
@@ -59,9 +61,7 @@ type Managing =
     };
 
 /** What the last operation on a collection left to say. */
-interface Notice {
-  readonly message: MessageKey;
-  readonly args?: Readonly<Record<string, unknown>>;
+interface Outcome extends Notice {
   /** The server did not keep the colour asked for (3.6). */
   readonly colorRefused?: CollectionKind | undefined;
 }
@@ -228,7 +228,7 @@ export class NmCollectionList extends LitElement {
   declare working: 'no' | 'quiet' | 'shown';
   /** Why the operation of the open dialog failed. */
   declare failure: DavError | undefined;
-  declare notice: Notice | undefined;
+  declare notice: Outcome | undefined;
 
   readonly #state = new SessionController(this);
   #english: Messages | undefined;
@@ -257,7 +257,6 @@ export class NmCollectionList extends LitElement {
     const calendars = sorted.filter((c) => c.kind === 'calendar' && c.eventCalendar);
     const others = sorted.filter((c) => c.kind === 'calendar' && !c.eventCalendar);
     const creatable = (kind: CollectionKind) => this.session?.canCreateCollection(kind) === true;
-    const { notice } = this;
 
     const books = this.#group(t, state, 'collections.address-books', addressBooks, 'addressbook');
     const events = html`${this.#group(t, state, 'collections.calendars', calendars, 'calendar')} ${this.#group(t, state, 'collections.other-calendars', others)}`;
@@ -270,15 +269,20 @@ export class NmCollectionList extends LitElement {
         : nothing}
       ${state.shown === undefined && sorted.length > 0 ? html`<p class="hint">${t.format('collections.choose')}</p>` : nothing}
       ${this.first === 'calendar' ? html`${events} ${books}` : html`${books} ${events}`} ${this.#files(t, sorted)}
-      ${telling(
-        notice === undefined
-          ? nothing
-          : html`<p class="notice">
-              ${t.format(notice.message, notice.args ?? {})}${notice.colorRefused === undefined ? nothing : html` ${t.format(`collections.color-refused.${notice.colorRefused}`)}`}
-            </p>`,
-      )}
-      ${this.#dialog(t)}
+      ${this.#outcome(t)} ${this.#dialog(t)}
     `;
+  }
+
+  /** What the last operation left to say, and, of a failure, what can be done about it and its details (7.4). */
+  #outcome(t: Messages) {
+    const { notice } = this;
+    const { error, alert = false, colorRefused } = notice ?? {};
+    const text =
+      notice === undefined
+        ? undefined
+        : html`<p class="notice">${t.format(notice.message, notice.args ?? {})}${colorRefused === undefined ? nothing : html` ${t.format(`collections.color-refused.${colorRefused}`)}`}</p>
+            ${error === undefined ? nothing : html`<p>${t.format(diagnose(error).advice)}</p>`}`;
+    return html`${alerting(alert ? text : undefined)} ${telling(alert || text === undefined ? nothing : text)} ${error === undefined ? nothing : failureDetails(t, error)}`;
   }
 
   /** One section of the list. Those of a `kind` can be managed: calendars without events, which this application does not show, cannot. */
@@ -356,8 +360,8 @@ export class NmCollectionList extends LitElement {
     this.notice = undefined;
     try {
       await defineLater(name);
-    } catch {
-      this.notice = { message: 'editor.not-fetched' };
+    } catch (error) {
+      this.notice = failureNotice(error);
       return;
     }
     this.dispatchEvent(new CustomEvent(request, { bubbles: true, composed: true }));
@@ -663,8 +667,8 @@ export class NmCollectionList extends LitElement {
     this.failure = undefined;
   }
 
-  /** Runs an operation of the open dialog: its progress after a while (5.4), its failure in the dialog. */
-  async #run(task: () => Promise<void>): Promise<void> {
+  /** Runs an operation of the open dialog: its progress after a while (5.4), its failure in the dialog, unless `failed` tells it elsewhere. */
+  async #run(task: () => Promise<void>, failed?: (failure: DavError) => Promise<void>): Promise<void> {
     this.working = 'quiet';
     this.failure = undefined;
     const timer = setTimeout(() => {
@@ -673,7 +677,9 @@ export class NmCollectionList extends LitElement {
     try {
       await task();
     } catch (error) {
-      this.failure = error instanceof DavError ? error : new DavError('unexpected-response', String(error), { cause: error });
+      const failure = asDavError(error);
+      if (failed === undefined) this.failure = failure;
+      else await failed(failure);
     } finally {
       clearTimeout(timer);
       this.working = 'no';
@@ -684,17 +690,17 @@ export class NmCollectionList extends LitElement {
     const session = this.session;
     const collection = this.#exportable().find(({ url }) => hrefKey(url) === target);
     if (session === undefined || collection === undefined) return;
-    let notice: Notice = { message: 'export.unreadable' };
-    await this.#run(async () => {
-      notice = saveExport(await session.exportCollection(target), collection.kind, collectionName(collection));
-    });
-    // Nothing is sent to the server: what fails is told outside, as the rest is.
-    this.#close();
-    await this.#tell(notice);
+    await this.#run(
+      async () => {
+        await this.#tell(saveExport(await session.exportCollection(target), collection.kind, collectionName(collection)));
+      },
+      // Nothing was sent to the server, which the dialog could go on with: what failed is told outside, as the rest is.
+      (failure) => this.#tell(failureNotice(failure)),
+    );
   }
 
   /** Says what was done, once the dialog that did it is gone. */
-  async #tell(notice: Notice): Promise<void> {
+  async #tell(notice: Outcome): Promise<void> {
     this.managing = undefined;
     await pageBack(this);
     this.notice = notice;
@@ -707,14 +713,14 @@ export class NmCollectionList extends LitElement {
     await this.#run(async () => {
       if (collection === undefined) {
         const { colorKept } = await session.createCollection(kind, name, color);
-        await this.#tell({ message: `collections.created.${kind}`, args: { name }, colorRefused: colorKept ? undefined : kind });
+        await this.#tell({ message: `collections.created.${kind}`, args: { name }, alert: false, colorRefused: colorKept ? undefined : kind });
       } else {
         const before = colorInput(collection.color);
         const { colorKept } = await session.updateCollection(hrefKey(collection.url), {
           ...(name === collectionName(collection) ? {} : { displayName: name }),
           ...(color === before ? {} : { color: color ?? null }),
         });
-        await this.#tell({ message: `collections.updated.${kind}`, args: { name }, colorRefused: colorKept ? undefined : kind });
+        await this.#tell({ message: `collections.updated.${kind}`, args: { name }, alert: false, colorRefused: colorKept ? undefined : kind });
       }
     });
   }
@@ -741,7 +747,7 @@ export class NmCollectionList extends LitElement {
         this.managing = { ...managing, contents: outcome.contents, changed: true };
         return;
       }
-      await this.#tell({ message: `collections.deleted.${collection.kind}`, args: { name: collectionName(collection) } });
+      await this.#tell({ message: `collections.deleted.${collection.kind}`, args: { name: collectionName(collection) }, alert: false });
     });
   }
 

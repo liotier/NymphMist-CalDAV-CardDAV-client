@@ -35,7 +35,7 @@ import { thumbnail, thumbnailStyles, valueText } from './item-values.js';
 import { anew, telling } from './live-region.js';
 import { focusedElement, letGo, ModalDialogs } from './modal-dialogs.js';
 import type { ContactPreview } from './nm-contact-view.js';
-import { type Notice, noticePanel, noticeStyles, operate, UndoController } from './operation.js';
+import { failureNotice, type Notice, noticePanel, noticeStyles, operate, UndoController } from './operation.js';
 import { SessionController } from './session-controller.js';
 
 /** One of the two contacts, in the order in which they are shown. */
@@ -402,15 +402,19 @@ export class NmDuplicates extends LitElement {
     const pair = this.#pairs()[this.at];
     if (session === undefined || pair === undefined || this.working !== 'no') return;
     this.notice = undefined;
-    const starts = await Promise.all(pair.ids.map((id) => session.startEdit(id)));
-    const [one, other] = starts.map((start) => (start.status === 'editable' ? start.editing : undefined));
-    if (one === undefined || other === undefined) {
-      const refused = starts.find((start) => start.status === 'refused');
-      if (refused !== undefined) this.notice = { message: `editor.refused.${refused.reason}`, alert: true };
-      return;
+    try {
+      const starts = await Promise.all(pair.ids.map((id) => session.startEdit(id)));
+      const [one, other] = starts.map((start) => (start.status === 'editable' ? start.editing : undefined));
+      if (one === undefined || other === undefined) {
+        const refused = starts.find((start) => start.status === 'refused');
+        if (refused !== undefined) this.notice = { message: `editor.refused.${refused.reason}`, alert: true };
+        return;
+      }
+      const [weight, otherWeight] = [one, other].map(({ object }) => weightOf(parseComponent(object.text))) as [number, number];
+      this.merging = { pair: [one, other], kept: otherWeight > weight ? 1 : 0, choices: new Map() };
+    } catch (error) {
+      this.notice = failureNotice(error);
     }
-    const [weight, otherWeight] = [one, other].map(({ object }) => weightOf(parseComponent(object.text))) as [number, number];
-    this.merging = { pair: [one, other], kept: otherWeight > weight ? 1 : 0, choices: new Map() };
   };
 
   readonly #keepBoth = (event: Event): void => {

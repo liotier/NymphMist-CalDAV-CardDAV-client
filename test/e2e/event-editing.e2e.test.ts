@@ -27,7 +27,7 @@ import {
   button, choose, chord, daySpot, dialogButtons, dialogText, drag, editorOpen, editorText, entries, entryCount, entrySpot, field, focused, focusEntry, giveNewEvent, goTo, notice, noticeText, openEvent, pick, press, retype, values, viewStatus,
   withLookups,
 } from './event-helpers.js';
-import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
+import { breakDatabase, browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
 import { listButton, listDialog, listed, listName, listNotice } from './list-helpers.js';
 import { applicationUrl, fromAccount, hold, multistatus, prepare, propstat, submitForm, WRITE_METHODS, type Interception } from './sign-in-helpers.js';
 
@@ -315,7 +315,7 @@ describe.each(targets)('$label', (target) => {
     const { page, errors } = started;
     const entriesBefore = await entries(page);
     await press(page, 'New event', 'calendar');
-    await notice(page, 'This part of the application could not be fetched. Reload the page, then try again.');
+    await notice(page, 'This part of the application could not be fetched.');
     await editorOpen(page, false);
     expect(await entries(page)).toEqual(entriesBefore);
     // The browser itself reports the file that is missing.
@@ -848,6 +848,19 @@ describe.each(targets)('$label', (target) => {
     }));
     await noticeText(page, 'Project review now takes place Wed, 16 December.');
     expect(unfold((await onServer(REVIEW)).text)).toEqual(expect.arrayContaining(['DTSTART;VALUE=DATE:20261216', 'DTEND;VALUE=DATE:20261217']));
+    await finish(started);
+  });
+
+  it('puts an event back where it was, and says why, when what it holds cannot be read (5.1, 7.4)', async () => {
+    const started = await start();
+    const { page } = started;
+    const shown = await entries(page);
+    await breakDatabase(page);
+    await drag(page, await entrySpot(page, ['Project review']), await daySpot(page, '2026-12-17'));
+    await notice(page, 'This browser could not use the data that it keeps for this application.');
+    expect(await entries(page)).toEqual(shown);
+    expect(writes(started)).toEqual([]);
+    expect(await screenProblems(page)).toEqual([]);
     await finish(started);
   });
 

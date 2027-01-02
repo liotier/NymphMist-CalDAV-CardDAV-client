@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import { describe, expect, it } from 'vitest';
-import { fetched } from '../../src/session/later.js';
+import { fetchedPart } from '../../src/session/later.js';
 
 describe('what the session fetches later (R-EMB-8)', () => {
   it('has the files and the merge at hand for a host that asks for them', async () => {
@@ -15,6 +15,6 @@ describe('what the session fetches later (R-EMB-8)', () => {
     ['cannot be had', new TypeError('error loading dynamically imported module'), { name: 'DavError', kind: 'not-loaded' }],
     ['has a defect of its own', new RangeError('a defect'), { name: 'RangeError' }],
   ])('says so when a part %s (7.4)', async (_case, thrown, expected) => {
-    await expect(fetched(Promise.reject(thrown))).rejects.toMatchObject(expected);
+    await expect(fetchedPart(Promise.reject(thrown))).rejects.toMatchObject(expected);
   });
 });

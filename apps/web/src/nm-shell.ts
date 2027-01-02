@@ -1,20 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
-import { DEFAULT_APPLICATION_PREFERENCES, hrefKey, indexedDbCacheProvider, isSelectable, Session, webTabs } from '@nymphmist/core';
-import { alerting, alertStyles, closeBehindFocus, controlStyles, chooseLanguage, type DayChangeDetail, defineLater, defineRest, directionOf, domXmlParser, focusedElement, icon, keyOf, type Language, loadMessages, type MapLinks, Messages, type NmAvailability, type NmCalendar, type NmContacts, type NmImportDialog, type NmPreferences, type NmSignIn, type ReminderOpenDetail, type NmShortcuts, type NmSyncStatus, type Command, type ContactChangeDetail, type ContactRequestDetail, type EventRequestDetail, SessionController, telling, tipOf } from '@nymphmist/elements';
+import { asDavError, DavError, DEFAULT_APPLICATION_PREFERENCES, type Diagnostic, hrefKey, indexedDbCacheProvider, isSelectable, Session } from '@nymphmist/core';
+import { alerting, alertStyles, closeBehindFocus, controlStyles, chooseLanguage, type DayChangeDetail, defineLater, defineRest, directionOf, domXmlParser, failureDetails, failureText, focusedElement, icon, keyOf, type Language, loadMessages, type MapLinks, Messages, type NmAvailability, type NmCalendar, type NmContacts, type NmImportDialog, type NmPreferences, type NmSignIn, type ReminderOpenDetail, type NmShortcuts, type NmSyncStatus, type Command, type ContactChangeDetail, type ContactRequestDetail, type EventRequestDetail, SessionController, telling, tipOf } from '@nymphmist/elements';
 import { css, html, LitElement, nothing } from 'lit';
-import { type AppConfig, type ConfigLoad, DEFAULT_TITLE, loadConfig } from './config.js';
+import { type AppConfig, type ConfigLoad, DEFAULT_TITLE, loadConfig, START_TIMEOUT_MS } from './config.js';
 import { tabCredentialStore } from './credential-store.js';
 import { FileDropController } from './file-drop.js';
 import { workerReader, workerStarter } from './import-reader.js';
 import importWorkerUrl from './import-worker.ts?worker&url';
-import { FIRST_VERSIONS, missingFunctions } from './platform.js';
+import { FIRST_VERSIONS, missingFunctions, otherTabs } from './platform.js';
 import { startRefreshTriggers } from './refresh-triggers.js';
 import { ShortcutsController } from './shortcuts.js';
-
-/** The channel on which the tabs of this origin speak (R-ARCH-8). */
-const TABS_CHANNEL = 'nymphmist';
 
 /** The parts of the workspace; each has its address, `#calendar` or `#contacts` (R-EMB-4). */
 const SECTIONS = ['calendar', 'contacts'] as const;
@@ -34,11 +31,13 @@ type ShellState =
   | { readonly kind: 'ready'; readonly config: AppConfig }
   /** The browser lacks functions that the application cannot do without (R-QA-3). */
   | { readonly kind: 'outdated'; readonly config: AppConfig | undefined; readonly missing: readonly string[] }
+  /** Something else that the application cannot start without failed. */
+  | { readonly kind: 'failed'; readonly config: AppConfig | undefined; readonly error: DavError }
   | Exclude<ConfigLoad, { kind: 'loaded' }>;
 
 /** The configuration, once it is there and valid: it says the title and the links of the page even where nothing else can start. */
 function configOf(state: ShellState): AppConfig | undefined {
-  return state.kind === 'ready' || state.kind === 'outdated' ? state.config : undefined;
+  return 'config' in state ? state.config : undefined;
 }
 
 /** What the reader takes for the first letter, whatever it is made of. */
@@ -49,6 +48,11 @@ function initialOf(name: string): string {
 
 function sectionOf(hash: string): Section | undefined {
   return SECTIONS.find((section) => hash === `#${section}`);
+}
+
+/** What the application went on without, for whoever looks into the console of the browser: never with the password (R-SEC-41). */
+function logDiagnostic({ during, error }: Diagnostic): void {
+  console.warn(`NymphMist (${during}): ${error.kind}, ${error.message}`, error);
 }
 
 /** Whether a contact was shown at this point of the history, which says no more of it: it outlives the session. */
@@ -63,6 +67,9 @@ const contactShown = (): boolean => (history.state as { readonly contact?: boole
  * it can be bookmarked and the browser's back button works. An invalid configuration stops the application with an
  * explicit message, the technical detail behind a disclosure (R-SIGN-1). So
  * does a browser that lacks what the application needs (R-QA-3).
+ *
+ * Nothing fails without a word (7.4): what no part of the application
+ * handled is told here, in the last resort.
  *
  * The session keeps its data in IndexedDB and coordinates with the other
  * tabs (2.5, R-ARCH-8); the shell refreshes it on the triggers of
@@ -84,6 +91,7 @@ export class NmShell extends LitElement {
     messages: { state: true },
     unfetched: { state: true },
     absent: { state: true },
+    unexpected: { state: true },
   };
 
   static override styles = [alertStyles, controlStyles, css`
@@ -255,10 +263,24 @@ export class NmShell extends LitElement {
     nm-calendar:not(:defined) {
       visibility: hidden;
     }
-    main.workspace > .alerting {
+    .absent {
       grid-row: 1;
       grid-column: 1 / -1;
       place-self: start center;
+    }
+    /* Over the page, whatever of it failed; also while it is empty, so that what it says is no new box for a screen reader. */
+    .unexpected {
+      position: fixed;
+      inset-block-end: 1rem;
+      inset-inline: 1rem;
+      z-index: 10;
+      box-sizing: border-box;
+      max-inline-size: 32rem;
+      max-block-size: 50dvh;
+      margin-inline: auto;
+      overflow-y: auto;
+      border-radius: var(--_radius);
+      background: Canvas;
     }
     /* R-UX-30: narrow, one column, the contacts before the choice of collections. */
     @media (width < 48rem) {
@@ -305,6 +327,7 @@ export class NmShell extends LitElement {
       header,
       nm-reminders,
       footer,
+      .unexpected,
       .contacts nm-collection-list {
         display: none;
       }
@@ -368,17 +391,19 @@ export class NmShell extends LitElement {
   declare state: ShellState;
   declare session: Session | undefined;
   /** The outcome of "forget data on this browser", once asked. */
-  declare forgetting: 'running' | 'done' | 'failed' | undefined;
+  declare forgetting: 'running' | 'done' | DavError | undefined;
   /** The user closed the re-authentication dialog; a button opens it again. */
   declare dismissed: boolean;
   /** The part of the workspace shown; undefined until signed in. */
   declare section: Section | undefined;
   /** The words of the interface, in the language chosen (R-UX-23). */
   declare messages: Messages;
-  /** The code of the preferences could not be fetched. */
-  declare unfetched: boolean;
-  /** That of the part of the workspace to show could not either. */
-  declare absent: boolean;
+  /** Why what a menu opens could not be fetched. */
+  declare unfetched: DavError | undefined;
+  /** Why a part of the workspace could not. */
+  declare absent: { readonly section: Section; readonly error: DavError } | undefined;
+  /** What nothing else has told the user, until they have read it. */
+  declare unexpected: DavError | undefined;
   /** The language that the interface has, or is about to have. */
   #language: Language = 'en';
   readonly #session = new SessionController(this);
@@ -403,8 +428,9 @@ export class NmShell extends LitElement {
     this.state = { kind: 'starting' };
     this.forgetting = undefined;
     this.dismissed = false;
-    this.unfetched = false;
-    this.absent = false;
+    this.unfetched = undefined;
+    this.absent = undefined;
+    this.unexpected = undefined;
     this.section = undefined;
     this.messages = new Messages();
   }
@@ -412,6 +438,8 @@ export class NmShell extends LitElement {
   override connectedCallback(): void {
     super.connectedCallback();
     window.addEventListener('hashchange', this.#addressChanged);
+    window.addEventListener('unhandledrejection', this.#unhandled);
+    window.addEventListener('error', this.#unhandled);
     if (this.state.kind === 'starting') {
       void this.#start();
     } else {
@@ -422,10 +450,22 @@ export class NmShell extends LitElement {
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     window.removeEventListener('hashchange', this.#addressChanged);
+    window.removeEventListener('unhandledrejection', this.#unhandled);
+    window.removeEventListener('error', this.#unhandled);
     this.#triggers?.stop();
     this.#triggers = undefined;
   }
 
+  /** The last resort (7.4): what no part of the application handled. The browser writes it to its console as well. */
+  readonly #unhandled = (event: PromiseRejectionEvent | ErrorEvent): void => {
+    const thrown: unknown = 'reason' in event ? event.reason : event.error;
+    // A message without an error is no failure of a script: a size observed too late, for one.
+    if (thrown == null) return;
+    // The first one, mostly the cause of the others; and one that comes back at each rendering must not ask for another.
+    this.unexpected ??= asDavError(thrown);
+  };
+
+  /** What is shown follows the session; what follows from that, outside the element, is for `updated`. */
   protected override willUpdate(): void {
     if (!this.#reauthenticating()) {
       this.dismissed = false;
@@ -435,27 +475,24 @@ export class NmShell extends LitElement {
       this.forgetting = undefined;
       // Settled once: a calendar that appears later must not take the place of the contacts.
       this.section ??= sectionOf(location.hash) ?? (state.collections.some((c) => c.kind === 'calendar' && c.eventCalendar) ? 'calendar' : 'contacts');
-      // The address says it from the beginning: the back button returns to the first part too.
-      if (sectionOf(location.hash) === undefined) history.replaceState(history.state, '', `#${this.section}`);
-      this.#fetch(this.section);
     } else {
       this.section = undefined;
       this.#day = undefined;
       this.#contact = undefined;
     }
-    // The first screen is there: what it did not need is fetched now, to be at hand even without the network (9.4).
-    if (state?.status === 'signed-in' && state.sync.lastSuccess !== undefined && !this.#complete) {
-      this.#complete = true;
-      // What cannot be fetched is asked for again when it is needed.
-      defineRest().catch(() => undefined);
-    }
-    this.#followTriggers();
-    if (this.state.kind === 'ready') void this.#speak(this.#wantedLanguage(this.state.config));
   }
 
   protected override updated(): void {
     const title = configOf(this.state)?.branding.title ?? DEFAULT_TITLE;
     document.title = this.section === undefined ? title : `${this.messages.format(`shell.section.${this.section}`)} - ${title}`;
+    if (this.section !== undefined) {
+      // The address says it from the beginning: the back button returns to the first part too.
+      if (sectionOf(location.hash) === undefined) history.replaceState(history.state, '', `#${this.section}`);
+      this.#fetch(this.section);
+    }
+    this.#fetchRest();
+    this.#followTriggers();
+    if (this.state.kind === 'ready') void this.#speak(this.#wantedLanguage(this.state.config));
     // The dialog follows the session: open while the password is asked for
     // again, unless the user closed it; closed otherwise.
     const dialog = this.renderRoot.querySelector('dialog');
@@ -476,38 +513,57 @@ export class NmShell extends LitElement {
   #fetch(section: Section): void {
     if (this.#fetched === section) return;
     this.#fetched = section;
-    this.absent = false;
-    defineLater(`nm-${section}`).catch(() => {
-      if (this.#fetched === section) this.absent = true;
+    defineLater(`nm-${section}`).catch((error: unknown) => {
+      this.absent = { section, error: asDavError(error) };
     });
   }
 
+  /** The first screen is there: what it did not need is fetched now, to be at hand even without the network (9.4). */
+  #fetchRest(): void {
+    const state = this.#session.state;
+    if (this.#complete || state?.status !== 'signed-in' || state.sync.lastSuccess === undefined) return;
+    this.#complete = true;
+    // What cannot be fetched is asked for again when it is needed.
+    defineRest().catch(() => undefined);
+  }
+
+  /** Starts the application, or says why it cannot be (7.6): whatever fails here would otherwise leave a blank page. */
   async #start(): Promise<void> {
-    const missing = missingFunctions();
-    if (missing.length > 0) {
-      await this.#refuse(missing);
+    let config: AppConfig | undefined;
+    try {
+      const missing = missingFunctions();
+      if (missing.length > 0) {
+        await this.#refuse(missing);
+        return;
+      }
+      // The part that the address names, or else the calendar, comes along with the configuration and not after the sign-in.
+      this.#fetch(sectionOf(location.hash) ?? 'calendar');
+      // The words come before the first screen, which is thus not rewritten in another language.
+      const browserLanguage = this.#speak(this.#defaultLanguage());
+      const load = await this.#loadConfig();
+      const words = Promise.all([browserLanguage, ...(load.kind === 'loaded' ? [this.#speak(this.#defaultLanguage(load.config))] : [])]);
+      // They are not worth waiting for for ever: there are always those in English.
+      await Promise.race([words, new Promise((resolve) => setTimeout(resolve, START_TIMEOUT_MS))]);
+      if (load.kind !== 'loaded') {
+        this.state = load;
+        return;
+      }
+      ({ config } = load);
+      this.session = new Session({
+        ...(config.dav.mode === 'open' ? { servers: config.dav.servers } : { base: config.dav.base }),
+        fetch: (input, init) => fetch(input, init),
+        xml: domXmlParser,
+        credentialStore: tabCredentialStore(() => sessionStorage),
+        cache: indexedDbCacheProvider(indexedDB),
+        tabs: otherTabs(),
+        importLimits: config.importLimits,
+        onDiagnostic: logDiagnostic,
+      });
+      this.state = { kind: 'ready', config };
+    } catch (error) {
+      this.state = { kind: 'failed', config, error: asDavError(error) };
       return;
     }
-    // The part that the address names, or else the calendar, comes along with the configuration and not after the sign-in.
-    this.#fetch(sectionOf(location.hash) ?? 'calendar');
-    // The words come before the first screen, which is thus not rewritten in another language.
-    const browserLanguage = this.#speak(this.#defaultLanguage());
-    const load = await this.#loadConfig();
-    await Promise.all([browserLanguage, ...(load.kind === 'loaded' ? [this.#speak(this.#defaultLanguage(load.config))] : [])]);
-    if (load.kind !== 'loaded') {
-      this.state = load;
-      return;
-    }
-    this.session = new Session({
-      ...(load.config.dav.mode === 'open' ? { servers: load.config.dav.servers } : { base: load.config.dav.base }),
-      fetch: (input, init) => fetch(input, init),
-      xml: domXmlParser,
-      credentialStore: tabCredentialStore(sessionStorage),
-      cache: indexedDbCacheProvider(indexedDB),
-      tabs: webTabs(navigator.locks, new BroadcastChannel(TABS_CHANNEL)),
-      importLimits: load.config.importLimits,
-    });
-    this.state = { kind: 'ready', config: load.config };
     await this.session.resume();
   }
 
@@ -600,7 +656,6 @@ export class NmShell extends LitElement {
 
   override render() {
     const config = configOf(this.state);
-    const t = this.messages;
     return html`
       <header>
         <h1>${config?.branding.title ?? DEFAULT_TITLE}</h1>
@@ -615,7 +670,7 @@ export class NmShell extends LitElement {
         @nm-reminders-done=${this.#remindersDone}
       ></nm-reminders>
       <main class=${this.#workspace() ? `workspace ${this.section ?? ''}` : ''}>
-        ${this.#workspace() ? alerting(this.absent ? t.format('editor.not-fetched') : undefined) : this.#renderProblem()} ${this.#renderMain()}
+        ${this.#workspace() ? this.#renderAbsent() : this.#renderProblem()} ${this.#renderMain()}
       </main>
       <footer>
         ${config === undefined
@@ -624,8 +679,36 @@ export class NmShell extends LitElement {
               ? nothing
               : html`<a href=${config.accessibilityUrl.href} rel="noopener noreferrer">${this.messages.format('accessibility-link.label')}</a>`}</p>`}
       </footer>
+      ${this.#renderUnexpected()}
       ${this.#files.dragged === undefined ? nothing : html`<p class="drop">${this.messages.format(this.#files.dragged === 'one' ? 'import.drop' : 'import.drop.several')}</p>`}
     `;
+  }
+
+  /** Why the part of the workspace to show is not there. */
+  #renderAbsent() {
+    const t = this.messages;
+    const error = this.absent?.section === this.section ? this.absent?.error : undefined;
+    return html`<div class="absent">${alerting(error && failureText(t, error))} ${error === undefined ? nothing : failureDetails(t, error)}</div>`;
+  }
+
+  #renderUnexpected() {
+    const t = this.messages;
+    const { unexpected: error } = this;
+    return html`<div class="unexpected">
+      ${alerting(error && failureText(t, error))}
+      ${error === undefined
+        ? nothing
+        : html`${failureDetails(t, error)}
+            <button
+              type="button"
+              class="quiet"
+              @click=${() => {
+                this.unexpected = undefined;
+              }}
+            >
+              ${t.format('preferences.close')}
+            </button>`}
+    </div>`;
   }
 
   /** Why the application cannot start, in a region that is there before it is known. */
@@ -638,6 +721,9 @@ export class NmShell extends LitElement {
       case 'outdated':
         return alerting(html`<p>${t.format('browser.outdated')}</p>
           <p>${t.format('browser.outdated.advice', FIRST_VERSIONS)}</p>`);
+      case 'failed':
+        return alerting(html`<p>${t.format('shell.failed')}</p>
+          <p>${t.format('shell.failed.advice')}</p>`);
       default:
         return alerting(html`<p>${t.format('config.failed')}</p>
           <p>${t.format('config.failed.advice')}</p>`);
@@ -677,6 +763,8 @@ export class NmShell extends LitElement {
               <nm-sign-in .session=${this.session} .messages=${t} @nm-signed-in=${this.#signedIn}></nm-sign-in>
               ${this.#renderForget()}
             `;
+      case 'failed':
+        return failureDetails(t, this.state.error);
       default:
         return html`
           <details>
@@ -832,12 +920,12 @@ export class NmShell extends LitElement {
 
   /** Fetches what a menu opens; false when it cannot be, which the menu says. */
   async #defined(name: 'nm-preferences' | 'nm-shortcuts'): Promise<boolean> {
-    this.unfetched = false;
+    this.unfetched = undefined;
     try {
       await defineLater(name);
       return true;
-    } catch {
-      this.unfetched = true;
+    } catch (error) {
+      this.unfetched = asDavError(error);
       return false;
     }
   }
@@ -922,6 +1010,7 @@ export class NmShell extends LitElement {
       return nothing;
     }
     const t = this.messages;
+    const { unfetched } = this;
     const who =
       this.session?.servers === undefined
         ? t.format('shell.signed-in-as', { user: state.username })
@@ -947,7 +1036,7 @@ export class NmShell extends LitElement {
             ${t.format('shell.shortcuts')}
           </button>
           <button type="button" class="quiet sign-out" @click=${this.#signOut}>${t.format('shell.sign-out')}</button>
-          ${alerting(this.unfetched ? t.format('editor.not-fetched') : undefined)}
+          ${alerting(unfetched && failureText(t, unfetched))} ${unfetched === undefined ? nothing : failureDetails(t, unfetched)}
         </div>
       </div>
     `;
@@ -955,13 +1044,15 @@ export class NmShell extends LitElement {
 
   #renderForget() {
     const t = this.messages;
+    const failure = this.forgetting instanceof DavError ? this.forgetting : undefined;
     return html`
       <section class="forget">
         <button type="button" class="quiet" aria-disabled=${this.forgetting === 'running' ? 'true' : 'false'} @click=${this.#forget} aria-describedby="forget-hint">
           ${t.format('shell.forget')}
         </button>
         <p id="forget-hint">${t.format('shell.forget.hint')}</p>
-        ${telling(this.forgetting === 'done' ? html`<p>${t.format('shell.forget.done')}</p>` : nothing)} ${alerting(this.forgetting === 'failed' ? t.format('shell.forget.failed') : undefined)}
+        ${telling(this.forgetting === 'done' ? html`<p>${t.format('shell.forget.done')}</p>` : nothing)} ${alerting(failure && t.format('shell.forget.failed'))}
+        ${failure === undefined ? nothing : failureDetails(t, failure)}
       </section>
     `;
   }
@@ -993,8 +1084,8 @@ export class NmShell extends LitElement {
     try {
       await session.forgetLocalData();
       this.forgetting = 'done';
-    } catch {
-      this.forgetting = 'failed';
+    } catch (error) {
+      this.forgetting = asDavError(error);
     }
   }
 

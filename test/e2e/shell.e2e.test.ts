@@ -3,12 +3,15 @@
 
 // M2: the shell starts from config.json (7.6) and stops with an explicit,
 // localised message when the configuration cannot be used (R-SIGN-1,
-// R-UX-20), or when the browser is too old (R-QA-3).
+// R-UX-20), or when the browser is too old (R-QA-3). Whatever else fails as
+// it starts is said too, and a browser that keeps nothing is no failure.
 
 import { readFileSync } from 'node:fs';
 import type { Browser, Page } from 'puppeteer-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { refreshed } from './contact-helpers.js';
 import { browserTargets, launch, openApplication, referenceServer, violations } from './harness.js';
+import { prepare as recording, submitForm } from './sign-in-helpers.js';
 
 const targets = await browserTargets();
 const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { readonly version: string };
@@ -158,6 +161,128 @@ describe.each(targets)('$label', (target) => {
     expect(sourceText).toBe(others.length === 0 ? `Source code (${version})` : '');
     expect(await page.$('nm-shell >>> nm-sign-in')).toBeNull();
     expect(await violations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  it('does not wait for ever for a configuration that does not come (7.6)', async () => {
+    const { page } = await openApplication(browser, applicationUrl, {
+      prepare: async (page) => {
+        // The thirty seconds of the application, sooner.
+        await page.evaluateOnNewDocument(() => {
+          const timeout = AbortSignal.timeout.bind(AbortSignal);
+          AbortSignal.timeout = (milliseconds) => timeout(milliseconds / 100);
+        });
+        await page.setRequestInterception(true);
+        page.on('request', (request) => {
+          if (new URL(request.url()).pathname !== '/config.json') void request.continue();
+        });
+      },
+    });
+    await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('.alert') !== null);
+    const { alert, details } = await screen(page);
+    expect(alert).toEqual(FAILED);
+    expect(details).toEqual([`The configuration file ${applicationUrl}config.json could not be loaded: the request failed.`]);
+    await page.close();
+  });
+
+  it('says that it could not start, whatever the reason, and never shows an empty page (7.4, R-SIGN-1)', async () => {
+    const { page, errors } = await openApplication(browser, applicationUrl, {
+      prepare: async (page) => {
+        await page.evaluateOnNewDocument(() => {
+          Object.defineProperty(navigator, 'languages', {
+            get: () => {
+              throw new Error('No language here');
+            },
+          });
+        });
+      },
+    });
+    await page.waitForFunction(() => document.querySelector('nm-shell')?.shadowRoot?.querySelector('.alert') !== null);
+    const { alert, details } = await screen(page);
+    expect(alert).toEqual(['The application could not start.', 'Reload the page; if this persists, tell the administrator of this site.']);
+    expect(details).toEqual(['An error the application does not classify; the lines below help a bug report.', 'Error: internal, Error: No language here']);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  it('tells the user, in the last resort, what nothing else did (7.4)', async () => {
+    // One more script of the page: of what a test evaluates, Chromium tells the page no failure.
+    const script = `
+      addEventListener('test:reject', () => void Promise.reject(new RangeError('Nobody handled this')));
+      addEventListener('test:throw', () => { throw new TypeError('Nor this'); });`;
+    const served = await fetch(applicationUrl);
+    const policy = served.headers.get('content-security-policy') ?? '';
+    const html = (await served.text()).replace('</head>', '<script src="/failing.js"></script></head>');
+    const { page } = await openApplication(browser, applicationUrl, {
+      prepare: async (page) => {
+        await page.setRequestInterception(true);
+        page.on('request', (request) => {
+          const { pathname } = new URL(request.url());
+          if (pathname === '/') void request.respond({ status: 200, contentType: 'text/html', headers: { 'Content-Security-Policy': policy }, body: html });
+          else if (pathname === '/failing.js') void request.respond({ status: 200, contentType: 'text/javascript', body: script });
+          else void request.continue();
+        });
+      },
+    });
+    const fail = (how: string) => page.evaluate((type) => new Promise((resolve) => {
+      window.dispatchEvent(new Event(type));
+      setTimeout(resolve, 50);
+    }), `test:${how}`);
+    await page.waitForSelector('nm-shell >>> nm-sign-in >>> form');
+    const said = () => page.evaluate(() => [...(document.querySelector('nm-shell')?.shadowRoot?.querySelectorAll('.unexpected :is(.alert p, li)') ?? [])].map((node) => node.textContent.replaceAll(/[\u2068\u2069]/gu, '').trim()));
+    // A message without an error, such as that of a size observed too late, is none of a script.
+    await page.evaluate(() => window.dispatchEvent(new ErrorEvent('error', { message: 'ResizeObserver loop completed with undelivered notifications.' })));
+    expect(await said()).toEqual([]);
+    await fail('reject');
+    await page.waitForSelector('nm-shell >>> .unexpected .alert');
+    // The first is mostly the cause of the next.
+    await fail('throw');
+    const first = ['Something unexpected went wrong.', 'Try again; if this persists, tell the administrator of this site.', 'Error: internal, RangeError: Nobody handled this'];
+    expect(await said()).toEqual(first);
+    await page.click('nm-shell >>> .unexpected > button');
+    expect(await said()).toEqual([]);
+    expect(await violations(page)).toEqual([]);
+    await page.close();
+  });
+});
+
+describe.each(targets)('$label, whose user lets no site keep anything', (target) => {
+  let browser: Browser;
+
+  beforeAll(async () => {
+    browser = await launch(target, { keepsNothing: true });
+  });
+  afterAll(async () => {
+    await browser.close();
+  });
+
+  it('works for the time of the visit, with all in memory (R-ARCH-7, R-SEC-10)', async () => {
+    const methods: string[] = [];
+    const { page, errors } = await openApplication(browser, applicationUrl, { prepare: recording(methods) });
+    const refusal = await page.evaluate(() => {
+      try {
+        return typeof sessionStorage;
+      } catch (error) {
+        return (error as Error).name;
+      }
+    });
+    expect(refusal).toBe('SecurityError');
+    const alice = referenceServer().accounts.find(({ user }) => user === 'alice');
+    await submitForm(page, { username: 'alice', password: alice?.password ?? '' });
+    await page.waitForSelector('nm-shell >>> nm-calendar >>> .view');
+    await refreshed(page);
+    // Both the first refresh and one that the user asks for end well, without the locks that the browser refuses.
+    const before = methods.length;
+    await page.click('nm-shell >>> nm-sync-status >>> .bar button');
+    await expect.poll(() => methods.length).toBeGreaterThan(before);
+    await refreshed(page);
+    expect(await page.evaluate(() => [...(document.querySelector('nm-shell')?.shadowRoot?.querySelector('nm-sync-status')?.shadowRoot?.querySelectorAll('.failure p, details li') ?? [])].map((node) => node.textContent))).toEqual([]);
+    expect(await page.$('nm-shell >>> nm-calendar >>> .view')).not.toBeNull();
+    expect(await violations(page)).toEqual([]);
+    // Nothing was kept: the user signs in again.
+    await page.reload();
+    await page.waitForSelector('nm-shell >>> nm-sign-in >>> form');
     expect(errors).toEqual([]);
     await page.close();
   });

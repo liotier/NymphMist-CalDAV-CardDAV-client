@@ -580,6 +580,28 @@ describe('Tabs (R-ARCH-8)', () => {
     }
   });
 
+  it('works alone where the browser, told to keep nothing for the site, refuses its locks (R-ARCH-7)', async () => {
+    const channel = new BroadcastChannel('nymphmist-test');
+    const denied = new DOMException('The request was denied.', 'SecurityError');
+    try {
+      const refusing = { request: () => Promise.reject(denied) } as unknown as LockManager;
+      expect(await webTabs(refusing, channel).exclusive('a', () => Promise.resolve('done'))).toBe('done');
+      // What the task itself throws is no refusal, whatever it is: it must not run twice.
+      const granting = { request: (_name: string, callback: () => unknown) => callback() } as unknown as LockManager;
+      let runs = 0;
+      const failing = webTabs(granting, channel).exclusive('a', () => {
+        runs += 1;
+        return Promise.reject(denied);
+      });
+      await expect(failing).rejects.toBe(denied);
+      expect(runs).toBe(1);
+      const gone = { request: () => Promise.reject(new DOMException('The document is not active.', 'InvalidStateError')) } as unknown as LockManager;
+      await expect(webTabs(gone, channel).exclusive('a', () => Promise.resolve('done'))).rejects.toThrow('not active');
+    } finally {
+      channel.close();
+    }
+  });
+
   it('runs tasks at once when alone', async () => {
     const alone = singleTab();
     expect(await alone.exclusive('x', () => Promise.resolve('done'))).toBe('done');

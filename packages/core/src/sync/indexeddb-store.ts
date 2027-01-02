@@ -56,7 +56,7 @@ export class IndexedDbStore implements SyncStore, PreferenceStore {
 
   /** Opens (and creates, the first time) the database `name`. */
   static async open(factory: IDBFactory, name: string): Promise<IndexedDbStore> {
-    const request = factory.open(name, VERSION);
+    const request = allowed(() => factory.open(name, VERSION));
     request.onupgradeneeded = () => {
       const db = request.result;
       const objects = db.createObjectStore(OBJECTS, { keyPath: ['collection', 'key'] });
@@ -69,12 +69,8 @@ export class IndexedDbStore implements SyncStore, PreferenceStore {
 
   /** Deletes every database of this application, in this browser profile (R-SIGN-11). */
   static async forgetAll(factory: IDBFactory): Promise<number> {
-    const names = (await factory.databases()).map((info) => info.name).filter((name) => name?.startsWith(DATABASE_PREFIX) === true);
-    for (const name of names) {
-      if (name !== undefined) {
-        await done(factory.deleteDatabase(name));
-      }
-    }
+    const names = await ownNames(factory);
+    for (const name of names) await done(factory.deleteDatabase(name));
     return names.length;
   }
 
@@ -195,17 +191,31 @@ export class IndexedDbStore implements SyncStore, PreferenceStore {
 
   /** Once the browser has closed the database, such as when the user erases the data of the site, no transaction begins. */
   #begin(names: string | readonly string[], mode: IDBTransactionMode): IDBTransaction {
-    try {
-      return this.#db.transaction(names, mode);
-    } catch (error) {
-      throw failed(error);
-    }
+    return allowed(() => this.#db.transaction(names, mode));
+  }
+}
+
+/** The databases of this application, in this browser profile. */
+async function ownNames(factory: IDBFactory): Promise<string[]> {
+  try {
+    return (await factory.databases()).flatMap(({ name }) => (name?.startsWith(DATABASE_PREFIX) === true ? [name] : []));
+  } catch (error) {
+    throw failed(error);
   }
 }
 
 /** A failure of the browser's storage as an error of the core (7.4). */
 function failed(cause: unknown): DavError {
   return new DavError('storage', cause instanceof Error ? String(cause) : 'The local copy cannot be read or written', { cause });
+}
+
+/** What the browser may refuse at once: where the user blocks the data of the site, Firefox throws, and Chromium answers the request with an error. */
+function allowed<T>(ask: () => T): T {
+  try {
+    return ask();
+  } catch (error) {
+    throw failed(error);
+  }
 }
 
 /** The result of a request. */

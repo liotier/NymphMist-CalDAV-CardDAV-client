@@ -55,7 +55,7 @@ import { SaidOnceDrawn, spokenOnlyStyles, telling } from './live-region.js';
 import { described, focusedElement, letGo } from './modal-dialogs.js';
 import type { EventSavedDetail, EventTask, NmEventEditor } from './nm-event-editor.js';
 import type { CardRequestDetail, NmEventView } from './nm-event-view.js';
-import { NOT_FETCHED, type Notice, noticePanel, noticeStyles, operate, type Operating, UndoController } from './operation.js';
+import { failureNotice, type Notice, noticePanel, noticeStyles, operate, type Operating, UndoController } from './operation.js';
 import { requestContact } from './requests.js';
 import { SessionController } from './session-controller.js';
 import { type Command, enter, keyOf, press, tipOf } from './shortcuts.js';
@@ -612,16 +612,16 @@ export class NmCalendar extends LitElement implements Operating {
       this.chosen = state.calendarPreferences.view;
     }
     if (changed.has('editing') && this.editing !== undefined) {
-      defineLater('nm-event-editor').catch(() => {
+      defineLater('nm-event-editor').catch((error: unknown) => {
         this.editing = undefined;
-        this.notice = NOT_FETCHED;
+        this.notice = failureNotice(error);
       });
     }
     // The cards come with the contacts.
     if (this.card !== undefined || this.celebrated !== undefined) {
-      defineLater('nm-contacts').catch(() => {
+      defineLater('nm-contacts').catch((error: unknown) => {
         this.#close();
-        this.notice = NOT_FETCHED;
+        this.notice = failureNotice(error);
       });
     }
   }
@@ -1354,14 +1354,21 @@ export class NmCalendar extends LitElement implements Operating {
   async #ask(kind: Action): Promise<void> {
     const { session, opened } = this;
     if (session === undefined || opened === undefined) return;
-    const start = await session.startEventChange(opened, kind === 'copy' ? 'copy' : 'change');
+    let change: EventChange | undefined;
+    let refusal: Notice | undefined;
+    try {
+      const start = await session.startEventChange(opened, kind === 'copy' ? 'copy' : 'change');
+      if (start.status === 'refused') refusal = { message: `event.refused.${start.reason}`, alert: true };
+      else ({ change } = start);
+    } catch (error) {
+      refusal = failureNotice(error);
+    }
     if (this.opened !== opened) return;
-    if (start.status === 'refused') {
+    if (change === undefined) {
       this.#close();
-      this.notice = { message: `event.refused.${start.reason}`, alert: true };
+      this.notice = refusal;
       return;
     }
-    const { change } = start;
     const [narrowest = 'all'] = change.scopes;
     switch (kind) {
       case 'edit':
@@ -1527,32 +1534,42 @@ export class NmCalendar extends LitElement implements Operating {
     const to: CalendarPlacement = { start, end, allDay };
     this.notice = undefined;
     this.placing = { id, ...to };
-    const opening = await session.startEventChange(occurrence);
-    // When it takes place is the organiser's to say (R-DATA-29).
-    if (opening.status === 'refused' || opening.change.role === 'attendee') {
-      this.placing = undefined;
-      this.notice = {
-        message: opening.status === 'refused' ? `event.refused.${opening.reason}` : 'event.place.organizer',
-        args: { name: this.#nameOf(occurrence, this.#messages()) },
-        alert: true,
-      };
-      return;
+    let question: PlaceQuestion | undefined;
+    try {
+      question = await this.#placeQuestion(session, occurrence, to, timeZone);
+    } catch (error) {
+      this.notice = failureNotice(error);
     }
-    const { change } = opening;
-    const edits = session.placeEvent(change, occurrence, { ...to, timeZone }).filter(({ operations }) => operations.length > 0);
-    const [only] = edits;
-    if (only === undefined) {
+    const [only] = question?.edits ?? [];
+    if (question === undefined || only === undefined) {
+      // Nothing to write: the entry goes back to where it was.
       this.placing = undefined;
       return;
     }
-    const question: PlaceQuestion = { kind: 'place', change, to, edits, splitUid: crypto.randomUUID() };
-    if (edits.length === 1 && change.notified === undefined) {
+    if (question.edits.length === 1 && question.change.notified === undefined) {
       await this.#place(occurrence, question, only);
       return;
     }
     this.opened = occurrence;
     this.question = question;
-    await this.#askSchedules(session, change);
+    await this.#askSchedules(session, question.change);
+  }
+
+  /** What can be written for an entry left elsewhere; `undefined`, with a notice that says why, when it may not be. */
+  async #placeQuestion(session: Session, occurrence: Occurrence, to: CalendarPlacement, timeZone: string): Promise<PlaceQuestion | undefined> {
+    const opening = await session.startEventChange(occurrence);
+    // When it takes place is the organiser's to say (R-DATA-29).
+    if (opening.status === 'refused' || opening.change.role === 'attendee') {
+      this.notice = {
+        message: opening.status === 'refused' ? `event.refused.${opening.reason}` : 'event.place.organizer',
+        args: { name: this.#nameOf(occurrence, this.#messages()) },
+        alert: true,
+      };
+      return undefined;
+    }
+    const { change } = opening;
+    const edits = session.placeEvent(change, occurrence, { ...to, timeZone }).filter(({ operations }) => operations.length > 0);
+    return { kind: 'place', change, to, edits, splitUid: crypto.randomUUID() };
   }
 
   /** Writes where the user left an entry, for the occurrences that they chose. */

@@ -357,7 +357,7 @@ export { kindOfFile, readImportFile, type ReadFile } from './io/read.js';
 export { chosenItems, countPlan, importSteps, planImport, type Duplicate, type DuplicatePolicy, type ImportChoices, type ImportPlan, type ImportStep, type PlanCounts } from './io/plan.js';
 export { writeImport, type ImportFailure, type ImportProgress, type ImportReport } from './io/write.js';
 export { contentKey } from './io/compare.js';
-export { fetchRest, fileReader } from './session/later.js';
+export { fetchedPart, fetchRest, fileReader } from './session/later.js';
 export { fileNameOf } from './io/file-name.js';
 export { exportCalendar, exportContacts, exportInvitation, type ExportedFile, type ExportOptions } from './io/export.js';
 

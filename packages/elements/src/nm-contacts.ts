@@ -36,7 +36,7 @@ import type { ContactSavedDetail, NmContactEditor } from './nm-contact-editor.js
 import type { ContactOpenDetail, ContactsChooseDetail, ContactSelectDetail, NmContactList } from './nm-contact-list.js';
 import type { NmContactView } from './nm-contact-view.js';
 import type { NmDuplicates } from './nm-duplicates.js';
-import { NOT_FETCHED, noticePanel, noticeStyles, operate, stoppable, UndoController, type Notice, type Progress } from './operation.js';
+import { failureNotice, noticePanel, noticeStyles, operate, stoppable, UndoController, type Notice, type Progress } from './operation.js';
 import { requestEvent, type NewContact } from './requests.js';
 import { SessionController } from './session-controller.js';
 import { type Command, enter, keyOf, press, tipOf } from './shortcuts.js';
@@ -377,13 +377,13 @@ export class NmContacts extends LitElement {
       this.group = undefined;
     }
     if (changed.has('mode') && this.mode.kind !== 'view') {
-      defineLater(this.mode.kind === 'duplicates' ? 'nm-duplicates' : 'nm-contact-editor').catch(() => {
+      defineLater(this.mode.kind === 'duplicates' ? 'nm-duplicates' : 'nm-contact-editor').catch((error: unknown) => {
         if (this.mode.kind === 'duplicates') {
           this.pane = 'list';
           this.#focusOn = '.duplicates';
         }
         this.mode = { kind: 'view' };
-        this.notice = NOT_FETCHED;
+        this.notice = failureNotice(error);
       });
     }
   }

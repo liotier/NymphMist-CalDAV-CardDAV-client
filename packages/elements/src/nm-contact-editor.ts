@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 NymphMist contributors
 
 import {
-  DavError,
+  asDavError,
   editOperations,
   forVersion,
   hrefKey,
@@ -14,6 +14,7 @@ import {
   type Conflict,
   type ContactEdit,
   type ContactEditing,
+  type DavError,
   type DraftItem,
   type EditRefusal,
   type ItemParts,
@@ -51,7 +52,8 @@ import {
 } from './contact-editing.js';
 import { browserRegion, displayLocale } from './calendar-format.js';
 import { labelText, propertyCaption, propertyHeading } from './contact-format.js';
-import { diagnose, technicalDetail } from './diagnosis.js';
+import { diagnose } from './diagnosis.js';
+import { failureDetails, failureText } from './failure.js';
 import { formStyles } from './form-styles.js';
 import type { MessageKey } from './i18n/en.js';
 import { icon } from './icons.js';
@@ -101,6 +103,8 @@ type Phase =
   | { readonly kind: 'idle' }
   | { readonly kind: 'loading' }
   | { readonly kind: 'refused'; readonly reason: EditRefusal }
+  /** The contact could not be read from the cache. */
+  | { readonly kind: 'failed'; readonly error: DavError }
   | { readonly kind: 'editing' }
   | { readonly kind: 'saving' }
   | {
@@ -113,6 +117,9 @@ type Phase =
       readonly again: boolean;
     }
   | { readonly kind: 'deleted'; readonly edit: ContactEdit };
+
+/** The phases without a form, hence without anything to lose. */
+const FORMLESS: ReadonlySet<Phase['kind']> = new Set(['idle', 'loading', 'refused', 'failed']);
 
 /** Sections of items in lists, in the order of the form, with the property a new item gets. */
 const LISTS: readonly (readonly [Section, MessageKey, MessageKey, MessageKey])[] = [
@@ -318,7 +325,7 @@ export class NmContactEditor extends LitElement {
 
   /** Whether the form holds changes not saved. */
   get dirty(): boolean {
-    if (this.phase.kind === 'idle' || this.phase.kind === 'loading' || this.phase.kind === 'refused') return false;
+    if (FORMLESS.has(this.phase.kind)) return false;
     if (this.#wrongDates().size > 0) return true;
     if (this.#editing === undefined) return this.#items(false).some((item) => item.parts.some((part) => part.some((text) => text.trim() !== '')));
     return this.#operations(false).length > 0;
@@ -382,17 +389,18 @@ export class NmContactEditor extends LitElement {
     }
     if (changed.has('phase') && changed.get('phase')?.kind === 'loading') {
       if (this.phase.kind === 'editing') this.renderRoot.querySelector<HTMLElement>('input:not([type="file"]), select, textarea')?.focus();
-      else if (this.phase.kind === 'refused') this.renderRoot.querySelector('button')?.focus();
+      else this.renderRoot.querySelector<HTMLElement>('.cancel')?.focus();
     }
   }
 
   async #load(session: Session, id: string, visit: object): Promise<void> {
-    const start = await session.startEdit(id);
-    if (this.#visit !== visit) return;
-    if (start.status === 'refused') {
-      this.phase = { kind: 'refused', reason: start.reason };
-    } else {
-      this.#start(start.editing, 'loading');
+    try {
+      const start = await session.startEdit(id);
+      if (this.#visit !== visit) return;
+      if (start.status === 'refused') this.phase = { kind: 'refused', reason: start.reason };
+      else this.#start(start.editing, 'loading');
+    } catch (error) {
+      if (this.#visit === visit) this.phase = { kind: 'failed', error: asDavError(error) };
     }
   }
 
@@ -532,10 +540,11 @@ export class NmContactEditor extends LitElement {
       case 'idle':
         return nothing;
       case 'loading':
-      case 'refused': {
-        const refused = phase.kind === 'refused';
-        return html`${telling(refused ? nothing : t.format('editor.loading'))} ${alerting(refused ? t.format(`editor.refused.${phase.reason}`) : undefined)}
-          ${refused ? html`<div class="actions"><button type="button" class="cancel" @click=${this.#close}>${t.format('editor.cancel')}</button></div>` : nothing}`;
+      case 'refused':
+      case 'failed': {
+        const why = phase.kind === 'loading' ? undefined : phase.kind === 'refused' ? t.format(`editor.refused.${phase.reason}`) : failureText(t, phase.error);
+        return html`${telling(why === undefined ? t.format('editor.loading') : nothing)} ${alerting(why)} ${phase.kind === 'failed' ? failureDetails(t, phase.error) : nothing}
+          ${why === undefined ? nothing : html`<div class="actions"><button type="button" class="cancel" @click=${this.#close}>${t.format('editor.cancel')}</button></div>`}`;
       }
       default:
         return this.#form(t);
@@ -579,10 +588,7 @@ export class NmContactEditor extends LitElement {
     const diagnosis = diagnose(error);
     return html`${alerting(html`<p>${t.format('editor.error')} ${t.format(key ?? diagnosis.message)}</p>
         ${key === undefined ? html`<p>${t.format(diagnosis.advice)}</p>` : nothing}`)}
-      <details>
-        <summary>${t.format('common.details')}</summary>
-        ${technicalDetail(error, t).map((line) => html`<p>${line}</p>`)}
-      </details>`;
+      ${failureDetails(t, error)}`;
   }
 
   #bookChoice(t: Messages) {
@@ -1259,7 +1265,7 @@ export class NmContactEditor extends LitElement {
       const follow = await task();
       if (current()) follow();
     } catch (error) {
-      if (current()) this.error = error instanceof DavError ? error : new DavError('unexpected-response', String(error), { cause: error });
+      if (current()) this.error = asDavError(error);
     }
     if (!current()) return;
     clearTimeout(this.#slowTimer);
